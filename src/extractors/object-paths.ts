@@ -53,9 +53,8 @@ function isReplaceable(
 }
 
 interface UsesOfThis {
-  isHandedOn: boolean;
+  mayReplace: boolean;
   read: Set<string>;
-  written: Set<string>;
 }
 
 function collectUsesOfThis(
@@ -65,14 +64,15 @@ function collectUsesOfThis(
 ): void {
   if (node.type === "ClassBody") return;
   if (node.type === "ThisExpression") {
-    uses.isHandedOn = true;
+    uses.mayReplace = true;
     return;
   }
   if (node.type === "MemberExpression") {
     const { object, property, computed } = node;
     const name = memberName(property, computed);
     if (object.type === "ThisExpression" && name !== null) {
-      (isWritten ? uses.written : uses.read).add(name);
+      uses.mayReplace ||= isWritten;
+      uses.read.add(name);
       return;
     }
   }
@@ -131,11 +131,7 @@ export function objectPathsOf(
 
   const readUsesOfThis = (
     { properties }: ObjectExpression,
-    uses: UsesOfThis = {
-      isHandedOn: false,
-      read: new Set(),
-      written: new Set(),
-    },
+    uses: UsesOfThis = { mayReplace: false, read: new Set() },
   ): UsesOfThis => {
     for (const property of properties) {
       if (property.type === "SpreadElement") {
@@ -152,15 +148,14 @@ export function objectPathsOf(
   };
 
   const addPaths = (literal: ObjectExpression, holder: string): void => {
-    const { isHandedOn, read, written } = readUsesOfThis(literal);
-    if (isHandedOn) return;
+    const { mayReplace, read } = readUsesOfThis(literal);
+    if (mayReplace) return;
     for (const [index, property] of literal.properties.entries()) {
       if (property.type === "SpreadElement") continue;
       const name = memberName(property.key, property.computed);
       if (
         name === null ||
         name.includes(".") ||
-        written.has(name) ||
         isReplaceable(literal, index, name)
       ) {
         continue;

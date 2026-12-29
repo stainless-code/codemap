@@ -25,6 +25,12 @@ interface MemberHolder {
   taken_members: string | null;
 }
 
+interface MemberUse {
+  id: number;
+  call_id: number | null;
+  is_written: number;
+}
+
 interface DirectUse extends MemberHolder {
   object_id: number;
 }
@@ -156,48 +162,36 @@ function followMembers(
   let objects = uses;
   for (let depth = 0; objects.length > 0; depth++) {
     const members = readMembers(db, objects);
-    const inside: ObjectUse[] = [];
-    for (const { id, written, taken_members, functions } of objects) {
-      const member = members.get(id);
-      if (member === undefined) {
-        const taken = taken_members && (JSON.parse(taken_members) as string[]);
-        for (const { id: functionId, path } of functions) {
-          if (!taken || taken.includes(path[depth]!)) {
-            replaceable.add(functionId);
-          }
-        }
-        continue;
-      }
-      const named = functions.filter(({ path }) => path[depth] === member.name);
-      if (named.length === 0) continue;
-      inside.push({
-        id: member.id,
-        written: `${written}.${member.name}`,
-        taken_members: null,
-        functions: named,
-      });
-    }
     const usesOfMembers = new Map(
       db
-        .query<{ id: number; call_id: number | null; is_written: number }>(
-          MEMBER_USES_SQL,
-        )
-        .all(JSON.stringify(inside.map(({ id }) => id)))
+        .query<MemberUse>(MEMBER_USES_SQL)
+        .all(JSON.stringify([...members.values()].map(({ id }) => id)))
         .map((use) => [use.id, use]),
     );
-    objects = inside.flatMap((member) => {
-      const { call_id, is_written } = usesOfMembers.get(member.id)!;
-      const { here = [], deeper = [] } = Object.groupBy(
-        member.functions,
-        ({ path }) => (path.length === depth + 1 ? "here" : "deeper"),
+    objects = objects.flatMap(({ id, written, taken_members, functions }) => {
+      const member = members.get(id);
+      const use = member && usesOfMembers.get(member.id);
+      const isRead = use ? !use.is_written : taken_members === "[]";
+      if (!isRead) {
+        for (const each of functions) replaceable.add(each.id);
+      }
+      if (!isRead || !use || !member) return [];
+      const named = functions.filter(({ path }) => path[depth] === member.name);
+      const { here = [], deeper = [] } = Object.groupBy(named, ({ path }) =>
+        path.length === depth + 1 ? "here" : "deeper",
       );
-      for (const { id } of is_written ? member.functions : []) {
-        replaceable.add(id);
+      const { call_id } = use;
+      if (call_id !== null) {
+        for (const each of here) calls.push({ call_id, function_id: each.id });
       }
-      for (const { id } of call_id === null ? [] : here) {
-        calls.push({ call_id: call_id!, function_id: id });
-      }
-      return deeper.length === 0 ? [] : { ...member, functions: deeper };
+      return deeper.length === 0
+        ? []
+        : {
+            id: member.id,
+            written: `${written}.${member.name}`,
+            taken_members: null,
+            functions: deeper,
+          };
     });
   }
   return { calls, replaceable };

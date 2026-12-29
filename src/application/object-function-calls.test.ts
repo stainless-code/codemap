@@ -58,9 +58,6 @@ const CERTAIN: Record<string, Files> = {
   "`this` that only reads": lib(
     "export const api = { size: 1, save() {}, both() { return this.size + this.load(); }, load() {} };",
   ),
-  "`this` that writes another member": lib(
-    "export const api = { size: 1, save() { this.size = 2; } };",
-  ),
   "`this` of a class inside": lib(
     "export const api = { save() { return class { save = 1; constructor(x) { this.save = x; Object.assign(this, x); } }; } };",
   ),
@@ -108,8 +105,6 @@ const CERTAIN: Record<string, Files> = {
     "use.ts":
       'import { api } from "./lib";\nfunction user() { api.files.save(); }',
   },
-  "an edit of another member": third("api.load = x; api.load();"),
-  "a spy on another member": third('x.spyOn(api, "load");'),
   "uses that change nothing": third(
     'typeof api; Object.keys(api); "save" in api;\ntype Api = typeof api;\nexport { api as again };',
   ),
@@ -179,6 +174,14 @@ const DOUBTFUL: Record<string, Files> = {
   "`this` that writes the member": lib(
     "export const api = { save() {}, reset() { this.save = null; } };",
   ),
+  "`this` that writes another member": lib(
+    "export const api = { size: 1, save() { this.size = 2; } };",
+  ),
+  "a write of another member": third(
+    "api.load = function () { this.save = x; };",
+  ),
+  "a spy on another member": third('x.spyOn(api, "load");'),
+  "a write of another member through a cast": third("(api as any).load = x;"),
   "`this` that is handed on": lib(
     "export const api = { save() {}, reset() { register(this); } };",
   ),
