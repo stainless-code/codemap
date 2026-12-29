@@ -5,12 +5,14 @@ import type { NotChecked, PossibleCalls } from "./possible-calls";
 
 export function formatImpact(result: ImpactResult): string {
   const { answer, warning, note, folders, matches } = result;
-  const { more_folders, possible_calls, not_checked } = result;
-  const groups = Map.groupBy(matches, headingOf);
+  const { target, more_folders, possible_calls, not_checked } = result;
+  const groups = Map.groupBy(matches, (row) => headingOf(row, target));
   return [
     [answer, warning, note].filter(Boolean).join("\n"),
     folders && describeFolders(folders, more_folders),
-    ...[...groups].map(([heading, rows]) => listRows(heading, rows)),
+    ...[...groups].map(([heading, rows]) =>
+      listRows(heading, rows, target.property_kind !== undefined),
+    ),
     possible_calls && describePossibleCalls(possible_calls),
     not_checked && describeNotChecked(not_checked),
   ]
@@ -36,7 +38,11 @@ function describeFolders(
   return `By folder: ${named.join(", ")}`;
 }
 
-function listRows(heading: string, rows: readonly ImpactMatch[]): string {
+function listRows(
+  heading: string,
+  rows: readonly ImpactMatch[],
+  isOfProperty: boolean,
+): string {
   const [first] = rows;
   if (first!.call_lines !== undefined) {
     return listByFile(heading, rows, describeCaller);
@@ -46,7 +52,7 @@ function listRows(heading: string, rows: readonly ImpactMatch[]): string {
       heading,
       rows,
       ({ line_start, code, by_name }) =>
-        `${line_start}${code === undefined ? "" : `: ${code}`}${by_name ? " (by name)" : ""}`,
+        `${line_start}${code === undefined ? "" : `: ${code}`}${by_name && !isOfProperty ? " (by name)" : ""}`,
     );
   }
   if (groupOf(first!) === "subtypes") {
@@ -170,7 +176,7 @@ function describeNotChecked({
     "Not checked:",
     ...same_name.map(
       ({ name, uses, more_uses }) =>
-        `${name}: ${uses}${more_uses ? "+" : ""} uses of this name on objects codemap doesn't know`,
+        `${name}: ${uses}${more_uses ? "+" : ""} ${uses === 1 ? "use" : "uses"} of this name on objects codemap doesn't know`,
     ),
     ...passed_on.map(
       ({ name, first_use, uses }) =>

@@ -1,4 +1,4 @@
-import type { WalkedNode } from "./impact-engine";
+import type { ImpactTarget, WalkedNode } from "./impact-engine";
 import { count, namePaths } from "./name-paths";
 import type { NotChecked, PossibleCalls } from "./possible-calls";
 import type { ResolutionCoverage } from "./resolution-coverage";
@@ -111,6 +111,39 @@ export const uncheckedNote = (
   mayMissOne: boolean,
 ): string =>
   `${mayMissOne ? "Not checked either:" : "No missing caller was found, but"} ${facts.join(", and ")} (\`not_checked\`).`;
+
+export function usesOfOthersNote(
+  name: string,
+  {
+    uses,
+    linesOfOtherClasses,
+  }: { uses: readonly unknown[]; linesOfOtherClasses: number },
+): string {
+  const isOne = linesOfOtherClasses === 1;
+  const lines = count(
+    linesOfOtherClasses,
+    uses.length === 0 ? "line" : "more line",
+  );
+  return `${lines} ${isOne ? "uses" : "use"} the name \`${name}\` for another class and ${isOne ? "is" : "are"} left out.`;
+}
+
+export const privateNamesakesNote = (
+  name: string,
+  files: readonly string[],
+): string =>
+  `The private \`#${name}\` in ${namePaths(files)} is another property and not covered.`;
+
+export function privatePropertyNote({
+  name,
+  matched_in: [file, ...others],
+}: Pick<ImpactTarget, "name" | "matched_in">): string {
+  const place =
+    file === undefined || others.length > 0 ? "" : ` --in "${file}"`;
+  return `To find them: \`codemap search "#${name}"${place}\`.`;
+}
+
+export const objectKeysNote = (name: string): string =>
+  `Lines that build an object with \`${name}: …\` are not listed. To find them: \`codemap search -w "${name}:"\`.`;
 
 export const SKIPPED_BASES_NOTE =
   "Callers that call an interface or a base class are left out (`skip_via_base`).";
