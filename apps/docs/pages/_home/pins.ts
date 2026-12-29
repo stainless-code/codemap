@@ -304,7 +304,9 @@ function createAnswers(
     const smooth = Math.min(1, Math.max(0, (scrolled - TURN.from) / TURN.over));
     const progress = !isWide ? 0 : isStill ? Math.round(smooth) : smooth;
     block.turn(progress);
-    root.style.setProperty("--table", String(Math.max(0, 1 - progress * 3.2)));
+    const table = Math.max(0, 1 - progress * 3.2);
+    root.style.setProperty("--table", String(table));
+    root.toggleAttribute("data-off-table", table === 0);
     root.style.setProperty(
       "--facing",
       String(isWide ? Math.max(0, (progress - 0.78) / 0.22) : 1),

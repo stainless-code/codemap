@@ -31,6 +31,7 @@ const brands = [
     links: [
       ["Download all files", withBase("/brand/codemap/codemap-brand.zip")],
       ["Brand page", contentHref("/brand")],
+      ["The story behind the pins", contentHref("/pins")],
     ],
   },
 ] as const;
@@ -137,7 +138,9 @@ const file = (brand: string, name: string) =>
               d={
                 href.endsWith(".zip")
                   ? "M10 3v9m0 0 3.500-3.500M10 12 6.500 8.500M3.500 13v3.500h13V13"
-                  : "M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"
+                  : href.endsWith("/pins")
+                    ? "M5 17v-5M10 17V4M15 17V9M3.500 12h3M8.500 4h3M13.500 9h3M2 17h16"
+                    : "M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"
               }
             />
           </svg>

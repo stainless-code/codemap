@@ -29,9 +29,10 @@ const lines: Record<string, string> = {
   Docs: "with examples.",
   Agents: "that ask it too.",
   Compare: "with others.",
+  Roadmap: "and what comes next.",
   Changelog: "by release.",
 };
-const activeTab = ["/", "/404", "/brand"].includes(currentRoute)
+const activeTab = ["/", "/404", "/brand", "/pins"].includes(currentRoute)
   ? undefined
   : currentTabForRoute(navigation.tabs, currentRoute, navigation.root);
 const groups = navigation.sidebar.flatMap((node) =>

@@ -36,7 +36,7 @@ Each topic has exactly one canonical file. Other files cross-reference by relati
 These rules are normative — cite them by number in PR review. Ordered by how often they fire, not severity.
 
 1. **One source of truth** — every topic lives in exactly one file. Other files cross-reference by relative path; never duplicate prose. See the [Single source of truth](#single-source-of-truth-do-not-duplicate) table for cross-cutting topics.
-2. **When a backlog item ships** — move the description from [roadmap.md](./roadmap.md) to its canonical home ([architecture.md](./architecture.md), [why-codemap.md](./why-codemap.md), or root [README.md](../README.md)). Remove the item from `roadmap.md` entirely; the roadmap is forward-looking.
+2. **When a backlog item ships** — move the description from [roadmap.md](./roadmap.md) to its canonical home ([architecture.md](./architecture.md), [why-codemap.md](./why-codemap.md), or root [README.md](../README.md)). Remove the item from `roadmap.md` entirely; the roadmap is forward-looking. If the part is on the website's [/roadmap](../apps/docs/pages/_roadmap/parts.ts), change it there too: `bun run docs:roadmap` names the parts whose issue is closed.
 3. **When adding a feature plan** — create `plans/<feature-name>.md`. Don't embed plans in `roadmap.md`; link from there.
 4. **Keep ownership tables current** — when creating or deleting a doc file, update the [File Ownership](#file-ownership) and [Single source of truth](#single-source-of-truth-do-not-duplicate) tables in the same PR. A stale table is worse than no table.
 5. **Cross-references use relative paths** — `[architecture.md § Section](./architecture.md#section)` or `[plans/foo.md](./plans/foo.md)`. Prefer section-deep links over file-only links.

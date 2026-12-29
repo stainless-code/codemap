@@ -1,0 +1,484 @@
+---
+import data from "blume:data";
+import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+
+import PageLayout from "../components/blume/PageLayout.astro";
+import { number } from "./_home/callers.ts";
+import { opening, start, wall } from "./_home/opening.ts";
+import dataUrl from "./_home/wall-data.json?url";
+
+const { config } = data;
+const title = "The story behind the pins of Codemap";
+const description =
+  "How Codemap got its block of steel pins: a picture machine from the 1930s, a first version with the wrong code in it, and why some pins stand higher.";
+const name = wall.labels[start]!;
+/** The rest are calls outside of any function, which have no pin. */
+const pins = [...opening.callers].filter(([caller]) => caller < wall.count);
+const direct = pins.filter(([, step]) => step === 1).length;
+
+/** The file with the most functions, without tests. */
+const sizes = new Map<number, number>();
+for (const file of wall.fileOf) {
+  if (/\.test\.|test-helpers/.test(wall.files[file]!)) continue;
+  sizes.set(file, (sizes.get(file) ?? 0) + 1);
+}
+const [island, islandSize] = [...sizes].sort((a, b) => b[1] - a[1])[0]!;
+
+const chapters = [
+  { id: "start", name: "The pins" },
+  { id: "patent", name: "A picture made of pins" },
+  { id: "alone", name: "One pin says nothing" },
+  { id: "others", name: "The wrong code" },
+  { id: "islands", name: "Neighbours stay neighbours" },
+  { id: "height", name: "Why some stand higher" },
+  { id: "pull", name: "Pull one" },
+  { id: "end", name: "Your turn" },
+];
+---
+
+<PageLayout
+  analytics={config.analytics}
+  appleIcon={config.appleIcon}
+  banner={config.banner}
+  favicon={config.favicon}
+  fontCssVars={data.fontCssVars}
+  logo={config.logo}
+  navigation={data.navigation}
+  ogImage="/home.png"
+  ogImageAlt="A block of steel pins. Some of them stand up in blue."
+  ogImageSize={{ width: 1200, height: 630 }}
+  page={{ description, route: "/pins", title }}
+  searchEnabled={config.search.enabled}
+  site={{ description: config.description, title: config.title }}
+  siteUrl={config.site}
+  themeMode={config.theme.mode}
+  x={config.x}
+>
+  <div
+    class="story"
+    data-island={island}
+    data-src={dataUrl}
+    data-start={start}
+    data-story
+  >
+    <div class="stage">
+      <canvas aria-hidden="true"></canvas>
+      <p aria-hidden="true" class="flag" data-flag hidden></p>
+      <nav aria-label="Chapters">
+        {
+          chapters.map(({ id, name: chapter }) => (
+            <a aria-label={chapter} data-mark href={`#${id}`}>
+              <span aria-hidden="true">{chapter}</span>
+            </a>
+          ))
+        }
+      </nav>
+    </div>
+
+    <section data-chapter="start" id="start">
+      <div class="open">
+        <h1>The story <span>behind the pins.</span></h1>
+        <p>
+          You change one small function, and something far away breaks. Codemap
+          finds out what. Its object in steel had to show that at a glance.
+        </p>
+        <p class="hint">Scroll. The pins follow.</p>
+      </div>
+    </section>
+
+    <section data-chapter="patent" id="patent">
+      <div class="cm-plate">
+        <p class="when">1937</p>
+        <h2>A picture made of pins</h2>
+        <p>
+          That year, Claire Parker got a patent for a screen full of pins. Push
+          some of them out, light them from the side, and their shadows draw a
+          picture. With Alexandre Alexeieff, she made whole films like this.
+        </p>
+        <p>
+          One of their screens has 240,000 pins, and is at the National Film
+          Board of Canada.
+        </p>
+      </div>
+    </section>
+
+    <section data-chapter="alone" id="alone">
+      <div class="cm-plate">
+        <h2>One pin says nothing</h2>
+        <p>
+          A single pin is a dot. Only all of them together make a picture. It is
+          the same with code: a function alone tells you little. What counts is
+          everything that hangs on it.
+        </p>
+        <p>So each function became a pin.</p>
+      </div>
+    </section>
+
+    <section data-chapter="others" id="others">
+      <div class="cm-plate">
+        <h2>The first block had the wrong code</h2>
+        <p>
+          It showed the functions of another project, a well-known one. It
+          looked right, but it was like a stock photo: someone else's home.
+        </p>
+        <p>
+          So the pins got the one code base that Codemap has to answer for: its
+          own. These are its {number(wall.count)} functions, and each pin has a
+          name.
+        </p>
+      </div>
+    </section>
+
+    <section data-chapter="islands" id="islands">
+      <div class="cm-plate">
+        <h2>Neighbours stay neighbours</h2>
+        <p>
+          Before the pins, there was a flat wall of dots. A file was a thin line
+          on it, and it was hard to see what belongs together. Now its pins
+          stand close, like the houses of one village.
+        </p>
+        <p>The white village is one file with {number(islandSize)} functions:</p>
+        <p class="where">{wall.files[island]}</p>
+      </div>
+    </section>
+
+    <section data-chapter="height" id="height">
+      <div class="cm-plate">
+        <h2>Why some stand higher</h2>
+        <p>
+          The white pin is <b>{name}</b>. The closer a function is to it, the
+          higher its pin: {number(direct)} pins call it directly, and stand tallest.
+          The low ones only notice through others.
+        </p>
+        <p>
+          All in all, {number(opening.callers.size)} callers could feel a change
+          in this one function. {number(pins.length)} of them have a pin. The
+          others are lines outside of any function.
+        </p>
+      </div>
+    </section>
+
+    <section data-chapter="pull" id="pull">
+      <div class="cm-plate">
+        <h2>Pull one</h2>
+        <p>
+          Nobody can leave a pin board alone. So you can press every pin here,
+          and the ones that depend on it come up with it.
+        </p>
+        <div class="pull">
+          <button class="cm-key" data-pull type="button">Pull one for me</button>
+        </div>
+        <p aria-live="polite" class="pulled" data-pulled></p>
+      </div>
+    </section>
+
+    <section data-chapter="end" id="end">
+      <div class="open">
+        <h2 class="large">Your turn. <span>With your code.</span></h2>
+        <p>
+          Ask the pins on the home page, or ask Codemap about a function of
+          yours.
+        </p>
+        <div class="go">
+          <a class="cm-key" href={withBase("/")}>Ask the pins</a>
+          <a class="cm-key" href={contentHref("/start/quickstart")}>
+            Try it on your project
+          </a>
+        </div>
+        <p class="sources">
+          Sources: <a href="https://patents.google.com/patent/US2100148A/en"
+            >US patent 2,100,148</a
+          > and{" "}<a
+            href="https://blog.nfb.ca/blog/2018/07/25/animation-techniques-pinscreen/"
+            >National Film Board of Canada, Pinscreen</a
+          >.
+        </p>
+      </div>
+    </section>
+  </div>
+</PageLayout>
+
+<style>
+  .story {
+    --edge: max(var(--gutter), (100vw - 85rem) / 2);
+    position: relative;
+    margin-top: -4rem;
+  }
+
+  .stage {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    margin-bottom: -100svh;
+    overflow: clip;
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    touch-action: pan-y;
+  }
+
+  section {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 130svh;
+    padding: 6rem var(--edge);
+    pointer-events: none;
+  }
+
+  section:first-of-type,
+  section:last-of-type {
+    min-height: 100svh;
+  }
+
+  section > div {
+    width: 27rem;
+    max-width: 100%;
+    pointer-events: auto;
+  }
+
+  section > .open {
+    width: min(27rem, 31vw);
+  }
+
+  .cm-plate {
+    padding: 1.875rem 2rem;
+  }
+
+  h1,
+  .large {
+    margin: 0;
+    font-size: clamp(2.75rem, 5vw, 5rem);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.92;
+    text-wrap: balance;
+  }
+
+  h1 span,
+  .large span {
+    display: block;
+    color: var(--cm-ghost);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+
+  p {
+    margin: 0.875rem 0 0;
+    color: var(--cm-label-strong);
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .open > p {
+    max-width: 27rem;
+    margin-top: 1.25rem;
+    font-size: 1.125rem;
+  }
+
+  .when {
+    margin: 0 0 0.375rem;
+    color: var(--blume-accent);
+    font: 700 0.9375rem var(--blume-font-mono);
+  }
+
+  .open > .hint,
+  .open > .sources {
+    color: var(--cm-label);
+    font-size: 0.875rem;
+  }
+
+  p a {
+    color: var(--cm-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--cm-ghost);
+    text-underline-offset: 0.25em;
+  }
+
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+
+  .go a {
+    padding: 0.8125rem 1.125rem;
+    font-weight: 650;
+  }
+
+  .pull {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-top: 1.25rem;
+  }
+
+  .pull button {
+    padding: 0.75rem 1rem;
+    font-weight: 650;
+  }
+
+  .pulled {
+    min-height: 3em;
+    margin: 1rem 0 0;
+    font: 0.875rem / 1.5 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .where {
+    font: 0.875rem / 1.5 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .flag {
+    position: absolute;
+    top: 0;
+    left: 0;
+    margin: 0;
+    padding: 0.25rem 0.625rem;
+    border-radius: 0.375rem;
+    background: #ffffff;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+    color: #111111;
+    font: 600 0.875rem var(--blume-font-mono);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .flag[hidden] {
+    display: none;
+  }
+
+  /* A pin for each chapter. It stands up when you get there. */
+  nav {
+    position: absolute;
+    top: 50%;
+    right: calc(var(--gutter) / 2);
+    z-index: 1;
+    display: grid;
+    padding: 0.5rem 0;
+    border-radius: 1.25rem;
+    background: var(--cm-steel);
+    box-shadow:
+      inset 0 1px 0 var(--cm-highlight),
+      0 6px 14px -6px rgb(0 0 0 / 0.5);
+    transform: translateY(-50%);
+  }
+
+  nav a {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 1.75rem;
+  }
+
+  nav a::before {
+    content: "";
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    background: var(--cm-key);
+    box-shadow:
+      inset 0 0 0 1px rgb(0 0 0 / 0.28),
+      0 1px 0 rgb(255 255 255 / 0.35);
+    transition: transform 200ms ease;
+  }
+
+  nav a[data-on]::before {
+    background: var(--cm-blue);
+    box-shadow: 0 0 8px rgb(59 108 246 / 0.7);
+    transform: scale(1.35);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    nav a::before {
+      transition: none;
+    }
+  }
+
+  nav a[aria-current]::before {
+    outline: 2px solid var(--cm-ink);
+    outline-offset: 2px;
+  }
+
+  nav span {
+    position: absolute;
+    right: calc(100% + 0.625rem);
+    padding: 0.375rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--cm-ink);
+    color: var(--cm-paper);
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  nav a:is(:hover, :focus-visible) span {
+    opacity: 1;
+  }
+
+  @media (max-width: 60rem) {
+    canvas {
+      height: 60%;
+    }
+
+    section {
+      align-items: flex-end;
+      padding-block: 60svh 3rem;
+    }
+
+    section > div,
+    section > .open {
+      width: 100%;
+    }
+
+    .cm-plate {
+      padding: 1.375rem 1.375rem 1.5rem;
+    }
+
+    h2:not(.large) {
+      font-size: 1.625rem;
+    }
+
+    nav {
+      top: 4.25rem;
+      right: 50%;
+      grid-auto-flow: column;
+      padding: 0 0.5rem;
+      transform: translateX(50%);
+    }
+
+    nav span {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  import { startStory } from "./_pins/story.ts";
+
+  document.addEventListener("astro:page-load", () => {
+    const page = document.querySelector<HTMLElement>("[data-story]");
+    // Without WebGL the text stands alone.
+    if (page) startStory(page).catch((error) => console.error(error));
+  });
+</script>
