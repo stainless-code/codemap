@@ -16,6 +16,8 @@ const description =
 const states = Object.keys(STATES) as State[];
 const linkOf = ({ page, issue }: Part) =>
   page ? contentHref(page) : `${repository}/issues/${issue}`;
+/** The text beside the drawing, unless the address asks for another one. */
+const first = "methods";
 const never = [
   {
     name: "A judge",
@@ -93,6 +95,28 @@ const never = [
           ))
         }
       </div>
+      <script data-first={first} is:inline>
+        // Before the first paint, so that no other text or block shows for a moment.
+        (() => {
+          const { first } = document.currentScript.dataset;
+          const choose = () => {
+            const texts = [
+              ...document.querySelectorAll("[data-roadmap] [data-part]"),
+            ];
+            if (texts.length === 0) return;
+            const chosen =
+              texts.find(({ id }) => `#${id}` === location.hash)?.id ?? first;
+            for (const text of texts)
+              text.toggleAttribute("data-chosen", text.id === chosen);
+            if (matchMedia("(min-width: 64rem) and (scripting: enabled)").matches)
+              document
+                .querySelector(`[data-block="${chosen}"]`)
+                .setAttribute("aria-pressed", "true");
+          };
+          choose();
+          document.addEventListener("astro:after-swap", choose);
+        })();
+      </script>
     </div>
 
     <section class="missing">
@@ -299,9 +323,10 @@ const never = [
     font-weight: 700;
   }
 
-  /* Beside the drawing, one text at a time: the block you chose. */
-  @media (min-width: 64rem) {
-    .roadmap[data-live] {
+  /* Beside the drawing, one text at a time: the block you chose. No script sets this
+     layout, or the list would show first and then jump. */
+  @media (min-width: 64rem) and (scripting: enabled) {
+    .roadmap {
       & .table {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 21rem;
@@ -413,16 +438,16 @@ const never = [
   document.addEventListener("astro:page-load", () => {
     const page = document.querySelector<HTMLElement>("[data-roadmap]");
     if (!page) return;
-    const wide = matchMedia("(min-width: 64rem)");
+    const wide = matchMedia(
+      "(min-width: 64rem) and (scripting: enabled)",
+    );
     const blocks = [...page.querySelectorAll<SVGAElement>("[data-block]")];
     const texts = [...page.querySelectorAll<HTMLElement>("[data-part]")];
     const plate = page.querySelector<HTMLElement>("[data-parts]")!;
-    let chosen =
-      texts.find(({ id }) => `#${id}` === location.hash)?.id ?? "methods";
+    let chosen = texts.find((text) => text.hasAttribute("data-chosen"))!.id;
 
     /** Beside the drawing a block is a switch. Above the list it is a link again. */
     const show = (): void => {
-      page.toggleAttribute("data-live", wide.matches);
       for (const text of texts)
         text.toggleAttribute("data-chosen", text.id === chosen);
       for (const block of blocks) {
