@@ -13,8 +13,9 @@ const title = "The story behind the pins of Codemap";
 const description =
   "How Codemap got its block of steel pins: a picture machine from the 1930s, a first version with the wrong code in it, and why some pins stand higher.";
 const name = wall.labels[start]!;
-const steps = [...opening.callers.values()];
-const direct = steps.filter((step) => step === 1).length;
+/** The rest are calls outside of any function, which have no pin. */
+const pins = [...opening.callers].filter(([caller]) => caller < wall.count);
+const direct = pins.filter(([, step]) => step === 1).length;
 
 /** The file with the most functions, without tests. */
 const sizes = new Map<number, number>();
@@ -147,12 +148,13 @@ const chapters = [
         <h2>Why some stand higher</h2>
         <p>
           The white pin is <b>{name}</b>. The closer a function is to it, the
-          higher its pin: {number(direct)} call it directly, and stand tallest.
+          higher its pin: {number(direct)} pins call it directly, and stand tallest.
           The low ones only notice through others.
         </p>
         <p>
           All in all, {number(opening.callers.size)} callers could feel a change
-          in this one function.
+          in this one function. {number(pins.length)} of them have a pin. The
+          others are lines outside of any function.
         </p>
       </div>
     </section>

@@ -678,10 +678,10 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
       & .bench {
         visibility: visible;
       }
+    }
 
-      & :is(.say, .table, .maker) {
-        visibility: hidden;
-      }
+    .pins[data-off-table] :is(.say, .table, .maker) {
+      visibility: hidden;
     }
 
     /* Nothing turns here, so the answers follow below the picture. */

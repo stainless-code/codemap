@@ -218,15 +218,18 @@ export const startStory = async (page: HTMLElement): Promise<void> => {
     const left = innerWidth > 960 ? 0.45 : 0.2;
     return x > width * left && x < width * 0.85 && y > 160 && y < height * 0.8;
   };
-  const known = [...wall.names.keys()].filter(
-    (pin) => wall.ask(pin).callers.size > 40,
-  );
   page.querySelector("[data-pull]")!.addEventListener(
     "click",
     () => {
-      const inView = known.filter((pin) => isInView(cellOf[pin]!));
-      const pins = inView.length > 0 ? inView : known;
-      pull(pins[Math.floor(Math.random() * pins.length)]!);
+      const inView = [...wall.names.keys()].filter((pin) =>
+        isInView(cellOf[pin]!),
+      );
+      // Most functions have few callers, so it takes some tries.
+      for (let tries = 0; tries < 400; tries++) {
+        const pin = inView[Math.floor(Math.random() * inView.length)] ?? start;
+        if (wall.ask(pin).callers.size > 40) return pull(pin);
+      }
+      pull(start);
     },
     { signal },
   );
