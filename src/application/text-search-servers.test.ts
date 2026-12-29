@@ -155,6 +155,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
       const long = `${"no\n".repeat(5_000_000)}HIT\n`;
       const root = project({ "a.txt": long, "b.txt": long });
       const ask = await servers[start](root);
+      await ask("show", { name: "save" });
       const query = asQuery({ texts: ["HIT"] });
       const recipe = { recipe: "find-text", params: { text: "HIT" } };
       const summary = { ...recipe, summary: true };
