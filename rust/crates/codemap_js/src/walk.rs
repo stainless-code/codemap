@@ -514,7 +514,7 @@ impl<'a> Visit<'a> for Walk<'a> {
         let it = self.alloc(it);
         self.symbols.program(&self.cx, it);
         walk::walk_program(self, it);
-        self.imports.exit_program(&mut self.cx);
+        self.imports.exit_program(&mut self.cx, it);
     }
 
     // Names

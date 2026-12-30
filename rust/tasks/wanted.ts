@@ -397,6 +397,10 @@ export const WANTED: readonly Wanted[] = [
     ),
   },
   {
+    name: "A pattern that loads files is in the index",
+    added: { dynamic_imports: ({ source_kind }) => source_kind === "pattern" },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },

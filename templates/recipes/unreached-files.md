@@ -53,7 +53,7 @@ Every text file of the project is searched for names of the files that no import
 
 Code and commands that load files by a pattern or a folder count too:
 
-- `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit. With a variable in the pattern, all files below its fixed start count.
+- `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!`, `base` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit. With a variable in the pattern, all files below its fixed start count.
 - `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
 - `join` and `resolve` of a path that starts at `__dirname` or `import.meta.dirname` and has a folder and a variable: `join(__dirname, "setups", name, "setup.mjs")`, also over a `const` or an object of paths in the same file.
 - Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing. A linter or formatter runs nothing, so neither `eslint src/a.ts` nor `tsc --noEmit src/a.ts` counts, and of `nodemon --watch "src/**" src/main.ts` only the last word does.
@@ -72,7 +72,7 @@ For files in these places, use `entryFiles`:
 - A folder of a framework that has another name than usual, because the settings of the framework say so: Codemap doesn't read them. For Nitro with `serverDir: "backend"`: `"entryFiles": ["backend/api/**", "backend/plugins/**"]`. More in [Files that something loads without an import](https://stainless-code.com/codemap/reference/config#files-that-something-loads-without-an-import).
 - A folder or pattern that code reads and then loads: `readdir`, `glob`, `fast-glob`, `Bun.Glob`, `requireAll`, `requireDir`.
 - Folders and patterns in settings: `entities` and `migrations` of an ORM, `entry` of a build tool, `dir` of `@fastify/autoload`.
-- `import.meta.webpackContext`, the option `base` of `import.meta.glob`, and `jiti` or `tsImport` with a variable.
+- `import.meta.webpackContext`, and `jiti` or `tsImport` with a variable.
 - A path of fixed parts, such as `join(__dirname, "jobs", "work.js")`, when several files in the package have that name.
 - A command in code that names a folder, such as `spawn("node", ["jobs/nightly"])`, and a `handler` in code, such as an `sst.config.ts`.
 - A folder in a command that runs somewhere else, such as `cd packages/api && node jobs/nightly`. With the name of a file, `node jobs/nightly/index.js`, it is known.

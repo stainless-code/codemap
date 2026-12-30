@@ -339,7 +339,7 @@ CREATE TABLE IF NOT EXISTS files (
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
-      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression','type')),
+      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression','type','pattern')),
       source_text TEXT,
       resolved_path TEXT,
       in_async_fn INTEGER NOT NULL DEFAULT 0,

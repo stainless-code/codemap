@@ -14,6 +14,7 @@ mod imports;
 mod inputs;
 mod json;
 mod libraries;
+pub mod load_patterns;
 mod loading_links;
 mod manifest;
 mod memo;

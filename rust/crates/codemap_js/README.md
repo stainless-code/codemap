@@ -33,6 +33,7 @@ It never ends the process: the stack is made large enough before a file is read.
 | `calls.rs`, `value_types.rs`, `value_type.rs`           | calls, and what their receivers are                        |
 | `scopes.rs`, `this_class.rs`                            | scopes, and which class `this` is                          |
 | `module_record.rs`, `requires.rs`, `dynamic_imports.rs` | imports and exports                                        |
+| `load_patterns.rs`                                      | `import.meta.glob` and `require.context`                   |
 | `body_hash.rs`                                          | the hash of a function: oxc writes ESTree, but in our text |
 | `parse.rs`, `depth.rs`                                  | parsing like the npm package, and the stack for it         |
 | `script_parts/`, `imports_walk.rs`                      | the scripts in other files                                 |
@@ -81,6 +82,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **Only its own name closes an element** in Vue and Svelte. There, the name is a pattern, so `</fooXbar>` closes `<foo.bar>`, and what follows counts as the top of the file.
 - **An empty script moves nothing.** There, `<script /><script src="./b">` puts the import one column too far to the right.
 - **A block has a scope of its own** (`block` in `scopes`) if it declares something: braces, a `switch`, a `for (let …;;)`. It carries the name of the function around it. A `var` belongs to that function. There, all names in a function count everywhere in it, so of two with the same name in two blocks, one gets the uses of both.
+- **A pattern that loads files is in the index:** `import.meta.glob("./pages/*.ts")` and `require.context("./pages", true, /\.ts$/)` are rows of `dynamic_imports` with the `source_kind` `pattern`. `source_text` holds a `LoadPattern` of `codemap_text` as JSON: the patterns from the folder of the file, with constants filled in, and `"open": true` if a part is only known when the code runs. There, nothing is stored.
 
 ## Bugs in the TypeScript version
 
