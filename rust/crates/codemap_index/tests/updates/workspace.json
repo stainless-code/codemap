@@ -219,5 +219,13 @@
   "app/hooks/png.d.ts": ["declare module \"png\" { interface Data {} }"],
   "app/hooks/image.ts": [
     "import { decode, type Data } from \"png\";\nexport const own: Data = decode();"
+  ],
+  "app/typings/rules.d.ts": [
+    "interface Docs { a: string }\ndeclare const rules: Docs;\ndeclare namespace rules { export type { Docs }; interface Inner {} }\nexport = rules;",
+    "declare namespace rules { interface Docs {} }\nexport = rules;",
+    "type Docs = 1;\ninterface Inner {}\ndeclare namespace rules { export type { Docs, Inner } }\nexport = rules;"
+  ],
+  "app/use-rules.ts": [
+    "import type { Docs, Inner } from \"./typings/rules\";\nexport class Rule implements Docs, Inner {}"
   ]
 }

@@ -718,6 +718,57 @@ fn a_rename_changes_the_right_one_of_two_names() {
 }
 
 #[test]
+fn a_rename_tells_blocks_apart() {
+    let code = "const old = 0;
+export function f(x: number) {
+  if (x) { const old = 1; return old; }
+  switch (x) { case 1: let old = 2; return old; }
+  for (let old = 3; old < 4; old++) { if (x) { var late = old; } }
+  { type old = 5; const a: old = 5; { const old = 6; a + old; } }
+  try { x; } catch (old) { throw old; }
+  return old + late!;
+}
+";
+    let files = [("a.ts", code)];
+    assert_eq!(compile_new(&files), "");
+    for (line, kind, changed) in [
+        ("1", "const", &[1, 8][..]),
+        ("3", "const", &[3]),
+        ("4", "let", &[4]),
+        ("5", "let", &[5]),
+        ("6", "type", &[6]),
+        ("7", "param", &[7]),
+    ] {
+        let at = ["--define-in", "a.ts", "--define-line", line, "--kind", kind];
+        let (folder, said) = rename(&files, &[&["old", "fresh"], &at[..]].concat());
+        let after = read(folder.path(), "a.ts");
+        let lines = (1..).zip(code.split('\n').zip(after.split('\n')));
+        let found: Vec<_> =
+            lines.filter(|(_, (old, new))| old != new).map(|(line, _)| line).collect();
+        assert_eq!(found, changed, "{said}");
+        assert_eq!(compile_new(&[("a.ts", &after)]), "", "{after}");
+        if kind == "type" {
+            assert!(after.contains("const a: fresh = 5; { const old = 6; a + old; }"), "{after}");
+        }
+    }
+}
+
+#[test]
+fn a_rename_refuses_what_a_namespace_exports() {
+    let rules = "interface Docs {}\ndeclare namespace rules {\n  export type { Docs };\n}\nexport = rules;\n";
+    let files = [
+        ("rules.d.ts", rules),
+        ("a.ts", "import type { Docs } from './rules';\nexport const a: Docs = {};\n"),
+    ];
+    let (folder, said) = rename(&files, &["Docs", "Papers"]);
+    assert!(
+        said.contains("rules.d.ts:1 is exported by a namespace, and a.ts:1 imports it."),
+        "{said}"
+    );
+    assert_eq!(read(folder.path(), "rules.d.ts"), rules);
+}
+
+#[test]
 fn what_stands_beside_an_unused_import_stays() {
     let import = "import { x } from './a.js';\n";
     let around = [

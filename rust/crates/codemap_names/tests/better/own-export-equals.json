@@ -1,0 +1,32 @@
+{
+  "gone": [
+    "value Docs at rules.d.ts:5:16 is unresolved",
+    "value make at use-members.ts:1:9 is imported, not in the project",
+    "value Inner at use-members.ts:1:20 is imported, not in the project",
+    "type make at use-members.ts:2:19 is imported, not in the project",
+    "type Inner at use-members.ts:2:25 is imported, not in the project",
+    "value make at use-members.ts:2:40 is imported, not in the project",
+    "type Inner at use-members.ts:3:30 is imported, not in the project",
+    "value Docs at use.ts:1:14 is imported, not in the project",
+    "type Docs at use.ts:5:19 is imported, not in the project",
+    "type Docs at use.ts:6:29 is imported, not in the project",
+    "interface More extends Inner at use-members.ts:3 is unresolved",
+    "class Mine implements Docs at use.ts:6 is unresolved",
+    "make() at use-members.ts:2:40 is imported"
+  ],
+  "new": [
+    "value Docs at rules.d.ts:5:16 is same-file, #6 interface Docs at rules.d.ts:1:10",
+    "value make at use-members.ts:1:9 is imported, #4 function make at members.d.ts:4:11",
+    "value Inner at use-members.ts:1:20 is imported, #5 interface Inner at members.d.ts:5:12",
+    "type make at use-members.ts:2:19 is imported, #3 interface make at members.d.ts:3:12",
+    "type Inner at use-members.ts:2:25 is imported, #5 interface Inner at members.d.ts:5:12",
+    "value make at use-members.ts:2:40 is imported, #4 function make at members.d.ts:4:11",
+    "type Inner at use-members.ts:3:30 is imported, #5 interface Inner at members.d.ts:5:12",
+    "value Docs at use.ts:1:14 is imported, #6 interface Docs at rules.d.ts:1:10",
+    "type Docs at use.ts:5:19 is imported, #6 interface Docs at rules.d.ts:1:10",
+    "type Docs at use.ts:6:29 is imported, #6 interface Docs at rules.d.ts:1:10",
+    "interface More extends Inner at use-members.ts:3 is imported, from members.d.ts, #5 interface Inner at members.d.ts:5:12",
+    "class Mine implements Docs at use.ts:6 is imported, from rules.d.ts, #6 interface Docs at rules.d.ts:1:10",
+    "make() at use-members.ts:2:40 is imported, #4 function make at members.d.ts:4:11"
+  ]
+}
