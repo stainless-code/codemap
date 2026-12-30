@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
-pub use copy::{copy, delete, forget_recorded};
+pub use copy::{copy, delete};
 pub use erase::{Erased, erase};
 pub use insert::{Insert, Values};
 pub use rusqlite;

@@ -16,24 +16,25 @@ let facts = changes::find_facts(question, open, &mut warn)?;
 ```rust
 let limits = Limits::of_base(location, "origin/main", &mut warn)?;
 let config = limits.config(location, &overrides, &mut warn)?;
-let result = run_gates(&limits, &config, open)?;
+let result = run_gates(&limits, &config, open, &mut warn)?;
 ```
 
 A server that has loaded its settings calls `limits.check_loaded(&config, name)` in place of `limits.config`: its index has to be built with the settings of the base.
 
-`open` opens the index of the project, and only runs if anything has changed. The facts are data. `changes::render` makes Markdown of them.
+`open` opens the index of the project and brings it up to date. If the base has no index yet, it runs twice: a new base starts with a copy of that index, and files may have changed meanwhile. The facts are data. `changes::render` makes Markdown of them.
 
 A comment on GitHub has a longest size. `comment::fit` leaves out rows until it fits, and says how many and which command shows them.
 
 ## Checks
 
 ```bash
-just outside src/cli/cmd-pr-comment.test.ts src/cli/cmd-base-index.test.ts
-# `change-facts.test.ts` calls a function. The second preload asks the program in its place.
-cd .. && bun test --preload ./rust/tasks/against-rust.ts --preload ./rust/tasks/changes-against-rust.ts src/application/change-facts.test.ts
+just outside src/cli/cmd-gate.test.ts src/cli/cmd-pr-comment.test.ts src/cli/cmd-base-index.test.ts
+# These two call functions. The second preload asks the program in their place.
+cd .. && bun test --preload ./rust/tasks/against-rust.ts --preload ./rust/tasks/changes-against-rust.ts src/application/change-facts.test.ts src/application/pr-comment-engine.test.ts
 ```
 
 ## Differences
 
 - **New and deleted files without a declaration are listed** in `files.without_changed_declarations`. The TypeScript version forgets them as soon as the change adds or removes a declaration anywhere: add `a.ts` with `export function a() {}` and `b.ts` with `import "./a"`, and only Rust names `b.ts`.
 - **The fields of `lost_last_use` always come in one order.** In the TypeScript version `used_before` stands before `test_files` for a file, and behind it for a name.
+- **An unknown option of `gate` is refused** in the words of the other commands, not in those of Node's `parseArgs`.
