@@ -38,7 +38,7 @@ pub const DEFAULT_INCLUDE: [&str; 22] = [
     "!**/secrets.toml",
 ];
 
-const DEFAULT_EXCLUDE: [&str; 13] = [
+pub const DEFAULT_EXCLUDE: [&str; 13] = [
     "node_modules",
     ".git",
     "audit-cache",
