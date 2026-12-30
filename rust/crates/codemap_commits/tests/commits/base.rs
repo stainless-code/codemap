@@ -226,6 +226,8 @@ fn other_installed_packages_make_another_index() {
     repository.write(&[("node_modules/.cache/x.bin", "x")]);
     assert_eq!(built_at(&project.open(&commit)), built_at(&with_lib));
 
+    // Windows doesn't delete an index that is open.
+    drop(with_lib);
     codemap_commits::tidy_cache(&project.config.state_dir, None);
     fs::remove_dir_all(project.cache()).unwrap();
     assert!(repository.top.join("node_modules/lib/package.json").exists());
