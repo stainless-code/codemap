@@ -1,46 +1,63 @@
 #!/usr/bin/env bun
 /**
  * Installs the packed packages from a registry on this machine, as people will,
- * with each package manager that is there. Nothing is published.
+ * with each package manager that is there: into a project, for the whole machine,
+ * and over 0.18.1 and back. Nothing is published.
  *
  *   bun npm/try-install.ts <out of npm/pack.ts>
  */
-import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join } from "node:path";
 
+import { startRegistry } from "./local-registry";
 import { PACKAGE } from "./platforms";
 
-interface Manifest {
-  name: string;
-  version: string;
+const IS_WINDOWS = process.platform === "win32";
+/** The last version in TypeScript. */
+const BEFORE = "0.18.1";
+const WORKS = "ok";
+
+interface Manager {
+  add: string[];
+  start: string[];
+  /** For the whole machine, below the folder `home`. */
+  addGlobal: string[];
 }
 
-const IS_WINDOWS = process.platform === "win32";
-
-const WORKS = "installs and starts it";
-const ABSENT = "not on this machine";
-
-const MANAGERS: Record<string, { install: string[]; run: string[] }> = {
-  npm: { install: ["install"], run: ["npx", "--no-install", "codemap"] },
-  pnpm: { install: ["install"], run: ["pnpm", "exec", "codemap"] },
-  yarn: { install: ["install"], run: ["yarn", "--silent", "codemap"] },
-  bun: { install: ["install"], run: ["bun", "run", "codemap"] },
+const MANAGERS: Record<string, Manager> = {
+  npm: {
+    add: ["install"],
+    start: ["npx", "--no-install", "codemap"],
+    addGlobal: ["install", "--global"],
+  },
+  pnpm: {
+    add: ["add"],
+    start: ["pnpm", "exec", "codemap"],
+    addGlobal: ["add", "--global"],
+  },
+  yarn: {
+    add: ["add"],
+    start: ["yarn", "--silent", "codemap"],
+    addGlobal: ["global", "add"],
+  },
+  bun: {
+    add: ["add"],
+    start: ["bun", "run", "codemap"],
+    addGlobal: ["add", "--global"],
+  },
 };
 
-async function run(
-  command: string[],
-  cwd: string,
-  env: Record<string, string> = {},
-) {
+type Environment = Record<string, string>;
+
+async function run(command: string[], cwd: string, env: Environment) {
   // On Windows, npm and the others are scripts that only a shell can start.
   const shell = IS_WINDOWS ? ["cmd", "/c"] : [];
   const child = Bun.spawn([...shell, ...command], {
@@ -48,7 +65,7 @@ async function run(
     env: { ...process.env, ...env },
     stdin: "ignore",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 180_000,
   });
   const [stdout, stderr, exitCode] = await Promise.all([
     child.stdout.text(),
@@ -56,54 +73,48 @@ async function run(
     child.exited,
   ]);
   const said = `${stdout}${stderr}`.trim();
-  return { exitCode, stdout: stdout.trim(), said };
+  if (exitCode !== 0) throw new Error(`${command.join(" ")}: ${said}`);
+  return stdout.trim();
 }
 
-async function packAll(folder: string, into: string) {
-  const packed = new Map<string, { manifest: Manifest; bytes: Buffer }>();
-  for (const name of readdirSync(folder)) {
-    const from = join(folder, name);
-    const { exitCode, stdout, said } = await run(
-      ["npm", "pack", "--silent", "--pack-destination", into],
-      from,
-    );
-    if (exitCode !== 0) throw new Error(`npm pack ${name}: ${said}`);
-    const manifest = JSON.parse(
-      readFileSync(join(from, "package.json"), "utf8"),
-    ) as Manifest;
-    const bytes = readFileSync(join(into, stdout.split("\n").at(-1)!));
-    packed.set(manifest.name, { manifest, bytes });
-  }
-  return packed;
+/** Everything of this trial stays below `home`. */
+function environment(home: string, registry: string): Environment {
+  const bins = [
+    ...["npm", "yarn"].flatMap((name) => [
+      join(home, name),
+      join(home, name, "bin"),
+    ]),
+    join(home, "pnpm"),
+    join(home, "pnpm", "bin"),
+    join(home, "bun", "bin"),
+  ];
+  for (const folder of bins) mkdirSync(folder, { recursive: true });
+  // Windows calls it `Path`, and would take the first of two.
+  const names = Object.keys(process.env);
+  const pathName = names.find((one) => one.toUpperCase() === "PATH") ?? "PATH";
+  return {
+    npm_config_registry: registry,
+    npm_config_cache: join(home, "npm-cache"),
+    npm_config_prefix: join(home, "npm"),
+    pnpm_config_registry: registry,
+    pnpm_config_store_dir: join(home, "pnpm-store"),
+    PNPM_HOME: join(home, "pnpm"),
+    YARN_REGISTRY: registry,
+    YARN_CACHE_FOLDER: join(home, "yarn-cache"),
+    YARN_PREFIX: join(home, "yarn"),
+    YARN_GLOBAL_FOLDER: join(home, "yarn-global"),
+    BUN_CONFIG_REGISTRY: registry,
+    BUN_INSTALL: join(home, "bun"),
+    BUN_INSTALL_CACHE_DIR: join(home, "bun-cache"),
+    // Corepack would ask which version of yarn or pnpm to take.
+    COREPACK_ENABLE_STRICT: "0",
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+    [pathName]: [...bins, process.env.PATH].join(delimiter),
+  };
 }
 
-function serve(packed: Awaited<ReturnType<typeof packAll>>) {
-  return Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch(request) {
-      const url = new URL(request.url);
-      const path = decodeURIComponent(url.pathname.slice(1));
-      const [name = "", file] = path.split("/-/");
-      const found = packed.get(name);
-      if (!found) return new Response("{}", { status: 404 });
-      const { manifest, bytes } = found;
-      if (file) return new Response(new Uint8Array(bytes));
-      const { version } = manifest;
-      const integrity = createHash("sha512").update(bytes).digest("base64");
-      const dist = {
-        tarball: `${url.origin}/${name}/-/${version}.tgz`,
-        integrity: `sha512-${integrity}`,
-        shasum: createHash("sha1").update(bytes).digest("hex"),
-      };
-      return Response.json({
-        name,
-        "dist-tags": { latest: version },
-        versions: { [version]: { ...manifest, dist } },
-        time: { [version]: "2026-01-01T00:00:00.000Z" },
-      });
-    },
-  });
+function expect(is: string, should: string) {
+  if (is !== should) throw new Error(`it said ${is}, not ${should}`);
 }
 
 async function tryManager(
@@ -112,35 +123,75 @@ async function tryManager(
   registry: string,
   version: string,
 ) {
-  const project = join(work, name);
-  mkdirSync(project);
-  writeFileSync(
-    join(project, "package.json"),
-    JSON.stringify({
-      name: "try",
-      private: true,
-      dependencies: { [PACKAGE]: version },
-    }),
-  );
-  writeFileSync(join(project, ".npmrc"), `registry=${registry}\n`);
-  const { install, run: start } = MANAGERS[name]!;
-  const env = {
-    npm_config_registry: registry,
-    npm_config_cache: join(work, "cache"),
-    YARN_REGISTRY: registry,
-    YARN_CACHE_FOLDER: join(work, "yarn-cache"),
-    BUN_INSTALL_CACHE_DIR: join(work, "bun-cache"),
-    // Corepack would ask which version of yarn or pnpm to take.
-    COREPACK_ENABLE_STRICT: "0",
-    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+  const { add, start, addGlobal } = MANAGERS[name]!;
+  const home = join(work, name);
+  const env = environment(home, registry);
+  const project = (folder: string) => {
+    const path = join(home, folder);
+    mkdirSync(join(path, "src"), { recursive: true });
+    const manifest = { name: "try", version: "1.0.0", private: true };
+    writeFileSync(join(path, "package.json"), JSON.stringify(manifest));
+    writeFileSync(join(path, ".npmrc"), `registry=${registry}\n`);
+    writeFileSync(join(path, "src/a.ts"), "export const a = 1;\n");
+    writeFileSync(join(path, "src/b.ts"), 'import { a } from "./a";\na;\n');
+    return path;
   };
-  if ((await run([name, "--version"], work, env)).exitCode !== 0) {
-    return ABSENT;
+  const trials: Record<string, () => Promise<void>> = {
+    "in a project": async () => {
+      const at = project("dependency");
+      await run([name, ...add, `${PACKAGE}@next`], at, env);
+      expect(await run([...start, "--version"], at, env), version);
+    },
+    "for the whole machine": async () => {
+      const at = project("elsewhere");
+      await run([name, ...addGlobal, `${PACKAGE}@next`], at, env);
+      expect(await run(["codemap", "--version"], at, env), version);
+    },
+    [`over ${BEFORE} and back`]: async () => {
+      const at = project("upgrade");
+      await run([name, ...add, `${PACKAGE}@${BEFORE}`], at, env);
+      await run([name, ...add, `${PACKAGE}@next`], at, env);
+      expect(await run([...start, "--version"], at, env), version);
+      await run([name, ...add, `${PACKAGE}@${BEFORE}`], at, env);
+      if (programs(at).length > 0) {
+        throw new Error(`left behind: ${programs(at).join(", ")}`);
+      }
+    },
+  };
+  // The only one that lets 0.18.1 build its SQLite without being asked.
+  if (name === "npm") {
+    trials["the index, there and back"] = async () => {
+      const at = project("index");
+      const count = "SELECT COUNT(*) AS n FROM files WHERE language = 'ts'";
+      const ask = async () =>
+        expect(
+          await run([...start, "query", "--json", count], at, env),
+          '[{"n":2}]',
+        );
+      for (const one of [BEFORE, "next", BEFORE]) {
+        await run([name, ...add, `${PACKAGE}@${one}`], at, env);
+        await ask();
+      }
+    };
   }
-  const installed = await run([name, ...install], project, env);
-  if (installed.exitCode !== 0) return `install failed: ${installed.said}`;
-  const started = await run([...start, "--version"], project, env);
-  return started.stdout === version ? WORKS : `it said: ${started.said}`;
+
+  const results: string[] = [];
+  for (const [trial, attempt] of Object.entries(trials)) {
+    const result = await attempt().then(
+      () => WORKS,
+      (error: Error) => error.message,
+    );
+    if (result !== WORKS) process.exitCode = 1;
+    results.push(`${name}, ${trial}: ${result}`);
+  }
+  return results;
+}
+
+/** The packages of platforms in a project. */
+function programs(project: string): string[] {
+  const folder = join(project, "node_modules/@stainless-code");
+  const names = existsSync(folder) ? readdirSync(folder) : [];
+  return names.filter((name) => name.startsWith("codemap-"));
 }
 
 const out = process.argv[2];
@@ -149,18 +200,21 @@ if (!out) {
   process.exit(1);
 }
 const work = mkdtempSync(join(tmpdir(), "codemap-try-"));
+const { packed, server, url } = await startRegistry(out);
 try {
-  const tarballs = join(work, "tarballs");
-  mkdirSync(tarballs);
-  const packed = await packAll(join(resolve(out), "npm"), tarballs);
   const { version } = packed.get(PACKAGE)!.manifest;
-  using server = serve(packed);
   const tried = Object.keys(MANAGERS).map(async (name) => {
-    const result = await tryManager(name, work, server.url.origin, version);
-    console.log(`${name}: ${result}`);
-    if (result !== WORKS && result !== ABSENT) process.exitCode = 1;
+    const isThere = await run([name, "--version"], work, {}).then(
+      () => true,
+      () => false,
+    );
+    const results = isThere
+      ? await tryManager(name, work, url, version)
+      : [`${name}: not on this machine`];
+    for (const line of results) console.log(line);
   });
   await Promise.all(tried);
 } finally {
+  await server.stop(true);
   rmSync(work, { recursive: true, force: true });
 }
