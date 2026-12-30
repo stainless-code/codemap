@@ -17,7 +17,8 @@ const SMALL: usize = 2 * 1024;
 /// large enough for sure.
 pub(crate) fn with_stack<T>(source: &str, read: impl FnOnce() -> T) -> Option<T> {
     let levels = if source.len() <= SMALL { source.len() } else { most_levels(source) };
-    let needed = STACK_FOR_ANY_FILE + levels.saturating_mul(STACK_PER_LEVEL);
+    // With 32 bits, the largest number is only 4 GB.
+    let needed = levels.saturating_mul(STACK_PER_LEVEL).saturating_add(STACK_FOR_ANY_FILE);
     (needed <= LARGEST_STACK).then(|| stacker::maybe_grow(needed, needed, read))
 }
 
