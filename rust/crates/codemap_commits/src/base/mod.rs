@@ -80,12 +80,11 @@ impl Base<'_> {
         open: impl Fn() -> Result<T, Refusal>,
     ) -> Result<(T, Result<BaseIndex, Refusal>), Refusal> {
         let entry = self.entry();
-        let base = match self.find(&entry) {
-            Some(found) => self.read(found),
-            None => {
-                drop(open()?);
-                self.build(&entry).and_then(|found| self.read(found))
-            }
+        let base = if let Some(found) = self.find(&entry) {
+            self.read(found)
+        } else {
+            drop(open()?);
+            self.build(&entry).and_then(|found| self.read(found))
         };
         Ok((open()?, base))
     }

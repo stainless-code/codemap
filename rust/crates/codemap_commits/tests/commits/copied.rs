@@ -191,7 +191,7 @@ fn an_index_that_does_not_fit_is_not_copied() {
         "UPDATE meta SET value = '1' WHERE key = 'schema_version'",
         "UPDATE meta SET value = 'partial' WHERE key = 'index_coverage'",
     ] {
-        fs::remove_dir_all(&project.config.state_dir).ok();
+        drop(fs::remove_dir_all(&project.config.state_dir));
         project.index();
         project.edit_index(sql);
         assert!(!project.compare(&commit, sql), "{sql}");
