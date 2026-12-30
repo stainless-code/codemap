@@ -68,8 +68,13 @@ impl Rename {
         }
     }
 
+    /// For the same rename in the other half of a declaration file.
+    fn in_file_beside(&self, file: String) -> Self {
+        Self { define_in: Some(file), define_line: None, kind: None, ..self.clone() }
+    }
+
     /// For the same rename without its filters.
-    pub(crate) fn values_for_all(&self) -> [Value; 8] {
+    fn values_for_all(&self) -> [Value; 8] {
         let text = |text: &Option<String>| text.clone().map_or(Value::Null, Value::Text);
         [
             Value::Text(self.old_name.clone()),
@@ -140,13 +145,12 @@ impl Project<'_> {
         })
     }
 
-    /// `rows` are those of the recipe, and `all_rows` gives those without the
-    /// filters.
+    /// `rows` are those of the recipe, and `rows_for` asks it with other values.
     pub(crate) fn rename(
         &self,
         rename: &Rename,
         rows: &[Row],
-        all_rows: impl FnOnce() -> Result<Vec<Row>, Problem>,
+        rows_for: impl Fn(&[Value]) -> Result<Vec<Row>, Problem>,
         unseen: impl FnOnce() -> Result<Unseen, Problem>,
     ) -> Result<Renamed, Problem> {
         self.open(&rename.old_name, |parts| {
@@ -172,20 +176,33 @@ impl Project<'_> {
                 .collect();
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
             let mut skipped = search.find(&sites, &through_modules, &parts.broken, &unseen()?);
+            let mut left_out = Vec::new();
             if rename.leaves_places_out() {
-                let all = all_rows()?;
-                let all = all.iter().filter_map(Site::of).filter(is_meant);
-                let known: FxHashSet<(&str, u64)> = sites
-                    .iter()
-                    .map(|site| (site.file, site.line.into()))
-                    .chain(skipped.iter().map(|at| (at.file_path.as_str(), at.line_start)))
-                    .collect();
-                let left_out = all
-                    .filter(|site| !known.contains(&(site.file, site.line.into())))
-                    .map(|site| (site.file.to_owned(), site.line))
-                    .collect();
-                skipped.extend(in_order(left_out));
+                left_out = rows_for(&rename.values_for_all())?;
+                left_out.retain(|row| Site::of(row).is_some_and(|site| is_meant(&site)));
             }
+            let define_in =
+                exports.definitions.iter().find(|it| rename.define_in.as_ref() == Some(it));
+            for file in define_in.iter().flat_map(|file| files_beside(file)) {
+                if parts.ask.has(
+                    "SELECT 1 FROM exports WHERE file_path = ? AND name = ?",
+                    [&file, &rename.old_name],
+                ) {
+                    left_out.extend(rows_for(&rename.in_file_beside(file).values_for_all())?);
+                }
+            }
+            let known: FxHashSet<(&str, u64)> = sites
+                .iter()
+                .map(|site| (site.file, site.line.into()))
+                .chain(skipped.iter().map(|at| (at.file_path.as_str(), at.line_start)))
+                .collect();
+            let left_out = left_out
+                .iter()
+                .filter_map(Site::of)
+                .filter(|site| !known.contains(&(site.file, site.line.into())))
+                .map(|site| (site.file.to_owned(), site.line))
+                .collect();
+            skipped.extend(in_order(left_out));
             Ok(Renamed { rows, skipped })
         })
     }
@@ -219,6 +236,16 @@ impl<'a> Parts<'a, '_> {
         let Self { ask, sources, lookup, broken } = self;
         Check { rename, ask, sources, lookup, broken }.run(sites)
     }
+}
+
+/// `lib.js` for `lib.d.ts`, and the other way round. The compiler reads the types
+/// of one and the program runs the other, so both need the same names.
+fn files_beside(file: &str) -> Vec<String> {
+    const PAIRS: [(&str, &str); 4] =
+        [(".d.ts", ".js"), (".d.ts", ".jsx"), (".d.mts", ".mjs"), (".d.cts", ".cjs")];
+    let other = |from: &str, to: &str| Some(format!("{}{to}", file.strip_suffix(from)?));
+    let both = PAIRS.iter().flat_map(|(types, code)| [other(types, code), other(code, types)]);
+    both.flatten().collect()
 }
 
 fn said(reason: &str) -> String {

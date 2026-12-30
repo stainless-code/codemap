@@ -55,13 +55,19 @@ impl Batch {
         self.parts().any(|(sql, _)| sql::reads_churn(sql))
     }
 
-    /// A statement that fails doesn't stop the others.
-    pub fn answer(&self, db: &Connection, config: &Config) -> Answers {
+    /// A statement that fails doesn't stop the others. On a server, each answer
+    /// may have `most_megabytes`.
+    pub fn answer(
+        &self,
+        db: &Connection,
+        config: &Config,
+        most_megabytes: Option<usize>,
+    ) -> Answers {
         let mut answers = Answers::default();
         let mut changed_files = ChangedFiles::default();
         for (sql, own) in self.parts() {
             let options = own.or(&self.options);
-            let answer = answer(sql, &options, &mut changed_files, db, config);
+            let answer = answer(sql, &options, &mut changed_files, db, config, most_megabytes);
             let text = answer.map(|(text, messages)| {
                 for message in messages {
                     if !answers.messages.contains(&message) {
@@ -99,6 +105,7 @@ fn answer(
     changed_files: &mut ChangedFiles,
     db: &Connection,
     config: &Config,
+    most_megabytes: Option<usize>,
 ) -> Result<(String, Vec<String>), String> {
     let changed_files = match &options.changed_since {
         Some(since) => {
@@ -108,7 +115,8 @@ fn answer(
         }
         None => None,
     };
-    let question = Question { sql, changed_files, ..Question::default() }.prepare(db, config)?;
+    let question = Question { sql, changed_files, most_megabytes, ..Question::default() }
+        .prepare(db, config)?;
     let notices = question.notices()?;
     let is_measured = notices.not_measured.is_none();
     let is_summary = options.summary == Some(true);

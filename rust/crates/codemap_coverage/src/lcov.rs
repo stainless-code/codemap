@@ -60,7 +60,7 @@ pub(crate) fn read(text: &str) -> Result<Report, String> {
         }
     }
     declared.add_to(current, &mut files);
-    Ok(Report { files: files.into_iter().map(report).collect(), refused: Vec::new() })
+    Ok(Report { files: files.into_iter().map(report).collect(), ..Report::default() })
 }
 
 impl<'a> Declared<'a> {

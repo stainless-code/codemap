@@ -1,13 +1,19 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use codemap_db::set_meta;
 use codemap_project::paths;
 
 use crate::report::{FileReport, Function, Report, Statement};
-use crate::{Counts, Format, Skipped, Summary};
+use crate::sources::Source;
+use crate::{Counts, Format, Skipped, Summary, url};
+
+/// A clone or an archive writes the report and the code at once.
+const SAME_TIME: Duration = Duration::from_secs(1);
 
 /// The name of the row for the code outside of all functions.
 const MODULE: &str = "<module>";
@@ -17,7 +23,7 @@ pub(crate) fn store(
     root: &Path,
     report: &Report,
     format: Format,
-    source: &Path,
+    source: &Source,
 ) -> rusqlite::Result<Summary> {
     let db = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let Matched { files, unmatched, outside } = Matched::of(&db, root, report)?;
@@ -45,18 +51,33 @@ pub(crate) fn store(
     }
     let pruned_orphans =
         db.execute("DELETE FROM coverage WHERE file_path NOT IN (SELECT path FROM files)", [])?;
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
-    set_meta(&db, "coverage_last_ingested_at", &now.as_millis().to_string())?;
-    set_meta(&db, "coverage_last_ingested_path", &source.to_string_lossy())?;
+    let now = SystemTime::now();
+    let written = source.time().unwrap_or(now);
+    set_meta(&db, "coverage_last_ingested_at", &milliseconds(now))?;
+    set_meta(&db, "coverage_measured_at", &milliseconds(written))?;
+    set_meta(&db, "coverage_last_ingested_path", &source.path().to_string_lossy())?;
     set_meta(&db, "coverage_last_ingested_format", format.name())?;
     db.commit()?;
+    let has_changed = |path: &&String| {
+        let changed = fs::metadata(root.join(path)).and_then(|file| file.modified());
+        changed.is_ok_and(|changed| changed > written + SAME_TIME)
+    };
     Ok(Summary {
         ingested: Counts { symbols, files: files.len() },
-        skipped: Skipped { unmatched_files: unmatched.len(), outside_root: outside.len() },
+        skipped: Skipped {
+            unmatched_files: unmatched.len(),
+            outside_root: outside.len(),
+            compiled_files: report.compiled.len(),
+        },
+        changed_files: files.keys().filter(has_changed).cloned().collect(),
         pruned_orphans,
         format,
-        source: source.to_owned(),
+        source: source.path().to_owned(),
     })
+}
+
+fn milliseconds(time: SystemTime) -> String {
+    time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis().to_string()
 }
 
 /// The files of a report, as they are written there or in the index.
@@ -74,7 +95,7 @@ impl<'a> Matched<'a> {
         let mut unmatched = outside.clone();
         let mut known = db.prepare("SELECT 1 FROM files WHERE path = ?")?;
         for file in report.files.iter().filter(|file| !file.statements.is_empty()) {
-            let path = paths::in_project(root, &file.path);
+            let path = paths::in_project(root, &as_path(&file.path));
             if path == ".." || path.starts_with("../") {
                 outside.insert(&file.path);
                 unmatched.insert(&file.path);
@@ -85,6 +106,19 @@ impl<'a> Matched<'a> {
             }
         }
         Ok(Self { files, unmatched, outside })
+    }
+}
+
+/// Some reports have URLs, and some those of Windows on another system.
+fn as_path(written: &str) -> Cow<'_, str> {
+    if let Some((_, path)) = written.split_once("file:/")
+        && let Some(path) = url::to_path(&format!("file:///{}", path.trim_start_matches('/')))
+    {
+        path.to_string_lossy().into_owned().into()
+    } else if written.contains('/') {
+        written.into()
+    } else {
+        written.replace('\\', "/").into()
     }
 }
 

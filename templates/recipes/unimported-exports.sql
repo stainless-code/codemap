@@ -46,6 +46,23 @@ re_exports AS MATERIALIZED (
   CROSS JOIN plain_re_exports x ON x.file_path = p.file_path
    AND substr(x.source_path, 1, length(p.stem) + 1) IN (p.stem || '.', p.stem || '/')
 ),
+-- `import { x }` and `export { x }`, with no other use of `x` in the file. Such
+-- an import reads `x` only if somebody reads the export.
+passed_on AS MATERIALIZED (
+  SELECT s.id
+  FROM exports e
+  JOIN import_specifiers s
+    ON s.file_path = e.file_path AND s.line = e.local_line AND s.column_start = e.local_column
+  WHERE e.is_re_export = 1
+    AND NOT EXISTS (
+      SELECT 1 FROM "references" r
+      WHERE r.file_path = s.file_path
+        AND r.name = s.local_name
+        AND (r.line_start, r.column_start) NOT IN (
+          (s.line, s.column_start), (e.line_start, e.column_start)
+        )
+    )
+),
 -- Who reads a name of a file, also through barrels. The name '*' is all of them.
 reads(path, name, reader) AS (
   SELECT i.resolved_path, s.imported_name, 'import'
@@ -53,6 +70,7 @@ reads(path, name, reader) AS (
   CROSS JOIN import_specifiers s ON s.import_id = i.id
   WHERE i.resolved_path IS NOT NULL
     AND s.kind IN ('named', 'default')
+    AND s.id NOT IN (SELECT id FROM passed_on)
     AND i.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
   -- An object that is handed on whole holds the values, not the types.
@@ -67,6 +85,7 @@ reads(path, name, reader) AS (
    AND substr(i.resolved_path, 1, length(p.stem) + 1) IN (p.stem || '.', p.stem || '/')
   CROSS JOIN import_specifiers s ON s.import_id = i.id
   WHERE s.kind IN ('named', 'default')
+    AND s.id NOT IN (SELECT id FROM passed_on)
     AND p.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
   SELECT p.path, m.name,

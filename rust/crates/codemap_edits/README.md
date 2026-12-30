@@ -50,7 +50,11 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **A file that can't be read** is listed with the reason: `b.ts:1 (could not be read: permission denied)`, in JSON as `reason`. The TypeScript version only warns while it indexes.
 - **`migrate-deprecated` with `Date.now`** leaves a file alone that has a `Date` of its own, and lists its uses. An imported `clock` in `clock.now` is fine if the file of the deprecated symbol imports the same one. The TypeScript version writes `Date.now()` of the wrong `Date`.
 - **`migrate-deprecated` with the name of a type for a value**, or of a value for a type, changes nothing and lists the uses. The TypeScript version writes code that doesn't compile.
-- **`migrate-import-source`** lists `import("old").T` in a type too, not only in code.
+- **`migrate-import-source`** lists every other place that names the module: `import("old").T` in a type, `vi.mock("old")`, `require.resolve("old")`, `new URL("./old", import.meta.url)` and `declare module "old"`. The TypeScript version lists only `import("old")` in code.
+- **`unused-imports` keeps types in the JSDoc of JavaScript.** The TypeScript version takes the import away, and `tsc` doesn't find the type any more.
+- **`unused-imports` writes `export {}`** for the last import of a file that nothing else makes a module. The TypeScript version leaves a script, whose names clash with those of other files.
+- **`--define-in lib.d.ts`** lists the uses of the same name in `lib.js`, and the other way round. The TypeScript version says nothing.
+- **A file with 16 bits for each letter** (UTF-16) that uses the renamed symbol is listed. No version changes it.
 - **`in_file` (`--in-file`)** is a file or a folder, as typed: `src/a_b` is not `src/axb`, and `src` is not `src2`. The recipes changed for this, so it holds wherever they run. In 0.18.1 it is the start of a path in which `_` and `%` stand for anything.
 - **`summary.rows` after `--until-empty`** counts the rows that were changed, as in a dry run. The TypeScript version says 0.
 - **A new name that is a word only in some places** is refused where it would not compile or mean something else: `async` in `for (async of list)`, a type `readonly` or `keyof`. The TypeScript version writes it.

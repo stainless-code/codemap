@@ -1,6 +1,6 @@
 //! Answers as the tests compare them.
 
-use std::path::Path;
+use std::path::{MAIN_SEPARATOR_STR, Path};
 
 use regex::{Captures, Regex};
 
@@ -8,9 +8,10 @@ use regex::{Captures, Regex};
 /// with `/`, also on Windows.
 pub(crate) fn without_folders(text: &str, folders: &[(&Path, &str)]) -> String {
     let text = folders.iter().fold(text.to_owned(), |text, (folder, name)| {
-        let folder = folder.to_str().unwrap();
+        // `C:\top` joined with `packages/app` has both separators.
+        let folder = folder.to_str().unwrap().replace('/', MAIN_SEPARATOR_STR);
         // JSON writes each `\` of a path on Windows twice.
-        text.replace(&folder.replace('\\', r"\\"), name).replace(folder, name)
+        text.replace(&folder.replace('\\', r"\\"), name).replace(&folder, name)
     });
     // Not the `\` of a quote behind the path.
     let below = Regex::new(r#"<(?:root|top)>(?:\\*[^\s"\\])+"#).unwrap();

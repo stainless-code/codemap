@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
 use codemap_db::unfollowed;
+use codemap_project::Config;
+use codemap_search::show::where_written;
 use indexmap::IndexSet;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
@@ -195,6 +197,7 @@ pub(crate) fn resolve_target_among(
 /// The files within `scope` that define the target. Nothing if it is a file.
 pub(crate) fn defining_files(
     db: &Connection,
+    project: Option<&Config>,
     asked: &str,
     scope: &str,
 ) -> Result<Option<Vec<String>>, Problem> {
@@ -205,7 +208,7 @@ pub(crate) fn defining_files(
     let name = target.label();
     let files = target.matched_in;
     if files.is_empty() {
-        return Err(not_defined(db, &[&name])?);
+        return Err(not_defined(db, project, &[&name])?);
     }
     let in_scope: Vec<_> = files.iter().filter(|file| is_in_scope(file, scope)).cloned().collect();
     if !in_scope.is_empty() {
@@ -248,13 +251,21 @@ fn list_files(files: &[String]) -> String {
     }
 }
 
-pub(crate) fn not_defined(db: &Connection, names: &[&str]) -> rusqlite::Result<Problem> {
+/// Without `project`, nobody looks whether a file has the name after all.
+pub(crate) fn not_defined(
+    db: &Connection,
+    project: Option<&Config>,
+    names: &[&str],
+) -> rusqlite::Result<Problem> {
     let mut reasons = Vec::new();
     let mut others = Vec::new();
     for name in names {
-        match why_no_member(db, name)? {
-            Some(reason) => reasons.push(reason),
-            None => others.push(format!("\"{name}\"")),
+        if let Some(reason) = why_no_member(db, name)? {
+            reasons.push(reason);
+        } else if let Some(places) = project.and_then(|config| where_written(name, config, db)) {
+            reasons.push(format!("No indexed file defines \"{name}\", but {places}"));
+        } else {
+            others.push(format!("\"{name}\""));
         }
     }
     if !others.is_empty() {

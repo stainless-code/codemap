@@ -28,9 +28,6 @@ const PROTOCOLS: [&str; 5] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11
 /// some room around it.
 const LONGEST_MESSAGE: u64 = 17 * 1024 * 1024;
 
-/// For the last answers, if a script sends its questions and closes the input.
-const PATIENCE: Duration = Duration::from_millis(500);
-
 /// So many calls are answered at once, however many a client sends. One that
 /// waits for the index counts too, so it isn't about the processors.
 const MOST_AT_ONCE: usize = 8;
@@ -66,7 +63,7 @@ pub fn run(project: Project) -> Result<(), Refusal> {
             Ok(_) => {}
         }
     };
-    server.end(&reason, PATIENCE);
+    server.finish(&reason);
     Ok(())
 }
 

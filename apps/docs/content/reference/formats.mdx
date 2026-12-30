@@ -44,6 +44,8 @@ An array with one object per row:
 
 Messages go to stderr, so stdout is always valid JSON. After an error it is `{"error": "…"}`, and the exit code is 1. With `--summary` it is `{"count": 293}`.
 
+`sarif`, `annotations` and `codeclimate` name each file from the top of the Git repository, because GitHub and GitLab look for it from there. The other formats name it from the project.
+
 ## SARIF
 
 SARIF 2.1.0, with one rule per recipe. The rule is called `codemap.<recipe>`, or `codemap.adhoc` for your own SQL. Each row is a result with the level `note`.

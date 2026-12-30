@@ -65,7 +65,7 @@ impl<'db> UnfollowedImports<'db> {
         }
         let paths = match &mut self.paths {
             Some(paths) => paths,
-            paths => paths.insert(ends_of_paths(self.db)?),
+            paths => paths.insert(ends_of_paths(&all_files(self.db)?)),
         };
         Ok(paths.contains(path_behind_alias(specifier)))
     }
@@ -77,6 +77,45 @@ pub fn unfollowed_aliases(
     db: &Connection,
     modules: &Modules,
 ) -> rusqlite::Result<Vec<NamedImport>> {
+    let mut unresolved = unresolved_names(db)?;
+    if unresolved.is_empty() {
+        return Ok(unresolved);
+    }
+    let packages = declared_packages(db)?;
+    let files = all_files(db)?;
+    let paths = ends_of_paths(&files);
+    unresolved.retain(|NamedImport { file, specifier, .. }| {
+        let can_be_package = PACKAGE_NAME.is_match(specifier);
+        !(can_be_package && packages.contains(package_name(specifier)))
+            && paths.contains(path_behind_alias(specifier))
+            && (!can_be_package
+                || modules.has_alias_into_project(file, specifier)
+                || !is_built_in(specifier) && names_a_folder(specifier, &files))
+    });
+    Ok(unresolved)
+}
+
+/// Imports that look like those of an undeclared package, although `paths` of
+/// a tsconfig lead them into the project. No file is there, as before a tool
+/// has written it.
+pub fn aliases_without_a_file(
+    db: &Connection,
+    modules: &Modules,
+) -> rusqlite::Result<Vec<NamedImport>> {
+    let mut unresolved = unresolved_names(db)?;
+    if unresolved.is_empty() {
+        return Ok(unresolved);
+    }
+    let packages = declared_packages(db)?;
+    unresolved.retain(|NamedImport { file, specifier, .. }| {
+        PACKAGE_NAME.is_match(specifier)
+            && !packages.contains(package_name(specifier))
+            && modules.has_alias_into_project(file, specifier)
+    });
+    Ok(unresolved)
+}
+
+fn unresolved_names(db: &Connection) -> rusqlite::Result<Vec<NamedImport>> {
     let mut unresolved = rows(db, UNRESOLVED, [], |row| {
         let (file, specifier, is_type_only) = (row.get(0)?, row.get(1)?, row.get(2)?);
         Ok(NamedImport { file, specifier, is_type_only })
@@ -84,17 +123,19 @@ pub fn unfollowed_aliases(
     unresolved.retain(|import| {
         !import.specifier.starts_with(['.', '/']) && !is_made_up(&import.specifier)
     });
-    if unresolved.is_empty() {
-        return Ok(unresolved);
-    }
-    let (packages, paths) = (declared_packages(db)?, ends_of_paths(db)?);
-    unresolved.retain(|NamedImport { file, specifier, .. }| {
-        let can_be_package = PACKAGE_NAME.is_match(specifier);
-        !(can_be_package && packages.contains(package_name(specifier)))
-            && paths.contains(path_behind_alias(specifier))
-            && (!can_be_package || modules.has_alias_into_project(file, specifier))
-    });
     Ok(unresolved)
+}
+
+/// `pg-face/table` can mean `src/pg-face/src/table.js`: a bundler has aliases
+/// that look like packages. A name alone says too little: `zod` is a package,
+/// also beside a `src/zod.ts`.
+fn names_a_folder(specifier: &str, files: &[String]) -> bool {
+    let Some((folder, _)) = specifier.split_once('/') else { return false };
+    let path = path_behind_alias(specifier);
+    files.iter().map(|file| imported_path(file)).any(|file| {
+        file.split('/').any(|part| part == folder)
+            && file.strip_suffix(path).is_some_and(|start| start.is_empty() || start.ends_with('/'))
+    })
 }
 
 const UNRESOLVED: &str = "
@@ -112,10 +153,13 @@ fn declared_packages(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     Ok(packages?.into_iter().collect())
 }
 
-fn ends_of_paths(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
-    let files: Vec<String> = rows(db, "SELECT path FROM files", [], |row| row.get(0))?;
+fn all_files(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    rows(db, "SELECT path FROM files", [], |row| row.get(0))
+}
+
+fn ends_of_paths(files: &[String]) -> FxHashSet<String> {
     let mut ends = FxHashSet::default();
-    for file in &files {
+    for file in files {
         let stem = without_ending(file);
         if stem.len() == file.len() {
             continue;
@@ -124,7 +168,7 @@ fn ends_of_paths(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
         ends.insert(path.to_owned());
         ends.extend(path.match_indices('/').map(|(slash, _)| path[slash + 1..].to_owned()));
     }
-    Ok(ends)
+    ends
 }
 
 /// Whether an import of `specifier` can mean `file`, going by the name alone.
@@ -190,6 +234,20 @@ mod tests {
             assert_eq!(without_code_ending(path), stem);
         }
         assert!(is_named_like_file("@/ui/button/index.vue", "src/button.ts"));
+    }
+
+    #[test]
+    fn an_alias_of_a_bundler_has_the_name_of_a_folder() {
+        let files = ["src/pg-face/src/table.js", "lib/utils/index.ts"].map(str::to_owned);
+        for (specifier, is_folder) in [
+            ("pg-face/table", true),
+            ("pg-face/chair", false),
+            ("other/table", false),
+            ("utils/index", true),
+            ("utils", false),
+        ] {
+            assert_eq!(names_a_folder(specifier, &files), is_folder, "{specifier}");
+        }
     }
 
     #[test]

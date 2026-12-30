@@ -65,6 +65,7 @@ codemap query --recipe exported-functions-without-callers --params file_path=src
 - Next to an `astro.config.*`: `src/pages/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 - In `server/` next to a `nuxt.config.*` or `nitro.config.*`, or in a package that declares `nitro` or `nitropack`: `api/`, `routes/`, `middleware/`, `plugins/`, `tasks/`, `modules/` and `utils/`.
 - `*.stories.*` files, of which Storybook reads every export.
+- Everything in a folder `__mocks__`, which Jest and Vitest load in place of the module.
 - `*.config.*` in the project root or next to a `package.json`, `content.config.*` in the `src/` of an Astro app, and in any folder the configs of `eslint`, `oxlint`, `prettier`, `stylelint` and `lint-staged`.
 - Files that a tool finds by the name: names that start with a dot, everything in `.storybook/`, `gulpfile.*`, `Gruntfile.*`, `vitest.workspace.*`, `*.bench.*`, `*.check.*` in a folder `__checks__`, and `_meta.*` in a package that declares `nextra`.
 

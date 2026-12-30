@@ -669,6 +669,8 @@ interface FileExport {
 }
 
 interface FileCoverage {
+  /** The file has changed since then, so this may be about older code. */
+  is_outdated?: boolean;
   /** Without the code outside of functions. */
   measured_symbols: number;
   avg_coverage_pct: number | null;
@@ -1022,6 +1024,11 @@ interface UncheckedImports {
 interface IngestCoverageAnswer {
   ingested: IngestedCoverage;
   skipped: SkippedCoverage;
+  /**
+   * Files that have changed since the report was written, so its lines may
+   * belong to other functions by now.
+   */
+  changed_files?: string[];
   /** Rows of files that aren't in the index any more. */
   pruned_orphans: number;
   format: CoverageFormat;
@@ -1036,6 +1043,8 @@ interface SkippedCoverage {
   /** Files that aren't in the index, also those outside of the project. */
   unmatched_files: number;
   outside_root: number;
+  /** Files whose places are those of compiled code, without a source map. */
+  compiled_files?: number;
 }
 
 type CoverageFormat = "istanbul" | "lcov" | "v8";
@@ -1427,7 +1436,7 @@ interface SearchLeftOut {
 
 interface ShowAnswer {
   matches: ShowMatch[];
-  /** Why there is no match, if the index knows. */
+  /** Why there is no match, or where else the name is. */
   note?: string;
   disambiguation?: Disambiguation;
 }
