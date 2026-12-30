@@ -20,6 +20,11 @@ impl Rows {
     /// Without `values`, a `?` in the query is `NULL`.
     pub fn read(db: &Connection, sql: &str, values: &[Value]) -> rusqlite::Result<Self> {
         let mut statement = db.prepare(sql)?;
+        if !statement.readonly() {
+            // SQLite says so itself only when the statement runs.
+            let refused = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY);
+            return Err(rusqlite::Error::SqliteFailure(refused, None));
+        }
         if statement.column_count() == 0 {
             let reason = "This statement does not return data. Use run() instead".to_owned();
             return Err(rusqlite::Error::ToSqlConversionFailure(reason.into()));
