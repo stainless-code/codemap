@@ -27,7 +27,7 @@ Then `replace.rs` writes each new text beside its file, waits until the disk has
 - **A run that is killed** leaves no half file. Between two renames, some files have the new text and others the old one, and `*.codemap-apply-*.tmp` can be left behind.
 - **On Windows,** a file that somebody reads can't be replaced. It is tried again for a second.
 
-- **A power cut** leaves the old or the new text, on every disk that can say when it has written something. 200 files in 40 folders take 0.3 to 0.4 s longer for it on an Apple SSD, all at once. One after the other, it would be 1.2 s.
+- **A power cut** leaves the old or the new text, on every disk that can say when it has written something. A rename in 425 files of cal.com takes about 0.2 s longer for it on an Apple SSD. macOS empties the cache of the disk only once, because once for each file took 2 s.
 
 Not kept: hard links, extended attributes and ACLs of a changed file.
 
