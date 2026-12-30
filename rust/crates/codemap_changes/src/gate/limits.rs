@@ -8,6 +8,7 @@ use codemap_commits::{
 use codemap_project::config::{Gate, GateScope, Overrides, UserConfig, find};
 use codemap_project::{Config, Refusal};
 use codemap_recipes::{Catalog, new_name};
+use codemap_search::text::Bounds;
 use rustc_hash::FxHashSet;
 
 use super::changes::{Change, GateChanges};
@@ -18,6 +19,8 @@ const UNREAD: &str = "Codemap can't tell whether this change alters a gate: it w
 #[derive(Debug)]
 pub struct Limits {
     pub gates: Vec<Gate>,
+    /// How far a search of the text may go, on a server.
+    pub search_bounds: Option<Bounds>,
     pub(super) recipes: Catalog,
     pub(super) base: Option<BaseLimits>,
 }
@@ -36,7 +39,7 @@ impl Limits {
     pub fn of_project(config: &Config) -> Self {
         let gates = config.user.gates.clone();
         let recipes = read_recipes(&config.state_dir.join("recipes"), &gates);
-        Self { gates, recipes, base: None }
+        Self { gates, search_bounds: None, recipes, base: None }
     }
 
     /// `name` is a branch, tag or commit.
@@ -70,7 +73,7 @@ impl Limits {
             base.new_gates = head.gates;
             base.new_gates.retain(|gate| base.changes.counts_later(&gate.name));
         }
-        Ok(Self { gates: base.user.gates.clone(), recipes, base: Some(base) })
+        Ok(Self { gates: base.user.gates.clone(), search_bounds: None, recipes, base: Some(base) })
     }
 
     /// The settings with which the project is indexed.

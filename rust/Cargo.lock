@@ -135,6 +135,7 @@ dependencies = [
  "codemap_edits",
  "codemap_impact",
  "codemap_index",
+ "codemap_pin",
  "codemap_plan",
  "codemap_project",
  "codemap_query",
@@ -189,6 +190,7 @@ dependencies = [
  "codemap_project",
  "codemap_query",
  "codemap_recipes",
+ "codemap_search",
  "codemap_text",
  "indexmap",
  "regex",
@@ -410,6 +412,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_pin"
+version = "0.0.0"
+dependencies = [
+ "codemap_index",
+ "codemap_project",
+ "codemap_text",
+ "regex",
+ "serde_json",
+ "signal-hook",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_plan"
 version = "0.0.0"
 dependencies = [
@@ -508,6 +523,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
