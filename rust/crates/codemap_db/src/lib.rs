@@ -1,10 +1,16 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
+mod insert;
+pub mod rows;
+mod store;
+
 use std::path::Path;
 use std::time::Duration;
 
+pub use insert::{Insert, Values};
 pub use rusqlite;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+pub use store::FileStore;
 
 /// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files.
 const TABLES: &str = include_str!("schema/tables.sql");
