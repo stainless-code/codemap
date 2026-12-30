@@ -4,6 +4,7 @@ The next version of codemap, built beside the TypeScript version in `../src`. Us
 
 ```text
 apps/codemap            the program
+crates/codemap_agents   what coding agents get: `agents install`, the skill and the rule
 crates/codemap_answers  what every answer needs: opening the index, SQL, errors, tables and JSON
 crates/codemap_css      stylesheets
 crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
@@ -13,6 +14,7 @@ crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelt
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
 crates/codemap_project  root, config, Git, and which files count
+crates/codemap_serve    `mcp` and `serve`: the tools for agents and scripts
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
 tasks/compare.ts        compares two indexes row by row
 tasks/extract           prints what single files hold, for the comparison

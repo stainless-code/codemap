@@ -4,6 +4,7 @@ mod index;
 mod open;
 mod output;
 mod query;
+mod servers;
 mod skill;
 
 use std::env;
@@ -43,13 +44,16 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
             root.path.display()
         ));
     }
-    let project = Project { args, root: root.path };
+    let project = Project { args, root: root.path, is_above_here: root.is_above_here };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
+        Some("mcp") => return servers::mcp(&project),
+        Some(servers::INDEX) => return servers::index(&project),
         Some("query") => return Ok(query::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
+        Some("serve") => return servers::serve(&project),
         Some("skill") => return skill::run_skill(&args.rest[1..]),
         _ => return index::run(&project),
     }
@@ -59,6 +63,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
 struct Project<'a> {
     args: &'a Args,
     root: PathBuf,
+    is_above_here: bool,
 }
 
 impl Project<'_> {

@@ -1,0 +1,664 @@
+[
+  {
+    "tool": "query",
+    "args": {},
+    "mcp": "Invalid input: expected string, received undefined at sql",
+    "http": "sql: Invalid input: expected string, received undefined"
+  },
+  {
+    "tool": "query",
+    "args": [],
+    "mcp": "Invalid input: expected object, received array",
+    "http": "(root): Invalid input: expected object, received array"
+  },
+  {
+    "tool": "query",
+    "args": null,
+    "mcp": "Invalid input: expected object, received null",
+    "http": "(root): Invalid input: expected object, received null"
+  },
+  {
+    "tool": "query",
+    "args": "SELECT 1",
+    "mcp": "Invalid input: expected object, received string",
+    "http": "(root): Invalid input: expected object, received string"
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": "SELECT 1"
+    },
+    "value": {
+      "sql": "SELECT 1"
+    }
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": 5,
+      "x": 1,
+      "y": 2
+    },
+    "mcp": "unknown argument \"x\", \"y\". Known arguments: sql (required), summary, changed_since, group_by, format, badge_style, baseline, texts, regex, ignore_case, whole_word, in.\nInvalid input: expected string, received number at sql",
+    "http": "(root): unknown argument \"x\", \"y\". Known arguments: sql (required), summary, changed_since, group_by, format, badge_style, baseline, texts, regex, ignore_case, whole_word, in.; sql: Invalid input: expected string, received number"
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": "",
+      "format": "x",
+      "texts": []
+    },
+    "mcp": "sql must be a non-empty string at sql\nInvalid option: expected one of \"json\"|\"sarif\"|\"annotations\"|\"mermaid\"|\"diff\"|\"diff-json\"|\"codeclimate\"|\"badge\" at format\nToo small: expected array to have >=1 items at texts",
+    "http": "sql: sql must be a non-empty string; format: Invalid option: expected one of \"json\"|\"sarif\"|\"annotations\"|\"mermaid\"|\"diff\"|\"diff-json\"|\"codeclimate\"|\"badge\"; texts: Too small: expected array to have >=1 items"
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": null,
+      "summary": "yes",
+      "format": 3,
+      "badge_style": null
+    },
+    "mcp": "Invalid input: expected string, received null at sql\nInvalid input: expected boolean, received string at summary\nInvalid option: expected one of \"json\"|\"sarif\"|\"annotations\"|\"mermaid\"|\"diff\"|\"diff-json\"|\"codeclimate\"|\"badge\" at format\nInvalid option: expected one of \"markdown\"|\"json\" at badge_style",
+    "http": "sql: Invalid input: expected string, received null; summary: Invalid input: expected boolean, received string; format: Invalid option: expected one of \"json\"|\"sarif\"|\"annotations\"|\"mermaid\"|\"diff\"|\"diff-json\"|\"codeclimate\"|\"badge\"; badge_style: Invalid option: expected one of \"markdown\"|\"json\""
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": "a",
+      "texts": [
+        "b",
+        1,
+        null,
+        {
+          "a": 1
+        },
+        [2]
+      ],
+      "in": ""
+    },
+    "mcp": "Invalid input: expected string, received number at texts[1]\nInvalid input: expected string, received null at texts[2]\nInvalid input: expected string, received object at texts[3]\nInvalid input: expected string, received array at texts[4]\nToo small: expected string to have >=1 characters at in",
+    "http": "texts.1: Invalid input: expected string, received number; texts.2: Invalid input: expected string, received null; texts.3: Invalid input: expected string, received object; texts.4: Invalid input: expected string, received array; in: Too small: expected string to have >=1 characters"
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": "a",
+      "baseline": "",
+      "group_by": "folder"
+    },
+    "mcp": "Invalid option: expected one of \"owner\"|\"directory\"|\"package\" at group_by\nToo small: expected string to have >=1 characters at baseline",
+    "http": "group_by: Invalid option: expected one of \"owner\"|\"directory\"|\"package\"; baseline: Too small: expected string to have >=1 characters"
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": "a",
+      "with_fts": true
+    },
+    "mcp": "\"with_fts\" was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP.",
+    "http": "(root): \"with_fts\" was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP."
+  },
+  {
+    "tool": "query",
+    "args": {
+      "sql": "a",
+      "with_fts": true,
+      "nope": 1
+    },
+    "mcp": "\"with_fts\" was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP.",
+    "http": "(root): \"with_fts\" was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP."
+  },
+  {
+    "tool": "query_batch",
+    "args": {},
+    "mcp": "Invalid input: expected array, received undefined at statements",
+    "http": "statements: Invalid input: expected array, received undefined"
+  },
+  {
+    "tool": "query_batch",
+    "args": {
+      "statements": []
+    },
+    "mcp": "Too small: expected array to have >=1 items at statements",
+    "http": "statements: Too small: expected array to have >=1 items"
+  },
+  {
+    "tool": "query_batch",
+    "args": {
+      "statements": [
+        "a",
+        {
+          "sql": "b",
+          "summary": true
+        }
+      ]
+    },
+    "value": {
+      "statements": [
+        "a",
+        {
+          "sql": "b",
+          "summary": true
+        }
+      ]
+    }
+  },
+  {
+    "tool": "query_batch",
+    "args": {
+      "statements": [""]
+    },
+    "mcp": "sql must be a non-empty string at statements[0]",
+    "http": "statements.0: sql must be a non-empty string"
+  },
+  {
+    "tool": "query_batch",
+    "args": {
+      "statements": [
+        1,
+        {
+          "sql": ""
+        },
+        {
+          "sql": "a",
+          "x": 1
+        },
+        {
+          "sql": "a",
+          "group_by": "x"
+        },
+        {},
+        null
+      ]
+    },
+    "mcp": "unknown argument \"x\". Known arguments: sql (required), summary, changed_since, group_by. at statements[2]\nInvalid input at statements[0]\nsql must be a non-empty string at statements[1].sql\nInvalid input at statements[3]\nInvalid input at statements[4]\nInvalid input at statements[5]",
+    "http": "statements.2: unknown argument \"x\". Known arguments: sql (required), summary, changed_since, group_by.; statements.0: Invalid input; statements.1.sql: sql must be a non-empty string; statements.3: Invalid input; statements.4: Invalid input; statements.5: Invalid input"
+  },
+  {
+    "tool": "query_recipe",
+    "args": {
+      "recipe": "",
+      "params": {
+        "a": 1,
+        "b": "x",
+        "c": true
+      }
+    },
+    "mcp": "recipe must be a non-empty string at recipe",
+    "http": "recipe: recipe must be a non-empty string"
+  },
+  {
+    "tool": "query_recipe",
+    "args": {
+      "recipe": "fan-in",
+      "params": {
+        "a": null,
+        "b.c": [1],
+        "d": {}
+      }
+    },
+    "mcp": "Invalid input at params.a\nInvalid input at params.b.c\nInvalid input at params.d",
+    "http": "params.a: Invalid input; params.b.c: Invalid input; params.d: Invalid input"
+  },
+  {
+    "tool": "query_recipe",
+    "args": {
+      "recipe": "fan-in",
+      "params": []
+    },
+    "mcp": "Invalid input: expected record, received array at params",
+    "http": "params: Invalid input: expected record, received array"
+  },
+  {
+    "tool": "query_recipe",
+    "args": {
+      "recipe": "fan-in",
+      "params": "x",
+      "base": ""
+    },
+    "mcp": "Invalid input: expected record, received string at params\nToo small: expected string to have >=1 characters at base",
+    "http": "params: Invalid input: expected record, received string; base: Too small: expected string to have >=1 characters"
+  },
+  {
+    "tool": "gate",
+    "args": {
+      "base": "  main "
+    },
+    "value": {
+      "base": "main"
+    }
+  },
+  {
+    "tool": "gate",
+    "args": {
+      "base": "   ",
+      "format": "mermaid"
+    },
+    "mcp": "Too small: expected string to have >=1 characters at base\nInvalid option: expected one of \"json\"|\"sarif\"|\"annotations\"|\"markdown\" at format",
+    "http": "base: Too small: expected string to have >=1 characters; format: Invalid option: expected one of \"json\"|\"sarif\"|\"annotations\"|\"markdown\""
+  },
+  {
+    "tool": "gate",
+    "args": {
+      "base": 1
+    },
+    "mcp": "Invalid input: expected string, received number at base",
+    "http": "base: Invalid input: expected string, received number"
+  },
+  {
+    "tool": "context",
+    "args": {
+      "compact": 1
+    },
+    "mcp": "Invalid input: expected boolean, received number at compact",
+    "http": "compact: Invalid input: expected boolean, received number"
+  },
+  {
+    "tool": "context",
+    "args": {},
+    "value": {}
+  },
+  {
+    "tool": "save_baseline",
+    "args": {
+      "name": "",
+      "sql": ""
+    },
+    "mcp": "name must be a non-empty string at name",
+    "http": "name: name must be a non-empty string"
+  },
+  {
+    "tool": "list_baselines",
+    "args": {},
+    "value": {}
+  },
+  {
+    "tool": "list_baselines",
+    "args": {
+      "a": 1
+    },
+    "mcp": "unknown argument \"a\". Known arguments: none.",
+    "http": "(root): unknown argument \"a\". Known arguments: none."
+  },
+  {
+    "tool": "drop_baseline",
+    "args": {
+      "name": ""
+    },
+    "mcp": "name must be a non-empty string at name",
+    "http": "name: name must be a non-empty string"
+  },
+  {
+    "tool": "ingest_coverage",
+    "args": {
+      "path": ""
+    },
+    "mcp": "path must be a non-empty string at path",
+    "http": "path: path must be a non-empty string"
+  },
+  {
+    "tool": "show",
+    "args": {
+      "symbol": "a"
+    },
+    "value": {
+      "name": "a"
+    }
+  },
+  {
+    "tool": "show",
+    "args": {
+      "symbol": "a",
+      "name": "b"
+    },
+    "mcp": "unknown argument \"symbol\". Known arguments: name, kind, in, query, source.",
+    "http": "(root): unknown argument \"symbol\". Known arguments: name, kind, in, query, source."
+  },
+  {
+    "tool": "show",
+    "args": {
+      "name": "",
+      "query": ""
+    },
+    "mcp": "name must be a non-empty string at name\nquery must be a non-empty string at query",
+    "http": "name: name must be a non-empty string; query: query must be a non-empty string"
+  },
+  {
+    "tool": "impact",
+    "args": {
+      "name": "a",
+      "symbol": "b"
+    },
+    "mcp": "unknown argument \"symbol\". Known arguments: target (required), direction, via, depth, limit, in, skip_via_base, summary, format.",
+    "http": "(root): unknown argument \"symbol\". Known arguments: target (required), direction, via, depth, limit, in, skip_via_base, summary, format."
+  },
+  {
+    "tool": "impact",
+    "args": {
+      "symbol": "b"
+    },
+    "value": {
+      "target": "b"
+    }
+  },
+  {
+    "tool": "impact",
+    "args": {
+      "target": "",
+      "in": "",
+      "depth": -1,
+      "limit": 0
+    },
+    "mcp": "target must be a non-empty string at target\nToo small: expected number to be >=0 at depth\nToo small: expected number to be >0 at limit\nToo small: expected string to have >=1 characters at in",
+    "http": "target: target must be a non-empty string; depth: Too small: expected number to be >=0; limit: Too small: expected number to be >0; in: Too small: expected string to have >=1 characters"
+  },
+  {
+    "tool": "impact",
+    "args": {
+      "target": "a",
+      "depth": 1.5,
+      "limit": 1.5
+    },
+    "mcp": "Invalid input: expected int, received number at depth\nInvalid input: expected int, received number at limit",
+    "http": "depth: Invalid input: expected int, received number; limit: Invalid input: expected int, received number"
+  },
+  {
+    "tool": "impact",
+    "args": {
+      "target": "a",
+      "depth": -1.5,
+      "limit": "3"
+    },
+    "mcp": "Invalid input: expected int, received number at depth\nInvalid input: expected number, received string at limit",
+    "http": "depth: Invalid input: expected int, received number; limit: Invalid input: expected number, received string"
+  },
+  {
+    "tool": "impact",
+    "args": {
+      "target": "a",
+      "depth": 9007199254740992,
+      "limit": 1e300
+    },
+    "mcp": "Too big: expected int to be <=9007199254740991 at depth\nToo big: expected int to be <=9007199254740991 at limit",
+    "http": "depth: Too big: expected int to be <=9007199254740991; limit: Too big: expected int to be <=9007199254740991"
+  },
+  {
+    "tool": "impact",
+    "args": {
+      "target": "a",
+      "depth": 2,
+      "limit": 3
+    },
+    "value": {
+      "target": "a",
+      "depth": 2,
+      "limit": 3
+    }
+  },
+  {
+    "tool": "changes",
+    "args": {
+      "limit": -2,
+      "base": "",
+      "format": "text"
+    },
+    "mcp": "Too small: expected string to have >=1 characters at base\nToo small: expected number to be >=-1 at limit\nInvalid option: expected one of \"markdown\"|\"json\" at format",
+    "http": "base: Too small: expected string to have >=1 characters; limit: Too small: expected number to be >=-1; format: Invalid option: expected one of \"markdown\"|\"json\""
+  },
+  {
+    "tool": "changes",
+    "args": {
+      "limit": -1
+    },
+    "value": {
+      "limit": -1
+    }
+  },
+  {
+    "tool": "affected",
+    "args": {
+      "paths": "a",
+      "max_depth": null
+    },
+    "mcp": "Invalid input: expected array, received string at paths\nInvalid input: expected number, received null at max_depth",
+    "http": "paths: Invalid input: expected array, received string; max_depth: Invalid input: expected number, received null"
+  },
+  {
+    "tool": "affected",
+    "args": {
+      "paths": [1]
+    },
+    "mcp": "Invalid input: expected string, received number at paths[0]",
+    "http": "paths.0: Invalid input: expected string, received number"
+  },
+  {
+    "tool": "trace",
+    "args": {
+      "from": "",
+      "to": ""
+    },
+    "mcp": "from must be a non-empty string at from\nto must be a non-empty string at to",
+    "http": "from: from must be a non-empty string; to: to must be a non-empty string"
+  },
+  {
+    "tool": "trace",
+    "args": {
+      "from": "a"
+    },
+    "mcp": "Invalid input: expected string, received undefined at to",
+    "http": "to: Invalid input: expected string, received undefined"
+  },
+  {
+    "tool": "trace",
+    "args": {
+      "from": "a",
+      "to": "b",
+      "budget_chars": 0,
+      "via": "x"
+    },
+    "mcp": "Invalid option: expected one of \"calls\"|\"dependencies\"|\"all\" at via\nToo small: expected number to be >0 at budget_chars",
+    "http": "via: Invalid option: expected one of \"calls\"|\"dependencies\"|\"all\"; budget_chars: Too small: expected number to be >0"
+  },
+  {
+    "tool": "explore",
+    "args": {
+      "names": []
+    },
+    "mcp": "names must contain at least one symbol at names",
+    "http": "names: names must contain at least one symbol"
+  },
+  {
+    "tool": "explore",
+    "args": {
+      "names": [""]
+    },
+    "mcp": "Too small: expected string to have >=1 characters at names[0]",
+    "http": "names.0: Too small: expected string to have >=1 characters"
+  },
+  {
+    "tool": "explore",
+    "args": {
+      "names": "a"
+    },
+    "mcp": "Invalid input: expected array, received string at names",
+    "http": "names: Invalid input: expected array, received string"
+  },
+  {
+    "tool": "apply",
+    "args": {
+      "rows": []
+    },
+    "mcp": "Too small: expected array to have >=1 items at rows",
+    "http": "rows: Too small: expected array to have >=1 items"
+  },
+  {
+    "tool": "apply",
+    "args": {
+      "rows": [{}]
+    },
+    "mcp": "Invalid input: expected string, received undefined at rows[0].file_path\nInvalid input: expected number, received undefined at rows[0].line_start\nInvalid input: expected string, received undefined at rows[0].before_pattern\nInvalid input: expected string, received undefined at rows[0].after_pattern",
+    "http": "rows.0.file_path: Invalid input: expected string, received undefined; rows.0.line_start: Invalid input: expected number, received undefined; rows.0.before_pattern: Invalid input: expected string, received undefined; rows.0.after_pattern: Invalid input: expected string, received undefined"
+  },
+  {
+    "tool": "apply",
+    "args": {
+      "rows": [
+        1,
+        {
+          "file_path": "",
+          "line_start": 0,
+          "before_pattern": "",
+          "after_pattern": 1,
+          "signal_id": 1
+        }
+      ]
+    },
+    "mcp": "Invalid input: expected object, received number at rows[0]\nToo small: expected string to have >=1 characters at rows[1].file_path\nToo small: expected number to be >0 at rows[1].line_start\nToo small: expected string to have >=1 characters at rows[1].before_pattern\nInvalid input: expected string, received number at rows[1].after_pattern\nInvalid input: expected string, received number at rows[1].signal_id",
+    "http": "rows.0: Invalid input: expected object, received number; rows.1.file_path: Too small: expected string to have >=1 characters; rows.1.line_start: Too small: expected number to be >0; rows.1.before_pattern: Too small: expected string to have >=1 characters; rows.1.after_pattern: Invalid input: expected string, received number; rows.1.signal_id: Invalid input: expected string, received number"
+  },
+  {
+    "tool": "apply",
+    "args": {
+      "rows": [
+        {
+          "file_path": "a",
+          "line_start": 1,
+          "before_pattern": "b",
+          "after_pattern": "",
+          "more": [1]
+        }
+      ]
+    },
+    "value": {
+      "rows": [
+        {
+          "file_path": "a",
+          "line_start": 1,
+          "before_pattern": "b",
+          "after_pattern": "",
+          "more": [1]
+        }
+      ]
+    }
+  },
+  {
+    "tool": "apply",
+    "args": {
+      "recipe": "",
+      "commit_message": "",
+      "max_passes": 0
+    },
+    "mcp": "recipe must be a non-empty string at recipe\nToo small: expected number to be >0 at max_passes\nToo small: expected string to have >=1 characters at commit_message",
+    "http": "recipe: recipe must be a non-empty string; max_passes: Too small: expected number to be >0; commit_message: Too small: expected string to have >=1 characters"
+  },
+  {
+    "tool": "decision_surface",
+    "args": {
+      "recipe": "",
+      "sql": ""
+    },
+    "mcp": "recipe must be a non-empty string at recipe\nsql must be a non-empty string at sql",
+    "http": "recipe: recipe must be a non-empty string; sql: sql must be a non-empty string"
+  },
+  {
+    "tool": "verify",
+    "args": {},
+    "mcp": "Invalid input: expected record, received undefined at surface",
+    "http": "surface: Invalid input: expected record, received undefined"
+  },
+  {
+    "tool": "verify",
+    "args": {
+      "surface": [],
+      "cite": "a",
+      "text": 1
+    },
+    "mcp": "Invalid input: expected record, received array at surface\nInvalid input: expected array, received string at cite\nInvalid input: expected string, received number at text",
+    "http": "surface: Invalid input: expected record, received array; cite: Invalid input: expected array, received string; text: Invalid input: expected string, received number"
+  },
+  {
+    "tool": "verify",
+    "args": {
+      "surface": {
+        "any": [1]
+      },
+      "cite": [1]
+    },
+    "mcp": "Invalid input: expected string, received number at cite[0]",
+    "http": "cite.0: Invalid input: expected string, received number"
+  },
+  {
+    "tool": "search",
+    "args": {},
+    "mcp": "what to search for? For example 'Cannot read'. at texts",
+    "http": "texts: what to search for? For example 'Cannot read'."
+  },
+  {
+    "tool": "search",
+    "args": {
+      "texts": []
+    },
+    "mcp": "what to search for? For example 'Cannot read'. at texts",
+    "http": "texts: what to search for? For example 'Cannot read'."
+  },
+  {
+    "tool": "search",
+    "args": {
+      "texts": "a"
+    },
+    "mcp": "what to search for? For example 'Cannot read'. at texts",
+    "http": "texts: what to search for? For example 'Cannot read'."
+  },
+  {
+    "tool": "search",
+    "args": {
+      "texts": [1]
+    },
+    "mcp": "Invalid input: expected string, received number at texts[0]",
+    "http": "texts.0: Invalid input: expected string, received number"
+  },
+  {
+    "tool": "search",
+    "args": {
+      "texts": ["a"],
+      "in": "",
+      "only": "x",
+      "context": -1,
+      "limit": -2,
+      "format": "x"
+    },
+    "mcp": "needs a folder, file or pattern. at in\nneeds code, tests or other. at only\nneeds a number of lines. at context\nneeds a whole number, or -1 for all. at limit\nInvalid option: expected one of \"text\"|\"json\" at format",
+    "http": "in: needs a folder, file or pattern.; only: needs code, tests or other.; context: needs a number of lines.; limit: needs a whole number, or -1 for all.; format: Invalid option: expected one of \"text\"|\"json\""
+  },
+  {
+    "tool": "search",
+    "args": {
+      "texts": ["a"],
+      "context": 1.5,
+      "limit": "3",
+      "in": 1,
+      "only": 1
+    },
+    "mcp": "Invalid input: expected string, received number at in\nneeds code, tests or other. at only\nneeds a number of lines. at context\nneeds a whole number, or -1 for all. at limit",
+    "http": "in: Invalid input: expected string, received number; only: needs code, tests or other.; context: needs a number of lines.; limit: needs a whole number, or -1 for all."
+  },
+  {
+    "tool": "search",
+    "args": {
+      "texts": ["a"],
+      "in": "src",
+      "only": "tests",
+      "context": 0,
+      "limit": -1
+    },
+    "value": {
+      "texts": ["a"],
+      "in": "src",
+      "only": "tests",
+      "context": 0,
+      "limit": -1
+    }
+  }
+]

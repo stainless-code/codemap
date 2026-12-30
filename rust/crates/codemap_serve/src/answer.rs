@@ -1,0 +1,186 @@
+use codemap_answers::Freshness;
+use codemap_text::js;
+use serde::Serialize;
+use serde_json::Value;
+
+/// What a tool found.
+#[derive(Debug)]
+pub(crate) struct Answer {
+    pub(crate) body: Body,
+    pub(crate) notes: Notes,
+    /// How its index stands to the files, if it has one
+    pub(crate) freshness: Option<Freshness>,
+}
+
+#[derive(Debug)]
+#[expect(dead_code, reason = "the first text comes with the formats of `query`")]
+pub(crate) enum Body {
+    /// An object, a list or a plain value, written as `JSON.stringify` does
+    Json(String),
+    Text {
+        text: String,
+        content_type: &'static str,
+    },
+}
+
+/// What belongs to an answer, but not into its rows.
+#[derive(Debug, Default)]
+pub(crate) struct Notes {
+    /// In words, before the answer
+    pub(crate) intro: Option<String>,
+    /// About the files that an answer about calls or imports rests on
+    pub(crate) graph_warning: Option<String>,
+    pub(crate) warning: Option<String>,
+    /// What to do with a row
+    pub(crate) actions: Option<Value>,
+    pub(crate) affected_summary: Option<Value>,
+}
+
+/// Why there is no answer.
+#[derive(Clone, Debug)]
+pub(crate) struct Failure {
+    pub(crate) status: u16,
+    pub(crate) message: String,
+}
+
+impl Answer {
+    pub(crate) fn json(json: String) -> Self {
+        Self { body: Body::Json(json), notes: Notes::default(), freshness: None }
+    }
+}
+
+/// As `JSON.stringify` writes it.
+pub(crate) fn to_json(value: &impl Serialize) -> String {
+    js::stringify(&serde_json::to_value(value).expect("answers have names as keys"))
+}
+
+/// An object with one more member. It gives nothing for a list.
+pub(crate) fn with_member(object: &str, name: &str, value: &str) -> Option<String> {
+    let start = object.strip_prefix('{')?.strip_suffix('}')?;
+    let comma = if start.is_empty() { "" } else { "," };
+    Some(format!("{{{start}{comma}\"{name}\":{value}}}"))
+}
+
+/// The headers that say how the index stands to the files.
+pub(crate) fn freshness_headers(freshness: &Freshness) -> Vec<(&'static str, String)> {
+    let values = serde_json::to_value(freshness).expect("plain values");
+    let is_set = |name: &str| (values[name] == true).to_string();
+    let mut headers = vec![
+        ("X-Codemap-Pending-Sync", is_set("pending_sync")),
+        ("X-Codemap-Commit-Drift", is_set("commit_drift")),
+    ];
+    headers
+        .extend(freshness.warning.as_deref().map(|text| ("X-Codemap-Warning", header_value(text))));
+    headers.extend(
+        freshness.auto_indexed.as_ref().map(|run| ("X-Codemap-Auto-Indexed", to_json(run))),
+    );
+    headers
+}
+
+impl Failure {
+    pub(crate) fn new(status: u16, message: impl Into<String>) -> Self {
+        Self { status, message: message.into() }
+    }
+}
+
+/// Node's client refuses an answer with more than 16 KiB of headers.
+const ACTIONS_MAX: usize = 8 * 1024;
+
+impl Notes {
+    /// The blocks behind the answer over MCP.
+    pub(crate) fn blocks(&self) -> Vec<String> {
+        let json = |value: &Value| js::stringify(value);
+        let blocks = [
+            ("graph_warning", self.graph_warning.clone()),
+            ("warning", self.warning.clone()),
+            ("actions", self.actions.as_ref().map(json)),
+            ("affected_summary", self.affected_summary.as_ref().map(json)),
+        ];
+        let named = blocks.into_iter().filter_map(|(name, text)| Some((name, text?)));
+        named.map(|(name, text)| format!("@codemap/{name}\n{text}")).collect()
+    }
+
+    pub(crate) fn headers(&self) -> Vec<(&'static str, String)> {
+        let summary = self.affected_summary.as_ref().map(js::stringify);
+        let headers = [
+            ("X-Codemap-Answer", self.intro.as_deref().map(header_value)),
+            ("X-Codemap-Graph-Warning", self.graph_warning.as_deref().map(header_value)),
+            ("X-Codemap-Warning", self.warning.as_deref().map(header_value)),
+            ("X-Codemap-Affected-Summary", summary.as_deref().map(header_value)),
+            ("X-Codemap-Actions", self.actions.as_ref().and_then(actions_header)),
+        ];
+        headers.into_iter().filter_map(|(name, value)| Some((name, value?))).collect()
+    }
+}
+
+/// As much of the actions as fits.
+fn actions_header(actions: &Value) -> Option<String> {
+    let with = |keep: fn(&str) -> bool| {
+        let mut actions = actions.clone();
+        for action in actions.as_array_mut()?.iter_mut().filter_map(Value::as_object_mut) {
+            action.retain(|name, _| keep(name));
+        }
+        Some(actions)
+    };
+    let choices =
+        [Some(actions.clone()), with(|name| name != "description"), with(|name| name == "type")];
+    choices
+        .into_iter()
+        .flatten()
+        .map(|actions| header_value(&js::stringify(&actions)))
+        .find(|value| value.len() <= ACTIONS_MAX)
+}
+
+/// Headers hold ASCII only, so the rest is written as in a URL.
+pub(crate) fn header_value(text: &str) -> String {
+    let is_plain = |byte: u8| (b' '..=b'~').contains(&byte) && byte != b'%';
+    text.bytes()
+        .map(
+            |byte| {
+                if is_plain(byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }
+            },
+        )
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_header_is_plain_text() {
+        assert_eq!(header_value("100 % – ü\n"), "100 %25 %E2%80%93 %C3%BC%0A");
+    }
+
+    #[test]
+    fn an_object_takes_one_more_member() {
+        assert_eq!(with_member("{}", "a", "1").as_deref(), Some(r#"{"a":1}"#));
+        assert_eq!(with_member(r#"{"b":{}}"#, "a", "1").as_deref(), Some(r#"{"b":{},"a":1}"#));
+        assert_eq!(with_member("[{}]", "a", "1"), None);
+    }
+
+    #[test]
+    fn long_actions_lose_their_description_first() {
+        let actions = |length: usize| json!([{ "type": "a", "description": "x".repeat(length), "command": "y".repeat(length / 2) }]);
+        let header = |length| actions_header(&actions(length));
+        assert_eq!(header(1), Some(js::stringify(&actions(1))));
+        let short = header(9000).unwrap();
+        assert!(short.starts_with(r#"[{"type":"a","command":"yy"#), "{short}");
+        assert_eq!(header(20_000).as_deref(), Some(r#"[{"type":"a"}]"#));
+    }
+
+    #[test]
+    fn notes_are_blocks_with_a_name() {
+        let notes = Notes {
+            intro: Some("Two tests".to_owned()),
+            warning: Some("Look".to_owned()),
+            affected_summary: Some(json!({ "tests": 2 })),
+            ..Notes::default()
+        };
+        let blocks = ["@codemap/warning\nLook", "@codemap/affected_summary\n{\"tests\":2}"];
+        assert_eq!(notes.blocks(), blocks);
+        assert_eq!(notes.headers()[0], ("X-Codemap-Answer", "Two tests".to_owned()));
+    }
+}
