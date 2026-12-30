@@ -1,4 +1,4 @@
--- `imports` holds no barrel re-exports and no `import()`. `exports` has one row
+-- `imports` holds no barrel re-exports, no `import()` and no `import("x").T`. `exports` has one row
 -- per exported name; `statement_line_start` is the line of their shared
 -- `export` keyword, so `DISTINCT` leaves one row per statement.
 WITH import_sites AS (
@@ -21,9 +21,9 @@ WITH import_sites AS (
     AND re_export_source IS NOT NULL
     AND statement_line_start IS NOT NULL
   UNION ALL
-  SELECT file_path, line_start, source_text, resolved_path, 'lazy'
+  SELECT file_path, line_start, source_text, resolved_path, iif(source_kind = 'type', 'type', 'lazy')
   FROM dynamic_imports
-  WHERE source_kind = 'literal'
+  WHERE source_kind IN ('literal', 'type')
 ),
 violations AS (
   SELECT

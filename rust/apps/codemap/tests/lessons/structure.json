@@ -1,0 +1,343 @@
+[
+  {
+    "name": "knip 873: rootDirs of a referenced tsconfig",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"files\": [], \"references\": [{\"path\": \"./tsconfig.app.json\"}]}",
+      "tsconfig.app.json": "{\"compilerOptions\": {\"composite\": true, \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"rootDirs\": [\".\", \"./gen\"]}, \"include\": [\"src\", \"gen\"]}",
+      "gen/src/routes/+types/home.ts": "export type Info = { a: 1 };\nexport const loader = 1;\n",
+      "src/index.ts": "import \"./routes/home\";\n",
+      "src/routes/home.ts": "import { loader, type Info } from \"./+types/home\";\nexport const x: Info = { a: 1 };\nconsole.log(loader, x);\n"
+    },
+    "asks": [
+      {
+        "recipe": "importers-of-file",
+        "params": "target=gen/src/routes/+types/home.ts",
+        "columns": ["file_path"],
+        "is": ["src/routes/home.ts"]
+      },
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "knip 801: a type that only a signature needs",
+    "write": {
+      "package.json": "{\"name\": \"r\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+      "packages/a/package.json": "{\"name\": \"@s/a\", \"exports\": \"./src/index.ts\"}",
+      "packages/a/src/index.ts": "export { make } from \"./make\";\n",
+      "packages/a/src/make.ts": "export interface Failure { why: string }\nexport function make(): Failure { return { why: \"\" }; }\n",
+      "packages/b/package.json": "{\"name\": \"@s/b\", \"main\": \"src/index.ts\", \"dependencies\": {\"@s/a\": \"workspace:*\"}}",
+      "packages/b/src/index.ts": "import { make } from \"@s/a\";\nexport const made = make();\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name", "used_in_file"],
+        "is": [
+          "packages/a/src/make.ts Failure 1",
+          "packages/b/src/index.ts made 0"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "knip 1257: a folder with a colon behind an alias",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"app/index.ts\", \"imports\": {\"#app/*\": \"./app/*\"}}",
+      "app/index.ts": "import { Some } from \"#app/users/:userId/Some.tsx\";\nconsole.log(Some);\n",
+      "app/users/:userId/Some.tsx": "export const Some = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "importers-of-file",
+        "params": "target=app/users/:userId/Some.tsx",
+        "columns": ["file_path"],
+        "is": ["app/index.ts"]
+      },
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "fallow 4672: two scripts and a template in Vue",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/utils.ts": "export const inSetup = () => 1;\nexport const inTemplate = 2;\nexport const inPlain = () => 3;\nexport const nowhere = 4;\n",
+      "src/App.vue": "<script lang=\"ts\">\nimport { inPlain, inSetup, inTemplate } from \"./utils\";\nexport const plain = inPlain();\n</script>\n<script setup lang=\"ts\">\nconst x = inSetup();\n</script>\n<template><p>{{ inTemplate }}{{ x }}</p></template>\n",
+      "src/index.ts": "import App from \"./App.vue\";\nconsole.log(App);\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name", "used_in_file"],
+        "is": ["src/utils.ts nowhere 0"]
+      }
+    ]
+  },
+  {
+    "name": "fallow 6444: a type that only the props of a slot need",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/rows.ts": "export interface Row { id: number }\nexport const rows: number[] = [];\n",
+      "src/App.vue": "<script setup lang=\"ts\">\nimport { rows, type Row } from \"./rows\";\nimport List from \"./List.vue\";\n</script>\n<template><List :items=\"rows\"><template #item=\"{ item }: { item: Row }\">{{ item.id }}</template></List></template>\n",
+      "src/List.vue": "<template><slot name=\"item\" /></template>\n",
+      "src/index.ts": "import App from \"./App.vue\";\nconsole.log(App);\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name", "used_in_file"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "ts-prune 15: exports that are taken out of an object",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/aws.ts": "export const url = 1;\nexport const save = 2;\n",
+      "src/storage.ts": "import * as aws from \"./aws\";\nexport const { url, save, ...others } = aws;\nexport const [first, , third = 3] = [1, 2];\n",
+      "src/index.ts": "import * as storage from \"./storage\";\nimport { first } from \"./storage\";\nstorage.save;\nstorage.url;\nconsole.log(first);\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name", "used_in_file"],
+        "is": ["src/storage.ts others 0", "src/storage.ts third 0"]
+      }
+    ]
+  },
+  {
+    "name": "dependency-cruiser 398: an alias that starts with a slash",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"paths\": {\"/@utils/*\": [\"./src/utils/*\"]}}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { u } from \"/@utils/u\";\nconsole.log(u);\n",
+      "src/utils/u.ts": "export const u = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/utils/u.ts",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "package-mismatches",
+        "columns": ["package", "finding"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "nx 30172: an alias with a star inside of a name",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"paths\": {\"@libs/prefix-*\": [\"./libs/prefix/*\"], \"@x/*-api\": [\"./api/*/index.ts\"]}}, \"include\": [\"src\", \"libs\", \"api\"]}",
+      "src/index.ts": "import { b } from \"@libs/prefix-bar\";\nimport { c } from \"@x/cart-api\";\nconsole.log(b, c);\n",
+      "libs/prefix/bar.ts": "export const b = 1;\n",
+      "api/cart/index.ts": "export const c = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "importers-of-file",
+        "params": "target=libs/prefix/bar.ts",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "importers-of-file",
+        "params": "target=api/cart/index.ts",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "package-mismatches",
+        "columns": ["package", "finding"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "madge 271: a file with the name of a package",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"main\": \"src/auth0.ts\", \"type\": \"module\", \"dependencies\": {\"auth0\": \"1\", \"package\": \"1\"}}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/auth0.ts": "import * as Auth0 from \"auth0\";\nimport p from \"package\";\nimport { q } from \"./package.js\";\nexport const x = [Auth0, p, q];\n",
+      "src/package.ts": "import p from \"package\";\nexport const q = p;\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "params": "include_type_only=true",
+        "columns": ["kind", "path"],
+        "is": []
+      },
+      {
+        "recipe": "package-mismatches",
+        "columns": ["package", "finding"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "eslint-plugin-import 458: a package.json in a folder below",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"main\": \"src/index.js\", \"dependencies\": {\"react\": \"1\"}}",
+      "src/index.js": "import { Avatar } from \"./Avatar\";\nconsole.log(Avatar);\n",
+      "src/Avatar/package.json": "{\"name\": \"Avatar\", \"main\": \"./Avatar.js\"}",
+      "src/Avatar/Avatar.js": "import React from \"react\";\nexport const Avatar = React;\n"
+    },
+    "asks": [
+      {
+        "recipe": "package-mismatches",
+        "columns": ["package", "finding"],
+        "is": []
+      },
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/Avatar/Avatar.js",
+        "columns": ["file_path"],
+        "is": ["src/index.js"]
+      }
+    ]
+  },
+  {
+    "name": "nx 12316: a boundary holds for every form of import",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      ".codemap/config.json": "{\"boundaries\": [{\"name\": \"ui\", \"from_glob\": \"src/ui/**\", \"to_glob\": \"src/server/**\"}]}",
+      "src/index.ts": "import \"./ui/a\";\n",
+      "src/server/db.ts": "export const db = 1;\nexport type T = 1;\n",
+      "src/server/index.ts": "export * from \"./db\";\n",
+      "src/ui/a.ts": "import * as foo from \"../server/db\";\nconsole.log(foo);\n",
+      "src/ui/b.ts": "export { db } from \"../server\";\n",
+      "src/ui/c.ts": "const x = import(\"../server/db\");\nexport type U = import(\"../server/db\").T;\n",
+      "src/ui/d.js": "const { db } = require(\"../server/db\");\ndb;\n",
+      "src/ui/e.ts": "export type V = import(\"../server/db\").T;\n",
+      "src/ui/f.ts": "import x = require(\"../server/db\");\nx;\n"
+    },
+    "asks": [
+      {
+        "recipe": "rule-violations",
+        "columns": ["file_path", "matched_via"],
+        "is": [
+          "src/ui/a.ts import",
+          "src/ui/b.ts re-export",
+          "src/ui/c.ts lazy",
+          "src/ui/c.ts type",
+          "src/ui/d.js import",
+          "src/ui/e.ts type",
+          "src/ui/f.ts import"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "knip 1019: a formatter or a watcher runs nothing",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\", \"scripts\": {\"fmt\": \"prettier --write \\\"src/**/*.ts\\\"\", \"lint\": \"eslint src/dead.ts src --ext .ts\", \"dev\": \"nodemon --watch 'src/**/*.ts' --exec tsx src/index.ts\", \"types\": \"tsc src/dead2.ts --noEmit\"}}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/index.ts": "console.log(1);\n",
+      "src/dead.ts": "export const x = 1;\n",
+      "src/dead2.ts": "export const x = 1;\n",
+      "src/dead3.ts": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/dead.ts", "src/dead2.ts", "src/dead3.ts"]
+      }
+    ]
+  },
+  {
+    "name": "fallow 251: Jest and Vitest find a mock by its place",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { make } from \"./factory\";\nmake();\n",
+      "src/factory.ts": "export const make = () => 1;\n",
+      "src/__mocks__/factory.ts": "export const make = () => 2;\n",
+      "src/index.test.ts": "import { vi, test } from \"vitest\";\nimport { make } from \"./factory\";\nvi.mock(\"./factory\");\ntest(\"a\", () => { make(); });\n",
+      "__mocks__/axios.ts": "export default {};\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": []
+      },
+      {
+        "recipe": "unimported-exports",
+        "params": "include_known_uses=false",
+        "columns": ["file_path", "name", "used_in_file"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "fallow 6694: an import that is only passed on",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { pub } from \"./m\";\nconsole.log(pub);\n",
+      "src/leaf.ts": "export const y = 1;\n",
+      "src/m.ts": "import { y } from \"./leaf\";\nexport const pub = 1;\nexport { y };\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name", "used_in_file"],
+        "is": ["src/leaf.ts y 0", "src/m.ts y 0"]
+      }
+    ]
+  },
+  {
+    "name": "eslint-plugin-import 496: an alias that only a bundler knows",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"main\": \"src/index.js\"}",
+      "vite.config.js": "import path from \"node:path\";\nexport default { resolve: { alias: { \"pg-face\": path.resolve(__dirname, \"src/pg-face/src\") } } };\n",
+      "src/index.js": "import T from \"pg-face/table\";\nconsole.log(T);\n",
+      "src/pg-face/src/table.js": "export default 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/pg-face/src/table.js"],
+        "says": "pg-face/table (1)"
+      }
+    ]
+  },
+  {
+    "name": "fallow 1911: an alias whose files a tool has yet to write",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"main\": \"src/index.ts\"}",
+      ".gitignore": "generated\n",
+      "tsconfig.json": "{\"files\": [], \"references\": [{\"path\": \"./tsconfig.app.json\"}]}",
+      "tsconfig.app.json": "{\"compilerOptions\": {\"composite\": true, \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"paths\": {\"@acme/internal\": [\"./generated/internal.ts\"], \"@img/*\": [\"./assets/*\"]}}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { x } from \"@acme/internal\";\nimport png from \"@img/a.png\";\nconsole.log(x, png);\n",
+      "assets/a.png": "x"
+    },
+    "asks": [
+      {
+        "recipe": "package-mismatches",
+        "columns": ["package", "finding"],
+        "is": ["@acme/internal not declared"],
+        "says": "`@acme/internal` is an alias of the tsconfig, not an undeclared package"
+      }
+    ]
+  }
+]

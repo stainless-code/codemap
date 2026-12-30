@@ -178,6 +178,7 @@ dependencies = [
  "codemap_text",
  "codemap_types",
  "dunce",
+ "rayon",
  "regex",
  "rustc-hash",
  "serde",
