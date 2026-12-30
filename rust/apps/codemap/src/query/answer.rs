@@ -9,7 +9,7 @@ use codemap_changes::base_values;
 use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, git, state};
+use codemap_project::{Config, Refusal, git};
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
     Baseline, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared, Question, Shape,
@@ -24,7 +24,7 @@ use super::args;
 use super::args::{Format, Run};
 use crate::open::{self, index_in_memory, open_index, open_index_for};
 use crate::output::{fail, has_colors, note, print};
-use crate::{Location, Project};
+use crate::{Location, Project, prepare};
 
 pub(super) fn give(project: &Project, run: &Run, catalog: &Catalog) -> ExitCode {
     let is_json = run.format != Format::Text;
@@ -385,7 +385,7 @@ impl Answer<'_> {
 
 /// Only when nothing is left to refuse: a query that is refused leaves no folder.
 fn prepare_state(config: &Config) -> Result<(), String> {
-    state::prepare(&config.state_dir).map_err(|Refusal(reason)| reason)
+    prepare(&config.state_dir).map_err(|Refusal(reason)| reason)
 }
 
 /// Remembers that the recipe ran. Nobody misses it if that fails.

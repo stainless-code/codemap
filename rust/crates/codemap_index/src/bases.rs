@@ -31,7 +31,7 @@ pub fn start_of_base_names() -> String {
 /// Deletes what stopped runs and other versions of codemap left. They hold the
 /// texts of files, so nobody should have to ask for a base first.
 ///
-/// What a program has open stays until a later run.
+/// What a program has open stays until a later call.
 pub fn remove_old_bases(state_dir: &Path) {
     let Ok(found) = fs::read_dir(base_folder(state_dir)) else { return };
     for found in found.flatten() {

@@ -8,13 +8,13 @@ use codemap_changes::changes::{
 use codemap_commits::Location;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, state};
+use codemap_project::{Config, Refusal};
 use codemap_text::js;
 
-use crate::Project;
 use crate::args::split_flag;
 use crate::open::{Said, open_index_again};
 use crate::output::{fail, note, print};
+use crate::{Project, prepare};
 
 const USAGE: &str = include_str!("help/changes.txt");
 
@@ -91,7 +91,7 @@ fn answer(project: &Project, request: &Request) -> Result<ChangeFacts, Refusal> 
     let settings = SettingsOfChange::read(location, &base.commit, None, &mut warn)?;
     let user = settings.user.clone();
     let config = Config::resolve(root, state_dir, user, &Overrides::default(), &mut warn)?;
-    state::prepare(&config.state_dir)?;
+    prepare(&config.state_dir)?;
     let need = Need { reader: "codemap changes", churn: false, no_update: false };
     let said = Said::default();
     let open = || open_index_again(&config, &need, &said);
