@@ -14,6 +14,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_clones.workspace = true
 codemap_css.workspace = true
 codemap_db.workspace = true
 codemap_js.workspace = true

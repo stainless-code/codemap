@@ -28,6 +28,7 @@ Options:
   --with-churn-lines
                   Count added and removed lines per file in Git's history
                   (until churn.lines changes in the config)
+  --with-clones   Look for copied code (until clones changes in the config)
   --help, -h      Show this help
 "#;
 
