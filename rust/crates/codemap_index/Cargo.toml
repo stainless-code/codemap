@@ -26,7 +26,6 @@ regex.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

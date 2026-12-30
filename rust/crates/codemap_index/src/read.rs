@@ -9,8 +9,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use codemap_css::Stylesheet;
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
-use codemap_text::{markers, suppressions};
-use sha2::{Digest, Sha256};
+use codemap_text::{hash, markers, suppressions};
 
 use crate::now;
 use crate::pool::Work;
@@ -207,16 +206,6 @@ fn since_floor(before: Duration) -> (f64, u32) {
         0 => (-(before.as_secs() as f64), 0),
         rest => (-(before.as_secs() as f64) - 1.0, 1_000_000_000 - rest),
     }
-}
-
-pub(crate) fn hash(text: &str) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(text) {
-        hex.push(DIGITS[usize::from(byte >> 4)].into());
-        hex.push(DIGITS[usize::from(byte & 15)].into());
-    }
-    hex
 }
 
 fn language_of(path: &str) -> &'static str {
