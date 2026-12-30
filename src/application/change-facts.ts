@@ -13,15 +13,10 @@ import type {
 import {
   comparePackageNames,
   findDeclarationsOf,
-  findNewImportCycles,
   findRemovedExportsInUse,
   readPackageEntries,
 } from "./change-exports";
-import type {
-  ImportCycle,
-  PackageNames,
-  RemovedExport,
-} from "./change-exports";
+import type { PackageNames, RemovedExport } from "./change-exports";
 import { CHANGE_FACTS } from "./change-facts-name";
 import {
   compareText,
@@ -34,6 +29,8 @@ import { readSettingsOfLoadedConfig } from "./change-settings";
 import type { SettingsOfChange } from "./change-settings";
 import { readUses } from "./change-uses";
 import type { CallPlace, FoundUses, Uses } from "./change-uses";
+import { compareImportCycles } from "./import-cycles";
+import type { GrownCycle, ImportCycle } from "./import-cycles";
 import { findLostUses } from "./lost-uses";
 import type { LostUse } from "./lost-uses";
 import { createNearestTest } from "./nearest-test";
@@ -97,6 +94,7 @@ export interface ChangeFacts {
   package_names: PackageNames[];
   removed_exports_in_use: RemovedExport[];
   import_cycles: ImportCycle[];
+  grown_cycles: GrownCycle[];
   declared_packages: ChangedPackage[];
   lost_last_use: LostUse[];
   list: DeclarationFacts[];
@@ -221,7 +219,7 @@ function describeChange(
     changed_settings: settings.changed,
     package_names: comparePackageNames(baseDb, db),
     removed_exports_in_use: removedInUse,
-    import_cycles: findNewImportCycles(baseDb, db, compared),
+    ...compareImportCycles(baseDb, db, compared),
     declared_packages: packages,
     lost_last_use: findLostUses(before, now, files, changes, searchUnread),
     list: describeListed(db, root, listed, changedPaths),

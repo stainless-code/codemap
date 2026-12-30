@@ -12,6 +12,7 @@ export interface GateAnswer {
   status: string;
   count: number;
   counted?: string;
+  grown_cycles?: object[];
   rows: Row[];
 }
 

@@ -1968,6 +1968,7 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
           { name, file_path: name, files_outside_change: [name] },
         ],
         import_cycles: [{ kind: "static", files: 2, path: name }],
+        grown_cycles: [{ files_before: 2, files: 3, joined: [name] }],
         declared_packages: [
           {
             name,

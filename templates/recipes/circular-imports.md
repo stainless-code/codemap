@@ -32,7 +32,7 @@ An arrow means "imports". `-lazy->` is an `import()`, `-type->` a type-only impo
 - **`kind`** is `static` when static imports alone form a cycle: these files load each other. It is `lazy` when each cycle through the file needs an `import()`, which runs later. A file with both is listed once, as `static`.
 - **`cycle_id`** and **`cycle_size`**: files with the same id reach each other by such imports, directly or through others. A large group holds many cycles. `cycle_size` also counts files that are listed with a stronger, smaller group.
 
-A gate, `--summary` and `--group-by` count cycles, not files.
+A gate, `--summary` and `--group-by` count cycles, not files. A gate with the scope `introduced` counts only new cycles: it names a file that joins an old one, but doesn't count it.
 
 `static` rows come first, then `lazy`, large groups before small ones.
 

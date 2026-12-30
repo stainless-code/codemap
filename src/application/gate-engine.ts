@@ -27,6 +27,8 @@ import {
   withQueryTables,
 } from "./hits-table";
 import type { UnpackedCommit } from "./hits-table";
+import { compareCycles, isCycleRow } from "./import-cycles";
+import type { GrownCycle } from "./import-cycles";
 import { withQueryRows } from "./index-engine";
 import { findMissingData, whyNoBase } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
@@ -60,6 +62,8 @@ export interface CountedGate {
   /** `count` in words when several rows are one finding, such as "2 cycles, 7 rows". */
   counted?: string;
   max: number;
+  /** Import cycles of the base that got more files, with the scope `introduced`. They don't count. */
+  grown_cycles?: GrownCycle[];
   /** What the rows can't say, as `query` does: for example that data is missing, or that a list is unsafe or cut. */
   warnings?: string[];
   /** What to do with a row, from the recipe. */
@@ -238,6 +242,7 @@ async function evaluateGate(
     );
   let rows: unknown[] = [];
   let warnings: string[] = [];
+  let grown: GrownCycle[] = [];
   let invalidRows = false;
   let found: FindingCount;
   try {
@@ -285,12 +290,23 @@ async function evaluateGate(
             const baseRows: unknown[] = introducedBase
               .query(sql)
               .all(...(bindValues ?? []));
-            selected = findIntroducedRows(
-              baseRows,
-              selected,
-              recipe,
-              readMovedFiles,
-            ).filter((row) => !isAboutFileOf(notInBase, row));
+            const known = found.filter((row) => !isAboutFileOf(notInBase, row));
+            if (
+              recipe?.id === "circular-imports" &&
+              baseRows.every(isCycleRow) &&
+              known.every(isCycleRow)
+            ) {
+              const cycles = compareCycles(baseRows, known, readMovedFiles);
+              selected = cycles.added;
+              grown = cycles.grown;
+            } else {
+              selected = findIntroducedRows(
+                baseRows,
+                known,
+                recipe,
+                readMovedFiles,
+              );
+            }
             if (cut === undefined) {
               const cutAtBase = findCut(introducedBase, baseRows);
               cut = cutAtBase && `At the merge base, ${cutAtBase}`;
@@ -357,6 +373,7 @@ async function evaluateGate(
     status,
     ...found,
     max,
+    ...(grown.length > 0 && { grown_cycles: grown }),
     ...(warnings.length > 0 && { warnings }),
     ...answerActions(rows, actions),
     rows: rows as Record<string, unknown>[],

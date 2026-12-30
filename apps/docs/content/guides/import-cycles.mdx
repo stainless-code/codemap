@@ -60,7 +60,7 @@ codemap query --recipe circular-imports --params include_type_only=true
 
 ## Keep new ones out
 
-`codemap gate --init --write` adds a gate for exactly this. A pull request that closes a new circle fails, and the ones you already have don't count:
+`codemap gate --init --write` adds a gate for exactly this. A pull request that closes a new circle fails. The ones you already have don't count, also when a file joins them:
 
 ```text
 Gates: fail
