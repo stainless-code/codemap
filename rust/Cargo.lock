@@ -167,6 +167,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_text",
  "rusqlite",
+ "serde_json",
  "tempfile",
 ]
 

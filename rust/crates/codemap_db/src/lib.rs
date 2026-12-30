@@ -193,6 +193,21 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
     result
 }
 
+/// Everything that an update writes, in one transaction. `files` is about how
+/// many change: more of them need more memory at once.
+pub fn update<T, E: From<rusqlite::Error>>(
+    db: &mut Connection,
+    files: usize,
+    write: impl FnOnce(&Transaction) -> Result<T, E>,
+) -> Result<T, E> {
+    let megabytes = (files / 4).clamp(16, 256);
+    db.execute_batch(&format!("PRAGMA cache_size = -{}", megabytes * 1024))?;
+    db.execute_batch(CONDITIONS_OFF)?;
+    let result = replace(db, write);
+    db.execute_batch("PRAGMA ignore_check_constraints = OFF")?;
+    result
+}
+
 fn replace<T, E: From<rusqlite::Error>>(
     db: &mut Connection,
     write: impl FnOnce(&Transaction) -> Result<T, E>,
