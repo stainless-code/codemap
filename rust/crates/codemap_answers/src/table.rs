@@ -1,13 +1,11 @@
 //! Draws rows as `console.table` of Node does.
 
-use std::env;
 use std::fmt::Write;
-use std::io::{self, IsTerminal};
 
 use codemap_db::rusqlite::types::Value;
 use unicode_width::UnicodeWidthStr;
 
-use super::rows::number;
+use crate::rows::number;
 
 const LONGEST_TEXT: usize = 10_000;
 const MOST_BYTES: usize = 50;
@@ -18,20 +16,13 @@ struct Cell {
     color: Option<(u8, u8)>,
 }
 
-pub(super) fn draw(names: &[&str], rows: &[Vec<&Value>]) -> String {
-    let has_colors = io::stdout().is_terminal()
-        && env::var_os("NO_COLOR").is_none()
-        && env::var_os("TERM").is_none_or(|terminal| terminal != "dumb");
-    draw_with(names, rows, has_colors)
-}
-
-fn draw_with(names: &[&str], rows: &[Vec<&Value>], has_colors: bool) -> String {
+pub(crate) fn draw(names: &[String], rows: &[Vec<Value>], has_colors: bool) -> String {
     let plain = |text: String| Cell { text, color: None };
     let mut lines = vec![vec![plain("(index)".to_owned())]];
-    lines[0].extend(names.iter().map(|name| plain((*name).to_owned())));
+    lines[0].extend(names.iter().map(|name| plain(name.clone())));
     for (index, row) in rows.iter().enumerate() {
         let mut line = vec![plain(index.to_string())];
-        line.extend(row.iter().map(|value| cell(value)));
+        line.extend(row.iter().map(cell));
         lines.push(line);
     }
     let widths: Vec<usize> = (0..=names.len())
@@ -165,7 +156,7 @@ mod tests {
             [Value::Real(1e21), text("\u{7}\u{7f}\\`")],
             [Value::Blob(b"hi".to_vec()), text("")],
         ];
-        let rows: Vec<Vec<&Value>> = rows.iter().map(|row| row.iter().collect()).collect();
-        assert_eq!(draw_with(&["a", "b"], &rows, false), TABLE);
+        let names = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(draw(&names, &rows.map(Vec::from), false), TABLE);
     }
 }

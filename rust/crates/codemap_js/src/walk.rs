@@ -718,11 +718,8 @@ impl<'a> Visit<'a> for Walk<'a> {
         it: &AssignmentTargetPropertyIdentifier<'a>,
     ) {
         self.references.shorthand(it.binding.span);
-        // ESTree has the name twice: as the key, and as the value.
         self.visit_identifier_reference(&it.binding);
         if let Some(init) = &it.init {
-            self.references.default_value(it.binding.span);
-            self.visit_identifier_reference(&it.binding);
             self.visit_expression(init);
         }
     }

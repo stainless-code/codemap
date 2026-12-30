@@ -77,6 +77,10 @@ pub struct Config {
     pub boundaries: Vec<Boundary>,
     pub rules: Vec<Rule>,
     pub entry_files: Vec<String>,
+    /// Whether a question brings the index up to date first.
+    pub auto_index: bool,
+    /// Whether the index remembers when a recipe ran last.
+    pub recipe_recency: bool,
     /// What the file says, without the options of the command line.
     pub configured: Configured,
     /// When the file was read, in milliseconds since 1970.
@@ -183,6 +187,8 @@ pub struct UserConfig {
     boundaries: Vec<Boundary>,
     rules: Vec<Rule>,
     entry_files: Vec<String>,
+    auto_index: Option<bool>,
+    recipe_recency: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -280,6 +286,8 @@ impl Config {
             boundaries: user.boundaries,
             rules: user.rules,
             entry_files: user.entry_files,
+            auto_index: user.auto_index != Some(false),
+            recipe_recency: user.recipe_recency != Some(false),
             loaded_at: now(),
             user: settings,
             root: root.to_owned(),

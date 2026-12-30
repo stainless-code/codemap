@@ -114,7 +114,6 @@ impl<'a> Context<'a> {
         expression: &'a Expression<'a>,
         given: Option<&'a TSTypeParameterInstantiation<'a>>,
     ) -> Base<'a> {
-        let expression = without_parentheses(expression);
         let known = match expression {
             Expression::Identifier(identifier) => self.simple_base(identifier.name.as_str(), given),
             _ => expression.as_member_expression().and_then(dotted_name).and_then(|(last, ..)| {
@@ -164,13 +163,6 @@ const fn qualified_base<'a>(path: &'a str, last: &'a str) -> Base<'a> {
     Base { simple_name: last, qualified_name: Some(path), type_args: None, is_expression: false }
 }
 
-fn without_parentheses<'a>(mut node: &'a Expression<'a>) -> &'a Expression<'a> {
-    while let Expression::ParenthesizedExpression(inner) = node {
-        node = &inner.expression;
-    }
-    node
-}
-
 /// `React.Component`
 fn write_member_path(node: &Expression<'_>, out: &mut String) -> bool {
     if let Expression::Identifier(identifier) = node {
@@ -187,7 +179,7 @@ fn write_member_path(node: &Expression<'_>, out: &mut String) -> bool {
 }
 
 fn best_effort_name<'a>(node: &'a Expression<'a>) -> Option<&'a str> {
-    match without_parentheses(node) {
+    match node {
         Expression::Identifier(identifier) => Some(identifier.name.as_str()),
         Expression::BinaryExpression(union) if union.operator == BinaryOperator::BitwiseOR => {
             best_effort_name(&union.left)

@@ -126,11 +126,23 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "codemap"
 version = "0.0.0"
 dependencies = [
- "codemap_db",
+ "codemap_answers",
  "codemap_index",
  "codemap_project",
  "codemap_text",
  "dunce",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "codemap_answers"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_project",
+ "codemap_text",
  "regex",
  "serde",
  "serde_json",
@@ -214,6 +226,7 @@ name = "codemap_js"
 version = "0.0.0"
 dependencies = [
  "codemap_text",
+ "memchr",
  "oxc",
  "oxc_data_structures",
  "oxc_estree",

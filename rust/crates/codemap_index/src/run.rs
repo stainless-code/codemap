@@ -141,7 +141,7 @@ fn rebuild(
     let is_outdated = codemap_db::is_outdated(&db)?;
     let config = settings::with_stored(&db, config);
     if is_outdated {
-        report(Line::Note("  Index schema changed, rebuilding...".to_owned()));
+        report(Line::Detail("  Index schema changed, rebuilding...".to_owned()));
         if !codemap_db::erase(&mut db)? {
             return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
         }
@@ -153,7 +153,7 @@ fn rebuild(
 fn collect(config: &Config, report: &mut dyn FnMut(Line)) -> Result<ProjectFiles, Refusal> {
     let files = find_files(config)?;
     if files.paths.is_empty() && files.bundled == 0 && config.include != DEFAULT_INCLUDE {
-        report(Line::Note(no_match_message(&config.include)));
+        report(Line::Detail(no_match_message(&config.include)));
     }
     if files.bundled > 0 {
         report(Line::Result(format!(
@@ -263,7 +263,7 @@ impl<'a> Run<'a> {
         codemap_db::create_link_indexes(db)?;
         phases.enter(Phase::Other);
         if self.config.clones.enabled {
-            report(Line::Note(
+            report(Line::Detail(
                 "[clones] this version can't look for copied code yet, so the clone tables stay empty."
                     .to_owned(),
             ));

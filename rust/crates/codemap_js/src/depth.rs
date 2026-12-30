@@ -9,7 +9,7 @@ const STACK_FOR_ANY_FILE: usize = 256 * 1024;
 /// Memory that is reserved, and only used as far as the code is really nested.
 const LARGEST_STACK: usize = 1024 * 1024 * 1024;
 /// A bracket takes the stack of about six other tokens.
-const TOKENS_PER_BRACKET: usize = 6;
+const TOKENS_PER_BRACKET: u8 = 6;
 
 /// Gives `read` enough stack for `source`. `None` if there is no stack that is
 /// large enough for sure.
@@ -25,28 +25,52 @@ fn most_open_tokens(source: &str) -> usize {
     let mut around = Vec::new();
     let mut open = 0;
     let mut most = 0;
-    let mut is_in_word = false;
+    let mut was_word = 0;
     for &byte in source.as_bytes() {
-        let was_in_word = is_in_word;
-        is_in_word = byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$' | 0x80..);
-        match byte {
-            _ if is_in_word => open += usize::from(!was_in_word),
-            b'(' | b'[' | b'{' => {
-                open += TOKENS_PER_BRACKET;
-                around.push(open);
-            }
-            b'<' => open += TOKENS_PER_BRACKET,
-            b',' | b';' => {
-                most = most.max(open);
-                open = around.last().copied().unwrap_or(0);
-            }
-            b')' | b']' | b'}' => {
-                most = most.max(open);
-                open = around.pop().unwrap_or(0);
-            }
-            b' ' | b'\n' | b'\r' | b'\t' => {}
-            _ => open += 1,
+        let kind = KINDS[usize::from(byte)];
+        // A word counts once, at its first letter.
+        let is_word = usize::from(kind == WORD);
+        open += usize::from(kind & TOKENS) - (is_word & was_word);
+        was_word = is_word;
+        if kind & (OPENS | CLOSES | SEPARATES) == 0 {
+            continue;
         }
+        if kind & OPENS != 0 {
+            around.push(open);
+            continue;
+        }
+        most = most.max(open);
+        let outer = if kind & CLOSES == 0 { around.last().copied() } else { around.pop() };
+        open = outer.unwrap_or(0);
     }
     most.max(open)
+}
+
+/// The part of a kind that says how many tokens it counts for.
+const TOKENS: u8 = 0b111;
+const OPENS: u8 = 1 << 3;
+const CLOSES: u8 = 1 << 4;
+const SEPARATES: u8 = 1 << 5;
+const WORD: u8 = 1 << 6 | 1;
+
+const KINDS: [u8; 256] = kinds();
+
+const fn kinds() -> [u8; 256] {
+    let mut kinds = [1; 256];
+    let mut byte: u8 = 0;
+    loop {
+        kinds[byte as usize] = match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'$' | 0x80.. => WORD,
+            b'(' | b'[' | b'{' => OPENS | TOKENS_PER_BRACKET,
+            b')' | b']' | b'}' => CLOSES,
+            b',' | b';' => SEPARATES,
+            b'<' => TOKENS_PER_BRACKET,
+            b' ' | b'\n' | b'\r' | b'\t' => 0,
+            _ => 1,
+        };
+        if byte == u8::MAX {
+            return kinds;
+        }
+        byte += 1;
+    }
 }

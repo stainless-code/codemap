@@ -24,6 +24,9 @@ pub enum Line {
     Result(String),
     /// For stderr
     Note(String),
+    /// For stderr too, but only when somebody asked for the run, and not when a
+    /// question needed an index.
+    Detail(String),
 }
 
 /// Milliseconds since 1970.

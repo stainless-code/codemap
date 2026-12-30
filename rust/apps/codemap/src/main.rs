@@ -1,5 +1,6 @@
 mod args;
 mod index;
+mod open;
 mod output;
 mod query;
 

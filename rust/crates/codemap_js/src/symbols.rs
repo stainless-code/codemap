@@ -290,7 +290,6 @@ impl<'a> Symbols<'a> {
 
             let is_inside_wrapper = init.and_then(FunctionValue::of).is_none();
             let notes = cx.note(function.address());
-            notes.has_scope = true;
             notes.symbol = Some(symbol);
             notes.named = Some(NamedFunction {
                 name,
