@@ -120,7 +120,7 @@
     "cpu": "ppc64",
     "libc": "glibc",
     "runner": "ubuntu-latest",
-    "zig": "powerpc64le-unknown-linux-gnu.2.19",
+    "zig": "powerpc64le-unknown-linux-gnu.2.32",
     "emulator": "qemu-ppc64le -L /usr/powerpc64le-linux-gnu",
     "packages": "qemu-user libc6-ppc64el-cross"
   },

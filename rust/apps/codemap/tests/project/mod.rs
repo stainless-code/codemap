@@ -91,6 +91,9 @@ impl Step {
             fs::write(place(top, path), content.bytes()).unwrap();
         }
         for (path, target) in &self.link {
+            let has_other_place = cfg!(windows) && target == "/etc/hosts";
+            let target =
+                if has_other_place { r"C:\Windows\System32\drivers\etc\hosts" } else { target };
             link::link(target, &place(top, path)).unwrap();
         }
         for path in &self.delete {

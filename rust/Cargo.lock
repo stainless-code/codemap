@@ -381,6 +381,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_db",
  "codemap_text",
+ "dunce",
  "fast-glob",
  "indexmap",
  "oxc_resolver",

@@ -67,7 +67,7 @@ There is no archive for musl Linux, because the official Node needs glibc. There
 
 **The launcher** ([`codemap.js`](../npm/codemap/bin/codemap.js)) gives its process to the program, so Node doesn't stay in between. Windows, Bun and Node before 22.15 can't do that. There it waits, and passes signals and the exit code on. There is no install script, because pnpm and Bun don't run them without being asked. If the program is missing, the launcher says why: left out with `--omit=optional`, installed for another machine or under Rosetta, no glibc, or a platform that we don't build.
 
-**Linux.** The programs for glibc need 2.17 or newer, on PowerPC 2.19 and on RISC-V 2.27. Those for musl need nothing from the system, so they also run where there is glibc. That is why the archives hold them: one file for Debian, Alpine and NixOS.
+**Linux.** The programs for glibc need 2.17 or newer, on RISC-V 2.27 and on PowerPC 2.32, because Zig builds with the newer `long double` there. Those for musl need nothing from the system, so they also run where there is glibc. That is why the archives hold them: one file for Debian, Alpine and NixOS.
 
 **Try it locally.** Zig and `cargo-zigbuild` build for Linux and FreeBSD on any machine:
 
