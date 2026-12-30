@@ -209,6 +209,7 @@ fn is_in_use(error: &io::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::fs::Permissions;
 
     use super::*;
