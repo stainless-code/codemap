@@ -127,6 +127,8 @@ name = "codemap"
 version = "0.0.0"
 dependencies = [
  "codemap_answers",
+ "codemap_coverage",
+ "codemap_db",
  "codemap_index",
  "codemap_project",
  "codemap_text",
@@ -160,6 +162,21 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "codemap_coverage"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_db",
+ "codemap_project",
+ "codemap_text",
+ "percent-encoding",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

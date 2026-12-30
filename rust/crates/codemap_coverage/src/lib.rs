@@ -1,0 +1,108 @@
+//! Stores the test coverage of functions, from a report that a test runner wrote.
+
+mod istanbul;
+mod lcov;
+mod report;
+mod sources;
+mod store;
+mod v8;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use codemap_answers::{Unusable, errors};
+use codemap_db::rusqlite::Connection;
+use codemap_project::Refusal;
+use serde::Serialize;
+
+use sources::Source;
+
+pub struct Request<'a> {
+    /// A report, or a folder with one. It counts from the project if it isn't
+    /// absolute.
+    pub path: &'a Path,
+    /// The folder is what `NODE_V8_COVERAGE` names.
+    pub is_runtime: bool,
+    /// For a server, which must not read anything outside of the project.
+    pub is_confined: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Summary {
+    pub ingested: Counts,
+    pub skipped: Skipped,
+    /// Rows of files that aren't in the index any more.
+    pub pruned_orphans: usize,
+    pub format: Format,
+    #[serde(skip)]
+    pub source: PathBuf,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Counts {
+    pub symbols: usize,
+    pub files: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Skipped {
+    /// Files that aren't in the index, also those outside of the project.
+    pub unmatched_files: usize,
+    pub outside_root: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Istanbul,
+    Lcov,
+    V8,
+}
+
+impl Format {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Istanbul => "istanbul",
+            Self::Lcov => "lcov",
+            Self::V8 => "v8",
+        }
+    }
+}
+
+/// Replaces the coverage of each file in the report. `root` is the project, with
+/// all links followed.
+pub fn ingest(db: &mut Connection, root: &Path, request: &Request) -> Result<Summary, Refusal> {
+    let sql = |error| Refusal(errors::message(&error));
+    if codemap_db::is_outdated(db).map_err(sql)? {
+        return Err(Unusable::Old.into());
+    }
+    if !db.table_exists(None, "symbols").map_err(sql)? {
+        return Err(no_index(root));
+    }
+    let source = Source::find(root, request)?;
+    let (format, report) = match &source {
+        Source::Istanbul(file) => (Format::Istanbul, istanbul::read(&bytes(file)?, file)?),
+        Source::Lcov(file) => {
+            (Format::Lcov, lcov::read(&String::from_utf8_lossy(&bytes(file)?)).map_err(Refusal)?)
+        }
+        Source::V8 { folder, files } => (Format::V8, v8::read(root, folder, files)?),
+    };
+    store::store(db, root, &report, format, source.path()).map_err(sql)
+}
+
+/// The refusal for a project without an index.
+pub fn no_index(root: &Path) -> Refusal {
+    let root = root.display();
+    refusal(format!(
+        "there is no index for {root} yet. Run `codemap` once to build the index, then re-run ingest-coverage."
+    ))
+}
+
+fn bytes(file: &Path) -> Result<Vec<u8>, Refusal> {
+    fs::read(file).map_err(|error| refusal(format!("{} can't be read: {error}", file.display())))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "made for it")]
+fn refusal(reason: String) -> Refusal {
+    Refusal(format!("codemap ingest-coverage: {reason}"))
+}

@@ -1,5 +1,6 @@
 mod args;
 mod index;
+mod ingest_coverage;
 mod open;
 mod output;
 mod query;
@@ -44,6 +45,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     match command {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
+        Some("ingest-coverage") => return ingest_coverage::run(&project),
         Some("query") => return Ok(query::run(&project)),
         _ => return index::run(&project),
     }

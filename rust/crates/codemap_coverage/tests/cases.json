@@ -1,0 +1,1895 @@
+[
+  {
+    "name": "Istanbul",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/coverage/coverage-final.json": {
+        "<top>/project/src/a.ts": {
+          "path": "<top>/project/src/a.ts",
+          "statementMap": {
+            "0": {
+              "start": {
+                "line": 2,
+                "column": 2
+              },
+              "end": {
+                "line": 2,
+                "column": null
+              }
+            },
+            "1": {
+              "start": {
+                "line": 2,
+                "column": 33
+              },
+              "end": {
+                "line": 2,
+                "column": null
+              }
+            },
+            "2": {
+              "start": {
+                "line": 4,
+                "column": 22
+              },
+              "end": {
+                "line": 8,
+                "column": null
+              }
+            },
+            "3": {
+              "start": {
+                "line": 6,
+                "column": 24
+              },
+              "end": {
+                "line": 6,
+                "column": null
+              }
+            },
+            "4": {
+              "start": {
+                "line": 7,
+                "column": 2
+              },
+              "end": {
+                "line": 7,
+                "column": null
+              }
+            },
+            "5": {
+              "start": {
+                "line": 9,
+                "column": 21
+              },
+              "end": {
+                "line": 11,
+                "column": null
+              }
+            },
+            "6": {
+              "start": {
+                "line": 10,
+                "column": 2
+              },
+              "end": {
+                "line": 10,
+                "column": null
+              }
+            },
+            "7": {
+              "start": {
+                "line": 12,
+                "column": 19
+              },
+              "end": {
+                "line": 12,
+                "column": null
+              }
+            },
+            "8": {
+              "start": {
+                "line": 12,
+                "column": 34
+              },
+              "end": {
+                "line": 12,
+                "column": null
+              }
+            },
+            "9": {
+              "start": {
+                "line": 12,
+                "column": 49
+              },
+              "end": {
+                "line": 12,
+                "column": null
+              }
+            },
+            "10": {
+              "start": {
+                "line": 13,
+                "column": 49
+              },
+              "end": {
+                "line": 13,
+                "column": null
+              }
+            },
+            "11": {
+              "start": {
+                "line": 14,
+                "column": 0
+              },
+              "end": {
+                "line": 16,
+                "column": null
+              }
+            },
+            "12": {
+              "start": {
+                "line": 15,
+                "column": 2
+              },
+              "end": {
+                "line": 15,
+                "column": null
+              }
+            }
+          },
+          "fnMap": {
+            "0": {
+              "name": "indexOf",
+              "decl": {
+                "start": {
+                  "line": 1,
+                  "column": 16
+                },
+                "end": {
+                  "line": 1,
+                  "column": null
+                }
+              },
+              "loc": {
+                "start": {
+                  "line": 1,
+                  "column": 16
+                },
+                "end": {
+                  "line": 3,
+                  "column": null
+                }
+              }
+            },
+            "1": {
+              "name": "(anonymous_1)",
+              "decl": {
+                "start": {
+                  "line": 2,
+                  "column": 23
+                },
+                "end": {
+                  "line": 2,
+                  "column": null
+                }
+              },
+              "loc": {
+                "start": {
+                  "line": 2,
+                  "column": 23
+                },
+                "end": {
+                  "line": 2,
+                  "column": null
+                }
+              }
+            },
+            "2": {
+              "name": "(anonymous_2)",
+              "decl": {
+                "start": {
+                  "line": 4,
+                  "column": 22
+                },
+                "end": {
+                  "line": 4,
+                  "column": null
+                }
+              },
+              "loc": {
+                "start": {
+                  "line": 4,
+                  "column": 22
+                },
+                "end": {
+                  "line": 8,
+                  "column": null
+                }
+              }
+            },
+            "3": {
+              "name": "(anonymous_3)",
+              "decl": {
+                "start": {
+                  "line": 9,
+                  "column": 21
+                },
+                "end": {
+                  "line": 9,
+                  "column": null
+                }
+              },
+              "loc": {
+                "start": {
+                  "line": 9,
+                  "column": 21
+                },
+                "end": {
+                  "line": 11,
+                  "column": null
+                }
+              }
+            },
+            "4": {
+              "name": "(anonymous_4)",
+              "decl": {
+                "start": {
+                  "line": 12,
+                  "column": 19
+                },
+                "end": {
+                  "line": 12,
+                  "column": null
+                }
+              },
+              "loc": {
+                "start": {
+                  "line": 12,
+                  "column": 19
+                },
+                "end": {
+                  "line": 12,
+                  "column": null
+                }
+              }
+            },
+            "5": {
+              "name": "(anonymous_5)",
+              "decl": {
+                "start": {
+                  "line": 12,
+                  "column": 34
+                },
+                "end": {
+                  "line": 12,
+                  "column": null
+                }
+              },
+              "loc": {
+                "start": {
+                  "line": 12,
+                  "column": 34
+                },
+                "end": {
+                  "line": 12,
+                  "column": null
+                }
+              }
+            },
+            "6": {
+              "name": "(anonymous_6)",
+              "decl": {
+                "start": {
+                  "line": 14,
+                  "column": 16
+                },
+                "end": {
+                  "line": 14,
+                  "column": null
+                }
+              },
+              "loc": {
+                "start": {
+                  "line": 14,
+                  "column": 16
+                },
+                "end": {
+                  "line": 16,
+                  "column": null
+                }
+              }
+            }
+          },
+          "branchMap": {
+            "0": {
+              "loc": {
+                "start": {
+                  "line": 1,
+                  "column": 1
+                },
+                "end": {
+                  "line": 1,
+                  "column": null
+                }
+              },
+              "type": "if",
+              "locations": [
+                {
+                  "start": {},
+                  "end": {}
+                }
+              ]
+            }
+          },
+          "s": {
+            "0": 3,
+            "1": 3,
+            "2": 1,
+            "3": 2,
+            "4": 2,
+            "5": 1,
+            "6": 0,
+            "7": 1,
+            "8": 0,
+            "9": 0,
+            "10": 1,
+            "11": 1,
+            "12": 0
+          },
+          "f": {},
+          "b": {
+            "0": [1, 0]
+          }
+        }
+      }
+    },
+    "ask": {
+      "path": "coverage"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 5,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "istanbul"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "istanbul", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/coverage/coverage-final.json",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a.ts", "<module>", 0, 5, 5, 100],
+        ["src/a.ts", "add", 12, 0, 2, 0],
+        ["src/a.ts", "double", 4, 2, 2, 100],
+        ["src/a.ts", "indexOf", 1, 2, 2, 100],
+        ["src/a.ts", "never", 9, 0, 1, 0],
+        ["src/a.ts", "save", 14, 0, 1, 0]
+      ]
+    }
+  },
+  {
+    "name": "Istanbul with files that say little",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/c.json": {
+        "src/a.ts": {
+          "statementMap": {
+            "0": {
+              "start": {
+                "line": 2,
+                "column": null
+              },
+              "end": {
+                "line": 2,
+                "column": null
+              }
+            },
+            "1": {
+              "start": {
+                "line": 6,
+                "column": 3
+              },
+              "end": {
+                "line": 6,
+                "column": null
+              }
+            }
+          },
+          "fnMap": {
+            "0": {
+              "name": "a",
+              "decl": {
+                "start": {
+                  "line": 2,
+                  "column": 1
+                },
+                "end": {
+                  "line": 2,
+                  "column": null
+                }
+              }
+            },
+            "1": {
+              "name": "b",
+              "loc": {
+                "start": {
+                  "line": 2,
+                  "column": 1
+                },
+                "end": {
+                  "line": 2,
+                  "column": null
+                }
+              }
+            }
+          },
+          "branchMap": {
+            "0": {
+              "loc": {
+                "start": {
+                  "line": 1,
+                  "column": 1
+                },
+                "end": {
+                  "line": 1,
+                  "column": null
+                }
+              },
+              "type": "if",
+              "locations": [
+                {
+                  "start": {},
+                  "end": {}
+                }
+              ]
+            }
+          },
+          "s": {
+            "0": 1,
+            "1": null
+          },
+          "f": {},
+          "b": {
+            "0": [1, 0]
+          }
+        },
+        "src/b.ts": {
+          "path": "src/b.ts"
+        },
+        "src/c.ts": null,
+        "total": {
+          "lines": {
+            "pct": 3
+          }
+        },
+        "/elsewhere/d.ts": {
+          "statementMap": {
+            "0": {
+              "start": {
+                "line": 1,
+                "column": 0
+              },
+              "end": {
+                "line": 1,
+                "column": null
+              }
+            }
+          },
+          "fnMap": {},
+          "branchMap": {
+            "0": {
+              "loc": {
+                "start": {
+                  "line": 1,
+                  "column": 1
+                },
+                "end": {
+                  "line": 1,
+                  "column": null
+                }
+              },
+              "type": "if",
+              "locations": [
+                {
+                  "start": {},
+                  "end": {}
+                }
+              ]
+            }
+          },
+          "s": {
+            "0": 1
+          },
+          "f": {},
+          "b": {
+            "0": [1, 0]
+          }
+        },
+        "src/e.ts": {
+          "path": "src/e.ts",
+          "statementMap": {
+            "0": {
+              "start": {
+                "line": 1,
+                "column": 0
+              },
+              "end": {
+                "line": 1,
+                "column": null
+              }
+            }
+          },
+          "fnMap": {},
+          "branchMap": {
+            "0": {
+              "loc": {
+                "start": {
+                  "line": 1,
+                  "column": 1
+                },
+                "end": {
+                  "line": 1,
+                  "column": null
+                }
+              },
+              "type": "if",
+              "locations": [
+                {
+                  "start": {},
+                  "end": {}
+                }
+              ]
+            }
+          },
+          "s": {
+            "0": 1
+          },
+          "f": {},
+          "b": {
+            "0": [1, 0]
+          }
+        },
+        "src/f.ts": {
+          "path": "src/f.ts",
+          "statementMap": {},
+          "fnMap": {},
+          "branchMap": {
+            "0": {
+              "loc": {
+                "start": {
+                  "line": 1,
+                  "column": 1
+                },
+                "end": {
+                  "line": 1,
+                  "column": null
+                }
+              },
+              "type": "if",
+              "locations": [
+                {
+                  "start": {},
+                  "end": {}
+                }
+              ]
+            }
+          },
+          "s": {},
+          "f": {},
+          "b": {
+            "0": [1, 0]
+          }
+        },
+        "../g.ts": {
+          "path": "../g.ts",
+          "statementMap": {
+            "0": {
+              "start": {
+                "line": 1,
+                "column": 0
+              },
+              "end": {
+                "line": 1,
+                "column": null
+              }
+            }
+          },
+          "fnMap": {},
+          "branchMap": {
+            "0": {
+              "loc": {
+                "start": {
+                  "line": 1,
+                  "column": 1
+                },
+                "end": {
+                  "line": 1,
+                  "column": null
+                }
+              },
+              "type": "if",
+              "locations": [
+                {
+                  "start": {},
+                  "end": {}
+                }
+              ]
+            }
+          },
+          "s": {
+            "0": 1
+          },
+          "f": {},
+          "b": {
+            "0": [1, 0]
+          }
+        }
+      }
+    },
+    "ask": {
+      "path": "c.json"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 2,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 3,
+          "outside_root": 2
+        },
+        "pruned_orphans": 1,
+        "format": "istanbul"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "istanbul", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/c.json",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a.ts", "double", 4, 0, 1, 0],
+        ["src/a.ts", "indexOf", 1, 1, 1, 100]
+      ]
+    }
+  },
+  {
+    "name": "another JSON file",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/package.json": {
+        "name": "x",
+        "files": ["a"],
+        "private": true
+      }
+    },
+    "ask": {
+      "path": "package.json"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 0,
+          "files": 0
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "istanbul"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "istanbul", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/package.json",
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "a JSON list",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/a.json": [1, 2]
+    },
+    "ask": {
+      "path": "a.json"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 0,
+          "files": 0
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "istanbul"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "istanbul", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/a.json",
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "broken JSON",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/a.json": "SECRET {"
+    },
+    "ask": {
+      "path": "a.json"
+    },
+    "is": {
+      "says": "codemap ingest-coverage: <top>/project/a.json is not valid JSON.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "an empty JSON file",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/a.json": ""
+    },
+    "ask": {
+      "path": "a.json"
+    },
+    "is": {
+      "says": "codemap ingest-coverage: <top>/project/a.json is not valid JSON.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "LCOV",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/coverage/lcov.info": "TN:\nSF:src/a.ts\nFN:1,indexOf\nFN:2,(anonymous_1)\nFN:4,(anonymous_2)\nFN:9,(anonymous_3)\nFN:12,(anonymous_4)\nFN:14,(anonymous_6)\nFNF:6\nFNDA:3,indexOf\nFNDA:3,(anonymous_1)\nFNDA:2,(anonymous_2)\nFNDA:0,(anonymous_3)\nFNDA:0,(anonymous_4)\nFNDA:0,(anonymous_6)\nBRDA:6,0,0,1\nDA:2,3\nDA:4,1\nDA:6,2\nDA:7,2\nDA:9,1\nDA:10,0\nDA:12,1\nDA:13,1\nDA:14,1\nDA:15,0\nLF:10\nend_of_record\n"
+    },
+    "ask": {
+      "path": "coverage"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 5,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "lcov"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "lcov", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/coverage/lcov.info",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a.ts", "<module>", 0, 1, 1, 100],
+        ["src/a.ts", "add", 12, 0, 1, 0],
+        ["src/a.ts", "double", 4, 3, 3, 100],
+        ["src/a.ts", "indexOf", 1, 1, 1, 100],
+        ["src/a.ts", "never", 9, 0, 2, 0],
+        ["src/a.ts", "save", 14, 0, 2, 0]
+      ]
+    }
+  },
+  {
+    "name": "LCOV with all its freedoms",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/a.info": "﻿# a comment\r\nSF:<top>/project/src/a.ts\r\nFN:1,3,indexOf\r\nFN:9,same\r\nFN:12,same\r\nFNDA:2,same\r\nFNDA:0,same\r\nFNDA:1,nobody\r\nFNL:0,1\r\n  DA:2,1,abc=  \r\nDA:10, 5x\r\nDA:12,3\r\nDA:15,-1\r\nDA:16,-\r\nDA:x,1\r\nDA:7\r\nDA:99,1\r\nend_of_record\r\nFNDA:1,late\r\nSF:src/no-end.ts\r\nDA:1,1"
+    },
+    "ask": {
+      "path": "a.info"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 4,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 1,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "lcov"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "lcov", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/a.info",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a.ts", "<module>", 0, 1, 1, 100],
+        ["src/a.ts", "add", 12, 0, 1, 0],
+        ["src/a.ts", "indexOf", 1, 1, 1, 100],
+        ["src/a.ts", "never", 9, 1, 1, 100],
+        ["src/a.ts", "save", 14, 0, 1, 0]
+      ]
+    }
+  },
+  {
+    "name": "LCOV without a file",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/a.info": "TN:\nSF:\nDA:1,1\n"
+    },
+    "ask": {
+      "path": "a.info"
+    },
+    "is": {
+      "says": "LCOV parse error at line 3: DA: record outside SF: block",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "an empty LCOV file",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/a.info": ""
+    },
+    "ask": {
+      "path": "a.info"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 0,
+          "files": 0
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "lcov"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "lcov", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/a.info",
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "paths from the top of the repository",
+    "indexed": ["src/a.ts", "project/kept.ts"],
+    "write": {
+      ".git/HEAD": "",
+      "project/src/a.ts": "",
+      "project/project/kept.ts": "",
+      "project/a.info": "SF:project/src/a.ts\nDA:1,1\nend_of_record\nSF:project/kept.ts\nDA:1,0\nend_of_record\nSF:./src/../src/b.ts\nDA:1,1\nend_of_record\nSF:project\nDA:1,1\nend_of_record\nSF:projects/x.ts\nDA:1,1\nend_of_record\nSF:/etc/passwd\nDA:1,1\nend_of_record\n"
+    },
+    "ask": {
+      "path": "a.info"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 0,
+          "files": 2
+        },
+        "skipped": {
+          "unmatched_files": 4,
+          "outside_root": 1
+        },
+        "pruned_orphans": 1,
+        "format": "lcov"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "lcov", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/a.info",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["project/kept.ts", "<module>", 0, 0, 1, 0],
+        ["src/a.ts", "<module>", 0, 1, 1, 100]
+      ]
+    }
+  },
+  {
+    "name": "nested functions, and two with the same size",
+    "indexed": ["a.ts"],
+    "functions": [
+      ["a.ts", "outer", 1, 20],
+      ["a.ts", "inner", 5, 10],
+      ["a.ts", "first", 12, 14],
+      ["a.ts", "second", 12, 14],
+      ["a.ts", "inner", 16, 18],
+      ["a.ts", "<module>", 19, 19]
+    ],
+    "write": {
+      "project/a.info": "SF:a.ts\nDA:1,0\nDA:2,1\nDA:3,2\nDA:4,0\nDA:5,1\nDA:6,2\nDA:7,0\nDA:8,1\nDA:9,2\nDA:10,0\nDA:11,1\nDA:12,2\nDA:13,0\nDA:14,1\nDA:15,2\nDA:16,0\nDA:17,1\nDA:18,2\nDA:19,0\nDA:20,1\nDA:21,2\nDA:22,0\nend_of_record\n"
+    },
+    "ask": {
+      "path": "a.info"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 4,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "lcov"
+      },
+      "rows": [
+        ["a.ts", "<module>", 0, 1, 2, 50],
+        ["a.ts", "<module>", 19, 0, 1, 0],
+        ["a.ts", "first", 12, 2, 3, 66.66666666666666],
+        ["a.ts", "inner", 5, 4, 6, 66.66666666666666],
+        ["a.ts", "inner", 16, 2, 3, 66.66666666666666],
+        ["a.ts", "outer", 1, 5, 7, 71.42857142857143],
+        ["coverage_last_ingested_format", "lcov", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/a.info",
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "V8",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "project/src/a.ts": "export function indexOf(arr: number[], val: number) {\n  return arr.findIndex((item) => item === val);\n}\nexport const double = (x: number) => {\n  type Result = number;\n  const twice: Result = x * 2;\n  return twice;\n};\nexport const never = (x: number) => {\n  return x;\n};\nexport const add = (a: number) => (b: number) => a + b;\nconst registry: Record<string, () => void> = {};\nregistry.save = () => {\n  double(1);\n};\n",
+      "project/v8/coverage-1-1-0.json": {
+        "result": [
+          {
+            "scriptId": "1",
+            "url": "file://<top>/project/src/a.ts",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 0,
+                    "endOffset": 495,
+                    "count": 1
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 7,
+                    "endOffset": 103,
+                    "count": 3
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 77,
+                    "endOffset": 99,
+                    "count": 3
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 126,
+                    "endOffset": 215,
+                    "count": 2
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 238,
+                    "endOffset": 268,
+                    "count": 0
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 289,
+                    "endOffset": 324,
+                    "count": 0
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 391,
+                    "endOffset": 413,
+                    "count": 0
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "scriptId": "2",
+            "url": "node:fs",
+            "functions": []
+          },
+          {
+            "scriptId": "3",
+            "url": "",
+            "functions": []
+          }
+        ]
+      },
+      "project/v8/other.json": "not read"
+    },
+    "ask": {
+      "path": "v8",
+      "runtime": true
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 5,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "v8"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "v8", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/v8",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a.ts", "<module>", 0, 1, 1, 100],
+        ["src/a.ts", "add", 12, 0, 1, 0],
+        ["src/a.ts", "double", 4, 5, 5, 100],
+        ["src/a.ts", "indexOf", 1, 3, 3, 100],
+        ["src/a.ts", "never", 9, 0, 3, 0],
+        ["src/a.ts", "save", 14, 0, 3, 0]
+      ]
+    }
+  },
+  {
+    "name": "V8 of two processes, with wide characters and unusual URLs",
+    "indexed": ["src/a b.js", "src/é.js"],
+    "functions": [
+      ["src/a b.js", "f", 2, 4],
+      ["src/é.js", "f", 2, 4]
+    ],
+    "write": {
+      "project/src/a b.js": "const é = '👍';\r\nfunction f() {\n  return '👍👍👍';\n}\nf();\n",
+      "project/src/é.js": "const é = '👍';\r\nfunction f() {\n  return '👍👍👍';\n}\nf();\n",
+      "project/src/empty.js": "",
+      "project/v8/coverage-0.json": {
+        "result": [
+          {
+            "scriptId": "1",
+            "url": "file://<top>/project/src/a%20b.js?v=1#x",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 0,
+                    "endOffset": 58,
+                    "count": 1
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 17,
+                    "endOffset": 52,
+                    "count": 0
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "scriptId": "2",
+            "url": "file://localhost<top>/project/src/%C3%A9.js",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 17,
+                    "endOffset": 52,
+                    "count": 0
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 9999,
+                    "endOffset": 9999,
+                    "count": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "scriptId": "3",
+            "url": "file://server/x.js",
+            "functions": []
+          },
+          {
+            "scriptId": "4",
+            "url": "file:///x%2Fy.js",
+            "functions": []
+          },
+          {
+            "scriptId": "5",
+            "url": "file://<top>/project/src/empty.js",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 0,
+                    "endOffset": 0,
+                    "count": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "scriptId": "6",
+            "url": "file://<top>/project/gone.js",
+            "functions": []
+          },
+          {
+            "scriptId": "7",
+            "url": "file://<top>/secret.js",
+            "functions": []
+          }
+        ]
+      },
+      "project/v8/coverage-1.json": {
+        "result": [
+          {
+            "scriptId": "1",
+            "url": "file://<top>/project/src/a%20b.js?v=1#x",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 0,
+                    "endOffset": 58,
+                    "count": 1
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 17,
+                    "endOffset": 52,
+                    "count": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "scriptId": "2",
+            "url": "file://localhost<top>/project/src/%C3%A9.js",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 17,
+                    "endOffset": 52,
+                    "count": 1
+                  }
+                ]
+              },
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 9999,
+                    "endOffset": 9999,
+                    "count": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "scriptId": "3",
+            "url": "file://server/x.js",
+            "functions": []
+          },
+          {
+            "scriptId": "4",
+            "url": "file:///x%2Fy.js",
+            "functions": []
+          },
+          {
+            "scriptId": "5",
+            "url": "file://<top>/project/src/empty.js",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 0,
+                    "endOffset": 0,
+                    "count": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "scriptId": "6",
+            "url": "file://<top>/project/gone.js",
+            "functions": []
+          },
+          {
+            "scriptId": "7",
+            "url": "file://<top>/secret.js",
+            "functions": []
+          }
+        ]
+      },
+      "secret.js": "SECRET"
+    },
+    "ask": {
+      "path": "v8",
+      "runtime": true
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 2,
+          "files": 2
+        },
+        "skipped": {
+          "unmatched_files": 2,
+          "outside_root": 1
+        },
+        "pruned_orphans": 1,
+        "format": "v8"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "v8", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/v8",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a b.js", "<module>", 0, 2, 2, 100],
+        ["src/a b.js", "f", 2, 3, 3, 100],
+        ["src/é.js", "f", 2, 3, 3, 100]
+      ]
+    }
+  },
+  {
+    "name": "V8 that leads out of the project through a link",
+    "indexed": ["src/link.js"],
+    "write": {
+      "secret.js": "SECRET",
+      "project/v8/coverage-1.json": {
+        "result": [
+          {
+            "scriptId": "1",
+            "url": "file://<top>/project/src/link.js",
+            "functions": [
+              {
+                "functionName": "",
+                "isBlockCoverage": true,
+                "ranges": [
+                  {
+                    "startOffset": 0,
+                    "endOffset": 3,
+                    "count": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "link": {
+      "project/src/link.js": "../../secret.js"
+    },
+    "ask": {
+      "path": "v8",
+      "runtime": true
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 0,
+          "files": 0
+        },
+        "skipped": {
+          "unmatched_files": 1,
+          "outside_root": 1
+        },
+        "pruned_orphans": 1,
+        "format": "v8"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "v8", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/v8",
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "V8 without results",
+    "indexed": [],
+    "write": {
+      "project/v8/coverage-1.json": {
+        "result": []
+      },
+      "project/v8/coverage-2.json": {
+        "other": 1
+      }
+    },
+    "ask": {
+      "path": "v8",
+      "runtime": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage --runtime: 2 coverage-*.json file(s) under <top>/project/v8 contained no V8 `result` arrays. Confirm the directory is the one NODE_V8_COVERAGE wrote to.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "V8 with broken JSON",
+    "indexed": [],
+    "write": {
+      "project/v8/coverage-1.json": "SECRET"
+    },
+    "ask": {
+      "path": "v8",
+      "runtime": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: <top>/project/v8/coverage-1.json is not valid JSON.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "no V8 files",
+    "indexed": [],
+    "write": {
+      "project/v8/x.json": ""
+    },
+    "ask": {
+      "path": "v8",
+      "runtime": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage --runtime: directory <top>/project/v8 contains no coverage-*.json files. NODE_V8_COVERAGE writes coverage-<pid>-<ts>-<seq>.json — point --runtime at the directory the test runner wrote to.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "V8 from a file",
+    "indexed": [],
+    "write": {
+      "project/v8.json": ""
+    },
+    "ask": {
+      "path": "v8.json",
+      "runtime": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage --runtime: expected a directory (NODE_V8_COVERAGE-style), got file <top>/project/v8.json",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "nothing there",
+    "indexed": [],
+    "write": {
+      "project/a": ""
+    },
+    "ask": {
+      "path": "b/coverage-final.json"
+    },
+    "is": {
+      "says": "codemap ingest-coverage: path not found: <top>/project/b/coverage-final.json",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "no V8 folder there",
+    "indexed": [],
+    "write": {
+      "project/a": ""
+    },
+    "ask": {
+      "path": "b",
+      "runtime": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: path not found: <top>/project/b",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "another ending",
+    "indexed": [],
+    "write": {
+      "project/a.txt": ""
+    },
+    "ask": {
+      "path": "a.txt"
+    },
+    "is": {
+      "says": "codemap ingest-coverage: cannot auto-detect format from \"<top>/project/a.txt\". Expected a .json (Istanbul) or .info (LCOV) file, or a directory containing one.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "two reports in a folder",
+    "indexed": [],
+    "write": {
+      "project/c/lcov.info": "",
+      "project/c/coverage-final.json": ""
+    },
+    "ask": {
+      "path": "c"
+    },
+    "is": {
+      "says": "codemap ingest-coverage: directory <top>/project/c contains both coverage-final.json and lcov.info. Pass the file path explicitly.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "no report in a folder",
+    "indexed": [],
+    "write": {
+      "project/c/x": ""
+    },
+    "ask": {
+      "path": "c"
+    },
+    "is": {
+      "says": "codemap ingest-coverage: directory <top>/project/c contains neither coverage-final.json nor lcov.info.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "an outside report, for a person",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": "",
+      "out/lcov.info": "SF:src/a.ts\nDA:2,1\n"
+    },
+    "ask": {
+      "path": "../out/lcov.info"
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 1,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "lcov"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "lcov", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/out/lcov.info",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a.ts", "indexOf", 1, 1, 1, 100]
+      ]
+    }
+  },
+  {
+    "name": "an outside report, for a server",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": ""
+    },
+    "ask": {
+      "path": "../out/coverage-final.json",
+      "confineToRoot": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: payload path \"../out/coverage-final.json\" refused — path escapes project root. Server transports only read payloads inside the project root; run `codemap ingest-coverage` locally for files elsewhere.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "an outside report with its whole path, for a server",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": ""
+    },
+    "ask": {
+      "path": "<top>/out/coverage-final.json",
+      "confineToRoot": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: payload path \"<top>/out/coverage-final.json\" refused — path escapes project root. Server transports only read payloads inside the project root; run `codemap ingest-coverage` locally for files elsewhere.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "an outside folder of V8, for a server",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": ""
+    },
+    "ask": {
+      "path": "<top>/out",
+      "runtime": true,
+      "confineToRoot": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: payload path \"<top>/out\" refused — path escapes project root. Server transports only read payloads inside the project root; run `codemap ingest-coverage` locally for files elsewhere.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "a link to an outside report, for a server",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": ""
+    },
+    "link": {
+      "project/c/coverage-final.json": "../../out/coverage-final.json"
+    },
+    "ask": {
+      "path": "c/coverage-final.json",
+      "confineToRoot": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: payload path \"c/coverage-final.json\" refused — path escapes via symlink. Server transports only read payloads inside the project root; run `codemap ingest-coverage` locally for files elsewhere.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "a folder with a link to an outside report, for a server",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": ""
+    },
+    "link": {
+      "project/c/coverage-final.json": "../../out/coverage-final.json"
+    },
+    "ask": {
+      "path": "c",
+      "confineToRoot": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: payload path \"<top>/project/c/coverage-final.json\" refused — path escapes via symlink. Server transports only read payloads inside the project root; run `codemap ingest-coverage` locally for files elsewhere.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "a folder of V8 with a link to an outside one, for a server",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": ""
+    },
+    "link": {
+      "project/c/coverage-1.json": "../../out/coverage-1.json"
+    },
+    "ask": {
+      "path": "c",
+      "runtime": true,
+      "confineToRoot": true
+    },
+    "is": {
+      "says": "codemap ingest-coverage: payload path \"<top>/project/c/coverage-1.json\" refused — path escapes via symlink. Server transports only read payloads inside the project root; run `codemap ingest-coverage` locally for files elsewhere.",
+      "rows": [["gone.ts", "old", 1, 0, 1, 0]]
+    }
+  },
+  {
+    "name": "a report in the project, for a server",
+    "indexed": ["src/a.ts"],
+    "functions": [
+      ["src/a.ts", "indexOf", 1, 3],
+      ["src/a.ts", "double", 4, 8],
+      ["src/a.ts", "never", 9, 11],
+      ["src/a.ts", "add", 12, 12],
+      ["src/a.ts", "save", 14, 16]
+    ],
+    "write": {
+      "out/coverage-final.json": "SECRET",
+      "out/coverage-1.json": "SECRET",
+      "project/src/a.ts": "",
+      "project/a.info": "SF:src/a.ts\nDA:2,1\n"
+    },
+    "ask": {
+      "path": "a.info",
+      "confineToRoot": true
+    },
+    "is": {
+      "says": {
+        "ingested": {
+          "symbols": 1,
+          "files": 1
+        },
+        "skipped": {
+          "unmatched_files": 0,
+          "outside_root": 0
+        },
+        "pruned_orphans": 1,
+        "format": "lcov"
+      },
+      "rows": [
+        ["coverage_last_ingested_format", "lcov", null, null, null, null],
+        [
+          "coverage_last_ingested_path",
+          "<top>/project/a.info",
+          null,
+          null,
+          null,
+          null
+        ],
+        ["src/a.ts", "indexOf", 1, 1, 1, 100]
+      ]
+    }
+  }
+]
