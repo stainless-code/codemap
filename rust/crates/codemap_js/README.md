@@ -60,6 +60,12 @@ oxc reads nothing of a file with a fatal error, so most broken files prove littl
 - **How deep is too deep.** Both answer `nested too deeply to parse`. The TypeScript version does as soon as the stack of a thread is full, this one above 1 GiB of stack, which is about half a million open tokens. Text counts too, because nothing can tell it from code before parsing: a single string with that many punctuation marks isn't read either.
 - **Whether a regular expression is valid** is decided by oxc, not by the engine that runs codemap. Bun accepts `/\é/u`, the standard doesn't: here the `value` of such a constant is `null`.
 
+## Different on purpose
+
+Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, by the same name, so a comparison reports only what else differs. In the cases, `better` holds these rows.
+
+- **Types are complete** in signatures, return types, members and the types behind a base. There, `x: "a" | string` is `string`, `x: A | (() => void)` is `A`, `Promise<"x">` is `Promise`, `[start: number]` is `[]`, and `(A | B)[]` is `A | B[]`. What has no short form stands as it is written, on one line and without comments.
+
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
@@ -88,25 +94,23 @@ Copied, so that both give the same rows. To be fixed there first.
 
 3. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`.
 
-4. **Signatures and return types lose parts of a type without a sign.** `x: "a" | string` becomes `string`, `x: A | (() => void)` becomes `A`, and `Promise<"x">` becomes `Promise`. `(A | B)[]` becomes `A | B[]`. The `type_text` of a parameter is right.
+4. **The type of a rest parameter is missing:** `...names: string[]` has no `type_text` and the signature `...names`.
 
-5. **The type of a rest parameter is missing:** `...names: string[]` has no `type_text` and the signature `...names`.
+5. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
 
-6. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
+6. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
 
-7. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
+7. **`for (const x of xs)` gives two symbols `x`** in the same scope, with the signatures `x` and `const x`.
 
-8. **`for (const x of xs)` gives two symbols `x`** in the same scope, with the signatures `x` and `const x`.
+8. **`[1] as const` is a reference to a value named `const`.**
 
-9. **`[1] as const` is a reference to a value named `const`.**
+9. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
 
-10. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
+10. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
 
-11. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
+11. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
 
-12. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
-
-13. **MDX: an empty frontmatter reaches to the next `---`,** and imports in between are lost.
+12. **MDX: an empty frontmatter reaches to the next `---`,** and imports in between are lost.
 
     ```mdx
     ---
@@ -117,10 +121,10 @@ Copied, so that both give the same rows. To be fixed there first.
     ---
     ```
 
-14. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
+13. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
 
-15. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
+14. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
 
-16. **The type arguments of a base with a dot are missing:** `extends B.C<D>` has no `type_args`, `extends F<G>` has.
+15. **The type arguments of a base with a dot are missing:** `extends B.C<D>` has no `type_args`, `extends F<G>` has.
 
-17. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.
+16. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.

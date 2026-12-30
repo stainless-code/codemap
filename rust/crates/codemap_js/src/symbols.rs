@@ -18,7 +18,6 @@ use crate::modules::Modules;
 use crate::object_paths::{ObjectPaths, object_paths};
 use crate::patterns::{Owner, Pattern, plain_symbol};
 use crate::rows::{OwnerKind, ScopeKind, SymbolKind, SymbolRow};
-use crate::type_text::{write_function, write_type_parameters};
 use crate::value_types::{aliased_type, constructed_by_interface, function_result, value_type_of};
 
 #[derive(Default)]
@@ -112,7 +111,7 @@ impl<'a> Context<'a> {
     /// Fills in what only a function has.
     pub(crate) fn describe_function(&self, row: &mut SymbolRow<'a>, function: FunctionValue<'a>) {
         row.param_count = Some(function.params().count());
-        row.return_type = function.return_type().and_then(|node| self.type_text(node));
+        row.return_type = function.return_type().map(|node| self.type_text(node));
         row.is_async = function.is_async();
         row.is_generator = function.is_generator();
         row.value_type = function_result(self, function);
@@ -125,7 +124,7 @@ impl<'a> Context<'a> {
         function: FunctionValue<'a>,
     ) -> &'a str {
         let mut text = String::from(prefix);
-        write_function(name, function, &mut text);
+        self.write_function(name, function, &mut text);
         self.keep(&text)
     }
 }
@@ -363,7 +362,7 @@ impl<'a> Symbols<'a> {
             return;
         }
         let mut signature = format!("type {name}");
-        write_type_parameters(alias.type_parameters.as_deref(), &mut signature);
+        cx.write_type_parameters(alias.type_parameters.as_deref(), &mut signature);
         let mut row = self.type_row(
             cx,
             SymbolKind::Type,
@@ -398,7 +397,7 @@ impl<'a> Symbols<'a> {
             return None;
         }
         let mut signature = format!("interface {name}");
-        write_type_parameters(interface.type_parameters.as_deref(), &mut signature);
+        cx.write_type_parameters(interface.type_parameters.as_deref(), &mut signature);
         let bases = interface.extends.iter().map(|base| (&base.type_name, &base.type_arguments));
         cx.write_bases(" extends ", bases, &mut signature);
         let mut row = self.type_row(

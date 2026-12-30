@@ -23,7 +23,50 @@ interface Wanted {
   added?: Record<string, (row: Row) => boolean>;
 }
 
-export const WANTED: readonly Wanted[] = [];
+/** Strings, names and numbers, and every other character by itself. */
+const TOKEN = /"[^"]*"|'[^']*'|`[^`]*`|=>|[\w$]+|[^\s\w$]/g;
+
+/** What `after` has in addition, if all of `before` is still there in its order. */
+function addedTokens(before: unknown, after: unknown): string[] | undefined {
+  if (typeof after !== "string") return undefined;
+  const old = String(before ?? "").match(TOKEN) ?? [];
+  let at = 0;
+  const added = (after.match(TOKEN) ?? []).filter((token) => {
+    if (token !== old[at]) return true;
+    at++;
+    return false;
+  });
+  return at === old.length ? added : undefined;
+}
+
+/** Only these make a type that had no short text, or one in parentheses. */
+const WAS_LOST =
+  /^(?:["'`{([?!]|=>|\d|(?:true|false|is|asserts|import|infer|typeof|unique|new)$)/;
+
+/** `[start: number]` and `typeof useTable<Row>`. */
+const HAD_NO_PART =
+  /\[(?:\.\.\.)?[\w$]+\??: |, (?:\.\.\.)?[\w$]+\??: [^()]*\]|typeof [\w$.]+</;
+
+const isCompleteType: Column = (before, after) => {
+  const added = addedTokens(before, after) ?? [];
+  return (
+    added.some((token) => WAS_LOST.test(token)) ||
+    (added.some((token) => /^[:<]$/.test(token)) &&
+      HAD_NO_PART.test(String(after)))
+  );
+};
+
+export const WANTED: readonly Wanted[] = [
+  {
+    name: "Types are complete",
+    columns: {
+      "symbols.return_type": isCompleteType,
+      "symbols.signature": isCompleteType,
+      "type_heritage.type_args": isCompleteType,
+      "type_members.type": isCompleteType,
+    },
+  },
+];
 
 /** What makes a changed row the same one. Other tables have no changed rows. */
 const KEYS: Record<string, readonly string[]> = {

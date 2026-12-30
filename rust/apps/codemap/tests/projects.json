@@ -4459,7 +4459,19 @@
         }
       ],
       "answers": []
-    }
+    },
+    "better": [
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[13,\"packages/app/src/tools.ts\",\"work\",\"param\",2,2,\"work\",0,0,null,null,null,\"run\",null,null,null,2,23,27,1,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[13,\"packages/app/src/tools.ts\",\"work\",\"param\",2,2,\"work: () => T\",0,0,null,null,null,\"run\",null,null,null,2,23,27,1,null,null,null,null,0,0,null,null,null,null]"
+        }
+      }
+    ]
   },
   {
     "name": "vue, svelte, astro and mdx",
@@ -5781,7 +5793,29 @@
         }
       ],
       "answers": []
-    }
+    },
+    "better": [
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[3,\"button.tsx\",\"onPress\",\"property\",3,3,\"onPress\",0,0,null,null,null,\"Props\",null,null,null,3,33,40,1,null,null,null,null,0,0,null,1,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[3,\"button.tsx\",\"onPress\",\"property\",3,3,\"onPress: () => void\",0,0,null,null,null,\"Props\",null,null,null,3,33,40,1,null,null,null,null,0,0,null,1,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "type_members",
+          "row": "[2,\"button.tsx\",\"Props\",\"onPress\",null,1,0,null,3]"
+        },
+        "after": {
+          "table": "type_members",
+          "row": "[2,\"button.tsx\",\"Props\",\"onPress\",\"() => void\",1,0,null,3]"
+        }
+      }
+    ]
   },
   {
     "name": "syntax errors",

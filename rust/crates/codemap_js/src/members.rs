@@ -15,7 +15,7 @@ use crate::heritage::Child;
 use crate::patterns::plain_symbol;
 use crate::rows::{ScopeKind, SymbolKind, SymbolRow, TypeMemberRow};
 use crate::symbols::{Symbols, add_member, held_function};
-use crate::type_text::{write_parameters, write_type_parameters};
+use crate::type_text::write_parameters;
 use crate::value_types::{MEMBER_NAMES, annotated_result, annotated_type, value_type_of};
 
 /// A method by `static`, kind and name: signatures belong to the one with a body.
@@ -112,7 +112,7 @@ impl<'a> Symbols<'a> {
 
 fn class_signature<'a>(cx: &Context<'a>, class: &'a Class<'a>, name: &str) -> &'a str {
     let mut text = format!("class {name}");
-    write_type_parameters(class.type_parameters.as_deref(), &mut text);
+    cx.write_type_parameters(class.type_parameters.as_deref(), &mut text);
     if let Some(heritage) = &class.heritage
         && let Some(base) = identifier(&heritage.expression)
     {
@@ -318,7 +318,7 @@ impl<'a> Context<'a> {
         params: &str,
         written: Option<&'a TSType<'a>>,
     ) -> &'a str {
-        let text = written.and_then(|written| self.type_text(written));
+        let text = written.map(|written| self.type_text(written));
         if text.is_none() && prefix.is_empty() && params.is_empty() {
             return name;
         }
@@ -349,7 +349,7 @@ impl<'a> Context<'a> {
                 let returned = annotation(method.return_type.as_deref());
                 let type_parameters = method.type_parameters.as_deref();
                 let mut text = String::new();
-                write_type_parameters(type_parameters, &mut text);
+                self.write_type_parameters(type_parameters, &mut text);
                 write_parameters(params, &mut text);
                 row.kind = match method.kind {
                     TSMethodSignatureKind::Method => SymbolKind::Method,
@@ -359,7 +359,7 @@ impl<'a> Context<'a> {
                 row.signature = self.typed_signature("", name, &text, returned);
                 row.value_type = annotated_result(self, type_parameters, params, returned);
                 row.param_count = Some(params.count());
-                row.return_type = returned.and_then(|returned| self.type_text(returned));
+                row.return_type = returned.map(|returned| self.type_text(returned));
             }
             TSSignature::TSPropertySignature(property) => {
                 let written = annotation(property.type_annotation.as_deref());
