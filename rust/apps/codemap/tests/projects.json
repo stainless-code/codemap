@@ -7975,6 +7975,16 @@
           "table": "bindings",
           "row": "[9,null,\"imported\",1]"
         }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[6,\"types.d.ts\",\"Window\",\"interface\",2,2,\"interface Window\",0,0,null,null,null,null,null,null,null,2,27,33,0,null,null,null,null,0,0,null,2,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[6,\"types.d.ts\",\"Window\",\"interface\",2,2,\"global interface Window\",0,0,null,null,null,null,null,null,null,2,27,33,0,null,null,null,null,0,0,null,2,null,null]"
+        }
       }
     ]
   },
@@ -10683,6 +10693,952 @@
         "after": {
           "table": "scopes",
           "row": "[\"a.ts\",8,\"for\",2,17,19,null]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "own names beside global ones",
+    "steps": [
+      {
+        "write": {
+          "client.ts": "export class Client {\n  find() {}\n}\n",
+          "db.ts": "import { Client } from \"./client\";\ndeclare global {\n  var prisma: string | undefined;\n  var only: Client;\n  interface User {\n    age(): void;\n  }\n  class Box {}\n  type Id = string;\n  function load(): void;\n}\nconst prisma = new Client();\nprisma.find();\nonly.find();\nexport interface User {\n  name(): void;\n}\nexport class Box {}\nexport type Id = number;\nexport function load() {}\nload();\nconst id: Id = 1;\nnew Box();\nexport function show(user: User) {\n  user.name();\n  user.age();\n}\nexport default prisma;\nexport { prisma, id };\n",
+          "use.ts": "import db, { Box, load, prisma, type User } from \"./db\";\ndb.find();\nprisma.find();\nload();\nclass Mine extends Box implements User {}\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 3 files (3 total)"
+      ],
+      "rows": [
+        {
+          "table": "bindings",
+          "row": "[1,1,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[10,16,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[11,8,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[12,7,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[13,18,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[14,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[16,18,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[18,18,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[19,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[2,1,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[20,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[21,16,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[22,3,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[23,7,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[24,9,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[25,3,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[26,5,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[28,3,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[3,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[30,3,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[31,9,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[32,7,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[33,5,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[4,1,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[6,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[8,4,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[9,15,\"same-file\",0]"
+        },
+        {
+          "table": "calls",
+          "row": "[1,\"db.ts\",\"<module>\",\"<module>\",\"Client\",12,19,25,0,0,1,0,0,1,\"imported\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[10,\"use.ts\",\"<module>\",\"<module>\",\"load\",4,0,4,0,0,0,0,0,9,\"imported\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[2,\"db.ts\",\"<module>\",\"<module>\",\"prisma.find\",13,7,11,0,1,0,0,0,null,null,\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[3,\"db.ts\",\"<module>\",\"<module>\",\"only.find\",14,5,9,0,1,0,0,0,2,\"imported\",\"ast\",null,null,0,0,null,1]"
+        },
+        {
+          "table": "calls",
+          "row": "[4,\"db.ts\",\"<module>\",\"<module>\",\"load\",21,0,4,0,0,0,0,0,15,\"same-file\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[5,\"db.ts\",\"<module>\",\"<module>\",\"Box\",23,4,7,0,0,1,0,0,7,\"same-file\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[6,\"db.ts\",\"show\",\"show\",\"user.name\",25,7,11,0,1,0,0,0,12,\"same-file\",\"ast\",17,null,0,9,null,5]"
+        },
+        {
+          "table": "calls",
+          "row": "[7,\"db.ts\",\"show\",\"show\",\"user.age\",26,7,10,0,1,0,0,0,6,\"same-file\",\"ast\",17,null,0,9,null,5]"
+        },
+        {
+          "table": "calls",
+          "row": "[8,\"use.ts\",\"<module>\",\"<module>\",\"db.find\",2,3,7,0,1,0,0,0,null,null,\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[9,\"use.ts\",\"<module>\",\"<module>\",\"prisma.find\",3,7,11,0,1,0,0,0,null,null,\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "dependencies",
+          "row": "[\"db.ts\",\"client.ts\",\"static\"]"
+        },
+        {
+          "table": "dependencies",
+          "row": "[\"use.ts\",\"db.ts\",\"static\"]"
+        },
+        {
+          "table": "exports",
+          "row": "[1,\"client.ts\",\"Client\",\"value\",0,null,null,null,1,3,13,19,1,13,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[2,\"db.ts\",\"User\",\"type\",0,null,null,null,15,17,17,21,15,17,0,null,1]"
+        },
+        {
+          "table": "exports",
+          "row": "[3,\"db.ts\",\"Box\",\"value\",0,null,null,null,18,18,13,16,18,13,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[4,\"db.ts\",\"Id\",\"type\",0,null,null,null,19,19,12,14,19,12,0,null,1]"
+        },
+        {
+          "table": "exports",
+          "row": "[5,\"db.ts\",\"load\",\"value\",0,null,null,null,20,20,16,20,20,16,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[6,\"db.ts\",\"show\",\"value\",0,null,null,null,24,27,16,20,24,16,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[7,\"db.ts\",\"default\",\"value\",1,null,null,\"prisma\",28,28,7,14,28,15,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[8,\"db.ts\",\"prisma\",\"value\",0,null,null,null,29,29,9,15,29,9,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[9,\"db.ts\",\"id\",\"value\",0,null,null,null,29,29,17,19,29,17,0,null,0]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"client.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"db.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"use.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"client.ts\",4,3,1,0,0,0,0,0,0,1,0,1]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"db.ts\",30,29,1,0,0,2,2,3,0,2,2,8]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"use.ts\",6,5,1,0,0,0,0,0,0,1,0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"client.ts\",\"01c13d2162bb7242743472235cf5facc5b549bfed9dc6212d40f06c353a21b99\",36,4,\"ts\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"db.ts\",\"6aee07db55ca359f3582d66af946c8de752491b69874b5216eb68cfb0d70c4e6\",527,30,\"ts\",0,1]"
+        },
+        {
+          "table": "files",
+          "row": "[\"use.ts\",\"1bec1232771faea28397ef35589a6c177780333d7c7cff7de440492982a68852\",133,6,\"ts\",0,1]"
+        },
+        {
+          "table": "function_params",
+          "row": "[1,\"db.ts\",\"show\",\"function\",0,\"user\",\"User\",null,0,0,24,21,25]"
+        },
+        {
+          "table": "import_specifiers",
+          "row": "[1,\"db.ts\",1,\"./client\",1,9,15,\"Client\",1,9,\"Client\",\"named\",0,9,15]"
+        },
+        {
+          "table": "import_specifiers",
+          "row": "[2,\"use.ts\",2,\"./db\",1,7,9,\"default\",null,null,\"db\",\"default\",0,7,9]"
+        },
+        {
+          "table": "import_specifiers",
+          "row": "[3,\"use.ts\",2,\"./db\",1,13,16,\"Box\",1,13,\"Box\",\"named\",0,13,16]"
+        },
+        {
+          "table": "import_specifiers",
+          "row": "[4,\"use.ts\",2,\"./db\",1,18,22,\"load\",1,18,\"load\",\"named\",0,18,22]"
+        },
+        {
+          "table": "import_specifiers",
+          "row": "[5,\"use.ts\",2,\"./db\",1,24,30,\"prisma\",1,24,\"prisma\",\"named\",0,24,30]"
+        },
+        {
+          "table": "import_specifiers",
+          "row": "[6,\"use.ts\",2,\"./db\",1,37,41,\"User\",1,37,\"User\",\"named\",1,32,41]"
+        },
+        {
+          "table": "imports",
+          "row": "[1,\"db.ts\",\"./client\",\"import\",\"client.ts\",\"[\\\"Client\\\"]\",0,1,1]"
+        },
+        {
+          "table": "imports",
+          "row": "[2,\"use.ts\",\"./db\",\"import\",\"db.ts\",\"[\\\"db\\\",\\\"Box\\\",\\\"load\\\",\\\"prisma\\\",\\\"User\\\"]\",0,1,1]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"95d09661655021ddaa6869134996537e61904217\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"declared_test_globals\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"3\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"95d09661655021ddaa6869134996537e61904217\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":2,\\\"resolved\\\":2,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[1,\"db.ts\",\"Client\",1,9,15,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[10,\"db.ts\",\"id\",22,6,8,\"value\",0,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[11,\"db.ts\",\"Id\",22,10,12,\"type\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[12,\"db.ts\",\"Box\",23,4,7,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[13,\"db.ts\",\"user\",24,21,25,\"value\",9,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[14,\"db.ts\",\"User\",24,27,31,\"type\",9,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[15,\"db.ts\",\"name\",25,7,11,\"member\",9,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[16,\"db.ts\",\"user\",25,2,6,\"value\",9,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[17,\"db.ts\",\"age\",26,7,10,\"member\",9,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[18,\"db.ts\",\"user\",26,2,6,\"value\",9,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[19,\"db.ts\",\"prisma\",28,15,21,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[2,\"db.ts\",\"Client\",4,12,18,\"type\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[20,\"db.ts\",\"prisma\",29,9,15,\"value\",0,0,0,0,null,0,\"[]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[21,\"db.ts\",\"id\",29,17,19,\"value\",0,0,0,0,null,0,\"[]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[22,\"use.ts\",\"db\",1,7,9,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[23,\"use.ts\",\"Box\",1,13,16,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[24,\"use.ts\",\"load\",1,18,22,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[25,\"use.ts\",\"prisma\",1,24,30,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[26,\"use.ts\",\"User\",1,37,41,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[27,\"use.ts\",\"find\",2,3,7,\"member\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[28,\"use.ts\",\"db\",2,0,2,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[29,\"use.ts\",\"find\",3,7,11,\"member\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[3,\"db.ts\",\"prisma\",12,6,12,\"value\",0,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[30,\"use.ts\",\"prisma\",3,0,6,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[31,\"use.ts\",\"load\",4,0,4,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[32,\"use.ts\",\"Box\",5,19,22,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[33,\"use.ts\",\"User\",5,34,38,\"type\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[4,\"db.ts\",\"Client\",12,19,25,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[5,\"db.ts\",\"find\",13,7,11,\"member\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[6,\"db.ts\",\"prisma\",13,0,6,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[7,\"db.ts\",\"find\",14,5,9,\"member\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[8,\"db.ts\",\"only\",14,0,4,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[9,\"db.ts\",\"load\",21,0,4,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"client.ts\",0,\"module\",null,1,3,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"client.ts\",1,\"class\",0,1,3,\"Client\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"client.ts\",2,\"method\",1,2,2,\"find\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",0,\"module\",null,1,29,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",1,\"interface\",0,5,7,\"User\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",2,\"class\",0,8,8,\"Box\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",3,\"type-alias\",0,9,9,\"Id\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",4,\"function\",0,10,10,\"load\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",5,\"interface\",0,15,17,\"User\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",6,\"class\",0,18,18,\"Box\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",7,\"type-alias\",0,19,19,\"Id\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",8,\"function\",0,20,20,\"load\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"db.ts\",9,\"function\",0,24,27,\"show\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"use.ts\",0,\"module\",null,1,5,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"use.ts\",1,\"class\",0,5,5,\"Mine\"]"
+        },
+        {
+          "table": "symbols",
+          "row": "[1,\"client.ts\",\"Client\",\"class\",1,3,\"class Client\",1,0,null,null,null,null,null,null,null,1,13,19,0,null,null,null,null,0,0,null,1,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[10,\"db.ts\",\"prisma\",\"const\",12,12,\"const prisma\",1,1,null,null,null,null,null,null,null,12,6,12,0,null,null,null,null,0,0,null,null,\"[\\\"Client\\\",\\\"new\\\"]\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[11,\"db.ts\",\"User\",\"interface\",15,17,\"interface User\",1,0,null,null,null,null,null,null,null,15,17,21,0,null,null,null,null,0,0,null,5,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[12,\"db.ts\",\"name\",\"method\",16,16,\"name(): void\",0,0,null,null,null,\"User\",null,null,null,16,2,6,5,null,0,null,\"void\",0,0,null,5,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[13,\"db.ts\",\"Box\",\"class\",18,18,\"class Box\",1,0,null,null,null,null,null,null,null,18,13,16,0,null,null,null,null,0,0,null,6,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[14,\"db.ts\",\"Id\",\"type\",19,19,\"type Id\",1,0,null,null,null,null,null,null,null,19,12,14,0,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[15,\"db.ts\",\"load\",\"function\",20,20,\"load()\",1,0,null,null,null,null,null,1.0,0,20,16,20,0,1,0,0,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[16,\"db.ts\",\"id\",\"const\",22,22,\"const id\",1,0,null,null,\"1\",null,null,null,null,22,6,8,0,null,null,null,null,0,0,null,null,\"\\\"Id\\\"\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[17,\"db.ts\",\"show\",\"function\",24,27,\"show(user)\",1,0,null,null,null,null,null,1.0,0,24,16,20,0,4,1,0,null,0,0,\"62666b981b60f9a2453e0dea064ad1ca3644bd68873be9cfbce117c0ad681842\",null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[18,\"db.ts\",\"user\",\"param\",24,24,\"user: User\",0,0,null,null,null,\"show\",null,null,null,24,21,25,9,null,null,null,null,0,0,null,null,\"\\\"User\\\"\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[19,\"use.ts\",\"Mine\",\"class\",5,5,\"class Mine extends Box implements User\",0,0,null,null,null,null,null,null,null,5,6,10,0,null,null,null,null,0,0,null,1,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[2,\"client.ts\",\"find\",\"method\",2,2,\"find()\",0,0,null,null,null,\"Client\",null,1.0,0,2,2,6,1,1,0,0,null,0,0,null,1,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[3,\"db.ts\",\"prisma\",\"var\",3,3,\"var prisma\",0,0,null,null,null,null,null,null,null,3,6,12,0,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[4,\"db.ts\",\"only\",\"var\",4,4,\"var only\",0,0,null,null,null,null,null,null,null,4,6,10,0,null,null,null,null,0,0,null,null,\"\\\"Client\\\"\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[5,\"db.ts\",\"User\",\"interface\",5,7,\"interface User\",0,0,null,null,null,null,null,null,null,5,12,16,0,null,null,null,null,0,0,null,1,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[6,\"db.ts\",\"age\",\"method\",6,6,\"age(): void\",0,0,null,null,null,\"User\",null,null,null,6,4,7,1,null,0,null,\"void\",0,0,null,1,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[7,\"db.ts\",\"Box\",\"class\",8,8,\"class Box\",0,0,null,null,null,null,null,null,null,8,8,11,0,null,null,null,null,0,0,null,2,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[8,\"db.ts\",\"Id\",\"type\",9,9,\"type Id\",0,0,null,null,null,null,null,null,null,9,7,9,0,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[9,\"db.ts\",\"load\",\"function\",10,10,\"global load(): void\",0,0,null,null,null,null,null,null,null,10,11,15,0,null,0,null,\"void\",0,0,null,null,null,null]"
+        },
+        {
+          "table": "type_heritage",
+          "row": "[1,\"use.ts\",\"Mine\",\"class\",5,0,1,\"extends\",\"Box\",null,\"db.ts\",7,\"imported\",null]"
+        },
+        {
+          "table": "type_heritage",
+          "row": "[2,\"use.ts\",\"Mine\",\"class\",5,0,1,\"implements\",\"User\",null,\"db.ts\",5,\"imported\",null]"
+        },
+        {
+          "table": "type_members",
+          "row": "[1,\"db.ts\",\"User\",\"age\",\"() => void\",0,0,null,6]"
+        },
+        {
+          "table": "type_members",
+          "row": "[2,\"db.ts\",\"User\",\"name\",\"() => void\",0,0,null,16]"
+        }
+      ],
+      "answers": []
+    },
+    "better": [
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[11,8,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[11,14,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[12,7,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[12,13,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[14,5,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[14,11,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[19,3,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[19,10,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[20,3,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[20,10,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[22,3,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[22,10,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[23,7,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[23,13,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[24,9,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[24,15,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[25,3,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[25,10,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[26,5,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[26,11,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[28,3,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[28,10,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[3,3,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[3,10,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[30,3,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[30,10,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[31,9,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[31,15,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[32,7,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[32,13,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[33,5,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[33,11,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[6,3,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[6,10,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[10,\"use.ts\",\"<module>\",\"<module>\",\"load\",4,0,4,0,0,0,0,0,9,\"imported\",\"ast\",null,null,0,0,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[10,\"use.ts\",\"<module>\",\"<module>\",\"load\",4,0,4,0,0,0,0,0,15,\"imported\",\"ast\",null,null,0,0,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[2,\"db.ts\",\"<module>\",\"<module>\",\"prisma.find\",13,7,11,0,1,0,0,0,null,null,\"ast\",null,null,0,0,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[2,\"db.ts\",\"<module>\",\"<module>\",\"prisma.find\",13,7,11,0,1,0,0,0,2,\"imported\",\"ast\",null,null,0,0,null,1]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[5,\"db.ts\",\"<module>\",\"<module>\",\"Box\",23,4,7,0,0,1,0,0,7,\"same-file\",\"ast\",null,null,0,0,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[5,\"db.ts\",\"<module>\",\"<module>\",\"Box\",23,4,7,0,0,1,0,0,13,\"same-file\",\"ast\",null,null,0,0,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[6,\"db.ts\",\"show\",\"show\",\"user.name\",25,7,11,0,1,0,0,0,12,\"same-file\",\"ast\",17,null,0,9,null,5]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[6,\"db.ts\",\"show\",\"show\",\"user.name\",25,7,11,0,1,0,0,0,12,\"same-file\",\"ast\",17,null,0,9,null,11]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[7,\"db.ts\",\"show\",\"show\",\"user.age\",26,7,10,0,1,0,0,0,6,\"same-file\",\"ast\",17,null,0,9,null,5]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[7,\"db.ts\",\"show\",\"show\",\"user.age\",26,7,10,0,1,0,0,0,null,null,\"ast\",17,null,0,9,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[8,\"use.ts\",\"<module>\",\"<module>\",\"db.find\",2,3,7,0,1,0,0,0,null,null,\"ast\",null,null,0,0,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[8,\"use.ts\",\"<module>\",\"<module>\",\"db.find\",2,3,7,0,1,0,0,0,2,\"imported\",\"ast\",null,null,0,0,null,1]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[9,\"use.ts\",\"<module>\",\"<module>\",\"prisma.find\",3,7,11,0,1,0,0,0,null,null,\"ast\",null,null,0,0,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[9,\"use.ts\",\"<module>\",\"<module>\",\"prisma.find\",3,7,11,0,1,0,0,0,2,\"imported\",\"ast\",null,null,0,0,null,1]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[3,\"db.ts\",\"prisma\",\"var\",3,3,\"var prisma\",0,0,null,null,null,null,null,null,null,3,6,12,0,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[3,\"db.ts\",\"prisma\",\"var\",3,3,\"global var prisma\",0,0,null,null,null,null,null,null,null,3,6,12,0,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[4,\"db.ts\",\"only\",\"var\",4,4,\"var only\",0,0,null,null,null,null,null,null,null,4,6,10,0,null,null,null,null,0,0,null,null,\"\\\"Client\\\"\",null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[4,\"db.ts\",\"only\",\"var\",4,4,\"global var only\",0,0,null,null,null,null,null,null,null,4,6,10,0,null,null,null,null,0,0,null,null,\"\\\"Client\\\"\",null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[5,\"db.ts\",\"User\",\"interface\",5,7,\"interface User\",0,0,null,null,null,null,null,null,null,5,12,16,0,null,null,null,null,0,0,null,1,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[5,\"db.ts\",\"User\",\"interface\",5,7,\"global interface User\",0,0,null,null,null,null,null,null,null,5,12,16,0,null,null,null,null,0,0,null,1,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[7,\"db.ts\",\"Box\",\"class\",8,8,\"class Box\",0,0,null,null,null,null,null,null,null,8,8,11,0,null,null,null,null,0,0,null,2,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[7,\"db.ts\",\"Box\",\"class\",8,8,\"global class Box\",0,0,null,null,null,null,null,null,null,8,8,11,0,null,null,null,null,0,0,null,2,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[8,\"db.ts\",\"Id\",\"type\",9,9,\"type Id\",0,0,null,null,null,null,null,null,null,9,7,9,0,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[8,\"db.ts\",\"Id\",\"type\",9,9,\"global type Id\",0,0,null,null,null,null,null,null,null,9,7,9,0,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "type_heritage",
+          "row": "[1,\"use.ts\",\"Mine\",\"class\",5,0,1,\"extends\",\"Box\",null,\"db.ts\",7,\"imported\",null]"
+        },
+        "after": {
+          "table": "type_heritage",
+          "row": "[1,\"use.ts\",\"Mine\",\"class\",5,0,1,\"extends\",\"Box\",null,\"db.ts\",13,\"imported\",null]"
+        }
+      },
+      {
+        "before": {
+          "table": "type_heritage",
+          "row": "[2,\"use.ts\",\"Mine\",\"class\",5,0,1,\"implements\",\"User\",null,\"db.ts\",5,\"imported\",null]"
+        },
+        "after": {
+          "table": "type_heritage",
+          "row": "[2,\"use.ts\",\"Mine\",\"class\",5,0,1,\"implements\",\"User\",null,\"db.ts\",11,\"imported\",null]"
+        }
+      },
+      {
+        "after": {
+          "table": "call_sources",
+          "row": "[\"client.ts\",\"use.ts\"]"
         }
       }
     ]

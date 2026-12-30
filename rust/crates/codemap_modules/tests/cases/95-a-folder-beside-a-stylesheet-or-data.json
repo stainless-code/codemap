@@ -1,0 +1,124 @@
+{
+  "files": {
+    "src/app.tsx": "import { Widget } from './Widget';\nimport data from './Data';\nimport only from './Only';\nimport theme from './Theme';\nimport { Both } from './Both';\nimport './Widget.css';\nimport written from './Data.json';\nimport { Aliased } from '@/Widget';\nimport json from './JsonFolder';\nexport { Widget as Again } from './Widget';\nconst lazy = import('./Widget');\n",
+    "src/old.cjs": "const data = require('./Data');\nconst widget = require('./Widget');\n",
+    "src/new.js": "import { Widget } from './Widget';\nimport data from './Data';\n",
+    "src/Widget.css": ".a {}\n",
+    "src/Widget/index.tsx": "export const Widget = 1;\n",
+    "src/Data.json": "{}\n",
+    "src/Data/index.ts": "export default 1;\n",
+    "src/Only.json": "{}\n",
+    "src/Theme.css": ".b {}\n",
+    "src/Both.ts": "export const Both = 1;\n",
+    "src/Both/index.ts": "export const Both = 2;\n",
+    "src/JsonFolder/index.json": "{}\n",
+    "tsconfig.json": "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } } }\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 13,
+      "resolved": 13,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "src",
+      "src/Widget",
+      "src/Data",
+      "src/JsonFolder"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "dd8399be7d6f579b035d062e9f2a4840f0698ee83af547193114c8fa8a14693e"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["src/Both.ts","ts",0],
+      ["src/Both/index.ts","ts",0],
+      ["src/Data.json","json",0],
+      ["src/Data/index.ts","ts",0],
+      ["src/JsonFolder/index.json","json",0],
+      ["src/Only.json","json",0],
+      ["src/Theme.css","css",0],
+      ["src/Widget.css","css",0],
+      ["src/Widget/index.tsx","tsx",0],
+      ["src/app.tsx","tsx",0],
+      ["src/new.js","js",0],
+      ["src/old.cjs","cjs",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["src/Both.ts","Both","const",0],
+      ["src/Both/index.ts","Both","const",0],
+      ["src/Widget/index.tsx","Widget","const",0],
+      ["src/app.tsx","lazy","const",0],
+      ["src/old.cjs","data","const",0],
+      ["src/old.cjs","widget","const",0]
+    ],
+    "imports": [
+      [1,"src/app.tsx","./Widget","import",0,"src/Widget.css"],
+      [2,"src/app.tsx","./Data","import",0,"src/Data.json"],
+      [3,"src/app.tsx","./Only","import",0,"src/Only.json"],
+      [4,"src/app.tsx","./Theme","import",0,"src/Theme.css"],
+      [5,"src/app.tsx","./Both","import",0,"src/Both.ts"],
+      [6,"src/app.tsx","./Widget.css","import",0,"src/Widget.css"],
+      [7,"src/app.tsx","./Data.json","import",0,"src/Data.json"],
+      [8,"src/app.tsx","@/Widget","import",0,"src/Widget.css"],
+      [9,"src/app.tsx","./JsonFolder","import",0,"src/JsonFolder/index.json"],
+      [10,"src/new.js","./Widget","import",0,"src/Widget.css"],
+      [11,"src/new.js","./Data","import",0,"src/Data.json"],
+      [12,"src/old.cjs","./Data","require",0,"src/Data.json"],
+      [13,"src/old.cjs","./Widget","require",0,"src/Widget.css"]
+    ],
+    "import_specifiers": [
+      ["src/app.tsx",1,"Widget","Widget","named",0],
+      ["src/app.tsx",2,"default","data","default",0],
+      ["src/app.tsx",3,"default","only","default",0],
+      ["src/app.tsx",4,"default","theme","default",0],
+      ["src/app.tsx",5,"Both","Both","named",0],
+      ["src/app.tsx",6,"","","side-effect",0],
+      ["src/app.tsx",7,"default","written","default",0],
+      ["src/app.tsx",8,"Aliased","Aliased","named",0],
+      ["src/app.tsx",9,"default","json","default",0],
+      ["src/new.js",10,"Widget","Widget","named",0],
+      ["src/new.js",11,"default","data","default",0]
+    ],
+    "exports": [
+      [1,"src/Both.ts","Both",0,0,null,null,null],
+      [2,"src/Both/index.ts","Both",0,0,null,null,null],
+      [3,"src/Data/index.ts","default",0,0,null,null,null],
+      [4,"src/Widget/index.tsx","Widget",0,0,null,null,null],
+      [5,"src/app.tsx","Again",1,0,"./Widget","Widget","src/Widget.css"]
+    ],
+    "dynamic_imports": [
+      [1,"src/app.tsx","literal","./Widget","src/Widget.css"]
+    ],
+    "dependencies": [
+      ["src/app.tsx","src/Both.ts","static"],
+      ["src/app.tsx","src/Data.json","static"],
+      ["src/app.tsx","src/JsonFolder/index.json","static"],
+      ["src/app.tsx","src/Only.json","static"],
+      ["src/app.tsx","src/Theme.css","static"],
+      ["src/app.tsx","src/Widget.css","static"],
+      ["src/new.js","src/Data.json","static"],
+      ["src/new.js","src/Widget.css","static"],
+      ["src/old.cjs","src/Data.json","static"],
+      ["src/old.cjs","src/Widget.css","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": [
+      ["src/app.tsx","Again","src/Widget.css","Widget",1,1]
+    ]
+  }
+}

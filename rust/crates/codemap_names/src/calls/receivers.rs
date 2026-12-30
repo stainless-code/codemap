@@ -284,6 +284,7 @@ impl<'a> Receivers<'a> {
         let mut declarations =
             self.index.symbols.named_in(file, name, scope).iter().filter(|other| {
                 other.scope == scope
+                    && other.is_global() == symbol.is_global()
                     && (is_variable(other.kind)
                         || matches!(other.kind, Kind::Function | Kind::Class))
             });

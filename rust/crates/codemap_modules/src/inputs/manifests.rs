@@ -8,7 +8,9 @@ use super::{MANIFEST, Project, TSCONFIG};
 use crate::disk_spelling::DiskSpelling;
 use crate::disk_state::hash;
 use crate::json::{self, Object, is_truthy};
+use crate::manifest::dependency_in;
 use crate::paths::folder_of;
+use crate::suffixes::REACT_NATIVE;
 
 /// What the resolver reads of a manifest. A new field has to be added here.
 const FIELDS: [&str; 8] =
@@ -44,6 +46,12 @@ pub(super) fn read_manifest(path: &Path) -> (Option<String>, Option<Object>) {
     };
     let field = |name: &str| fields.as_ref().and_then(|fields| fields.get(name)).cloned();
     let counted = FIELDS.iter().map(|name| field(name).unwrap_or_default());
+    // Only where it is so, because every other project has the same hash as in the
+    // TypeScript version.
+    let has_platforms = fields.as_ref().is_some_and(|fields| {
+        REACT_NATIVE.iter().any(|name| dependency_in(fields, name).is_some())
+    });
+    let counted = counted.chain(has_platforms.then(|| Value::from(REACT_NATIVE[0])));
     (Some(hash(&js::stringify(&counted.collect::<Value>()))), fields)
 }
 

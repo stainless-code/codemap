@@ -46,6 +46,7 @@
   },
   {
     "name": "knip 1257: a folder with a colon behind an alias",
+    "not_on_windows": true,
     "write": {
       "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"app/index.ts\", \"imports\": {\"#app/*\": \"./app/*\"}}",
       "app/index.ts": "import { Some } from \"#app/users/:userId/Some.tsx\";\nconsole.log(Some);\n",

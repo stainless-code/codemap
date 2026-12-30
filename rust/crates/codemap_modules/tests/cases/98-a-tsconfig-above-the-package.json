@@ -1,0 +1,89 @@
+{
+  "files": {
+    "tsconfig.json": "{ \"compilerOptions\": { \"paths\": { \"#util\": [\"./lib/util.ts\"] } }, \"exclude\": [\"other\"] }\n",
+    "lib/util.ts": "export const util = 1;\n",
+    "app/package.json": "{ \"name\": \"app\", \"imports\": { \"#util\": \"./src/util.ts\" } }\n",
+    "app/tsconfig.json": "{ \"include\": [\"src\"] }\n",
+    "app/src/util.ts": "export const util = 2;\n",
+    "app/src/a.ts": "import { util } from '#util';\nutil;\n",
+    "app/test/included-above.test.ts": "import { util } from '#util';\nutil;\n",
+    "other/package.json": "{ \"name\": \"other\", \"imports\": { \"#util\": \"./src/util.ts\" } }\n",
+    "other/tsconfig.json": "{ \"include\": [\"src\"] }\n",
+    "other/src/util.ts": "export const util = 3;\n",
+    "other/test/included-nowhere.test.ts": "import { util } from '#util';\nutil;\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 3,
+      "resolved": 3,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "lib",
+      "app/src"
+    ],
+    "tsconfig_files": [
+      "app/tsconfig.json",
+      "other/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "455468c93d85390a141074491f3d6393d5736294140744a3f5208487cd875381"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/package.json","json",0],
+      ["app/src/a.ts","ts",0],
+      ["app/src/util.ts","ts",0],
+      ["app/test/included-above.test.ts","ts",0],
+      ["app/tsconfig.json","json",0],
+      ["lib/util.ts","ts",0],
+      ["other/package.json","json",0],
+      ["other/src/util.ts","ts",0],
+      ["other/test/included-nowhere.test.ts","ts",0],
+      ["other/tsconfig.json","json",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["app/src/util.ts","util","const",0],
+      ["lib/util.ts","util","const",0],
+      ["other/src/util.ts","util","const",0]
+    ],
+    "imports": [
+      [1,"app/src/a.ts","#util","import",0,"app/src/util.ts"],
+      [2,"app/test/included-above.test.ts","#util","import",0,"lib/util.ts"],
+      [3,"other/test/included-nowhere.test.ts","#util","import",0,"other/src/util.ts"]
+    ],
+    "import_specifiers": [
+      ["app/src/a.ts",1,"util","util","named",0],
+      ["app/test/included-above.test.ts",2,"util","util","named",0],
+      ["other/test/included-nowhere.test.ts",3,"util","util","named",0]
+    ],
+    "exports": [
+      [1,"app/src/util.ts","util",0,0,null,null,null],
+      [2,"lib/util.ts","util",0,0,null,null,null],
+      [3,"other/src/util.ts","util",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["app/src/a.ts","app/src/util.ts","static"],
+      ["app/test/included-above.test.ts","lib/util.ts","static"],
+      ["other/test/included-nowhere.test.ts","other/src/util.ts","static"]
+    ],
+    "package_entries": [
+      ["app/package.json","app",0,"package",null,null],
+      ["other/package.json","other",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

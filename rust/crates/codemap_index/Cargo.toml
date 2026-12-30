@@ -30,6 +30,7 @@ rustc-hash.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sysinfo.workspace = true
 unicode-normalization.workspace = true
 
 [target.'cfg(unix)'.dependencies]

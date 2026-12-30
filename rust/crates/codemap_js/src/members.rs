@@ -38,7 +38,7 @@ impl<'a> Symbols<'a> {
         let first_decorator = class.decorators.first();
         let mut row = SymbolRow {
             line_end,
-            signature: class_signature(cx, class, name),
+            signature: self.modules.mark_global(cx, class_signature(cx, class, name)),
             is_exported,
             is_default_export,
             doc_comment: cx.doc_before(class.span.start).or_else(|| {

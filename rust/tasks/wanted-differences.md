@@ -8,6 +8,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
+### src/application/gate-fresh.test.ts
+
+- gate transports refresh like query > MCP gate returns an error and no verdict when the refresh fails: A damaged index in codemap's own place is replaced by a new one, and the gate answers. With `databasePath`, or with automatic indexing off, it is still refused.
+
 ### src/application/http-server.test.ts
 
 - http-server — POST /tool/{other tools} > affected on an unindexed repo answers from a scoped index: `affected` on a server makes a whole index, so the summary says `full`.
@@ -44,6 +48,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-affected-package-fallback.test.ts
 
+- codemap affected agrees with a full index > on imports without the extension of the file: `import "../src/theme"` doesn't lead to `theme.css`, because no tool tries that ending by default. The other three endings of the test are found.
 - codemap affected with an `exports` map > answers from a partial index that must not change: `affected` makes no index, so there is no partial index to answer from.
 
 ### src/cli/cmd-affected-summary.test.ts
@@ -62,6 +67,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - codemap affected — testReads > selects it without any index, and for an unindexed changed file: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — partial index coverage > extends the partial index for a second anchor: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — partial index coverage > refuses a second anchor the partial index does not cover: `affected` makes no index, so it reports none, or full coverage.
+
+### src/cli/cmd-ambient-functions.test.ts
+
+- module-level declare function > keeps a declare global function apart from a file-local namespace: The file has a `namespace f` of its own, so `f.m()` leads to its `m`. TypeScript finds two things named `f` and gives no answer.
 
 ### src/cli/cmd-cli-parity-e2e.test.ts
 
@@ -127,10 +136,22 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 These can't reach the Rust program. Each entry names the Rust test for the same behaviour.
 
+### src/application/gate-fresh.test.ts
+
+- gate transports take their limits from the base > MCP, HTTP, and API count all rows, and say when a limit cuts them: Asks a recipe of today with the SQLite in Bun, 3.54.1, which refuses it as nested too deep. The Rust program has its own SQLite, 3.55.0, and takes it in 300 levels more.
+
 ### src/application/http-server.test.ts
 
 - http-server — managed watch session > starts one watcher on the first tool call, not on /health, and keeps it: It counts the watchers of the TypeScript code. The Rust server watches from its start, and `/health` starts nothing. `a_server_says_what_its_watcher_does` in `apps/codemap/tests/watch.rs` checks that an index follows its files while nobody asks. No test counts the watchers.
 - http-server — while the watcher gets ready > answers the first lookup from the watcher's first look, and checks for every later one: It counts how often the TypeScript code looks at the files. The Rust server looks for every question, also for the first. `a_question_goes_by_the_settings_of_now` and `watch.rs` in `apps/codemap/tests` check the right answer after an edit.
+
+### src/application/query-recipes.test.ts
+
+- bundled recipes > have every column that names the row in their result: Asks a recipe of today with the SQLite in Bun, 3.54.1, which refuses it as nested too deep. The Rust program has its own SQLite, 3.55.0, and takes it in 300 levels more.
+
+### src/application/recipe-query-plans.test.ts
+
+- unimported-exports looks up the files of a framework folder by path: Asks a recipe of today with the SQLite in Bun, 3.54.1, which refuses it as nested too deep. The Rust program has its own SQLite, 3.55.0, and takes it in 300 levels more.
 
 ### src/application/rule-packs.test.ts
 

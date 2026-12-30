@@ -9,7 +9,8 @@ use crate::import_folders::{Finder, ImportFolders};
 use crate::loading_links::{Link, brought_names};
 use crate::paths::{folder_of, name_of};
 use crate::resolver::ImportKind;
-use crate::specifier::is_in_node_modules;
+use crate::specifier::{is_in_node_modules, without_query};
+use crate::suffixes::for_other_platforms;
 use crate::{Modules, ResolverInputs, barrels, imports, packages, store_inputs};
 
 /// What has happened around the files that weren't read again.
@@ -67,12 +68,13 @@ enum Table {
 const IMPORTS: [(Table, &str); 3] = [
     (
         Table::Imports,
-        "SELECT id, file_path, source, resolved_path, kind FROM imports
+        "SELECT id, file_path, source, resolved_path, iif(is_type_only, 'type', kind) FROM imports
          WHERE file_path NOT IN (SELECT path FROM structure_only_files)",
     ),
     (
         Table::DynamicImports,
-        "SELECT id, file_path, source_text, resolved_path, 'import' FROM dynamic_imports
+        "SELECT id, file_path, source_text, resolved_path, iif(source_kind = 'type', 'type', 'import')
+         FROM dynamic_imports
          WHERE source_kind IN ('literal', 'type') AND source_text <> ''
            AND file_path NOT IN (SELECT path FROM structure_only_files)",
     ),
@@ -102,7 +104,18 @@ impl Modules {
             |path: &Option<String>| path.as_ref().is_some_and(|path| indexed.contains(path));
         let mut changed: IndexSet<String> = IndexSet::new();
         let mut resolved: IndexSet<String> = IndexSet::new();
-        for import in self.movable(db, moves, &is_indexed)? {
+        // Of a file for one platform, only the edges can be other ones.
+        let leads_to_moved_platform = |import: &Import| {
+            let Some(target) = import.target.as_deref() else { return false };
+            let moved = |path: &&str| moves.added.contains(*path) || moves.removed.contains(*path);
+            let source = without_query(&import.source);
+            self.resolver.has_platforms(&import.file)
+                && [&indexed, moves.removed]
+                    .iter()
+                    .any(|files| for_other_platforms(source, target, files).iter().any(moved))
+        };
+        for import in self.movable(db, moves, &is_indexed, &leads_to_moved_platform)? {
+            let is_platform_moved = leads_to_moved_platform(&import);
             let Import { table, id, file, source, target: before, kind } = import;
             let now = self.resolver.resolve(&file, &source, kind);
             let now = now.filter(|path| table != Table::ReExports || indexed.contains(path));
@@ -110,7 +123,8 @@ impl Modules {
             // index, or is no longer.
             let is_other_edge = now
                 .as_ref()
-                .is_some_and(|now| moves.added.contains(now) || moves.removed.contains(now));
+                .is_some_and(|now| moves.added.contains(now) || moves.removed.contains(now))
+                || is_platform_moved;
             resolved.insert(file.clone());
             if now == before && !is_other_edge {
                 continue;
@@ -145,6 +159,9 @@ impl Modules {
         }
         for file in &changed {
             write_edges(db, file)?;
+            if self.resolver.has_platforms(file) {
+                imports::write_platform_edges(db, file, &indexed)?;
+            }
         }
         Ok(Relinked {
             changed: changed.into_iter().collect(),
@@ -158,6 +175,7 @@ impl Modules {
         db: &Connection,
         moves: &Moves,
         is_indexed: &impl Fn(&Option<String>) -> bool,
+        leads_to_moved_platform: &impl Fn(&Import) -> bool,
     ) -> rusqlite::Result<Vec<Import>> {
         // A file that is gone can matter to an import that didn't lead to it, for
         // example if it left open which of two sources is meant.
@@ -170,7 +188,7 @@ impl Modules {
             let is_or_was_there = target
                 .as_ref()
                 .is_some_and(|path| moves.removed.contains(path) || moves.added.contains(path));
-            if moves.is_project_moved || is_or_was_there {
+            if moves.is_project_moved || is_or_was_there || leads_to_moved_platform(import) {
                 return true;
             }
             if moves.are_packages_installed
@@ -207,10 +225,7 @@ impl Modules {
                     file: row.get(1)?,
                     source: row.get(2)?,
                     target: row.get(3)?,
-                    kind: match row.get_ref(4)?.as_str()? {
-                        "require" => ImportKind::Require,
-                        _ => ImportKind::Import,
-                    },
+                    kind: ImportKind::of(row.get_ref(4)?.as_str()?),
                 };
                 if can_move(&import) {
                     movable.push(import);

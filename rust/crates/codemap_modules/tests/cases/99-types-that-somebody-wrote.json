@@ -1,0 +1,102 @@
+{
+  "files": {
+    "package.json": "{ \"workspaces\": [\"plugin\", \"user\"] }\n",
+    "plugin/package.json": "{ \"name\": \"@w/plugin\", \"exports\": { \".\": { \"types\": \"./index.d.ts\", \"default\": \"./dist/index.js\" }, \"./rules\": { \"types\": \"./rules.d.ts\", \"default\": \"./dist/rules/index.js\" }, \"./built\": { \"types\": \"./dist/built.d.ts\", \"default\": \"./dist/built.js\" } } }\n",
+    "plugin/index.d.ts": "export type Plugin = 1;\n",
+    "plugin/rules.d.ts": "export type Docs = 1;\n",
+    "plugin/src/index.ts": "export default 1;\n",
+    "plugin/src/rules/index.ts": "export default 1;\n",
+    "plugin/src/built.ts": "export type Built = 1;\n",
+    "user/package.json": "{ \"name\": \"user\", \"dependencies\": { \"@w/plugin\": \"workspace:*\" } }\n",
+    "user/src/a.ts": "import type { Docs } from '@w/plugin/rules';\nimport rules from '@w/plugin/rules';\nimport { type Docs as Both } from '@w/plugin/rules';\nimport type { Plugin } from '@w/plugin';\nimport type { Built } from '@w/plugin/built';\ntype Late = import('@w/plugin/rules').Docs;\nconst late = import('@w/plugin/rules');\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 5,
+      "resolved": 5,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "plugin"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "c7f0b95ef2578357efd412492373a3b8059d3447b825116efc2a44592e7d2a83"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["plugin/index.d.ts","ts",0],
+      ["plugin/package.json","json",0],
+      ["plugin/rules.d.ts","ts",0],
+      ["plugin/src/built.ts","ts",0],
+      ["plugin/src/index.ts","ts",0],
+      ["plugin/src/rules/index.ts","ts",0],
+      ["user/package.json","json",0],
+      ["user/src/a.ts","ts",0]
+    ],
+    "symbols": [
+      ["plugin/index.d.ts","Plugin","type",0],
+      ["plugin/rules.d.ts","Docs","type",0],
+      ["plugin/src/built.ts","Built","type",0],
+      ["user/src/a.ts","Late","type",0],
+      ["user/src/a.ts","late","const",0]
+    ],
+    "imports": [
+      [1,"user/src/a.ts","@w/plugin/rules","import",1,"plugin/src/rules/index.ts"],
+      [2,"user/src/a.ts","@w/plugin/rules","import",0,"plugin/src/rules/index.ts"],
+      [3,"user/src/a.ts","@w/plugin/rules","import",1,"plugin/src/rules/index.ts"],
+      [4,"user/src/a.ts","@w/plugin","import",1,"plugin/src/index.ts"],
+      [5,"user/src/a.ts","@w/plugin/built","import",1,"plugin/src/built.ts"]
+    ],
+    "import_specifiers": [
+      ["user/src/a.ts",1,"Docs","Docs","named",1],
+      ["user/src/a.ts",2,"default","rules","default",0],
+      ["user/src/a.ts",3,"Docs","Both","named",1],
+      ["user/src/a.ts",4,"Plugin","Plugin","named",1],
+      ["user/src/a.ts",5,"Built","Built","named",1]
+    ],
+    "exports": [
+      [1,"plugin/index.d.ts","Plugin",0,1,null,null,null],
+      [2,"plugin/rules.d.ts","Docs",0,1,null,null,null],
+      [3,"plugin/src/built.ts","Built",0,1,null,null,null],
+      [4,"plugin/src/index.ts","default",0,0,null,null,null],
+      [5,"plugin/src/rules/index.ts","default",0,0,null,null,null]
+    ],
+    "dynamic_imports": [
+      [1,"user/src/a.ts","type","@w/plugin/rules","plugin/src/rules/index.ts"],
+      [2,"user/src/a.ts","literal","@w/plugin/rules","plugin/src/rules/index.ts"]
+    ],
+    "dependencies": [
+      ["user/src/a.ts","plugin/src/built.ts","static"],
+      ["user/src/a.ts","plugin/src/index.ts","static"],
+      ["user/src/a.ts","plugin/src/rules/index.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null],
+      ["plugin/package.json","@w/plugin",0,"export",".","plugin/index.d.ts"],
+      ["plugin/package.json","@w/plugin",0,"export",".","plugin/src/index.ts"],
+      ["plugin/package.json","@w/plugin",0,"export","./built","plugin/src/built.ts"],
+      ["plugin/package.json","@w/plugin",0,"export","./built","plugin/src/built.ts"],
+      ["plugin/package.json","@w/plugin",0,"export","./rules","plugin/rules.d.ts"],
+      ["plugin/package.json","@w/plugin",0,"export","./rules","plugin/src/rules/index.ts"],
+      ["plugin/package.json","@w/plugin",0,"package",null,null],
+      ["user/package.json","user",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["user/package.json","@w/plugin","dependencies","workspace:*","@w/plugin",null,null,"[]"]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}
