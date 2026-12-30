@@ -106,7 +106,7 @@ Each one ends with a comparison against the TypeScript version ([tracer bullets]
 5. **Answers:** recipes, `show`, `search`, `explore`, `trace`, `impact`, `affected`, `changes`, gates, baselines, coverage, `apply`.
 6. **Servers and agents:** MCP, HTTP, `agents install`.
 7. **Python, level 1,** in a preview that people can install beside the stable version. It also tests the `Language` trait, because an interface with one user is a guess.
-8. **The switch.** Then Vue, Svelte and Astro in full, Python level 2, Go, and whichever language people ask for.
+8. **[The switch](#the-switch).** Then Vue, Svelte and Astro in full, Python level 2, Go, and whichever language people ask for.
 
 ### Side by side
 
@@ -187,16 +187,149 @@ Two settings of SQLite made most of the difference after reading became nearly f
 - [ ] A full index takes at least 45 % less time on cal.com and 25 % less on n8n and on vscode
 - [ ] No everyday job is over [its limit](../benchmark.md#limits)
 
-**For the switch:**
-
-- [ ] Every test that goes through a command or a server passes with the Rust version, or the difference is wanted and stands in the release notes
-- [ ] The release test kit passes on all platforms
+**For the switch:** see [What must be true before step 6](#what-must-be-true-before-step-6).
 
 **For level 2 of each language:**
 
 - [ ] At least 20 known answers from three projects, written down before the first run, that don't come from codemap
 - [ ] Per case, no more items that are silently missing or wrong than TypeScript has in the last release
 - [ ] The numbers stand on [Languages and limits](../../apps/docs/content/start/languages-and-limits.mdx)
+
+---
+
+## The switch
+
+Stage 8. The Rust program takes the place of the TypeScript version under the same name. `src/` stays in the repository for one more release ([R.9](#decisions)), so the switch and the deletion are two separate steps.
+
+### What breaks
+
+Codemap isn't version 1 yet, so nothing is built to let old and new work side by side. These lines go into the changelog:
+
+- **Stop servers of older versions before you upgrade** (editors, `codemap mcp`, `codemap serve`, `codemap watch`). They write to the same index. Checked with 0.18.1 and an index with a higher number: `mcp` and `watch` put their own in its place after the next edit, `serve` at the next question.
+- **Change `.codemap/version` if your project has one.** As long as it names an older version, codemap starts that one. And 0.18.1 can't start a version in Rust: install the new one first.
+- **`createCodemap()` is gone.** Start `codemap` with `--json` instead.
+- **The first question builds the index anew.** Saved baselines and coverage stay.
+- **Node isn't needed any more,** except to install with npm and for a `config.ts` with code in it.
+
+Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the saved baselines.
+
+### What depends on the TypeScript version
+
+**What people use**
+
+| What                                                 | At the switch                                                                                                             | Before it, and by whom                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| npm package `@stainless-code/codemap`, `bin`         | Moves: a launcher and one package per platform instead of `dist/`                                                         | platforms: finished, never published                                                       |
+| `createCodemap()`, `main`                            | Goes ([R.15](#decisions)). An import of it fails                                                                          | A note in the changelog, and an example with `--json`                                      |
+| `defineConfig` and the types of the settings         | Stays, with the types made from the Rust code                                                                             | query: finished in `rust/query`. A condition of the switch                                 |
+| Types of the `--json` answers                        | New: `Answers["impact"]`                                                                                                  | query: finished in `rust/query`. A condition of the switch                                 |
+| Archives and `checksums.txt`                         | Stays: the same names and members, without Node                                                                           | platforms: finished                                                                        |
+| `install.sh`, `install.ps1`                          | Stays. The refusal of musl goes                                                                                           | platforms: `install.sh` tried, `install.ps1` not                                           |
+| Homebrew                                             | Is rewritten: the archive instead of the npm package, no Node                                                             | platforms: formula finished, not tried on macOS, not connected to `update-homebrew-tap.sh` |
+| GitHub Action                                        | Stays: it goes through npm. It needs Node only for its own scripts                                                        | **Not tried** with the new packages                                                        |
+| `.codemap/version`                                   | Stays                                                                                                                     | servers: finished (`codemap_pin`)                                                          |
+| The index of a project                               | Stays at `.codemap/index.db`. Its schema gets a higher number, so it is built anew once. Baselines and coverage stay      | Done: 55, and 0.18.1 has 54                                                                |
+| Agents that were set up earlier                      | Stay: the entry runs `codemap mcp`, often with `@latest`. Those get the new version at the next start, without a question | A test with entries that 0.18.1 has written                                                |
+| `config.ts` with code in it, and gates with `--base` | Stay. Node or Bun runs them, if one is there                                                                              | A message for people who installed without npm and have neither                            |
+
+**What builds and publishes it**
+
+| What                                                                                   | At the switch                                                                                                 | Before it, and by whom                                                                                   |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `rust-release.yml`                                                                     | Takes the place of `standalone.yml` and gets the step that publishes                                          | platforms: builds, packs and installs, but has never run on GitHub. It has to be on `main` to be started |
+| `release.yml`, Changesets                                                              | Is rewritten: `changeset publish` would publish the package in the root, which is the old version             | platforms, after the first dry run                                                                       |
+| `release/contract.json`                                                                | Stays for names and members. `runner` and `crossBuilt` go: `npm/platforms.json` has them                      | platforms                                                                                                |
+| `build-standalone.ts`, `scripts/standalone/`, `mac-archive-check.yml`                  | Go: they pack Node, or expect it. `npm/smoke.sh` has taken their place                                        | Nothing                                                                                                  |
+| `generate-formula.mjs`                                                                 | Goes. `npm/formula.ts` is there                                                                               | Nothing                                                                                                  |
+| `write-third-party-licences.ts`, `tsdown.config.ts`, `check:pack`                      | Go. `npm/licences.ts` is there                                                                                | Nothing                                                                                                  |
+| `package.json` in the root                                                             | Stays for the tools and the docs, becomes `private`, and loses `bin`, `exports`, `files`, `dependencies`      | Last, because until then a release of the old version has to be possible                                 |
+| The checks that `main` requires: Format, Lint, Test, Build, Typecheck, Time and memory | Test, Build and Time and memory have to run the Rust program under the same names, or `main` is blocked       | `rust.yml` isn't required today. The owner changes the rule                                              |
+| `speed.yml`, `measure-*.ts`                                                            | Stay, and compare with the last release                                                                       | `--build` takes a Rust program already. `measure-process.ts` imports from `src/`                         |
+| `windows-tests.yml`, `audit:check`, Dependabot                                         | The first goes with the old tests. The other two stay for tools and docs. `cargo deny` and `cargo` are set up | Nothing                                                                                                  |
+
+**What the repository itself needs**
+
+| What                                                                             | At the switch                                                                                                  | Before it, and by whom                                                        |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `src/`                                                                           | Stays unpublished, and goes one release later                                                                  | Everything below has to be free of it first                                   |
+| The schema in `src/db.ts`                                                        | The files in `codemap_db/src/schema` become the source                                                         | They exist, and `rust-schema.test.ts` holds both equal. It goes at the switch |
+| Golden queries, agent evals, recipe tests: `createCodemap()` or `src/db`         | Are rewritten: they start the program and read `--json`                                                        | Can be done now, against both versions                                        |
+| `known-answers`, `search-questions`                                              | Stay: they ask a program. The second takes only a `dist/index.mjs` so far                                      | Can be done now                                                               |
+| The docs site: `generated.ts`, `check-content.ts`, `real-answers.ts`             | Are rewritten: recipes, tables, tools and settings come from the program, not from `src/`                      | Can be done now. The program needs a way to print its settings and its tools  |
+| Docs pages: Install, Quickstart, Config, Gates, Schema, README                   | Name no Node 22.14 where none is needed, no compile cache, and another proxy                                   | Can be written now, published with the release                                |
+| `reference/api` and `typedoc.json`                                               | Go, with a redirect to the page about `--json`                                                                 | Needs the types of the answers                                                |
+| Numbers on the website and in `docs/benchmark.md`                                | Are measured again                                                                                             | With the release candidate, on a quiet machine                                |
+| `docs/architecture.md`, `packaging.md`, `testing-coverage.md`, `CONTRIBUTING.md` | Are rewritten: they describe `src/`                                                                            | Can be begun now, next to `rust/README.md`                                    |
+| `templates/`                                                                     | Stays, both versions use it                                                                                    | Nothing                                                                       |
+| `.agents/`, `AGENTS.md`, `.cursor/mcp.json`, `.vscode/mcp.json`                  | Are rewritten where they say `bun src/index.ts`                                                                | With the switch, not earlier: until then it's true                            |
+| Hooks and `lint-staged`                                                          | Get `cargo fmt` and `cargo clippy` for `rust/`. Today they check no Rust. The pairs of `src/` and its tests go | The first part can be done now                                                |
+
+**Outside of the repository:** the tap `stainless-code/homebrew-tap`, the page of the Action on the GitHub Marketplace, the npm settings for 19 packages, and the install scripts on stainless-code.com, which the docs deploy takes from here.
+
+### The tests
+
+`src/` has 340 test files. We ran all of them against the Rust program and noted which test asks it.
+
+| Tests                                                              | At the switch                                                       | Before it                                                                                                                    |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 36 files only start the program (371 tests)                        | Stay, in a folder of their own, and start the Rust program directly | Can be done now                                                                                                              |
+| 125 files start it and also call functions of `src/` (3,246 tests) | What asks the program stays, the rest goes                          | File by file. 578 tests in these two groups never ask it: they pass against Rust and prove nothing                           |
+| 12 files with shared cases (596 tests)                             | Go with `src/`. Their JSON files stay, as the expected answers      | Write the last cases, because only the TypeScript version can. From then on, a person checks each new expected answer        |
+| 167 files never start it (3,070 tests)                             | Go with `src/`                                                      | **Open:** each lane goes through those of its area and names what no Rust test covers. A green count doesn't show these gaps |
+| `scripts/**/*.test.*`, `npm/*.test.ts`                             | Stay, as far as their scripts do                                    | Those that import from `src/test-helpers` need the helpers in another place                                                  |
+
+Until `src/` goes, the outside tests can still ask both versions.
+
+### What can't be taken back
+
+- **A version on npm.** Its number is used up, and after 72 hours it can hardly be removed. The names of the platform packages are taken for good.
+- **Whoever got it.** `latest` can point to 0.18.1 again within a minute, but `npx` and agents with `@latest` have used the new one by then.
+- **Published answers.** Once the types of the `--json` answers are out, a change breaks somebody.
+- **The deletion of `src/` isn't one of these:** it stays in Git. What gets lost is the comparison, because the shared cases can't be written again after that.
+
+All else can be undone: the tap, the tag of the Action, the installers (they take a version), the docs, and the index of a project.
+
+### Decisions for the switch
+
+These need the owner, or a lane that takes them:
+
+1. **The number of the version,** and whether there is a preview under the tag `next` first. It uses the real name, and its numbers are gone afterwards. We recommend one, because npm, the trust between npm and GitHub, and `install.ps1` can't be tried in any other way.
+2. **Signing.** On macOS there is only an ad-hoc signature, on Windows none. An archive that somebody downloads with a browser gets a warning. npm, Homebrew and the script aren't affected on macOS.
+3. **Which platforms the first release has.** FreeBSD and Windows x86 have never been started, and OpenHarmony only on another system.
+4. **Whether a pin may still name a version before Rust.** `codemap_pin` starts those with the Node from their archive. That code exists only for old versions. Without it, codemap would say that the project pins a version from before, and which file to change.
+
+### The order
+
+Each step can be taken back until step 6, and only then does it reach everybody.
+
+| Step | What                                                                                                                                                                                 | Back                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `feat/any-codebase` goes to `main`. Nothing is published, and 0.18.1 can still be released from there                                                                                | Revert the merge                                                                                                              |
+| 2    | Scripts, golden queries and docs generators ask the program instead of `src/`. They run against both versions                                                                        | Revert one by one                                                                                                             |
+| 3    | `rust-release.yml` runs on GitHub by hand, without publishing. Installers, formula and Action are tried with its files                                                               | Nothing to do                                                                                                                 |
+| 4    | The platform packages are published for the first time, by hand, and get their trust. Nothing leads to them                                                                          | `npm deprecate`. The names stay taken                                                                                         |
+| 5    | **Preview:** the workflow publishes a version under `next`. The release test and our own projects use it for some time                                                               | Move `next`. `latest` was never touched, and the release on GitHub is a pre-release, which the installers skip                |
+| 6    | **The switch:** platforms first, then wait until npm serves each one, the main package last, as `latest`. In the same pull request: the root package becomes private, and the checks | `npm dist-tag add @stainless-code/codemap@0.18.1 latest`                                                                      |
+| 7    | Archives, installers, tap and the tag of the Action, one after the other, each tried before the next                                                                                 | Each on its own: the old formula, the old tag, and 0.18.1 marked as the latest release on GitHub, which the installers follow |
+| 8    | Docs, README and website                                                                                                                                                             | Deploy the old commit                                                                                                         |
+| 9    | One release later: `src/`, its tests and its packages go                                                                                                                             | Git has it                                                                                                                    |
+
+Step 7 comes after npm and not with it, because the Action and the tap would otherwise fail if npm has a problem.
+
+### What must be true before step 6
+
+- [ ] `bun rust/tasks/count-outside.ts` says `Open: 0`, and the owner has read [`wanted-differences.md`](../../rust/tasks/wanted-differences.md). The differences stand in the release notes
+- [ ] Each lane has gone through the tests that never ask the program, and nothing important is left without a Rust test
+- [ ] The [limits after stage 4](#limits-set-before-we-start) hold, and no everyday job is over its limit, measured against 0.18.1 on a quiet machine
+- [ ] The release test passes with the packages as npm has them, not with a build from the checkout: on macOS, Linux and Windows, with an upgrade from 0.18.1 and the way back
+- [ ] `bun run known-answers` has no case that got worse
+- [ ] Every platform of the release has run on a real machine or an emulator. The eight of the first group have passed all tests there
+- [ ] Agents that 0.18.1 has set up start the new version and get an answer
+- [ ] `defineConfig`, the types of the settings and those of the `--json` answers are in the package, and a `config.ts` from 0.18.1 passes the type check
+- [ ] Each line of [What breaks](#what-breaks) stands in the changelog, and is still true
+- [ ] The way back was tried once with the preview, from npm down to the index
+- [ ] Somebody who wrote none of it has reviewed the parts that write: `apply`, `rename`, `agents install`, the lock, the updates and the download of a pinned version
+- [ ] The owner has given the last OK, with these results in front of them
 
 ---
 
@@ -211,7 +344,7 @@ Two settings of SQLite made most of the difference after reading became nearly f
 - **Names of folders.** Windows has several for one (`RUNNER~1`, `c:\` and `C:\`), and on macOS `/var` leads to `/private/var`. Compare folders by the file they are, not by text.
 - **Files in use on Windows.** A file that somebody reads can't be replaced, and the files of a program stay locked for a moment after it ends. A command line holds 32,767 characters, so long lists go to Git through stdin.
 - **Watchers lose events.** On macOS they come late under load, on Linux files are missed right after a new folder, on Windows an event without a name means that some were lost. A question right after an edit can't trust the watcher alone.
-- **An old server beside a new version** must not write into the new index. And a first run after an upgrade that is stopped halfway must leave something that works.
+- **An old server beside a new version.** A server in Rust refuses an index with a higher number than its own. 0.18.1 doesn't, so its servers have to be stopped before the upgrade ([What breaks](#what-breaks)). And a first run after an upgrade that is stopped halfway must leave something that works.
 - **Words from config files** that aren't names of packages, such as passwords, never go into the index, not even into the free pages of the file.
 - **Input that comes late or never:** `pr-comment -` waits for it, and a named pipe in the project must not block the reading.
 - **Publishing.** The packages of the platforms go first, the main one last. npm lists a version minutes before its file can be loaded. Programs for macOS need at least an ad-hoc signature. The names of the archives and installers stay, because existing installs use them.
