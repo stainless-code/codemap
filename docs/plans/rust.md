@@ -210,6 +210,8 @@ Codemap isn't version 1 yet, so nothing is built to let old and new work side by
 - **Change `.codemap/version` if your project has one.** As long as it names an older version, codemap starts that one. And 0.18.1 can't start a version in Rust: install the new one first.
 - **`createCodemap()` is gone.** Start `codemap` with `--json` instead.
 - **The first question builds the index anew.** Saved baselines and coverage stay.
+- **`in_file` and `--in-file` mean one file or one folder.** Before, they were the start of a path: `src` also changed `src2`, `_` matched any character, and `src/multi` found `src/multi.ts`. Write the whole file name now.
+- **`path_prefix` in `churn-complexity` and `duplicates` is taken letter by letter.** `_` and `%` no longer stand for anything else.
 - **Node isn't needed any more,** except to install with npm and for a `config.ts` with code in it.
 
 Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the saved baselines.

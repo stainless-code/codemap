@@ -1,0 +1,166 @@
+[
+  {
+    "name": "churn-complexity: path_prefix is the start of a path, letter by letter",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "src/a_b/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/a_b/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=src/a_",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":2}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=src/a",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":4}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=src/%b",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=SRC",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "duplicates: path_prefix is the start of a path, letter by letter",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "src/a_b/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/a_b/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=src/a_",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=src/a",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":1}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=src/%b",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=SRC",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

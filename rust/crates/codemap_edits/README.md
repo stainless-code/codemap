@@ -51,7 +51,7 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`migrate-deprecated` with `Date.now`** leaves a file alone that has a `Date` of its own, and lists its uses. An imported `clock` in `clock.now` is fine if the file of the deprecated symbol imports the same one. The TypeScript version writes `Date.now()` of the wrong `Date`.
 - **`migrate-deprecated` with the name of a type for a value**, or of a value for a type, changes nothing and lists the uses. The TypeScript version writes code that doesn't compile.
 - **`migrate-import-source`** lists `import("old").T` in a type too, not only in code.
-- **`in_file` (`--in-file`)** is a file or a folder, as typed: `src/a_b` is not `src/axb`, and `src` is not `src2`. The recipes changed for this, so it holds wherever they run. In 0.18.1 it is the start of a path in which `_` and `%` stand for anything, in upper or lower case.
+- **`in_file` (`--in-file`)** is a file or a folder, as typed: `src/a_b` is not `src/axb`, and `src` is not `src2`. The recipes changed for this, so it holds wherever they run. In 0.18.1 it is the start of a path in which `_` and `%` stand for anything.
 - **`summary.rows` after `--until-empty`** counts the rows that were changed, as in a dry run. The TypeScript version says 0.
 - **A new name that is a word only in some places** is refused where it would not compile or mean something else: `async` in `for (async of list)`, a type `readonly` or `keyof`. The TypeScript version writes it.
 - **`import("./lib").T` in the JSDoc of a JavaScript file** is listed, also if nothing else in the file changes. The TypeScript version lists it only in edited files.
