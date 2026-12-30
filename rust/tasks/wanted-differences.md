@@ -17,13 +17,13 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/index-guard.test.ts
 
-- MCP transports > extends the partial index for MCP affected when automatic indexing is on: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
-- MCP transports > answers MCP affected from a scoped index on an unindexed repo: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
-- MCP transports > answers two concurrent MCP affected calls with the same rows and partial coverage: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
-- MCP transports > answers MCP affected from a covering partial index when automatic indexing is off: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
-- MCP transports > answers MCP affected for a deleted file that is still imported: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
-- MCP transports > selects a declared testReads test over MCP affected: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
-- MCP transports > answers MCP affected from changed_since on an unindexed repo: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
+- MCP transports > extends the partial index for MCP affected when automatic indexing is on: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected from a scoped index on an unindexed repo: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
+- MCP transports > answers two concurrent MCP affected calls with the same rows and partial coverage: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected from a covering partial index when automatic indexing is off: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected for a deleted file that is still imported: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
+- MCP transports > selects a declared testReads test over MCP affected: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected from changed_since on an unindexed repo: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > refuses MCP show on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
 - CLI transports > refuses `codemap show` on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
 - CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` makes no index, so the refusal says that there is no index, not that it is partial.
@@ -93,6 +93,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - a file that is nested too deeply > is named, and bun indexes the other 1: Code with 20,000 open brackets is read here, not given up.
 - a file that is nested too deeply > is named, and bun indexes the other 50: Code with 20,000 open brackets is read here, not given up.
 
+### src/application/clone-index.test.ts
+
+- clone detection is opt-in > recomputes clone groups after a minTokens change even when scoped/idle runs intervened (round 2 item 1): After a changed setting, `--files` makes a whole new index too, so no file keeps what the old setting gave.
+
 ## Looks into the TypeScript process
 
 These can't reach the Rust program. Each entry names the Rust test for the same behaviour.
@@ -102,12 +106,33 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 - http-server — managed watch session > starts one watcher on the first tool call, not on /health, and keeps it: It counts the watchers of the TypeScript code. The Rust server watches from its start, and `/health` starts nothing. `a_server_says_what_its_watcher_does` in `apps/codemap/tests/watch.rs` checks that an index follows its files while nobody asks. No test counts the watchers.
 - http-server — while the watcher gets ready > answers the first lookup from the watcher's first look, and checks for every later one: It counts how often the TypeScript code looks at the files. The Rust server looks for every question, also for the first. `a_question_goes_by_the_settings_of_now` and `watch.rs` in `apps/codemap/tests` check the right answer after an edit.
 
+### src/application/rule-packs.test.ts
+
+- rule packs — index wiring > repairs an index missing the rule tables on an incremental run: It deletes tables of a current index. No version of codemap does that, so no Rust test counts it.
+
+### src/application/run-index.test.ts
+
+- runCodemapIndex > after a run > keeps no answer about own packages (failed: true): It lets a run fail with settings that the config doesn't allow. `a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index` in `apps/codemap/tests/runs.rs` checks a failed run.
+- runCodemapIndex > after a run > that failed, Git no longer reads the history: The same settings. Rust refuses them before Git starts.
+- runCodemapIndex > a reconcile failure does not mask the error that ended the run: It replaces two functions of the TypeScript code. No Rust test counts it.
+- runCodemapIndex > the rules of the config survive a full rebuild and a failed run: The first half passes. Then it replaces the parser with one that fails. `a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index` in `apps/codemap/tests/runs.rs` checks that a failed run changes nothing.
+- runCodemapIndex > rebuilds an older v41 index once and keeps explicit file targets: It counts SQL statements. `an_index_of_an_older_version_is_made_again` in `apps/codemap/tests/runs.rs` checks the new index.
+- runCodemapIndex > incremental git repo > files mode prints the requested performance breakdown: `--files` and `--performance` can't stand together in a command, in both versions.
+- runCodemapIndex > incremental git repo > reverse scope refresh updates cached importer hits and misses after retargeting: It looks into a cache of the TypeScript code. `files_are_edited_and_deleted_at_random` in `codemap_index` compares updates with new indexes.
+
 ### src/application/text-search-servers.test.ts
 
 - startMcp > stops the work of a cancelled call: It looks for a process with the name of the TypeScript search. `a_cancelled_call_ends_and_gets_no_answer` in `apps/codemap/tests/servers.rs` and `a_search_ends_when_nobody_waits_for_it` in `codemap_search` check the same.
 - startMcp > stops at once and leaves no search behind: It looks for a process with the name of the TypeScript search. Here a search is a thread and ends with the server. `a_client_that_leaves_frees_its_query` in `apps/codemap/tests/servers.rs` checks that a server with a long query ends at once.
 - startHttp > stops the work of a cancelled call: It looks for a process with the name of the TypeScript search. `a_cancelled_call_ends_and_gets_no_answer` in `apps/codemap/tests/servers.rs` and `a_search_ends_when_nobody_waits_for_it` in `codemap_search` check the same.
 - startHttp > stops at once and leaves no search behind: It looks for a process with the name of the TypeScript search. Here a search is a thread and ends with the server. `a_client_that_leaves_frees_its_query` in `apps/codemap/tests/servers.rs` checks that a server with a long query ends at once.
+
+### src/application/update-equals-rebuild.test.ts
+
+- an update resolves nothing again for a swap file or `.DS_Store`: It asks for an update of no files, which no command does. Both versions index `.#use.ts` and leave the other three alone.
+- an edit > that others can't see leaves the files that import it alone: It counts the calls of a TypeScript function. That is about speed, not about the answer.
+- an edit > of a class reaches behind a barrel only the calls that go through it: The same.
+- an edit > of a name reaches the files that import the name: The same.
 
 ### src/cli/cmd-css-crash.test.ts
 

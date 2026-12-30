@@ -48,7 +48,8 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
  * that is resolved: `gate` also resolves the one of the base.
  */
 const settings = new Map<string, string>();
-const resolvedFrom = new WeakMap<object, { root: string; given: string }>();
+export const settingsOf = (root: string) => settings.get(root);
+const resolvedFrom = new WeakMap<object, { root?: string; given?: string }>();
 const { resolveCodemapConfig } = config;
 const { initCodemap } = runtime;
 mock.module("../../src/config", () => ({
@@ -63,9 +64,11 @@ mock.module("../../src/config", () => ({
 mock.module("../../src/runtime", () => ({
   ...runtime,
   initCodemap(resolved: Parameters<typeof initCodemap>[0]) {
-    const from = resolvedFrom.get(resolved);
-    if (from?.given === "{}") settings.delete(from.root);
-    else if (from !== undefined) settings.set(from.root, from.given);
+    const { root, given } = resolvedFrom.get(resolved) ?? {};
+    // The same folder, as the test and as the disk names it.
+    for (const name of root === undefined ? [] : [root, resolved.root])
+      if (given === undefined || given === "{}") settings.delete(name);
+      else settings.set(name, given);
     initCodemap(resolved);
   },
 }));
