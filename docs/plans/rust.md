@@ -337,8 +337,8 @@ All else can be undone: the tap, the tag of the Action, the installers (they tak
 
 These need the owner, or a lane that takes them:
 
-1. **The number of the version,** and whether there is a preview under the tag `next` first. It uses the real name, and its numbers are gone afterwards. We recommend one, because npm, the trust between npm and GitHub, and `install.ps1` can't be tried in any other way.
-2. **Signing.** On macOS there is only an ad-hoc signature, on Windows none. An archive that somebody downloads with a browser gets a warning. npm, Homebrew and the script aren't affected on macOS.
+1. **Decided on 30 December 2026: a preview under the tag `next` comes first.** npm, the trust between npm and GitHub, and `install.ps1` can't be tried in any other way. It uses the real name, and its numbers are gone afterwards. The number itself is still open.
+2. **Signing. The preview has none** beyond the ad-hoc signature that macOS needs. That matters only for an archive that somebody downloads with a browser: it gets a warning. Files that npm, Homebrew or the script load aren't marked as downloaded on macOS. For the release after it: Apple's programme (99 USD a year), and for Windows the [SignPath Foundation](https://signpath.org/terms), which is free for open source, but only signs what is already released in that form. Microsoft's own service takes single developers only from the United States and Canada.
 3. **Which platforms the first release has.** FreeBSD and Windows x86 have never been started, and OpenHarmony only on another system.
 4. **Whether a pin may still name a version before Rust.** `codemap_pin` starts those with the Node from their archive. That code exists only for old versions. Without it, codemap would say that the project pins a version from before, and which file to change.
 
