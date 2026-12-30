@@ -336,6 +336,33 @@ fn an_index_that_does_not_fit_is_not_copied() {
 }
 
 #[test]
+fn an_index_with_a_setting_of_its_own_is_not_copied() {
+    let repository = Repository::small();
+    write(&repository.main, SETTINGS, r#"{ "excludeDirNames": ["hide"] }"#);
+    run_update(&config(&repository.main), false, &mut |_| ()).unwrap();
+    let worktree = repository.worktree("one", "HEAD");
+    let reason = "it was made with other settings";
+    assert_eq!(repository.update(&worktree), repository.not_copied(reason));
+}
+
+#[test]
+fn an_index_with_too_many_other_files_is_not_copied() {
+    let repository = Repository::new();
+    let commit_files = |text: &str, count: usize| {
+        for index in 0..count {
+            write(&repository.main, &format!("many/{index}.ts"), text);
+        }
+        repository.commit(&[]);
+    };
+    commit_files("export const one = 1;", 90);
+    commit_files("export const two = 2;", 60);
+    run_full(&config(&repository.main), false, &mut |_| ()).unwrap();
+    let worktree = repository.worktree("one", "HEAD~1");
+    let reason = "60 files differ, so a new index is faster";
+    assert_eq!(repository.update(&worktree), repository.not_copied(reason));
+}
+
+#[test]
 fn a_damaged_or_locked_index_is_not_copied() {
     let repository = Repository::small();
     let main = config(&repository.main).database;
@@ -402,25 +429,47 @@ fn a_link_out_of_the_other_worktree_is_not_followed() {
 
 /// It keeps what was recorded, because it is the same project.
 #[test]
-fn a_project_is_moved_with_its_index() {
+fn a_project_is_moved_or_copied_with_its_index() {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir(to).unwrap();
+        for entry in fs::read_dir(from).unwrap().flatten() {
+            let to = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &to);
+            } else {
+                fs::copy(entry.path(), to).unwrap();
+            }
+        }
+    }
+    for put in [copy, |from: &Path, to: &Path| fs::rename(from, to).unwrap()] {
+        let repository = Repository::new();
+        repository.commit(&[("a.ts", "import \"./dist/out.js\";")]);
+        write(&repository.main, "dist/out.js", "");
+        run_full(&config(&repository.main), false, &mut |_| ()).unwrap();
+        change(&config(&repository.main), "INSERT INTO recipe_recency VALUES ('fan-in', 1, 1)");
+        let folder = repository.beside.join("elsewhere");
+        put(&repository.main, &folder);
+        fs::remove_dir_all(folder.join("dist")).unwrap();
+
+        assert_eq!(notes_of_update(&folder), Vec::<String>::new());
+
+        let db = open(&config(&folder));
+        let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM recipe_recency"), 1);
+        assert_eq!(count("SELECT count(resolved_path) FROM imports"), 0);
+    }
+}
+
+#[test]
+fn a_moved_project_is_read_as_a_whole_although_a_file_is_named() {
     let repository = Repository::new();
-    repository.commit(&[("a.ts", "import \"./dist/out.js\";")]);
-    write(&repository.main, "dist/out.js", "");
+    repository.commit(&[("a.ts", "export const a = 1;"), ("b.ts", "export const b = 1;")]);
     run_full(&config(&repository.main), false, &mut |_| ()).unwrap();
-    change(&config(&repository.main), "INSERT INTO recipe_recency VALUES ('fan-in', 1, 1)");
     let moved = repository.beside.join("moved");
     fs::rename(&repository.main, &moved).unwrap();
-    fs::remove_dir_all(moved.join("dist")).unwrap();
-
-    run_update(&config(&moved), false, &mut |line| {
-        assert!(!matches!(line, Line::Note(_)), "{line:?}");
-    })
-    .unwrap();
-
-    let db = open(&config(&moved));
-    let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
-    assert_eq!(count("SELECT count(*) FROM recipe_recency"), 1);
-    assert_eq!(count("SELECT count(resolved_path) FROM imports"), 0);
+    write(&moved, "b.ts", "export const c = 1;");
+    run_files(&config(&moved), &["a.ts".to_owned()], &mut |_| ()).unwrap();
+    assert_eq!(symbols(&moved), "a c");
 }
 
 /// Some clones leave out the contents of old files, so nobody can count lines.

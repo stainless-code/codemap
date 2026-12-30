@@ -3,9 +3,7 @@
     "name": "formats of rows",
     "steps": [
       {
-        "write": {
-          "src/a.ts": "export const a = 1;\n"
-        },
+        "write": { "src/a.ts": "export const a = 1;\n" },
         "index": true,
         "runs": [
           {
@@ -66,11 +64,7 @@
               "annotations",
               "SELECT 1 AS n WHERE 0"
             ],
-            "is": {
-              "code": 0,
-              "out": "",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "", "err": "" }
           },
           {
             "args": [
@@ -118,11 +112,7 @@
               "codeclimate",
               "SELECT 1 AS n WHERE 0"
             ],
-            "is": {
-              "code": 0,
-              "out": "[]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[]\n", "err": "" }
           },
           {
             "args": [
@@ -215,11 +205,7 @@
           },
           {
             "args": ["query", "--format", "badge", "SELECT 5 AS \"count\""],
-            "is": {
-              "code": 0,
-              "out": "codemap: 1 found\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "codemap: 1 found\n", "err": "" }
           },
           {
             "args": ["query", "--format", "diff-json", "SELECT 5 AS \"count\""],
@@ -270,19 +256,11 @@
               "badge",
               "SELECT 'a.ts' AS \"file_path\", 'foo' AS \"name\", NULL AS \"kind\", NULL AS \"count\" UNION ALL SELECT NULL AS \"file_path\", NULL AS \"name\", 'TODO' AS \"kind\", 5 AS \"count\" UNION ALL SELECT 'b.ts' AS \"file_path\", 'bar' AS \"name\", NULL AS \"kind\", NULL AS \"count\""
             ],
-            "is": {
-              "code": 0,
-              "out": "codemap: 3 found\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "codemap: 3 found\n", "err": "" }
           },
           {
             "args": ["query", "--format", "badge", "SELECT 1 AS n WHERE 0"],
-            "is": {
-              "code": 0,
-              "out": "codemap: 0 found\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "codemap: 0 found\n", "err": "" }
           },
           {
             "args": [
@@ -400,11 +378,7 @@
           },
           {
             "args": ["query", "--format", "mermaid", "SELECT 1 AS n WHERE 0"],
-            "is": {
-              "code": 0,
-              "out": "flowchart LR\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "flowchart LR\n", "err": "" }
           },
           {
             "args": [
@@ -814,11 +788,7 @@
           },
           {
             "args": ["query", "--format", "diff", "SELECT 1 AS n WHERE 0"],
-            "is": {
-              "code": 0,
-              "out": "\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "\n", "err": "" }
           },
           {
             "args": ["query", "--format", "diff-json", "SELECT 1 AS n WHERE 0"],
@@ -836,9 +806,7 @@
     "name": "rows by owner",
     "steps": [
       {
-        "write": {
-          "a.ts": "export const a = 1;\n"
-        },
+        "write": { "a.ts": "export const a = 1;\n" },
         "index": true,
         "runs": [
           {
@@ -858,9 +826,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "* @0\n"
-        },
+        "write": { "CODEOWNERS": "* @0\n" },
         "runs": [
           {
             "args": [
@@ -879,9 +845,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "*.js @1\n"
-        },
+        "write": { "CODEOWNERS": "*.js @1\n" },
         "runs": [
           {
             "args": [
@@ -900,9 +864,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "docs/* @2\n"
-        },
+        "write": { "CODEOWNERS": "docs/* @2\n" },
         "runs": [
           {
             "args": [
@@ -921,9 +883,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "docs/*.md @3\n"
-        },
+        "write": { "CODEOWNERS": "docs/*.md @3\n" },
         "runs": [
           {
             "args": [
@@ -942,9 +902,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "docs/api/ @4\n"
-        },
+        "write": { "CODEOWNERS": "docs/api/ @4\n" },
         "runs": [
           {
             "args": [
@@ -963,9 +921,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "src/**/gen @5\n"
-        },
+        "write": { "CODEOWNERS": "src/**/gen @5\n" },
         "runs": [
           {
             "args": [
@@ -984,9 +940,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "apps/ @6\n"
-        },
+        "write": { "CODEOWNERS": "apps/ @6\n" },
         "runs": [
           {
             "args": [
@@ -1005,9 +959,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "apps @7\n"
-        },
+        "write": { "CODEOWNERS": "apps @7\n" },
         "runs": [
           {
             "args": [
@@ -1026,9 +978,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "/apps/github @8\n"
-        },
+        "write": { "CODEOWNERS": "/apps/github @8\n" },
         "runs": [
           {
             "args": [
@@ -1047,9 +997,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "/packages/*/src @9\n"
-        },
+        "write": { "CODEOWNERS": "/packages/*/src @9\n" },
         "runs": [
           {
             "args": [
@@ -1068,9 +1016,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "/packages/a* @10\n"
-        },
+        "write": { "CODEOWNERS": "/packages/a* @10\n" },
         "runs": [
           {
             "args": [
@@ -1089,9 +1035,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "**/logs @11\n"
-        },
+        "write": { "CODEOWNERS": "**/logs @11\n" },
         "runs": [
           {
             "args": [
@@ -1110,9 +1054,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "docs/**.md @12\n"
-        },
+        "write": { "CODEOWNERS": "docs/**.md @12\n" },
         "runs": [
           {
             "args": [
@@ -1131,9 +1073,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "src/** @13\n"
-        },
+        "write": { "CODEOWNERS": "src/** @13\n" },
         "runs": [
           {
             "args": [
@@ -1152,9 +1092,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "a/**/**/b.ts @14\n"
-        },
+        "write": { "CODEOWNERS": "a/**/**/b.ts @14\n" },
         "runs": [
           {
             "args": [
@@ -1173,9 +1111,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "file?.ts @15\n"
-        },
+        "write": { "CODEOWNERS": "file?.ts @15\n" },
         "runs": [
           {
             "args": [
@@ -1194,9 +1130,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "/docs/** @16\n"
-        },
+        "write": { "CODEOWNERS": "/docs/** @16\n" },
         "runs": [
           {
             "args": [
@@ -1215,9 +1149,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "/src/**/*.test.ts @17\n"
-        },
+        "write": { "CODEOWNERS": "/src/**/*.test.ts @17\n" },
         "runs": [
           {
             "args": [
@@ -1236,9 +1168,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "*.md @18\n"
-        },
+        "write": { "CODEOWNERS": "*.md @18\n" },
         "runs": [
           {
             "args": [
@@ -1257,9 +1187,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "/apps/ @octocat\n/apps/github\n"
-        },
+        "write": { "CODEOWNERS": "/apps/ @octocat\n/apps/github\n" },
         "runs": [
           {
             "args": [
@@ -1278,9 +1206,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "/apps/ @octocat\n/apps/github # nobody\n"
-        },
+        "write": { "CODEOWNERS": "/apps/ @octocat\n/apps/github # nobody\n" },
         "runs": [
           {
             "args": [
@@ -1343,9 +1269,7 @@
         ]
       },
       {
-        "write": {
-          "docs/CODEOWNERS": "* @docs\n"
-        },
+        "write": { "docs/CODEOWNERS": "* @docs\n" },
         "delete": ["CODEOWNERS"],
         "runs": [
           {
@@ -1365,9 +1289,7 @@
         ]
       },
       {
-        "write": {
-          "CODEOWNERS": "* @root\n"
-        },
+        "write": { "CODEOWNERS": "* @root\n" },
         "runs": [
           {
             "args": [
@@ -1386,9 +1308,7 @@
         ]
       },
       {
-        "write": {
-          ".github/CODEOWNERS": "* @github"
-        },
+        "write": { ".github/CODEOWNERS": "* @github" },
         "runs": [
           {
             "args": [
@@ -1413,9 +1333,7 @@
     "projectFolder": "packages/app",
     "steps": [
       {
-        "write": {
-          "packages/app/src/a.ts": "export const a = 1;\n"
-        },
+        "write": { "packages/app/src/a.ts": "export const a = 1;\n" },
         "index": true,
         "runs": [
           {
@@ -1456,9 +1374,7 @@
         ]
       },
       {
-        "write": {
-          ".github/CODEOWNERS": "* @github\n"
-        },
+        "write": { ".github/CODEOWNERS": "* @github\n" },
         "runs": [
           {
             "args": [
@@ -1477,9 +1393,7 @@
         ]
       },
       {
-        "write": {
-          "packages/app/CODEOWNERS": "* @project\n"
-        },
+        "write": { "packages/app/CODEOWNERS": "* @project\n" },
         "runs": [
           {
             "args": [
@@ -1503,10 +1417,7 @@
     "name": "rows by folder and package",
     "steps": [
       {
-        "write": {
-          "package.json": "{}",
-          "src/a.ts": "export const a = 1;\n"
-        },
+        "write": { "package.json": "{}", "src/a.ts": "export const a = 1;\n" },
         "index": true,
         "runs": [
           {
@@ -1676,19 +1587,13 @@
     "name": "what may be asked, and what may not",
     "steps": [
       {
-        "write": {
-          "src/a.ts": "export const a = 1;\n"
-        },
+        "write": { "src/a.ts": "export const a = 1;\n" },
         "commitAllAt": "2026-01-01T00:00:00Z",
         "index": true,
         "runs": [
           {
             "args": ["query", "--json", "SELECT 1"],
-            "is": {
-              "code": 0,
-              "out": "[{\"1\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
           }
         ]
       },
@@ -1696,11 +1601,7 @@
         "runs": [
           {
             "args": ["query", "--json", "SELECT 1;"],
-            "is": {
-              "code": 0,
-              "out": "[{\"1\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
           },
           {
             "args": ["query", "--json", "SELECT 'it''s; still a literal'"],
@@ -1756,27 +1657,15 @@
               "--json",
               "SELECT 1; \t -- trailing ; comment\n /* trailing ; comment */ ;; "
             ],
-            "is": {
-              "code": 0,
-              "out": "[{\"1\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
           },
           {
             "args": ["query", "--json", "; ; SELECT 1;"],
-            "is": {
-              "code": 0,
-              "out": "[{\"1\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
           },
           {
             "args": ["query", "--json", "SELECT 1; /* comment to end of input"],
-            "is": {
-              "code": 0,
-              "out": "[{\"1\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
           },
           {
             "args": ["query", "--json", "SELECT 1; SELECT 2"],
@@ -1844,11 +1733,7 @@
           },
           {
             "args": ["query", "--json", "-- a\n/* b */ SELECT 1 AS n"],
-            "is": {
-              "code": 0,
-              "out": "[{\"n\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"n\":1}]\n", "err": "" }
           },
           {
             "args": [
@@ -1872,11 +1757,7 @@
           },
           {
             "args": ["query", "--json", "PRAGMA user_version"],
-            "is": {
-              "code": 0,
-              "out": "[{\"user_version\":0}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"user_version\":0}]\n", "err": "" }
           },
           {
             "args": ["query", "--json", "DELETE FROM files"],
@@ -1980,11 +1861,7 @@
           },
           {
             "args": ["query", "--json", "SELECT 1 AS a, 2 AS a"],
-            "is": {
-              "code": 0,
-              "out": "[{\"a\":2}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"a\":2}]\n", "err": "" }
           },
           {
             "args": [
@@ -1992,19 +1869,11 @@
               "--json",
               "SELECT path FROM files WHERE path = ?"
             ],
-            "is": {
-              "code": 0,
-              "out": "[]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[]\n", "err": "" }
           },
           {
             "args": ["query", "--json", "--summary", "SELECT path FROM files"],
-            "is": {
-              "code": 0,
-              "out": "{\"count\":1}\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "{\"count\":1}\n", "err": "" }
           },
           {
             "args": [
@@ -2039,18 +1908,12 @@
           },
           {
             "args": ["query", "--json", "SELECT path FROM files"],
-            "is": {
-              "code": 0,
-              "out": "[{\"path\":\"src/a.ts\"}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"path\":\"src/a.ts\"}]\n", "err": "" }
           }
         ]
       },
       {
-        "write": {
-          "src/b.ts": "export const b = 1;\n"
-        },
+        "write": { "src/b.ts": "export const b = 1;\n" },
         "index": true,
         "runs": [
           {
@@ -2061,11 +1924,7 @@
               "HEAD",
               "SELECT path FROM files ORDER BY 1"
             ],
-            "is": {
-              "code": 0,
-              "out": "[{\"path\":\"src/b.ts\"}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"path\":\"src/b.ts\"}]\n", "err": "" }
           }
         ]
       },
@@ -2079,11 +1938,7 @@
               "HEAD",
               "SELECT 1 AS n"
             ],
-            "is": {
-              "code": 0,
-              "out": "[{\"n\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"n\":1}]\n", "err": "" }
           },
           {
             "args": [
@@ -2108,11 +1963,7 @@
               "HEAD",
               "SELECT path FROM files"
             ],
-            "is": {
-              "code": 0,
-              "out": "{\"count\":1}\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "{\"count\":1}\n", "err": "" }
           }
         ]
       }
@@ -2286,11 +2137,7 @@
         "runs": [
           {
             "args": ["query", "--json", "--drop-baseline", "pre"],
-            "is": {
-              "code": 0,
-              "out": "{\"dropped\":\"pre\"}\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "{\"dropped\":\"pre\"}\n", "err": "" }
           }
         ]
       },
@@ -2302,6 +2149,519 @@
               "code": 1,
               "out": "{\"error\":\"codemap: no baseline named \\\"pre\\\". Use --baselines to list saved baselines.\"}\n",
               "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a decorator belongs to what it stands on",
+    "steps": [
+      {
+        "write": {
+          "merged.ts": "function dec(_t: unknown) {}\nnamespace C { @dec export class C {} }\n",
+          "merged-inside.ts": "function dec(_t: unknown) {}\nnamespace C { @dec class C {} }\n",
+          "one-line.ts": "function dec(_t: unknown) {}\nnamespace N { @dec export class C {} }\n",
+          "lines.ts": "function dec(..._a: unknown[]) {}\n@dec\nexport class A {}\n@dec\nclass B {\n  @dec\n  method(x: number) {}\n  @dec\n  x = 1;\n  @dec\n  get g() { return 1 } set g(v) {}\n  get h() { return 1 }\n  @dec\n  set h(v) {}\n}\n",
+          "computed.ts": "function dec(..._a: unknown[]) {}\nclass B { @dec [Symbol(\"g\")]() {} }\nclass C { @dec [\"a\" + \"b\"]() {} other() {} }\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT d.file_path, d.line, d.target_kind, s.kind, s.name, s.line_start FROM decorators d LEFT JOIN symbols s ON s.id = d.target_symbol_id ORDER BY d.file_path, d.line"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"computed.ts\",\"line\":2,\"target_kind\":\"method\",\"kind\":null,\"name\":null,\"line_start\":null},{\"file_path\":\"computed.ts\",\"line\":3,\"target_kind\":\"method\",\"kind\":null,\"name\":null,\"line_start\":null},{\"file_path\":\"lines.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"A\",\"line_start\":3},{\"file_path\":\"lines.ts\",\"line\":4,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"B\",\"line_start\":4},{\"file_path\":\"lines.ts\",\"line\":6,\"target_kind\":\"method\",\"kind\":\"method\",\"name\":\"method\",\"line_start\":6},{\"file_path\":\"lines.ts\",\"line\":8,\"target_kind\":\"property\",\"kind\":\"property\",\"name\":\"x\",\"line_start\":8},{\"file_path\":\"lines.ts\",\"line\":10,\"target_kind\":\"accessor\",\"kind\":\"getter\",\"name\":\"g\",\"line_start\":10},{\"file_path\":\"lines.ts\",\"line\":13,\"target_kind\":\"accessor\",\"kind\":\"setter\",\"name\":\"h\",\"line_start\":13},{\"file_path\":\"merged-inside.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"C\",\"line_start\":2},{\"file_path\":\"merged.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"C\",\"line_start\":2},{\"file_path\":\"one-line.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"C\",\"line_start\":2}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import leads elsewhere when a tsconfig or a manifest changes",
+    "steps": [
+      {
+        "write": {
+          "source.ts": "import \"@local/target\";\nimport \"#target\";\n",
+          "tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"./old/*\"]}}}",
+          "tsconfig.json": "{\"extends\":\"./tsconfig.base.json\"}",
+          "package.json": "{\"name\":\"fixture\",\"imports\":{\"#target\":\"./a.ts\"}}",
+          "old/target.ts": "",
+          "new/target.ts": "",
+          "a.ts": "",
+          "b.ts": ""
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"old/target.ts\"},{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"./new/*\"]}}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"new/target.ts\"},{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": "Auto-indexed (full) 8 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"fixture\",\"imports\":{\"#target\":\"./b.ts\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"new/target.ts\"},{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"b.ts\"}]\n",
+              "err": "Auto-indexed (full) 8 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "the source of an own package comes and goes",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\"]}",
+          "packages/foo/package.json": "{\"name\":\"@local/foo\",\"version\":\"1.0.0\",\"main\":\"./dist/index.js\"}",
+          "packages/app/package.json": "{\"name\":\"app\",\"dependencies\":{\"@local/foo\":\"^1.0.0\"}}",
+          "packages/app/a.ts": "import \"@local/foo\";\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "packages/foo/src/index.ts": "" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"packages/foo/src/index.ts\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "delete": ["packages/foo/src/index.ts"],
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":null}]\n",
+              "err": "Auto-indexed (incremental) 0 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": { "packages/foo/src/index.ts": "" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"packages/foo/src/index.ts\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an own package is installed as a link or as a copy",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\"]}",
+          "packages/foo/package.json": "{\"name\":\"@local/foo\",\"version\":\"1.0.0\",\"main\":\"./dist/index.js\"}",
+          "packages/app/package.json": "{\"name\":\"app\",\"dependencies\":{\"@local/foo\":\"^1.0.0\"}}",
+          "packages/app/a.ts": "import \"@local/foo\";\n",
+          "packages/foo/src/index.ts": ""
+        },
+        "link": { "node_modules/@local/foo": "../../packages/foo" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"packages/foo/src/index.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      { "delete": ["node_modules/@local/foo"] },
+      {
+        "write": {
+          "node_modules/@local/foo/package.json": "{\"name\":\"@local/foo\",\"version\":\"1.0.0\",\"main\":\"./dist/index.js\"}",
+          "node_modules/@local/foo/dist/index.js": ""
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"node_modules/@local/foo/dist/index.js\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a tsconfig from the settings goes without its references",
+    "steps": [
+      {
+        "write": {
+          "tsconfig.json": "{\"references\":[{\"path\":\"./tsconfig.app.json\"}],\"files\":[]}",
+          "tsconfig.app.json": "{\"compilerOptions\":{\"paths\":{\"@ref/*\":[\"./lib/*\"]}}}",
+          "lib/x.ts": "",
+          "app/a.ts": "import \"@ref/x\";\n",
+          ".codemap/config.json": "{\"tsconfigPath\":\"tsconfig.json\"}"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"app/a.ts\",\"source\":\"@ref/x\",\"resolved_path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"tsconfigPath\":\"tsconfig.app.json\"}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"app/a.ts\",\"source\":\"@ref/x\",\"resolved_path\":\"lib/x.ts\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "only TypeScript reads a .ts file for a .js one",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"type\":\"module\"}",
+          "worker.js": "",
+          "worker.ts": "",
+          "consumer.js": "import \"./worker.js\";\n",
+          "consumer.ts": "import \"./worker.js\";\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"consumer.js\",\"source\":\"./worker.js\",\"resolved_path\":\"worker.js\"},{\"file_path\":\"consumer.ts\",\"source\":\"./worker.js\",\"resolved_path\":\"worker.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "no import leads through a link out of the project",
+    "projectFolder": "project",
+    "steps": [
+      {
+        "write": {
+          "project/package.json": "{}",
+          "project/index.ts": "",
+          "project/consumer.ts": "import \"./index\";\nimport \"./escape\";\n",
+          "outside.ts": ""
+        },
+        "link": { "project/escape.ts": "../outside.ts" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"consumer.ts\",\"source\":\"./index\",\"resolved_path\":\"index.ts\"},{\"file_path\":\"consumer.ts\",\"source\":\"./escape\",\"resolved_path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an own package leads to the one source behind its build",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"name\":\"root\",\"exports\":\"./root.ts\",\"workspaces\":[\"packages/*\"]}",
+          "root.ts": "",
+          "packages/one/package.json": "{\"name\":\"one\",\"exports\":{\".\":{\"import\":\"./dist/esm/index.js\",\"default\":\"./dist/default.js\"}}}",
+          "packages/one/src/index.ts": "",
+          "packages/unsure/package.json": "{\"name\":\"unsure\",\"exports\":{\".\":{\"import\":\"./dist/esm/index.js\",\"default\":\"./dist/default.js\"}}}",
+          "packages/unsure/src/index.ts": "",
+          "packages/unsure/src/index.tsx": "",
+          "packages/both/package.json": "{\"name\":\"both\",\"exports\":{\".\":{\"import\":\"./dist/esm/index.js\",\"default\":\"./dist/default.js\"}}}",
+          "packages/both/src/index.js": "",
+          "packages/both/src/index.ts": "",
+          "packages/both/esm/package.json": "{\"type\":\"module\"}",
+          "packages/both/esm/deep/self.ts": "import \"both\";\nimport \"root\";\n",
+          "packages/broken/package.json": "{",
+          "packages/broken/use.ts": "import \"root\";\n",
+          "use.ts": "import \"one\";\nimport \"unsure\";\nimport \"both\";\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/both/esm/deep/self.ts\",\"source\":\"both\",\"resolved_path\":\"packages/both/src/index.ts\"},{\"file_path\":\"packages/both/esm/deep/self.ts\",\"source\":\"root\",\"resolved_path\":null},{\"file_path\":\"packages/broken/use.ts\",\"source\":\"root\",\"resolved_path\":\"root.ts\"},{\"file_path\":\"use.ts\",\"source\":\"one\",\"resolved_path\":\"packages/one/src/index.ts\"},{\"file_path\":\"use.ts\",\"source\":\"unsure\",\"resolved_path\":null},{\"file_path\":\"use.ts\",\"source\":\"both\",\"resolved_path\":\"packages/both/src/index.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a file that Git tracks counts in a folder that is left out",
+    "steps": [
+      {
+        "write": {
+          ".gitignore": ".codemap/\nignored/\n",
+          "src/a.ts": "import { b } from \"./build/b\";\nexport const a = b;\n",
+          "src/build/b.ts": "export const b = 1;\n",
+          "src/build/package.json": "{ \"name\": \"nested\" }",
+          "src/build/tsconfig.json": "{}",
+          "packages/x/dist/app.min.js": "var a=1;",
+          "node_modules/x/index.js": "module.exports = 1;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "write": {
+          "build/out.ts": "export const out = 1;\n",
+          "src/build/new.ts": "export const fresh = 1;\n",
+          "ignored/build/i.ts": "export const i = 1;\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT path, (SELECT group_concat(name) FROM symbols WHERE file_path = path) AS names FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\",\"names\":\"a\"},{\"path\":\"src/build/b.ts\",\"names\":\"b\"},{\"path\":\"src/build/package.json\",\"names\":null},{\"path\":\"src/build/tsconfig.json\",\"names\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "src/build/b.ts": "export const other = 1;\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT path, (SELECT group_concat(name) FROM symbols WHERE file_path = path) AS names FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\",\"names\":\"a\"},{\"path\":\"src/build/b.ts\",\"names\":\"other\"},{\"path\":\"src/build/package.json\",\"names\":null},{\"path\":\"src/build/tsconfig.json\",\"names\":null}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "git": ["add", "src/build/new.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/b.ts\"},{\"path\":\"src/build/new.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "git": ["rm", "-q", "--cached", "-f", "src/build/b.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/new.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (incremental) 0 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "delete": ["src/build/new.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (incremental) 0 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": { "src/build/package.json": "{ \"name\": \"other\" }" },
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (full) 3 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"include\":[\"src/{build,lib}/**/*.json\"]}"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (full) 2 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"excludeDirNames\":[\"build\",\"node_modules\"]}"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"}]\n",
+              "err": "Auto-indexed (full) 1 file(s) in <time>.\n"
             }
           }
         ]

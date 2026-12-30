@@ -163,3 +163,15 @@ fn a_folder_takes_the_place_of_a_link() {
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
     assert!(!is_link(&project.state().join("audit-cache")));
 }
+
+#[test]
+fn a_project_behind_a_link_is_the_same_project() {
+    let project = Project::new();
+    let link = project.folder.path().join("linked");
+    symlink(project.root(), &link).unwrap();
+    let root = link.to_str().unwrap();
+    assert_eq!(project.codemap(&["--root", root, "--full"]).0, 0);
+    let args = ["--root", root, "query", "--json", "--no-auto-index", COUNT];
+    assert_eq!(project.codemap(&args), (0, "[{\"n\":2}]\n".to_owned()));
+    assert_eq!(project.codemap(&args[2..]), (0, "[{\"n\":2}]\n".to_owned()));
+}

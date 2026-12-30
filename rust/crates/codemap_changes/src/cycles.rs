@@ -193,3 +193,51 @@ impl GrownCycle {
         text
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One row for each file, and the last one only if `is_whole`.
+    fn cycle(files: &[&str], is_whole: bool) -> Vec<CycleRow> {
+        let path = files.iter().chain(&files[..1]).copied().collect::<Vec<_>>().join(" -> ");
+        let listed = files.len() - usize::from(!is_whole);
+        let rows = files[..listed].iter().map(|&file| CycleRow {
+            cycle_id: 1,
+            cycle_size: i64::try_from(files.len()).unwrap(),
+            kind: "static".to_owned(),
+            file_path: file.to_owned(),
+            path: path.clone(),
+        });
+        rows.collect()
+    }
+
+    /// New cycles, files that joined one, and whether it asked for renamed files.
+    fn compare(before: &[&str], now: &[CycleRow]) -> (usize, Vec<String>, bool) {
+        let mut has_asked = false;
+        let ComparedCycles { added, grown } = compare_cycles(&cycle(before, true), now, || {
+            has_asked = true;
+            Ok::<_, ()>(FxHashMap::from_iter([("b.ts".to_owned(), "c.ts".to_owned())]))
+        })
+        .unwrap();
+        (added.len(), grown.into_iter().flat_map(|cycle| cycle.joined).collect(), has_asked)
+    }
+
+    /// Git is slow in a large repository.
+    #[test]
+    fn renamed_files_are_sought_only_if_one_is_gone_and_one_is_new() {
+        let (two, three) = (["a.ts", "b.ts"], ["a.ts", "b.ts", "c.ts"]);
+        assert_eq!(compare(&two, &cycle(&two, true)), (0, vec![], false));
+        assert_eq!(compare(&three, &cycle(&two, true)), (0, vec![], false));
+        assert_eq!(compare(&two, &cycle(&three, true)), (0, vec!["c.ts".to_owned()], false));
+        assert_eq!(compare(&two, &cycle(&["a.ts", "c.ts"], true)), (0, vec![], true));
+    }
+
+    #[test]
+    fn a_file_without_a_row_has_not_joined() {
+        assert_eq!(
+            compare(&["a.ts", "b.ts"], &cycle(&["a.ts", "b.ts", "c.ts"], false)),
+            (0, vec![], false)
+        );
+    }
+}

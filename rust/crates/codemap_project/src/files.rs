@@ -71,18 +71,27 @@ pub fn pick_files(user: &UserConfig, files: &[&str]) -> Vec<bool> {
         });
     let globs = globs(&include, "", &exclude_dir_names);
     let finds_scripts = finds_scripts(python, &include);
-    // A disk that ignores case finds the folder of a pattern in any spelling.
-    let folded: Vec<String> = include.iter().map(|pattern| fold(pattern)).collect();
-    let globs_folded = self::globs(&folded, "", &exclude_dir_names);
+    let takes = |path: &str| {
+        let may_be_script = finds_scripts && scripts::has_no_ending(path);
+        (may_be_script || globs.takes(path))
+            && !paths::is_excluded(path, &exclude_dir_names)
+            && !(skip_bundled_files && bundled::has_bundled_name(path))
+    };
     files
         .iter()
         .map(|path| {
-            let may_be_script = finds_scripts && scripts::has_no_ending(path);
-            (may_be_script || globs.takes(path) || globs_folded.takes(&fold(path)))
-                && !paths::is_excluded(path, &exclude_dir_names)
-                && !(skip_bundled_files && bundled::has_bundled_name(path))
+            takes(path) || in_other_spelling(path, globs.start()).is_some_and(|path| takes(&path))
         })
         .collect()
+}
+
+/// The path as the search gives it, if it starts in `folder` on a disk that
+/// ignores case and `folder` has another name there.
+fn in_other_spelling(path: &str, folder: &str) -> Option<String> {
+    let depth = folder.split('/').count();
+    let (end, _) = path.match_indices('/').nth(depth - 1)?;
+    let (start, rest) = path.split_at(end);
+    (start != folder && fold(start) == fold(folder)).then(|| format!("{folder}{rest}"))
 }
 
 pub fn no_match_message(patterns: &[String]) -> String {

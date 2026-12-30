@@ -216,3 +216,25 @@ fn bytes(size: i64) -> String {
     let digits = usize::from(value < 10.0);
     format!("{value:.digits$} {unit}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_have_a_unit() {
+        const MB: i64 = 1024 * 1024;
+        for (size, text) in [
+            (512, "512 B"),
+            (15 * 1024, "15 KB"),
+            (800 * 1024, "800 KB"),
+            (MB * 14 / 10, "1.4 MB"),
+            (3 * 1024 * MB, "3.0 GB"),
+        ] {
+            assert_eq!(bytes(size), text);
+        }
+        for (milliseconds, text) in [(999, "999ms"), (2400, "2.4s"), (61_000, "61.0s")] {
+            assert_eq!(duration(Duration::from_millis(milliseconds)), text);
+        }
+    }
+}
