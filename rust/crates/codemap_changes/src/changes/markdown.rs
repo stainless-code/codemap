@@ -529,7 +529,7 @@ fn describe_tests(facts: &DeclarationFacts) -> String {
             Nearest::None => parts.push("no test reaches its file through imports".to_owned()),
             Nearest::Test(NearestTest { file_path, imports, in_change }) => {
                 let which = if *in_change { "changed test" } else { "nearest" };
-                let away = plural(*imports, "import");
+                let away = plural(*imports as usize, "import");
                 parts.push(format!(
                     "no use in tests found, {which} {away} away: {}",
                     code(file_path)
