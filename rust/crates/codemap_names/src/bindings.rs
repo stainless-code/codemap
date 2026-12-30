@@ -1,16 +1,19 @@
-use rusqlite::{Connection, Statement};
+use rusqlite::{Connection, Row, Statement};
 
 use crate::index::{Binding, Index, Site, Space};
 use crate::sql::Columns;
-use crate::texts::Texts;
+use crate::texts::{File, Name, Texts};
 
 const REFERENCES: &str = r#"
     SELECT id, file_path, name, scope_local_id, kind, line_start, column_start,
-           is_write, unindexed_scope_local_id, is_qualifier
-    FROM "references" WHERE kind <> 'member' ORDER BY id"#;
+           is_write, unindexed_scope_local_id, is_qualifier,
+           resolved_symbol_id, resolution_kind, is_external
+    FROM "references" LEFT JOIN bindings ON reference_id = id WHERE kind <> 'member'"#;
 
 const INSERT: &str =
     "INSERT INTO bindings (reference_id, resolved_symbol_id, resolution_kind, is_external) VALUES ";
+
+const ROW: &str = "(?,?,?,?)";
 
 /// With one statement for each row, cal.com takes a third longer altogether.
 const ROWS_AT_ONCE: usize = 32;
@@ -18,38 +21,77 @@ const ROWS_AT_ONCE: usize = 32;
 pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusqlite::Result<()> {
     db.execute("DELETE FROM bindings", [])?;
     let mut insert = Insert::new(db)?;
-    let mut references = db.prepare(REFERENCES)?;
+    let mut references = db.prepare(&format!("{REFERENCES} ORDER BY id"))?;
     let mut rows = references.query([])?;
     // One file's references follow each other.
     let mut file = None;
     while let Some(row) = rows.next()? {
-        let id: i64 = row.get(0)?;
         let path = row.text(1)?;
-        if file.is_none_or(|known| texts.path(known) != path) {
-            file = Some(texts.file(path));
-        }
-        // An unknown name is one that nothing declares or imports.
-        let binding = match (file, texts.known_name(row.text(2)?)) {
-            (Some(file), Some(name)) => {
-                let space = if row.text(4)? == "type" { Space::Type } else { Space::Value };
-                let is_write: bool = row.get(7)?;
-                let link = if space == Space::Type || is_write {
-                    None
-                } else {
-                    index.links.at(file, row.get(5)?, row.get(6)?)
-                };
-                index.resolve(Site {
-                    link,
-                    hidden_from: row.get(8)?,
-                    is_qualifier: row.get(9)?,
-                    ..Site::new(file, name, Some(row.get(3)?), space)
-                })
-            }
-            _ => Binding::Unresolved,
+        let file = match file {
+            Some(known) if texts.path(known) == path => known,
+            _ => *file.insert(texts.file(path)),
         };
-        insert.add(id, binding)?;
+        // The index holds all files. A name that isn't in it is one that nothing
+        // declares or imports.
+        let binding = match texts.known_name(row.text(2)?) {
+            Some(name) => bind(row, file, name, index)?,
+            None => Binding::Unresolved,
+        };
+        insert.add(row.get(0)?, binding)?;
     }
     insert.finish()
+}
+
+/// `file` and `name` are those of the reference.
+fn bind<'a>(row: &Row, file: File, name: Name, index: &'a Index) -> rusqlite::Result<Binding<'a>> {
+    let space = if row.text(4)? == "type" { Space::Type } else { Space::Value };
+    let is_write: bool = row.get(7)?;
+    let link = if space == Space::Type || is_write {
+        None
+    } else {
+        index.links.at(file, row.get(5)?, row.get(6)?)
+    };
+    Ok(index.resolve(Site {
+        link,
+        hidden_from: row.get(8)?,
+        is_qualifier: row.get(9)?,
+        ..Site::new(file, name, Some(row.get(3)?), space)
+    }))
+}
+
+/// Links the references in these files again, and writes only what differs.
+pub(crate) fn update(
+    db: &Connection,
+    index: &mut Index,
+    texts: &mut Texts,
+    files: &[String],
+) -> rusqlite::Result<()> {
+    let mut references = db.prepare(&format!("{REFERENCES} AND file_path = ? ORDER BY id"))?;
+    let mut write =
+        db.prepare(&format!("{}{ROW}", INSERT.replace("INSERT", "INSERT OR REPLACE")))?;
+    index.until_known(
+        db,
+        texts,
+        files,
+        |index, texts, file| {
+            let mut changed = Vec::new();
+            let mut rows = references.query([texts.path(file)])?;
+            while let Some(row) = rows.next()? {
+                let binding = bind(row, file, row.name(2, texts)?, index)?;
+                let symbol = binding.symbol().map(|symbol| symbol.id);
+                let is_same = row.optional_text(11)? == Some(binding.kind())
+                    && row.get::<_, Option<i64>>(10)? == symbol
+                    && row.get::<_, Option<bool>>(12)? == Some(binding.is_external());
+                if !is_same {
+                    changed.push((row.get(0)?, symbol, binding.kind(), binding.is_external()));
+                }
+            }
+            Ok(changed)
+        },
+        |changed: Vec<(i64, Option<i64>, &str, bool)>| {
+            changed.into_iter().try_for_each(|row| write.execute(row).map(drop))
+        },
+    )
 }
 
 struct Insert<'a> {
@@ -82,7 +124,7 @@ impl<'a> Insert<'a> {
 }
 
 fn insert_of(rows: usize) -> String {
-    format!("{INSERT}{}", vec!["(?,?,?,?)"; rows].join(","))
+    format!("{INSERT}{}", vec![ROW; rows].join(","))
 }
 
 fn run(insert: &mut Statement, rows: &[(i64, Binding)]) -> rusqlite::Result<()> {

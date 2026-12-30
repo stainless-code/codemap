@@ -26,23 +26,32 @@ enum Source {
     Type,
 }
 
+/// `?1` is a list of files, or NULL for all.
 const IMPORTS: &str = "
     SELECT 'import', id, file_path, source, kind FROM imports
+    WHERE ?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1))
     UNION ALL
     SELECT 're-export', id, file_path, re_export_source, 'import' FROM exports
     WHERE is_re_export = 1 AND re_export_source <> ''
+      AND (?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1)))
     UNION ALL
     SELECT source_kind, id, file_path, source_text, 'import' FROM dynamic_imports
-    WHERE source_kind IN ('literal', 'type') AND source_text <> ''";
+    WHERE source_kind IN ('literal', 'type') AND source_text <> ''
+      AND (?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1)))";
 
-pub(crate) fn resolve_imports(db: &Connection, resolver: &Resolver) -> rusqlite::Result<()> {
+/// Of all files, or only of these, whose rows are new.
+pub(crate) fn resolve_imports(
+    db: &Connection,
+    resolver: &Resolver,
+    files: Option<&[String]>,
+) -> rusqlite::Result<()> {
     let places: FxHashMap<String, usize> = db
         .prepare("SELECT path FROM files ORDER BY rowid")?
         .query_map([], |row| row.get(0))?
         .enumerate()
         .map(|(place, path)| Ok((path?, place)))
         .collect::<rusqlite::Result<_>>()?;
-    let mut imports = read_imports(db)?;
+    let mut imports = read_imports(db, files)?;
     // oxc-resolver remembers a tsconfig in the form in which it first met it, so
     // the order is part of the result.
     imports.sort_by_cached_key(|import| {
@@ -77,9 +86,10 @@ pub(crate) fn resolve_imports(db: &Connection, resolver: &Resolver) -> rusqlite:
     Ok(())
 }
 
-fn read_imports(db: &Connection) -> rusqlite::Result<Vec<Import>> {
+fn read_imports(db: &Connection, files: Option<&[String]>) -> rusqlite::Result<Vec<Import>> {
+    let files = files.map(|files| serde_json::Value::from(files).to_string());
     db.prepare(IMPORTS)?
-        .query_map([], |row| {
+        .query_map([files], |row| {
             Ok(Import {
                 source: match row.get_ref(0)?.as_str()? {
                     "import" => Source::Import,

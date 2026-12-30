@@ -4,13 +4,17 @@ mod bindings;
 mod calls;
 mod heritage;
 mod index;
+mod reach;
 mod sql;
+mod surface;
 mod texts;
 
 pub use calls::KNOWN_KEY;
 use rusqlite::Connection;
 
 use crate::index::Index;
+pub use crate::reach::{Changes, Reach};
+use crate::sql::Chosen;
 use crate::texts::Texts;
 
 /// The names of a whole index. Use it inside the transaction of the rebuild,
@@ -35,7 +39,7 @@ impl<'db> Names<'db> {
 
     /// Fills the bases in `type_heritage`.
     pub fn resolve_heritage(&mut self) -> rusqlite::Result<()> {
-        heritage::resolve(self.db, &self.index, &mut self.texts)
+        heritage::resolve(self.db, &mut self.index, &mut self.texts, &Chosen::ALL)
     }
 
     /// Fills the targets in `calls`, and `call_sources`.
@@ -48,6 +52,57 @@ impl<'db> Names<'db> {
         is_library: &mut dyn FnMut(&str, &str) -> bool,
     ) -> rusqlite::Result<()> {
         calls::resolve(self.db, &self.index, &mut self.texts, is_library)
+    }
+}
+
+/// The names that an update has to link again. Call the three steps in this
+/// order, after the imports are resolved.
+pub struct ChangedNames<'db> {
+    db: &'db Connection,
+    texts: Texts,
+    index: Index,
+    reach: Reach,
+}
+
+/// Of more files, all calls are followed. Then each file is loaded only once.
+const MOST_FILES_SHARE: usize = 3;
+
+impl<'db> ChangedNames<'db> {
+    pub fn load(db: &'db Connection, reach: Reach) -> rusqlite::Result<Self> {
+        let mut texts = Texts::new();
+        let files: u32 = db.query_row("SELECT count(*) FROM files", [], |row| row.get(0))?;
+        let files = files as usize;
+        let is_most = reach.bindings.len().max(reach.callers.len()) > files / MOST_FILES_SHARE;
+        let index = if is_most { Index::load(db, &mut texts)? } else { Index::empty(&mut texts) };
+        Ok(Self { db, texts, index, reach })
+    }
+
+    /// Updates `bindings`.
+    pub fn bind(&mut self) -> rusqlite::Result<()> {
+        bindings::update(self.db, &mut self.index, &mut self.texts, &self.reach.bindings)
+    }
+
+    /// Updates the bases in `type_heritage`.
+    pub fn resolve_heritage(&mut self) -> rusqlite::Result<()> {
+        let files = Chosen::only(self.reach.heritage.iter().map(String::as_str));
+        heritage::resolve(self.db, &mut self.index, &mut self.texts, &files)
+    }
+
+    /// Updates the targets in `calls`, and `call_sources`. `is_library` is that
+    /// of [`Names::resolve_calls`].
+    pub fn resolve_calls(
+        &mut self,
+        is_library: &mut dyn FnMut(&str, &str) -> bool,
+    ) -> rusqlite::Result<()> {
+        let files = if calls::have_test_globals_changed(self.db)? {
+            self.db
+                .prepare("SELECT path FROM files")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        } else {
+            self.reach.calls(self.db)?
+        };
+        calls::update(self.db, &mut self.index, &mut self.texts, &files, is_library)
     }
 }
 

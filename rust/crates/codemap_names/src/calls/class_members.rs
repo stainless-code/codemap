@@ -370,11 +370,11 @@ impl FileMembers {
 }
 
 /// The columns of `#name` include the `#`, the name doesn't.
-pub(super) fn is_private_name(name: &str, columns: i64) -> bool {
+pub(crate) fn is_private_name(name: &str, columns: i64) -> bool {
     columns == i64::from(codemap_text::js::utf16_len(name)) + 1
 }
 
-fn is_static(signature: &str) -> bool {
+pub(crate) fn is_static(signature: &str) -> bool {
     let after_visibility =
         signature.strip_prefix("private ").or_else(|| signature.strip_prefix("protected "));
     after_visibility.unwrap_or(signature).starts_with("static ")

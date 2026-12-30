@@ -131,6 +131,59 @@ impl Rows {
     }
 }
 
+impl Rows {
+    /// The values of each row of a table.
+    pub(crate) fn cells_of(&self, table: Table) -> impl Iterator<Item = &[Cell]> {
+        let mut start = 0;
+        let mut cells: &[Cell] = &[];
+        for &(other, end) in &self.tables {
+            if other == table {
+                cells = &self.cells[start..end];
+            }
+            start = end;
+        }
+        cells.chunks_exact(table.columns().split(',').count())
+    }
+
+    /// The rows of a table with the values of these columns.
+    pub fn read<const N: usize>(
+        &self,
+        table: Table,
+        columns: [&str; N],
+    ) -> impl Iterator<Item = [Read<'_>; N]> {
+        let names: Vec<&str> = table.columns().split(',').map(str::trim_ascii).collect();
+        let places = columns.map(|column| {
+            names.iter().position(|name| *name == column).expect("a column of the table")
+        });
+        self.cells_of(table)
+            .map(move |row| places.map(|place| Read { cell: row[place], texts: &self.texts }))
+    }
+}
+
+/// A value of a stored row.
+#[derive(Clone, Copy, Debug)]
+pub struct Read<'a> {
+    cell: Cell,
+    texts: &'a str,
+}
+
+impl<'a> Read<'a> {
+    pub fn text(self) -> Option<&'a str> {
+        match self.cell {
+            Cell::Fixed(text) => Some(text),
+            Cell::Text(start, end) => Some(&self.texts[start as usize..end as usize]),
+            Cell::Null | Cell::Number(_) | Cell::Id(..) => None,
+        }
+    }
+
+    pub fn number(self) -> Option<i64> {
+        match self.cell {
+            Cell::Number(number) => Some(number),
+            Cell::Null | Cell::Fixed(_) | Cell::Text(..) | Cell::Id(..) => None,
+        }
+    }
+}
+
 /// Where the values of one row go.
 pub struct Row<'a> {
     texts: &'a mut String,
