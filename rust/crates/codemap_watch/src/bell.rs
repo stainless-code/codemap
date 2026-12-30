@@ -135,18 +135,19 @@ mod tests {
 
     const PACE: Pace = Pace { quiet: ms(60), longest: ms(300) };
 
-    /// Rings `times` times with `gap` between, and gives how long the wait was.
-    fn wait_while_it_rings(times: u32, gap: Duration) -> Duration {
+    /// Rings `times` times with 20 ms between, and gives how long the wait was. On
+    /// a busy machine the 20 ms can be much more.
+    fn wait_while_it_rings(times: u32, pace: Pace) -> Duration {
         let bell = Arc::new(Bell::default());
         let ringing = Arc::clone(&bell);
         let started = Instant::now();
         let rings = thread::spawn(move || {
             for _ in 0..times {
                 ringing.ring(Path::new("a"));
-                thread::sleep(gap);
+                thread::sleep(ms(20));
             }
         });
-        bell.wait(PACE, || false).unwrap();
+        bell.wait(pace, || false).unwrap();
         let waited = started.elapsed();
         rings.join().unwrap();
         waited
@@ -154,14 +155,14 @@ mod tests {
 
     #[test]
     fn many_changes_are_one_look() {
-        let waited = wait_while_it_rings(4, ms(20));
-        assert!((ms(100)..ms(290)).contains(&waited), "{waited:?}");
+        let waited = wait_while_it_rings(4, Pace { quiet: ms(500), longest: ms(10_000) });
+        assert!((ms(560)..ms(10_000)).contains(&waited), "{waited:?}");
     }
 
     #[test]
     fn a_file_that_never_rests_holds_nobody_up() {
-        let waited = wait_while_it_rings(40, ms(20));
-        assert!((ms(290)..ms(700)).contains(&waited), "{waited:?}");
+        let waited = wait_while_it_rings(40, Pace { quiet: ms(10_000), longest: ms(300) });
+        assert!((ms(300)..ms(10_000)).contains(&waited), "{waited:?}");
     }
 
     #[test]

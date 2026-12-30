@@ -2,6 +2,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+use codemap_db::unfollowed;
 use rusqlite::{Connection, Row};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
@@ -129,7 +130,9 @@ static DEFINITIONS_NAMED: LazyLock<String> = LazyLock::new(|| {
         "SELECT {columns}
          FROM json_each(?) wanted
          CROSS JOIN symbols s ON s.name = wanted.value
-         ORDER BY s.file_path, s.line_start"
+         WHERE s.file_path NOT IN {}
+         ORDER BY s.file_path, s.line_start",
+        unfollowed::PATHS
     )
 });
 
@@ -181,13 +184,20 @@ pub(super) fn find_call_sites<T: Serialize>(
         By::CalleeId => "callee_symbol_id",
         By::CallerName => "caller_name",
     };
+    // A name in another language means something else.
+    let followed = match by {
+        By::CalleeName | By::CallerName => {
+            format!(" WHERE c.file_path NOT IN {}", unfollowed::PATHS)
+        }
+        By::Id | By::CalleeId => String::new(),
+    };
     let sql = format!(
         "SELECT c.id, c.file_path, c.line_start, c.column_start, c.caller_name, c.caller_symbol_id,
                 c.callee_name, c.callee_symbol_id, {KIND}, c.callee_resolution_kind,
                 c.receiver_symbol_id, COALESCE(c.provenance = 'creates', 0)
          FROM json_each(?) wanted
          CROSS JOIN calls c ON c.{column} = wanted.value
-         LEFT JOIN symbols s ON s.id = c.callee_symbol_id"
+         LEFT JOIN symbols s ON s.id = c.callee_symbol_id{followed}"
     );
     rows(db, &sql, [json(values)], |row| {
         Ok(CallSite {

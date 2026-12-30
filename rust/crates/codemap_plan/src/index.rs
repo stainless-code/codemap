@@ -42,5 +42,5 @@ fn look(config: &Config, tables: &[&str]) -> rusqlite::Result<Result<Connection,
 
 /// The files, their imports and `dependencies`, from the disk.
 pub(crate) fn from_disk(config: &Config, files: &[String]) -> Result<Connection, Problem> {
-    Ok(read_imports(config.root.clone(), files.to_vec(), &codemap_index::modules(config))?)
+    Ok(read_imports(config, files.to_vec())?)
 }

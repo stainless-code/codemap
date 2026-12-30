@@ -5,9 +5,9 @@ use oxc::ast::ast::{BinaryOperator, Expression, Program};
 use oxc::str::JSStr;
 
 use crate::depth::Stack;
-use crate::lines::Lines;
 use crate::parse::{self, Lang, Parsed};
 use crate::script_parts::PartKind;
+use codemap_text::Lines;
 
 pub struct Source<'a> {
     pub text: &'a str,

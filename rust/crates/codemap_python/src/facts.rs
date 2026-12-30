@@ -1,0 +1,241 @@
+//! What one file holds, before it becomes rows. References between facts are
+//! places in the lists.
+
+use std::borrow::Cow;
+
+use codemap_text::{Lines, Position, js};
+use ruff_text_size::TextRange;
+
+#[derive(Debug, Default)]
+pub(crate) struct Facts<'a> {
+    pub(crate) errors: Vec<ParseError>,
+    pub(crate) symbols: Vec<Symbol<'a>>,
+    pub(crate) scopes: Vec<Scope<'a>>,
+    pub(crate) params: Vec<Param<'a>>,
+    pub(crate) decorators: Vec<Decorator<'a>>,
+    pub(crate) bases: Vec<Base<'a>>,
+    pub(crate) calls: Vec<Call<'a>>,
+    pub(crate) awaits: Vec<Await<'a>>,
+    pub(crate) tries: Vec<Try<'a>>,
+    pub(crate) runtime_markers: Vec<RuntimeMarker<'a>>,
+    pub(crate) imports: Vec<Import<'a>>,
+    pub(crate) names: Vec<ImportedName<'a>>,
+    pub(crate) dynamic_imports: Vec<DynamicImport<'a>>,
+    pub(crate) suites: Vec<Suite<'a>>,
+    pub(crate) metrics: Metrics,
+    pub(crate) docstrings: Vec<TextRange>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ParseError {
+    pub(crate) line: u32,
+    pub(crate) column: u32,
+    pub(crate) message: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct Symbol<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) kind: &'static str,
+    pub(crate) line_start: u32,
+    pub(crate) line_end: u32,
+    pub(crate) signature: String,
+    pub(crate) doc: Option<String>,
+    /// Of a constant, if it is a plain one.
+    pub(crate) value: Option<String>,
+    pub(crate) parent: Option<&'a str>,
+    pub(crate) name_at: Position,
+    pub(crate) name_end: u32,
+    /// The scope that it is declared in.
+    pub(crate) scope: u32,
+    /// For a class and what is in it: the scope of its body.
+    pub(crate) class_scope: Option<u32>,
+    pub(crate) function: Option<Function<'a>>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Function<'a> {
+    pub(crate) params: usize,
+    pub(crate) return_type: Option<&'a str>,
+    pub(crate) is_async: bool,
+    pub(crate) is_generator: bool,
+    pub(crate) complexity: u32,
+    pub(crate) cognitive: u32,
+    pub(crate) nesting: u32,
+    pub(crate) body_hash: Option<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Scope<'a> {
+    pub(crate) kind: &'static str,
+    pub(crate) parent: Option<u32>,
+    pub(crate) line_start: u32,
+    pub(crate) line_end: u32,
+    pub(crate) owner: Option<&'a str>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Param<'a> {
+    pub(crate) function: &'a str,
+    pub(crate) function_kind: &'static str,
+    pub(crate) position: usize,
+    pub(crate) name: &'a str,
+    pub(crate) annotation: Option<&'a str>,
+    pub(crate) default: Option<&'a str>,
+    /// `*args` and `**kwargs`
+    pub(crate) is_rest: bool,
+    pub(crate) at: Position,
+    pub(crate) end: u32,
+}
+
+#[derive(Debug)]
+pub(crate) struct Decorator<'a> {
+    pub(crate) symbol: usize,
+    pub(crate) target_kind: &'static str,
+    pub(crate) name: &'a str,
+    pub(crate) at: Position,
+    pub(crate) args: Option<&'a str>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Base<'a> {
+    pub(crate) class: usize,
+    /// `Model` of `models.Model`
+    pub(crate) name: &'a str,
+    pub(crate) qualified: Option<&'a str>,
+    pub(crate) type_args: Option<&'a str>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Call<'a> {
+    pub(crate) caller: Option<usize>,
+    /// `Client.send`
+    pub(crate) caller_path: String,
+    pub(crate) callee: String,
+    pub(crate) at: Position,
+    pub(crate) end: u32,
+    /// Unknown with `*args` or `**kwargs`.
+    pub(crate) args: Option<usize>,
+    pub(crate) is_method: bool,
+    pub(crate) scope: u32,
+    pub(crate) caller_name: &'a str,
+}
+
+#[derive(Debug)]
+pub(crate) struct Await<'a> {
+    pub(crate) caller_path: String,
+    pub(crate) expression: &'a str,
+    pub(crate) callee: Option<String>,
+    pub(crate) at: Position,
+    pub(crate) in_loop: bool,
+    pub(crate) in_try: bool,
+    pub(crate) scope: u32,
+}
+
+#[derive(Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "each one is a column")]
+pub(crate) struct Try<'a> {
+    pub(crate) scope: u32,
+    pub(crate) line_start: u32,
+    pub(crate) line_end: u32,
+    pub(crate) has_except: bool,
+    pub(crate) name: Option<&'a str>,
+    pub(crate) raises_again: bool,
+    pub(crate) only_logs: bool,
+    pub(crate) is_empty: bool,
+    pub(crate) has_finally: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct RuntimeMarker<'a> {
+    pub(crate) kind: &'static str,
+    pub(crate) at: Position,
+    pub(crate) end: u32,
+    pub(crate) detail: Option<Cow<'a, str>>,
+    pub(crate) scope: u32,
+}
+
+#[derive(Debug)]
+pub(crate) struct Import<'a> {
+    /// As it is written: `..models`
+    pub(crate) source: &'a str,
+    /// JSON
+    pub(crate) names: String,
+    /// Below `if TYPE_CHECKING:`
+    pub(crate) is_type_only: bool,
+    pub(crate) line_start: u32,
+    pub(crate) line_end: u32,
+}
+
+#[derive(Debug)]
+pub(crate) struct ImportedName<'a> {
+    pub(crate) import: usize,
+    pub(crate) name: &'a str,
+    pub(crate) name_at: Position,
+    pub(crate) name_end: u32,
+    pub(crate) local: &'a str,
+    pub(crate) at: Position,
+    pub(crate) end: u32,
+    /// `named`, or `namespace` for a module and for `*`.
+    pub(crate) kind: &'static str,
+}
+
+#[derive(Debug)]
+pub(crate) struct DynamicImport<'a> {
+    pub(crate) at: Position,
+    pub(crate) source: &'a str,
+    pub(crate) is_literal: bool,
+    pub(crate) in_async: bool,
+    pub(crate) scope: u32,
+}
+
+/// A test, or a class with some.
+#[derive(Debug)]
+pub(crate) struct Suite<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) line_start: u32,
+    pub(crate) line_end: u32,
+    pub(crate) parent: Option<usize>,
+    pub(crate) is_class: bool,
+    pub(crate) is_skipped: bool,
+    pub(crate) is_conditional: bool,
+    pub(crate) framework: &'static str,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Metrics {
+    pub(crate) total: u32,
+    pub(crate) blank: u32,
+    /// Comments and docstrings that have a line of their own.
+    pub(crate) comment: u32,
+}
+
+impl Metrics {
+    pub(crate) fn count_lines(
+        &mut self,
+        source: &str,
+        lines: &Lines,
+        comments: &[TextRange],
+        docstrings: &[TextRange],
+    ) {
+        self.total = lines.count();
+        let mut is_text = vec![false; self.total as usize + 1];
+        for docstring in docstrings {
+            let last = lines.line(docstring.end().to_u32());
+            is_text[lines.line(docstring.start().to_u32()) as usize..=last as usize].fill(true);
+        }
+        for comment in comments {
+            let at = comment.start().to_u32();
+            let line = lines.line(at);
+            let column = lines.column(line, at);
+            is_text[line as usize] |= js::trim(lines.before(source, line, column)).is_empty();
+        }
+        for ((start, end), is_text) in lines.ranges().zip(&is_text[1..]) {
+            if js::trim(&source[start..end]).is_empty() {
+                self.blank += 1;
+            } else if *is_text {
+                self.comment += 1;
+            }
+        }
+    }
+}

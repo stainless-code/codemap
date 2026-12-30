@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 
+use codemap_db::unfollowed;
 use rusqlite::{Connection, Params, Row};
 
 /// Asks the index in the middle of a walk, where an error can't be passed on.
@@ -53,6 +54,23 @@ impl<'a> Ask<'a> {
              UNION ALL SELECT 1 FROM exports WHERE file_path = ?1",
             [path],
         )
+    }
+
+    /// `Python`, if nobody follows what the names in this file mean.
+    pub(crate) fn unfollowed_language(&self, path: &str) -> Option<&'static str> {
+        unfollowed::language_of(self.db, path).unwrap_or_else(|error| {
+            self.failed.borrow_mut().get_or_insert(error);
+            None
+        })
+    }
+
+    /// The same for a symbol that only such files define, with one of them.
+    pub(crate) fn unfollowed_symbol(&self, name: &str) -> Option<(String, &'static str)> {
+        let files =
+            self.texts("SELECT file_path FROM symbols WHERE name = ? ORDER BY file_path", [name]);
+        let languages = files.iter().map(|file| self.unfollowed_language(file));
+        let language = languages.collect::<Option<Vec<_>>>()?.first().copied()?;
+        Some((files.into_iter().next()?, language))
     }
 
     pub(crate) fn finish(self) -> rusqlite::Result<()> {

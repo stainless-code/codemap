@@ -1,6 +1,7 @@
 //! Step by step through calls or imports, away from one function or file.
 
 mod breadth;
+mod by_name;
 mod callees;
 mod callers;
 mod definitions;
@@ -19,12 +20,14 @@ use crate::Problem;
 use crate::answer::groups::{Group, group_of};
 use crate::coverage::ResolutionCoverage;
 use crate::subtypes::find_subtypes;
+pub(crate) use by_name::{find_unfollowed, walk_by_name};
 pub(crate) use callers::CallerWalk;
 pub(crate) use definitions::CallSite;
 use definitions::Definition;
 pub use target::Target;
 pub(crate) use target::{
-    defining_files, is_property, looks_like_directory, not_defined, resolve_target,
+    Among, defining_files, is_property, looks_like_directory, not_defined, resolve_target,
+    resolve_target_among,
 };
 
 const DEFAULT_DEPTH: u32 = 3;

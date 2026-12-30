@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::bases::remove_old_bases;
 use crate::phases::Phases;
 use crate::run::Problem;
 use crate::{Line, Lock};
@@ -23,12 +24,14 @@ impl<'a> Session<'a> {
         report: &'a mut dyn FnMut(Line),
     ) -> Result<Self, Problem> {
         let lock = Lock::acquire(state_dir, report)?;
+        remove_old_bases(state_dir);
         Ok(Self { lock: Some(lock), phases: Phases::start(measures)?, is_quiet: false, report })
     }
 
     /// For an answer, which rather waits than fails.
     pub(crate) fn wait(state_dir: &Path, report: &'a mut dyn FnMut(Line)) -> Result<Self, Problem> {
         let lock = Lock::wait(state_dir, report)?;
+        remove_old_bases(state_dir);
         Ok(Self { lock: Some(lock), phases: Phases::start(false)?, is_quiet: true, report })
     }
 

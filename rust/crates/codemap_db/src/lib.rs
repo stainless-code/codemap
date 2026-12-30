@@ -5,6 +5,7 @@ mod erase;
 mod insert;
 pub mod rows;
 mod store;
+pub mod unfollowed;
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
