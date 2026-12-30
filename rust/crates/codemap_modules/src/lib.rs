@@ -41,7 +41,7 @@ pub use own_package::OwnPackage;
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use specifier::package_name;
-pub use tsconfig::Tsconfig;
+pub use tsconfig::{Jsx, Tsconfig};
 
 /// The modules of one project, for one run: it remembers what it read from the
 /// disk, so the next run needs a new one.
@@ -69,6 +69,11 @@ impl Modules {
     /// Whether an import that leads to no file belongs to a library.
     pub fn is_library(&self, file: &str, specifier: &str) -> bool {
         self.libraries.has(&self.resolver, file, specifier)
+    }
+
+    /// How JSX in a file is compiled.
+    pub fn jsx_for(&self, file: &str) -> Jsx {
+        self.resolver.tsconfigs().jsx_for(&self.root.join(file))
     }
 
     /// Fills `resolved_path` of `imports`, `exports` and `dynamic_imports`, and
