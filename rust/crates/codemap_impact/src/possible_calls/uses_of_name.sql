@@ -1,0 +1,14 @@
+SELECT wanted.key AS name, (
+  SELECT json_group_array(call_id) FROM (
+    SELECT c.id AS call_id FROM "references" r
+    LEFT JOIN calls c ON c.file_path = r.file_path
+      AND c.line_start = r.line_start AND c.column_start = r.column_start
+    WHERE r.name = wanted.key AND r.kind = 'member' AND r.is_write = 0
+      AND (c.callee_symbol_id IS NULL
+        OR wanted.value AND {is_of_replaceable_member})
+      AND (c.id IS NOT NULL OR r.id NOT IN (SELECT value FROM json_each(?)))
+      AND (c.id IS NULL OR c.id NOT IN (SELECT value FROM json_each(?)))
+    LIMIT {limit}
+  )
+) AS call_ids
+FROM json_each(?) wanted

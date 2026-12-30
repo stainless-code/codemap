@@ -54,7 +54,7 @@ pub(crate) fn text(path: &Path) -> String {
 }
 
 /// Keeps a `/` at the end, as Node does.
-pub(crate) fn normalize(path: &str) -> String {
+pub fn normalize(path: &str) -> String {
     let is_absolute = path.starts_with('/');
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -76,7 +76,7 @@ pub(crate) fn normalize(path: &str) -> String {
     }
 }
 
-pub(crate) fn join(folder: &str, path: &str) -> String {
+pub fn join(folder: &str, path: &str) -> String {
     match (folder.is_empty(), path.is_empty()) {
         (true, _) => normalize(path),
         (false, true) => normalize(folder),
@@ -84,7 +84,7 @@ pub(crate) fn join(folder: &str, path: &str) -> String {
     }
 }
 
-pub(crate) fn folder_of(path: &str) -> &str {
+pub fn folder_of(path: &str) -> &str {
     let path = path.trim_end_matches('/');
     match path.rfind('/') {
         None => ".",
@@ -93,7 +93,7 @@ pub(crate) fn folder_of(path: &str) -> &str {
     }
 }
 
-pub(crate) fn name_of(path: &str) -> &str {
+pub fn name_of(path: &str) -> &str {
     let path = path.trim_end_matches('/');
     &path[path.rfind('/').map_or(0, |slash| slash + 1)..]
 }

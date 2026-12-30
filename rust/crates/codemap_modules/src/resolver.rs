@@ -12,6 +12,7 @@ use crate::disk_spelling::DiskSpelling;
 use crate::json::is_truthy;
 use crate::manifest::Manifest;
 use crate::memo::Memo;
+use crate::moved::{Moved, follow};
 use crate::own_packages::OwnPackages;
 use crate::own_source::OwnSources;
 use crate::paths::{extension, inside, join, resolve, text};
@@ -31,6 +32,7 @@ pub enum ImportKind {
 pub(crate) struct Resolver {
     root: PathBuf,
     setting: Tsconfig,
+    moved: Rc<[Moved]>,
     tsconfigs: Rc<Tsconfigs>,
     packages: OwnPackages,
     sources: OwnSources,
@@ -86,11 +88,13 @@ impl Answer {
 
 impl Resolver {
     /// `root` is the real path of the project.
-    pub(crate) fn new(root: &Path, setting: Tsconfig) -> Self {
-        let tsconfigs = Rc::new(Tsconfigs::new(setting.clone()));
+    pub(crate) fn new(root: &Path, setting: Tsconfig, moved: &[Moved]) -> Self {
+        let moved = Rc::from(moved);
+        let tsconfigs = Rc::new(Tsconfigs::new(setting.clone(), Rc::clone(&moved)));
         Self {
             root: root.to_owned(),
             setting,
+            moved,
             packages: OwnPackages::new(root),
             sources: OwnSources::new(root, Rc::clone(&tsconfigs)),
             tsconfigs,
@@ -262,10 +266,12 @@ impl Resolver {
             return Answer::Nothing { names_tsconfig };
         }
         match engine.oxc.resolve_file(query.file, source) {
-            Ok(found) => match inside(&self.root, &resolve(&found.full_path(), "")) {
-                Some(path) => Answer::Path(self.spell(path)),
-                None => Answer::Nothing { names_tsconfig: false },
-            },
+            Ok(found) => {
+                match inside(&self.root, &follow(resolve(&found.full_path(), ""), &self.moved)) {
+                    Some(path) => Answer::Path(self.spell(path)),
+                    None => Answer::Nothing { names_tsconfig: false },
+                }
+            }
             Err(error) => Answer::Nothing { names_tsconfig: names_tsconfig(&error) },
         }
     }

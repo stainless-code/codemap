@@ -52,6 +52,38 @@ There is no archive for musl Linux, because the official Node needs glibc. There
 
 **Try it locally:** `bun scripts/build-standalone.ts <out-dir>`, then `scripts/standalone/smoke.sh <archive>` (`smoke.ps1` on Windows). Test Linux x64 on an x64 machine: under `qemu`, Node aborts after indexing with workers, with or without the archive.
 
+## The Rust version
+
+> **Not published yet.** This is how the [Rust version](./plans/rust.md) will reach people. Until the switch, everything above and below stays as it is, and the two don't touch each other.
+
+[`npm/platforms.json`](../npm/platforms.json) is the one list of platforms: what Rust and npm call each, on which machine it is built, how it is started for a test, and which one becomes an archive. Packages, archives, the formula and the matrix of the workflow come from it. A new platform is one entry there.
+
+| Way           | What people get                                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| npm           | `@stainless-code/codemap` holds only a launcher. The program is in a package per platform, such as `@stainless-code/codemap-linux-x64-musl`, and the package manager installs the one that fits. |
+| Archives      | The names and members of today, so today's installers take them. `codemap` is the program itself, and `lib/` has only the licences. On Windows `codemap.cmd` starts `lib/codemap.exe`.           |
+| Homebrew      | The archive instead of the npm package, and no Node.                                                                                                                                             |
+| GitHub Action | Nothing changes: it goes through npm.                                                                                                                                                            |
+
+**The launcher** ([`codemap.js`](../npm/codemap/bin/codemap.js)) gives its process to the program, so Node doesn't stay in between. Windows, Bun and Node before 22.15 can't do that. There it waits, and passes signals and the exit code on. There is no install script, because pnpm and Bun don't run them without being asked. If the program is missing, the launcher says why: left out with `--omit=optional`, installed for another machine or under Rosetta, no glibc, or a platform that we don't build.
+
+**Linux.** The programs for glibc need 2.17 or newer, on PowerPC 2.19 and on RISC-V 2.27. Those for musl need nothing from the system, so they also run where there is glibc. That is why the archives hold them: one file for Debian, Alpine and NixOS.
+
+**Try it locally.** Zig and `cargo-zigbuild` build for Linux and FreeBSD on any machine:
+
+```bash
+npm/build.sh aarch64-unknown-linux-musl               # rust/target/<target>/release/codemap
+npm/smoke.sh 0.0.0 <program>                          # starts it, indexes, asks. An emulator can stand before it
+just pack <programs> <out> --partial --version 0.0.0  # in rust/, packages and archives of what is there
+bun npm/try-install.ts <out>                          # npm, pnpm, yarn and Bun install it from a local registry
+```
+
+**A release** will be [`rust-release.yml`](../.github/workflows/rust-release.yml). Today it only builds, starts and keeps the files for a week. A platform without `required` that doesn't build or start gets no package in that release and holds nothing up. What a maintainer has to do before the first one:
+
+1. **Create the packages on npm.** A package has to exist before [`npm trust`](https://docs.npmjs.com/cli/v12/commands/npm-trust/) can allow a workflow to publish it. So publish a first version of each platform package by hand, such as `0.0.0`, then run `npm trust github` for each. Do it right before the first release: a [new trust that isn't used within two days](https://docs.npmjs.com/trusted-publishers) expires.
+2. **Add the step that publishes:** the platforms first, then wait until npm serves each of them, the main package last. Someone who installs in between would get a launcher without a program.
+3. **At the switch,** let `release.yml` call this workflow instead of `standalone.yml`, copy `codemap.rb` into the tap, and take the refusal of musl out of `install.sh`.
+
 ## Releases
 
 Releases use [**Changesets**](https://github.com/changesets/changesets). Repo config: [`.changeset/config.json`](../.changeset/config.json) (`$schema` targets **`@changesets/config`** — resolved version in **`bun.lock`**). Upstream CLI docs: [`.changeset/README.md`](../.changeset/README.md).

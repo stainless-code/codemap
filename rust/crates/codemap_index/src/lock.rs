@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Line, now};
 
+const LOCK: &str = "index.lock";
 /// After this time a run counts as gone, even if another program has its number.
 const MAX_AGE: i64 = 4 * 60 * 60 * 1000;
 /// A lock is written right after it is created, so an empty one is left over.
@@ -38,6 +39,32 @@ struct Content {
 struct Progress {
     done: usize,
     total: usize,
+}
+
+/// The run that a program is doing right now.
+#[derive(Debug)]
+pub struct Running {
+    pub seconds: i64,
+    /// How many of the files are read, once they are counted
+    pub files: Option<(usize, usize)>,
+}
+
+impl Running {
+    pub fn find(state_dir: &Path) -> Option<Self> {
+        let content = Content::read(&state_dir.join(LOCK)).filter(|content| !content.is_stale())?;
+        let started = js::milliseconds(&content.started_at)?;
+        let files = content.files.map(|Progress { done, total }| (done, total));
+        Some(Self { seconds: (now() - started + 500) / 1000, files })
+    }
+
+    /// Deletes the lock of a run that was stopped from outside.
+    pub fn forget(state_dir: &Path, pid: u32) {
+        let lock = state_dir.join(LOCK);
+        if Content::read(&lock).is_some_and(|content| content.pid == pid) {
+            // The next run removes what is left.
+            drop(fs::remove_file(lock));
+        }
+    }
 }
 
 enum Failure {
@@ -81,7 +108,7 @@ impl Lock {
     }
 
     fn try_acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Failure> {
-        let path = state_dir.join("index.lock");
+        let path = state_dir.join(LOCK);
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
         let not_writable = |error| Failure::NotWritable(state::cannot_write(state_dir, &error));
         fs::create_dir_all(state_dir).map_err(not_writable)?;
@@ -128,7 +155,7 @@ impl Lock {
     }
 
     fn read(&self) -> Option<Content> {
-        serde_json::from_slice(&fs::read(&self.path).ok()?).ok()
+        Content::read(&self.path)
     }
 
     fn is_left_over(&self) -> bool {
@@ -151,14 +178,19 @@ impl Drop for Lock {
 }
 
 impl Content {
+    fn read(path: &Path) -> Option<Self> {
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
+    }
+
     fn is_stale(&self) -> bool {
         // As texts, times in this form have the order of the times.
         !is_alive(self.pid) || self.started_at < js::iso_time(now() - MAX_AGE)
     }
 }
 
+/// Whether a program with this number is running.
 #[cfg(unix)]
-fn is_alive(pid: u32) -> bool {
+pub fn is_alive(pid: u32) -> bool {
     use rustix::io::Errno;
     use rustix::process::{Pid, test_kill_process};
     let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
@@ -166,8 +198,9 @@ fn is_alive(pid: u32) -> bool {
     pid.is_some_and(|pid| test_kill_process(pid) != Err(Errno::SRCH))
 }
 
+/// Whether a program with this number is running.
 #[cfg(not(unix))]
-fn is_alive(pid: u32) -> bool {
+pub fn is_alive(pid: u32) -> bool {
     let filter = format!("PID eq {pid}");
     let listed =
         process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();

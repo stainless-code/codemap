@@ -82,7 +82,7 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     static FILTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?im)^\s*partialclonefilter\s*=\s*"?([^\s"]+)"#).expect("a valid pattern")
     });
-    let config = git_dir(folder).and_then(|git_dir| {
+    let config = folder_of_repository(folder).and_then(|git_dir| {
         let common = fs::read_to_string(git_dir.join("commondir"))
             .map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii()));
         fs::read(common.join("config")).ok()
@@ -102,11 +102,12 @@ pub fn local_history(folder: &Path) -> LocalHistory {
 
 /// Changes whenever Git adds, commits or switches. Nothing without a repository.
 pub(crate) fn state(folder: &Path) -> Option<[Option<FileState>; 3]> {
-    let git_dir = git_dir(folder)?;
+    let git_dir = folder_of_repository(folder)?;
     Some(["index", "HEAD", "logs/HEAD"].map(|name| paths::state_of(&git_dir.join(name))))
 }
 
-fn git_dir(folder: &Path) -> Option<PathBuf> {
+/// Where Git keeps the index and `HEAD` of a working tree.
+pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     if let Some([(_, git_dir), _]) = named_repository(folder) {
         return Some(git_dir);
     }
@@ -169,9 +170,29 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those
 /// in an excluded folder are left out. Nothing without a repository.
 pub fn list_files(root: &Path, excluded: &[String]) -> Result<Option<FxHashSet<String>>, Refusal> {
+    list(root, &["--cached", "--others", "--exclude-standard"], excluded)
+}
+
+/// Fast, because Git reads them from its index.
+pub fn list_tracked_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal> {
+    list(root, &["--cached"], &[])
+}
+
+/// Git looks for them in every folder.
+pub fn list_new_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal> {
+    list(root, &["--others", "--exclude-standard"], &[])
+}
+
+fn list(
+    root: &Path,
+    which: &[&str],
+    excluded: &[String],
+) -> Result<Option<FxHashSet<String>>, Refusal> {
     // The TypeScript version keeps the variables here.
     let listed = Command::new("git")
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "-t", "-z"])
+        .arg("ls-files")
+        .args(which)
+        .args(["-t", "-z"])
         .current_dir(root)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())

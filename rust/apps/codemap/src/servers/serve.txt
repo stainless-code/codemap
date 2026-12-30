@@ -1,0 +1,80 @@
+Usage: codemap serve [--host <ip>] [--port <n>] [--token <secret>]
+
+Spawn an HTTP server exposing the same tool taxonomy as `codemap mcp` over
+`POST /tool/{name}` for non-MCP consumers (CI scripts, simple curl, IDE
+plugins that don't speak MCP). Single project root per server (set via
+--root / CODEMAP_ROOT).
+
+Default bind: 127.0.0.1:7878 (loopback only — refuse 0.0.0.0 unless
+explicitly opted in via --host 0.0.0.0). Any 127.0.0.0/8 address (e.g.
+127.0.0.2) is treated as loopback for the --token requirement.
+
+Flags:
+  --host <ip>     Bind address (default: 127.0.0.1; 127.* is loopback).
+  --port <n>      Bind port (default: 7878).
+  --token <secret>
+                  Require Authorization: Bearer <secret> on every request.
+                  Mandatory when binding a non-loopback address (e.g.
+                  --host 0.0.0.0). GET /health is exempt so liveness probes
+                  work without leaking the token. Use a long random string.
+  --no-watch      Opt out of the default watcher. Use when you want
+                  one-shot HTTP requests without following the files (CI
+                  scripts that fire-and-forget). Same effect as CODEMAP_WATCH=0 /
+                  "false" in the environment.
+  --debounce <ms> Coalesce burst events into one reindex after <ms> of
+                  quiet (default: 250). Applies when the
+                  watcher is active (no-op with --no-watch).
+  --help, -h      Show this help.
+
+The file watcher starts on the first authenticated non-/health
+request and stays open until the server stops.
+
+Routes (every MCP tool maps to POST /tool/<name>; HTTP returns each
+tool's native JSON payload directly — NOT the MCP {content: [...]}
+wrapper):
+  POST /tool/query
+  POST /tool/query_batch
+  POST /tool/query_recipe
+  POST /tool/gate
+  POST /tool/decision_surface
+  POST /tool/verify                   Body limit 16 MiB (other tools 1 MiB).
+  POST /tool/save_baseline
+  POST /tool/list_baselines
+  POST /tool/drop_baseline
+  POST /tool/ingest_coverage
+  POST /tool/context
+  POST /tool/show
+  POST /tool/impact
+  POST /tool/affected
+  POST /tool/changes
+  POST /tool/trace
+  POST /tool/explore
+  POST /tool/apply
+  POST /tool/search
+  GET  /health                        Liveness probe (auth-exempt).
+  GET  /tools                         Tool catalog.
+  GET  /resources                     Resource catalog.
+  GET  /resources/{encoded-uri}       Mirror of MCP resources:
+                                        codemap://recipes
+                                        codemap://recipes/{id}
+                                        codemap://schema
+                                        codemap://skill
+                                        codemap://skill/full
+                                        codemap://skill/{topic}
+                                        codemap://rule
+                                        codemap://mcp-instructions
+                                        codemap://files/{path}
+
+Errors are JSON: {"error": "<msg>"} with HTTP status 400 (bad input)
+/ 401 (auth) / 403 (cross-origin / DNS rebinding) / 404 (unknown
+tool, recipe, or baseline) / 500 (engine fault).
+Every response carries X-Codemap-Version: <semver>.
+
+Examples:
+  codemap serve
+  codemap serve --port 9000 --token $(openssl rand -hex 32)
+  curl -s -X POST http://127.0.0.1:7878/tool/query \
+    -H 'Content-Type: application/json' \
+    -d '{"sql":"SELECT name, file_path FROM symbols LIMIT 5"}'
+
+The server runs until SIGINT/SIGTERM (drains in-flight + closes listener).
