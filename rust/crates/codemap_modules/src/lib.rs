@@ -19,7 +19,7 @@ mod moved;
 mod own_packages;
 mod own_source;
 mod packages;
-mod paths;
+pub mod paths;
 mod pattern;
 mod re_export_chains;
 mod resolver;

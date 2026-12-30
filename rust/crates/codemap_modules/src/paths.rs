@@ -54,7 +54,7 @@ pub(crate) fn text(path: &Path) -> String {
 }
 
 /// Keeps a `/` at the end, as Node does.
-pub(crate) fn normalize(path: &str) -> String {
+pub fn normalize(path: &str) -> String {
     let is_absolute = path.starts_with('/');
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {

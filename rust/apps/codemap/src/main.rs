@@ -1,6 +1,7 @@
 mod agents;
 mod aliases;
 mod args;
+mod impact;
 mod index;
 mod open;
 mod output;
@@ -8,6 +9,7 @@ mod query;
 mod recipes;
 mod schema;
 mod skill;
+mod typed;
 
 use std::env;
 use std::path::PathBuf;
@@ -58,6 +60,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("--version" | "-V" | "version") => print(VERSION),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("query") => return Ok(query::run(&project)),
+        Some("impact") => return Ok(impact::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
         Some("skill") => return skill::run_skill(&args.rest[1..]),
         Some("recipes") => return Ok(recipes::run(&project)),

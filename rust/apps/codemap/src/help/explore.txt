@@ -1,0 +1,20 @@
+Usage: codemap explore <name>... [--in <path>] [--depth <N>] [--kind <k>] [--budget-chars <N>] [--compact]
+
+One or more symbols with their source, callers, callees and neighbouring files.
+Finds the same callers and callees as codemap impact. Same payload as the MCP `explore` tool / HTTP `POST /tool/explore`. Always emits JSON.
+
+Args:
+  <name>...             One or more symbol names, also Class.method (required).
+
+Flags:
+  --in <path>           Only definitions in this file or folder.
+  --depth <N>           How many calls to follow (default 1; 0 = unbounded).
+  --kind <k>            Only neighbours of this kind (function, file, …).
+  --budget-chars <N>    Size limit of the answer in characters (default 18000 to
+                        45000, by project size). A cut answer says so.
+  --compact             Minify JSON.
+  --help, -h            Show this help.
+
+Examples:
+  codemap explore handleQuery executeQuery
+  codemap explore foo --in src/db.ts --depth 2 --kind function --compact

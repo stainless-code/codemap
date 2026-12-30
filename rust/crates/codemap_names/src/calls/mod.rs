@@ -2,6 +2,8 @@
 
 mod class_members;
 mod keys;
+
+pub use keys::KNOWN_KEY;
 mod libraries;
 mod receivers;
 mod value_types;
