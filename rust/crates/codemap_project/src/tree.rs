@@ -19,6 +19,7 @@ const WITH_IGNORED: &[&str] = &["--ignored=matching", "--ignore-submodules=all"]
 
 /// Git changes its files while we read, so a look may have to be repeated.
 const MAX_LOOKS: u32 = 3;
+const NO_PANIC: &str = "asking Git doesn't panic";
 
 #[derive(Debug, Default)]
 pub struct GitTree {
@@ -38,6 +39,38 @@ pub struct GitTree {
     pub manifests: Option<Vec<String>>,
 }
 
+/// What `ls-files` lists.
+#[derive(Default)]
+struct Tracked {
+    files: Vec<String>,
+    /// Submodules, each with a `/` at its end.
+    closed_folders: Vec<String>,
+    unwatched: FxHashSet<String>,
+}
+
+impl Tracked {
+    /// `H 100644 <hash> <stage>\t<path>`, with another letter for a file that has
+    /// a mark.
+    fn read(answer: &Answer) -> Option<Self> {
+        if answer.is_incomplete {
+            return None;
+        }
+        let mut tracked = Self::default();
+        for record in answer.text.split('\0') {
+            let Some((facts, path)) = record.split_once('\t') else { continue };
+            if facts.get(2..8) == Some("160000") {
+                tracked.closed_folders.push(format!("{path}/"));
+            } else {
+                tracked.files.push(path.to_owned());
+            }
+            if !facts.starts_with(['H', 'M']) {
+                tracked.unwatched.insert(path.to_owned());
+            }
+        }
+        Some(tracked)
+    }
+}
+
 struct Answer {
     text: String,
     /// Git says so in a warning, and calls it a success.
@@ -51,18 +84,21 @@ impl GitTree {
         let root = &config.root;
         for _ in 1..MAX_LOOKS {
             let Some(before) = git::state(root) else { break };
-            let (answers, seen) = thread::scope(|scope| {
-                let ask = |args| scope.spawn(move || ask(root, args));
-                let position = ask(POSITION.to_vec());
-                let status = ask(status_with_ignored());
-                let tracked = ask(TRACKED.to_vec());
+            let (position, tracked, status, seen) = thread::scope(|scope| {
+                let position = scope.spawn(|| ask(root, POSITION.to_vec()));
+                let status = scope.spawn(|| ask(root, status_with_ignored()));
+                // It is there long before the status, and there is a lot to read.
+                let tracked =
+                    scope.spawn(|| ask(root, TRACKED.to_vec()).as_ref().and_then(Tracked::read));
                 let seen = look();
-                let answers = [position, tracked, status]
-                    .map(|answer| answer.join().expect("asking Git doesn't panic"));
-                (answers, seen)
+                (
+                    position.join().expect(NO_PANIC),
+                    tracked.join().expect(NO_PANIC),
+                    status.join().expect(NO_PANIC),
+                    seen,
+                )
             });
             if git::state(root).as_ref() == Some(&before) {
-                let [position, tracked, status] = answers;
                 let tree = position.and_then(|at| Self::from_answers(config, &at, tracked, status));
                 return (tree, seen);
             }
@@ -75,14 +111,14 @@ impl GitTree {
     fn read_in_order(config: &Config) -> Option<Self> {
         let position = ask(&config.root, POSITION.to_vec())?;
         let status = ask(&config.root, status_with_ignored());
-        let tracked = ask(&config.root, TRACKED.to_vec());
+        let tracked = ask(&config.root, TRACKED.to_vec()).as_ref().and_then(Tracked::read);
         Self::from_answers(config, &position, tracked, status)
     }
 
     fn from_answers(
         config: &Config,
         position: &Answer,
-        tracked: Option<Answer>,
+        tracked: Option<Tracked>,
         status: Option<Answer>,
     ) -> Option<Self> {
         // The folder may have a line break in its name, the commit hasn't.
@@ -91,26 +127,11 @@ impl GitTree {
         let (Some(tracked), Some(status)) = (tracked, status) else {
             return Self::read_slowly(config, head, prefix);
         };
-        if tracked.is_incomplete || status.is_incomplete {
+        if status.is_incomplete {
             return Self::read_slowly(config, head, prefix);
         }
 
-        let mut files = Vec::new();
-        let mut closed_folders = Vec::new();
-        let mut unwatched = FxHashSet::default();
-        // `H 100644 <hash> <stage>\t<path>`, with another letter for a file
-        // that has a mark.
-        for record in tracked.text.split('\0') {
-            let Some((facts, path)) = record.split_once('\t') else { continue };
-            if facts.get(2..8) == Some("160000") {
-                closed_folders.push(format!("{path}/"));
-            } else {
-                files.push(path.to_owned());
-            }
-            if !facts.starts_with(['H', 'M']) {
-                unwatched.insert(path.to_owned());
-            }
-        }
+        let Tracked { mut files, mut closed_folders, unwatched } = tracked;
         let mut dirty = Vec::new();
         let mut ignored = Vec::new();
         let mut gone = FxHashSet::default();

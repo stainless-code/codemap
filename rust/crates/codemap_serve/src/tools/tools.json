@@ -359,7 +359,7 @@
     },
     {
       "name": "ingest_coverage",
-      "description": "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`exports-by-coverage`, `files-by-coverage`, `exported-functions-without-callers`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
+      "description": "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`exports-by-coverage`, `files-by-coverage`, `exported-functions-without-callers`). Args: `path` (required, must resolve inside the project root), `runtime` (optional), `strip_prefix` (optional: for a report of a checkout elsewhere, such as CI, the folder that its paths start with; codemap finds it when only one fits, else the answer lists `possible_prefixes`).",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -370,6 +370,10 @@
           },
           "runtime": {
             "type": "boolean"
+          },
+          "strip_prefix": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["path"],

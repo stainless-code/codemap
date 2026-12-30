@@ -6,12 +6,11 @@ use std::ops::Range;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
-use crate::code::Code;
+use crate::code::{Code, Section};
 use crate::hashes::{Hashes, Rolling};
 use crate::suffixes::{common_prefixes, suffix_array};
 
-/// What is repeated more often is boilerplate, such as generated code and long
-/// lists of imports.
+/// What is repeated more often is boilerplate, such as generated code.
 const MOST_PLACES: usize = 100;
 
 pub(crate) struct Repeat {
@@ -21,10 +20,10 @@ pub(crate) struct Repeat {
     pub(crate) length: u32,
     /// The place of the last token, from the first one.
     pub(crate) last_token: u32,
+    pub(crate) section: Section,
 }
 
-pub(crate) fn repeats(code: &Code, tokens: Vec<u32>, min_tokens: u32) -> Vec<Repeat> {
-    let candidates = Candidates::of(code, tokens, min_tokens);
+pub(crate) fn repeats(code: &Code, candidates: &Candidates, min_tokens: u32) -> Vec<Repeat> {
     let text = &candidates.text;
     let order = suffix_array(text, candidates.numbers);
     let common = common_prefixes(text, &order);
@@ -64,6 +63,7 @@ pub(crate) fn repeats(code: &Code, tokens: Vec<u32>, min_tokens: u32) -> Vec<Rep
             starts,
             length,
             last_token: codemap_text::count(last) - skipped + u32::from(ends_together),
+            section: candidates.section,
         });
     });
     found
@@ -87,86 +87,85 @@ fn for_each_shared_start(common: &[u32], mut visit: impl FnMut(u32, Range<usize>
     }
 }
 
-/// The parts of the code that may be repeated, usually a small share of it.
+/// The runs of a section that may be repeated, usually a small share of it.
 ///
 /// A repeat with enough tokens has a window in it: the shortest run from one
 /// token on that has just enough of them. So only windows that are there twice
 /// matter. They are told apart by a hash. When two different ones have the same,
 /// some more code is kept, which changes nothing.
-struct Candidates {
-    /// Before each part is a number that is nowhere else.
+pub(crate) struct Candidates {
+    /// Before each run is a number that is nowhere else.
     text: Vec<u32>,
     /// Where each token of `text` is in the code.
     origin: Vec<u32>,
     texts: u32,
-    /// What is in the code before each part. Nothing at the start of a file.
+    /// What is in the code before each run. Nothing at the start of its part.
     before: Vec<Option<u32>>,
     numbers: usize,
+    section: Section,
 }
 
 impl Candidates {
-    fn of(code: &Code, tokens: Vec<u32>, min_tokens: u32) -> Self {
+    pub(crate) fn of(code: &Code, tokens: &[u32], section: Section, min_tokens: u32) -> Self {
         let once = Hashes::with_room_for(tokens.len());
         let repeated: Vec<u64> = code
             .files
             .par_iter()
-            .flat_map_iter(|file| {
-                let of_file = &tokens[file.start as usize..file.end as usize];
-                Windows::new(code, of_file, min_tokens).map(|(_, hash)| hash)
-            })
+            .flat_map_iter(|file| file.parts(section))
+            .flat_map_iter(|part| Windows::new(code, &tokens[part], min_tokens))
+            .map(|(_, hash)| hash)
             .filter(|&hash| once.add(hash))
             .collect();
         drop(once);
         let repeated: FxHashSet<u64> = repeated.into_iter().collect();
-        let parts: Vec<Vec<Range<usize>>> = code
+        // The part of a file, and what is repeated in it.
+        let repeated: Vec<(Range<usize>, Vec<Range<usize>>)> = code
             .files
             .par_iter()
-            .map(|file| {
-                let of_file = &tokens[file.start as usize..file.end as usize];
-                let mut parts: Vec<Range<usize>> = Vec::new();
-                for (window, hash) in Windows::new(code, of_file, min_tokens) {
+            .flat_map_iter(|file| file.parts(section))
+            .map(|part| {
+                let mut runs: Vec<Range<usize>> = Vec::new();
+                for (window, hash) in Windows::new(code, &tokens[part.clone()], min_tokens) {
                     if !repeated.contains(&hash) {
                         continue;
                     }
-                    match parts.last_mut().filter(|part| window.start <= part.end) {
-                        Some(part) => part.end = window.end,
-                        None => parts.push(window),
+                    let window = part.start + window.start..part.start + window.end;
+                    match runs.last_mut().filter(|run| window.start <= run.end) {
+                        Some(run) => run.end = window.end,
+                        None => runs.push(window),
                     }
                 }
-                parts
+                (part, runs)
             })
             .collect();
 
         let texts = code.texts();
         let (mut text, mut origin, mut before) = (Vec::new(), Vec::new(), Vec::new());
-        for (file, parts) in code.files.iter().zip(parts) {
-            for part in parts {
+        for (part, runs) in repeated {
+            for run in runs {
                 text.push(texts + codemap_text::count(before.len()));
                 origin.push(u32::MAX);
-                let part = part.start + file.start as usize..part.end + file.start as usize;
-                before.push((part.start > file.start as usize).then(|| tokens[part.start - 1]));
-                text.extend(&tokens[part.clone()]);
-                origin.extend(part.map(codemap_text::count));
+                before.push((run.start > part.start).then(|| tokens[run.start - 1]));
+                text.extend(&tokens[run.clone()]);
+                origin.extend(run.map(codemap_text::count));
             }
         }
-        // What follows needs room too.
-        drop(tokens);
         let numbers = texts as usize + before.len();
-        Self { text, origin, texts, before, numbers }
+        Self { text, origin, texts, before, numbers, section }
     }
 
     /// Otherwise each copy could start one token earlier.
     fn differ_before(&self, places: &[u32]) -> bool {
         let mut before = places.iter().map(|&place| {
             let token = self.text[place as usize - 1];
-            token.checked_sub(self.texts).map_or(Some(token), |part| self.before[part as usize])
+            token.checked_sub(self.texts).map_or(Some(token), |run| self.before[run as usize])
         });
         let first = before.next().flatten();
         first.is_none() || before.any(|token| token != first)
     }
 }
 
-/// All windows of a file, with a hash. They start and end with a token that
+/// All windows of a part of a file, with a hash. They start and end with a token that
 /// stands in the code. The range goes on to the markers around them.
 struct Windows<'a> {
     code: &'a Code,

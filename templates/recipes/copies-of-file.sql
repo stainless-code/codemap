@@ -1,5 +1,5 @@
-WITH params(target, row_limit) AS (
-  SELECT ?, ?
+WITH params(target, include_imports, row_limit) AS (
+  SELECT ?, ?, ?
 ),
 pairs AS (
   SELECT
@@ -11,7 +11,7 @@ pairs AS (
     b.line_end AS copy_line_end
   FROM params p
   JOIN clone_instances a ON a.file_path = p.target
-  JOIN clone_groups g ON g.id = a.group_id
+  JOIN clone_groups g ON g.id = a.group_id AND (p.include_imports OR NOT g.is_imports)
   JOIN clone_instances b ON b.group_id = g.id AND b.id != a.id
 )
 SELECT *
