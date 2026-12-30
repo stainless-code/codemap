@@ -190,14 +190,21 @@ fn test_callee<'a>(callee: &'a Expression<'a>) -> Option<TestCallee<'a>> {
             };
             Some(TestCallee { kind, flags: Flags { skip, ..Flags::default() }, last: None })
         }
+        // The names come first: a chain of calls can have thousands of links, and
+        // each of them asks.
         Expression::CallExpression(call) => {
-            let factory = test_callee(&call.callee)?;
-            let is_factory = RETURN_THE_TEST_FUNCTION.contains(&factory.last?);
-            is_factory.then_some(TestCallee { last: None, ..factory })
+            let Expression::StaticMemberExpression(member) = &call.callee else { return None };
+            if !RETURN_THE_TEST_FUNCTION.contains(&member.property.name.as_str()) {
+                return None;
+            }
+            Some(TestCallee { last: None, ..test_callee(&call.callee)? })
         }
         Expression::StaticMemberExpression(member) => {
-            let base = test_callee(&member.object)?;
             let name = member.property.name.as_str();
+            if name != "describe" {
+                Flags::default().with(name)?;
+            }
+            let base = test_callee(&member.object)?;
             if name == "describe" {
                 let is_playwright = base.kind == TestKind::Test && base.last.is_none();
                 return is_playwright.then_some(TestCallee {

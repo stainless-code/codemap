@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use codemap_db::rusqlite::Connection;
-use codemap_index::{CommitToIndex, base_folder, index_commit, remove_base, settings_of};
+use codemap_index::{CommitToIndex, create_base_folder, index_commit, remove_base, settings_of};
 use codemap_modules::Moved;
 use codemap_project::config::{Overrides, UserConfig};
 use codemap_project::{Config, Refusal, git, state};
@@ -114,7 +114,8 @@ impl Base<'_> {
     fn find(&self, entry: &Path) -> Option<Found> {
         let top = git::find_top(&self.config.root)?;
         let root = entry.join(project_folder(&self.config.root));
-        if !database_in(&root).exists() {
+        let is_behind_link = entry.parent().is_some_and(state::is_link);
+        if is_behind_link || !database_in(&root).exists() {
             return None;
         }
         let record = fs::read_to_string(entry.join(RECORD)).ok()?;
@@ -131,8 +132,7 @@ impl Base<'_> {
 
     fn build(&self, entry: &Path) -> Result<Found, Refusal> {
         let state_dir = &self.config.state_dir;
-        fs::create_dir_all(base_folder(state_dir))
-            .map_err(|error| state::cannot_write(state_dir, &error))?;
+        create_base_folder(state_dir).map_err(|error| state::cannot_write(state_dir, &error))?;
         let mut unfinished = Unfinished::new(state_dir, self.commit);
         let project = project_folder(&self.config.root);
         let (record, moved) = self.write_files(&unfinished.path, &project)?;

@@ -29,7 +29,7 @@ pub struct CommitToIndex<'a> {
 /// that is faster than reading all files.
 pub fn index_commit(target: CommitToIndex, project: &Config) -> Result<(), Problem> {
     let mut report = |_| {};
-    let mut session = Session::start(&target.config.state_dir, false, &mut report)?;
+    let mut session = Session::start(target.config, false, &mut report)?;
     // The files alone have all that it takes, whatever is wrong with the other
     // index.
     let start = Start::look(&target, project).ok().flatten();
@@ -86,7 +86,7 @@ impl Start {
 
     /// Whether the copy is what somebody looked at.
     fn copy(&self, target: &CommitToIndex, project: &Config) -> Result<bool, Problem> {
-        copy(&project.database, &target.config.database)?;
+        copy(&project.database, &target.config.database, None)?;
         let db = codemap_db::open(&target.config.database)?;
         db.execute_batch("DELETE FROM file_churn; DELETE FROM meta WHERE key LIKE 'churn_%';")?;
         Ok(meta(&db, "files_listed_at")? == self.run)

@@ -150,8 +150,8 @@ mod tests {
     fn wait_while_it_rings(pace: Pace, times: u32) -> Duration {
         let bell = Bell::default();
         let is_over = AtomicBool::new(false);
-        bell.ring(Path::new("a"));
         let started = Instant::now();
+        bell.ring(Path::new("a"));
         thread::scope(|scope| {
             scope.spawn(|| {
                 for _ in (0..times).take_while(|_| !is_over.load(Ordering::Relaxed)) {
@@ -174,9 +174,9 @@ mod tests {
 
     #[test]
     fn a_file_that_never_rests_holds_nobody_up() {
-        let pace = Pace { quiet: ms(500), longest: ms(1000) };
+        let pace = Pace { quiet: Duration::from_secs(60), longest: ms(1000) };
         let waited = wait_while_it_rings(pace, 200);
-        assert!((ms(1000)..ms(4000)).contains(&waited), "{waited:?}");
+        assert!((ms(1000)..pace.quiet).contains(&waited), "{waited:?}");
     }
 
     #[test]
