@@ -84,3 +84,51 @@ fn a_file_that_cannot_be_read_stops_nobody() {
     codemap(root, &["--files", "deep.css", "deep.ts"]);
     assert_eq!(query(root, ERRORS), TOLD);
 }
+
+#[test]
+fn a_file_with_a_mistake_is_named_until_it_is_right() {
+    const ERRORS: &str = "SELECT file_path, line FROM parse_errors";
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join("broken.ts"), "\nexport const broken = ;\n").unwrap();
+    let run = codemap(root, &["--full"]);
+    assert!(run.contains("1 file(s) with parse errors: broken.ts"), "{run}");
+    assert_eq!(query(root, ERRORS), "[{\"file_path\":\"broken.ts\",\"line\":2}]");
+    assert!(codemap(root, &["context"]).contains("\"parse_error_files\": 1"));
+
+    fs::write(root.join("broken.ts"), "export const fixed = 1;\n").unwrap();
+    let run = codemap(root, &[]);
+    assert!(!run.contains("parse errors"), "{run}");
+    assert_eq!(query(root, ERRORS), "[]");
+    assert!(!codemap(root, &["context"]).contains("\"parse_error_files\": 1"));
+}
+
+/// It isn't in the index, and no mistake in the code either.
+#[cfg(unix)]
+#[test]
+fn a_file_that_nobody_may_read_is_read_as_soon_as_one_may() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    const FILES: &str = "SELECT path, (SELECT count(*) FROM parse_errors) AS errors FROM files";
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let locked = root.join("locked.js");
+    let set_mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+    fs::write(root.join("a.ts"), "").unwrap();
+    fs::write(&locked, "export const secret = 1;\n").unwrap();
+    set_mode(0o000);
+    // Nothing is locked for the administrator.
+    if fs::read(&locked).is_ok() {
+        return;
+    }
+    let warning = "Warning: 1 file(s) could not be read (permission denied): locked.js\n";
+    let run = codemap(root, &["--full"]);
+    assert!(run.contains(warning), "{run}");
+    let rows = codemap(root, &["query", "--json", "--no-auto-index", FILES]);
+    assert_eq!(rows, "[{\"path\":\"a.ts\",\"errors\":0}]\n");
+
+    set_mode(0o644);
+    let run = codemap(root, &[]);
+    assert!(!run.contains("could not be read"), "{run}");
+    assert_eq!(query(root, "SELECT name FROM symbols"), "[{\"name\":\"secret\"}]");
+}

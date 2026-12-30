@@ -436,3 +436,25 @@ pub(crate) fn is_new_index_faster<'a>(
     let share = (20.0 / files.sqrt()).min(MAX_SHARE);
     Ok(known_bytes + new_bytes >= bytes * share)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_project_is_made_again_after_a_smaller_part() {
+        for (count, limit) in [(1000, 400), (10_000, 2000), (40_000, 4000)] {
+            let paths: Vec<String> = (0..count).map(|index| format!("{index}.ts")).collect();
+            let db = Connection::open_in_memory().unwrap();
+            codemap_db::create_tables(&db).unwrap();
+            db.execute(
+                "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+                 SELECT value, '', 100, 1, 'ts', 0, 0 FROM json_each(?)",
+                [serde_json::Value::from(paths.clone()).to_string()],
+            )
+            .unwrap();
+            assert!(!is_new_index_faster(&db, paths[1..limit].iter()).unwrap(), "{count}");
+            assert!(is_new_index_faster(&db, paths[..limit].iter()).unwrap(), "{count}");
+        }
+    }
+}
