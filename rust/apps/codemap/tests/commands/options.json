@@ -1,0 +1,1279 @@
+[
+  {
+    "name": "options of query",
+    "steps": [
+      {
+        "write": {
+          "src/store.ts": "/** @deprecated use put */\nexport function save() {}\nexport function put() {}\n",
+          "src/ui.tsx": "import { save, put } from \"./store\";\nexport const Button = (p: { color: string }) => <b>{p.color}</b>;\nexport const App = () => { save(); return <Button color=\"red\" />; };\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["query"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] \"<SQL>\" | codemap query [...] --recipe <id> | codemap query --print-sql <id>\nRun codemap query --help for more.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "[{\"1\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--summary", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "count: 1\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--summary", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":1}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--summary", "-r", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "count: 1\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--changed-since", "origin/main", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "--changed-since: cannot resolve \"origin/main\" to a commit (fatal: Needed a single revision)\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--changed-since",
+              "HEAD~3",
+              "-r",
+              "fan-out"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"--changed-since: cannot resolve \\\"HEAD~3\\\" to a commit (fatal: Needed a single revision)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "directory",
+              "SELECT * FROM symbols"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"directory\",\"groups\":[{\"key\":\"src\",\"count\":5,\"rows\":[{\"id\":1,\"file_path\":\"src/store.ts\",\"name\":\"save\",\"kind\":\"function\",\"line_start\":2,\"line_end\":2,\"signature\":\"save()\",\"is_exported\":1,\"is_default_export\":0,\"members\":null,\"doc_comment\":\"@deprecated use put\",\"value\":null,\"parent_name\":null,\"visibility\":null,\"complexity\":1,\"cognitive_complexity\":0,\"name_line\":2,\"name_column_start\":16,\"name_column_end\":20,\"scope_local_id\":0,\"body_line_count\":1,\"param_count\":0,\"nesting_depth\":0,\"return_type\":null,\"is_async\":0,\"is_generator\":0,\"body_hash\":null,\"class_scope_id\":null,\"value_type\":null,\"object_path\":null},{\"id\":2,\"file_path\":\"src/store.ts\",\"name\":\"put\",\"kind\":\"function\",\"line_start\":3,\"line_end\":3,\"signature\":\"put()\",\"is_exported\":1,\"is_default_export\":0,\"members\":null,\"doc_comment\":null,\"value\":null,\"parent_name\":null,\"visibility\":null,\"complexity\":1,\"cognitive_complexity\":0,\"name_line\":3,\"name_column_start\":16,\"name_column_end\":19,\"scope_local_id\":0,\"body_line_count\":1,\"param_count\":0,\"nesting_depth\":0,\"return_type\":null,\"is_async\":0,\"is_generator\":0,\"body_hash\":null,\"class_scope_id\":null,\"value_type\":null,\"object_path\":null},{\"id\":3,\"file_path\":\"src/ui.tsx\",\"name\":\"Button\",\"kind\":\"function\",\"line_start\":2,\"line_end\":2,\"signature\":\"Button(p)\",\"is_exported\":1,\"is_default_export\":0,\"members\":null,\"doc_comment\":null,\"value\":null,\"parent_name\":null,\"visibility\":null,\"complexity\":1,\"cognitive_complexity\":0,\"name_line\":2,\"name_column_start\":13,\"name_column_end\":19,\"scope_local_id\":0,\"body_line_count\":1,\"param_count\":1,\"nesting_depth\":0,\"return_type\":null,\"is_async\":0,\"is_generator\":0,\"body_hash\":null,\"class_scope_id\":null,\"value_type\":null,\"object_path\":null},{\"id\":4,\"file_path\":\"src/ui.tsx\",\"name\":\"p\",\"kind\":\"param\",\"line_start\":2,\"line_end\":2,\"signature\":\"p\",\"is_exported\":0,\"is_default_export\":0,\"members\":null,\"doc_comment\":null,\"value\":null,\"parent_name\":\"Button\",\"visibility\":null,\"complexity\":null,\"cognitive_complexity\":null,\"name_line\":2,\"name_column_start\":23,\"name_column_end\":24,\"scope_local_id\":1,\"body_line_count\":null,\"param_count\":null,\"nesting_depth\":null,\"return_type\":null,\"is_async\":0,\"is_generator\":0,\"body_hash\":null,\"class_scope_id\":null,\"value_type\":null,\"object_path\":null},{\"id\":5,\"file_path\":\"src/ui.tsx\",\"name\":\"App\",\"kind\":\"function\",\"line_start\":3,\"line_end\":3,\"signature\":\"App()\",\"is_exported\":1,\"is_default_export\":0,\"members\":null,\"doc_comment\":null,\"value\":null,\"parent_name\":null,\"visibility\":null,\"complexity\":1,\"cognitive_complexity\":0,\"name_line\":3,\"name_column_start\":13,\"name_column_end\":16,\"scope_local_id\":0,\"body_line_count\":1,\"param_count\":0,\"nesting_depth\":0,\"return_type\":null,\"is_async\":0,\"is_generator\":0,\"body_hash\":null,\"class_scope_id\":null,\"value_type\":null,\"object_path\":null}]}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--group-by", "owner", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "--group-by owner: no CODEOWNERS file found (looked in <root>/.github/CODEOWNERS, <root>/CODEOWNERS, <root>/docs/CODEOWNERS).\n"
+            }
+          },
+          {
+            "args": ["query", "--ci", "-r", "deprecated-symbols"],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.deprecated-symbols\",\n              \"name\": \"deprecated-symbols\",\n              \"shortDescription\": {\n                \"text\": \"What is deprecated, how much it is still used, and where.\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              },\n              \"fullDescription\": {\n                \"text\": \"\\nWhat is deprecated, how much it is still used, and where.\\n\\nOne row per `@deprecated` declaration, most used first: `uses`, `files`, `first_use` and `defined_in` (both `path:line`), `signature` and `doc_comment`. A use is any mention that leads to the declaration: a call, a component in JSX, a type, a constant. Uses in the declaring file count. Imports, exports, closing JSX tags and the declaration's mentions of itself don't.\\n\\n`reason` says how to read `uses`:\\n\\n| `reason`            | `uses` | Meaning                                                                                                                                                                                                      |\\n| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\\n| `used`              | number | Every use that leads to the declaration was counted.                                                                                                                                                         |\\n| `unused`            | `0`    | No use found.                                                                                                                                                                                                |\\n| `member`            | empty  | A method, property or namespace member. Their uses aren't followed yet.                                                                                                                                      |\\n| `unfollowed_import` | so far | Uses may be missing: an import of this name leads to no indexed file, or none was found and its file is loaded with `require()`, `import()` or, in a `.vue`, `.svelte`, `.astro` or `.mdx` file, `import *`. |\\n| `global`            | empty  | No use found, but the declaration is global and some mentions of its name lead nowhere.                                                                                                                      |\\n\\n`places=true` gives one row per use instead: `file_path`, `line_start` and `column_start` point at the use, `used_in` is the function or method around it and `component` the React component around it. Members and unused declarations have no rows there.\\n\\nIn a `.vue`, `.svelte`, `.astro` or `.mdx` file the import counts as the use, because Codemap reads nothing else there. Uses through `require()`, `import()` or a property of an object aren't counted. Overloads count as one function. A tag on an overload signature of a function with a body isn't read, and deprecated enum members, inline parameter types and object literal keys that hold no function aren't listed.\\n\\n```bash\\ncodemap deprecated\\ncodemap query --recipe deprecated-symbols --params places=true --format json\\n```\\n\\nPair with [`migrate-deprecated`](./migrate-deprecated.md) for writes; `actions[].command` is the apply hint (fill `{{row.name}}` from the row, and choose `REPLACEMENT`).\\n\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": [\n        {\n          \"ruleId\": \"codemap.deprecated-symbols\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"save (function): uses=1, files=1, reason=used, defined_in=src/store.ts:2, first_use=src/ui.tsx:3, signature=save(), doc_comment=@deprecated use put\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/store.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 2\n                }\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--ci", "--json", "-r", "deprecated-symbols"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--ci\\\" and \\\"--json\\\" are mutually exclusive (--ci aliases --format sarif; --json aliases --format json).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ci",
+              "--format",
+              "json",
+              "-r",
+              "deprecated-symbols"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--ci\\\" aliases \\\"--format sarif\\\"; cannot combine with --format json.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ci",
+              "--format",
+              "sarif",
+              "-r",
+              "deprecated-symbols"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.deprecated-symbols\",\n              \"name\": \"deprecated-symbols\",\n              \"shortDescription\": {\n                \"text\": \"What is deprecated, how much it is still used, and where.\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              },\n              \"fullDescription\": {\n                \"text\": \"\\nWhat is deprecated, how much it is still used, and where.\\n\\nOne row per `@deprecated` declaration, most used first: `uses`, `files`, `first_use` and `defined_in` (both `path:line`), `signature` and `doc_comment`. A use is any mention that leads to the declaration: a call, a component in JSX, a type, a constant. Uses in the declaring file count. Imports, exports, closing JSX tags and the declaration's mentions of itself don't.\\n\\n`reason` says how to read `uses`:\\n\\n| `reason`            | `uses` | Meaning                                                                                                                                                                                                      |\\n| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\\n| `used`              | number | Every use that leads to the declaration was counted.                                                                                                                                                         |\\n| `unused`            | `0`    | No use found.                                                                                                                                                                                                |\\n| `member`            | empty  | A method, property or namespace member. Their uses aren't followed yet.                                                                                                                                      |\\n| `unfollowed_import` | so far | Uses may be missing: an import of this name leads to no indexed file, or none was found and its file is loaded with `require()`, `import()` or, in a `.vue`, `.svelte`, `.astro` or `.mdx` file, `import *`. |\\n| `global`            | empty  | No use found, but the declaration is global and some mentions of its name lead nowhere.                                                                                                                      |\\n\\n`places=true` gives one row per use instead: `file_path`, `line_start` and `column_start` point at the use, `used_in` is the function or method around it and `component` the React component around it. Members and unused declarations have no rows there.\\n\\nIn a `.vue`, `.svelte`, `.astro` or `.mdx` file the import counts as the use, because Codemap reads nothing else there. Uses through `require()`, `import()` or a property of an object aren't counted. Overloads count as one function. A tag on an overload signature of a function with a body isn't read, and deprecated enum members, inline parameter types and object literal keys that hold no function aren't listed.\\n\\n```bash\\ncodemap deprecated\\ncodemap query --recipe deprecated-symbols --params places=true --format json\\n```\\n\\nPair with [`migrate-deprecated`](./migrate-deprecated.md) for writes; `actions[].command` is the apply hint (fill `{{row.name}}` from the row, and choose `REPLACEMENT`).\\n\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": [\n        {\n          \"ruleId\": \"codemap.deprecated-symbols\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"save (function): uses=1, files=1, reason=used, defined_in=src/store.ts:2, first_use=src/ui.tsx:3, signature=save(), doc_comment=@deprecated use put\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/store.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 2\n                }\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--group-by"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--group-by\" requires a mode (owner | directory | package).\n"
+            }
+          },
+          {
+            "args": ["query", "--group-by", "branch", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown --group-by mode \"branch\". Known modes: owner, directory, package.\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-out", "--params="],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--params\" requires key=value pairs. Example: --params old=foo,new=bar\n"
+            }
+          },
+          {
+            "args": ["query", "--changed-since"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--changed-since\" requires a git ref. Example: codemap query --changed-since origin/main -r fan-out\n"
+            }
+          },
+          {
+            "args": ["query", "--changed-since", "--json", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--changed-since\\\" requires a git ref. Example: codemap query --changed-since origin/main -r fan-out\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \\\"<SQL>\\\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "find-import-sites",
+              "--params",
+              "imported_name=foo,module=src/a.ts"
+            ],
+            "is": {
+              "code": 0,
+              "out": "(no results)\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "find-import-sites",
+              "--params",
+              "imported_name=bar",
+              "--params",
+              "imported_name=foo",
+              "--params=module=a=b"
+            ],
+            "is": {
+              "code": 0,
+              "out": "(no results)\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--params", "kind=function", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --params can only be used with --recipe.\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "[{\"from_path\":\"src/ui.tsx\",\"deps\":1,\"sample_targets\":\"src/store.ts\"}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-fan-out\",\"description\":\"This file imports `deps` files. `sample_targets` has the first five; the table `dependencies` has all of them.\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-out", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"from_path\":\"src/ui.tsx\",\"deps\":1,\"sample_targets\":\"src/store.ts\"}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-fan-out\",\"description\":\"This file imports `deps` files. `sample_targets` has the first five; the table `dependencies` has all of them.\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "-r", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "[{\"from_path\":\"src/ui.tsx\",\"deps\":1,\"sample_targets\":\"src/store.ts\"}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-fan-out\",\"description\":\"This file imports `deps` files. `sample_targets` has the first five; the table `dependencies` has all of them.\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "-r"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"-r\" requires a recipe id. Example: codemap query -r fan-out\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "nope"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"nope\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--recipe\" requires a recipe id. Example: codemap query --recipe fan-out\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-out", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT 1\".\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "SELECT d.from_path,\n  COUNT(*) AS deps,\n  (SELECT GROUP_CONCAT(to_path, ' | ')\n   FROM (SELECT to_path FROM dependencies d2 WHERE d2.from_path = d.from_path ORDER BY to_path ASC LIMIT 5))\n    AS sample_targets\nFROM dependencies d\nGROUP BY d.from_path\nORDER BY deps DESC, d.from_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in", "--position"],
+            "is": {
+              "code": 0,
+              "out": "WITH listed AS (\nSELECT * FROM (\nWITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT ((0) AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT (15)\n\n) LIMIT -1),\nmeasured AS MATERIALIZED (\nSELECT \"measure of fan-in\".\"to_path\" AS path, '' AS name, \"measure of fan-in\".\"fan_in\" AS value, \"measure of fan-in\".\"to_path\" IN (SELECT path FROM test_files) AS in_tests\nFROM (\nWITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT ((0) AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT (-1)\n\n) AS \"measure of fan-in\"),\npositions AS (\nSELECT in_tests, value,\n  SUM(COUNT(*)) OVER (PARTITION BY in_tests ORDER BY value) - COUNT(*) AS smaller\nFROM measured WHERE value IS NOT NULL GROUP BY in_tests, value),\ngroups AS (\nSELECT in_tests, COUNT(value) AS compared FROM measured GROUP BY in_tests)\nSELECT listed.*,\n  'fan_in' AS measured,\n  CASE WHEN compared >= 20 THEN 1000 * smaller / compared / 10.0 END AS position_pct,\n  CASE WHEN compared >= 20\n    THEN compared || ' ' || 'imported files' || CASE WHEN groups.in_tests THEN ' in tests' ELSE ' outside tests' END\n    ELSE 'imported files' || CASE WHEN groups.in_tests THEN ' in tests' ELSE ' outside tests' END || ': ' || compared || ', a position needs 20' END AS compared_with\nFROM listed\nLEFT JOIN groups ON groups.in_tests = (\"listed\".\"to_path\" IN (SELECT path FROM test_files))\nLEFT JOIN positions ON positions.value = \"listed\".\"fan_in\" AND positions.in_tests = groups.in_tests\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "nope"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"nope\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--print-sql\" requires a recipe id. Example: codemap query --print-sql fan-out\n"
+            }
+          },
+          {
+            "args": ["query", "--format=sarif", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": "codemap: --format sarif: recipe / SQL emitted 1 row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to sarif v1.)\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--format", "sarif", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": "codemap: --format sarif: recipe / SQL emitted 1 row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to sarif v1.)\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "json", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "[{\"1\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--format"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--format\" requires a value (text | json | sarif | annotations | mermaid | diff | diff-json | codeclimate | badge).\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "xml", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown --format \"xml\". Known formats: text, json, sarif, annotations, mermaid, diff, diff-json, codeclimate, badge.\n"
+            }
+          },
+          {
+            "args": ["query", "--format=", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--format\" requires a value (text | json | sarif | annotations | mermaid | diff | diff-json | codeclimate | badge).\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "sarif", "--summary", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format sarif cannot be combined with --summary (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "--group-by",
+              "directory",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format annotations cannot be combined with --group-by (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "text", "--summary", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "count: 1\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "json",
+              "--group-by",
+              "directory",
+              "SELECT file_path FROM symbols"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"directory\",\"groups\":[{\"key\":\"src\",\"count\":5,\"rows\":[{\"file_path\":\"src/store.ts\"},{\"file_path\":\"src/store.ts\"},{\"file_path\":\"src/ui.tsx\"},{\"file_path\":\"src/ui.tsx\"},{\"file_path\":\"src/ui.tsx\"}]}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--summary",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format badge cannot be combined with --summary (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--group-by",
+              "directory",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format badge cannot be combined with --group-by (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "--summary",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format codeclimate cannot be combined with --summary (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "--group-by",
+              "directory",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format codeclimate cannot be combined with --group-by (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--badge-style",
+              "json",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"schemaVersion\": 1,\n  \"label\": \"codemap\",\n  \"message\": \"not measured\",\n  \"color\": \"lightgrey\",\n  \"count\": null\n}\n",
+              "err": "No rules are configured, so this answer says nothing about the code. Add \"boundaries\" or \"rules\" to the Codemap config; the next index run reads them.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--badge-style",
+              "xml",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown --badge-style \"xml\". Known styles: markdown, json.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format=badge",
+              "--badge-style=json",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"schemaVersion\": 1,\n  \"label\": \"codemap\",\n  \"message\": \"not measured\",\n  \"color\": \"lightgrey\",\n  \"count\": null\n}\n",
+              "err": "No rules are configured, so this answer says nothing about the code. Add \"boundaries\" or \"rules\" to the Codemap config; the next index run reads them.\n"
+            }
+          },
+          {
+            "args": ["query", "--badge-style", "json", "-r", "rule-violations"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--badge-style\" is only valid with --format badge.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "find-references",
+              "--params",
+              "name=foo",
+              "--print-plan"
+            ],
+            "is": {
+              "code": 0,
+              "out": "recipe: find-references\nanchor: symbol\nparams: name=foo, writes_only=0\nmode: scoped (0 files)\nnote: no file matched the anchor value, so a scoped index would need nothing.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--params",
+              "name=foo",
+              "-r",
+              "find-references",
+              "--print-plan"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"symbol\",\"mode\":\"scoped\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan requires --recipe <id>. Example: codemap query --recipe find-references --params name=foo --print-plan\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-ot", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"fan-ot\". Did you mean `fan-out`, `fan-in`? Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--save-baseline", "-r", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "Saved baseline \"fan-out\" (1 rows @ e0d78b1c).\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--save-baseline=pre-refactor", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "Saved baseline \"pre-refactor\" (1 rows @ e0d78b1c).\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--save-baseline"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \"<SQL>\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--save-baseline=", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--save-baseline=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--baseline=pre-refactor", "SELECT 1"],
+            "is": {
+              "code": 0,
+              "out": "baseline \"pre-refactor\": 1 rows → 1 rows  (+0 / -0)\n  no diff.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--baseline", "-r", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "baseline \"fan-out\": 1 rows → 1 rows  (+0 / -0)\n  no diff.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--save-baseline", "--baseline", "-r", "fan-out"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --save-baseline and --baseline are mutually exclusive in one run.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--baselines"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"pre-refactor\",\"recipe_id\":null,\"row_count\":1,\"git_ref\":\"e0d78b1c85effb37ce6ce1575cb89f6ed45b86ba\",\"created_at\":0},{\"name\":\"fan-out\",\"recipe_id\":\"fan-out\",\"row_count\":1,\"git_ref\":\"e0d78b1c85effb37ce6ce1575cb89f6ed45b86ba\",\"created_at\":0}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--baselines", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--baselines", "-r", "fan-out"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--drop-baseline", "pre-refactor"],
+            "is": {
+              "code": 0,
+              "out": "Dropped baseline: pre-refactor\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--drop-baseline"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--drop-baseline\" requires a name. Example: codemap query --drop-baseline pre-refactor\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--group-by",
+              "directory",
+              "--save-baseline",
+              "-r",
+              "fan-out"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --group-by cannot be combined with --save-baseline or --baseline (different output shapes).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--group-by",
+              "directory",
+              "--baseline",
+              "-r",
+              "fan-out"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --group-by cannot be combined with --save-baseline or --baseline (different output shapes).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--summary", "--baselines"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--changed-since", "main", "--baselines"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--group-by", "directory", "--baselines"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--summary", "--drop-baseline", "x"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --drop-baseline only takes a name; it does not compose with SQL or any other --recipe / --params / --save-baseline / --baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--group-by",
+              "directory",
+              "--drop-baseline",
+              "x"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --drop-baseline only takes a name; it does not compose with SQL or any other --recipe / --params / --save-baseline / --baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "--baseline=base",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format sarif cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "--save-baseline=base",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format annotations cannot be combined with --save-baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "--baseline",
+              "-r",
+              "deprecated-symbols"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format sarif cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "--baseline=base",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format codeclimate cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--baseline",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format badge cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "short commands, and what to do with a row",
+    "steps": [
+      {
+        "write": {
+          "src/store.ts": "/** @deprecated use put */\nexport function save() {}\nexport function put() {}\n",
+          "src/ui.tsx": "import { save, put } from \"./store\";\nexport const Button = (p: { color: string }) => <b>{p.color}</b>;\nexport const App = () => { save(); return <Button color=\"red\" />; };\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["no-callers", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"put\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"coverage_pct\":null,\"is_entry_file\":0,\"entry_rule\":null},{\"name\":\"App\",\"file_path\":\"src/ui.tsx\",\"line_start\":3,\"coverage_pct\":null,\"is_entry_file\":0,\"entry_rule\":null}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-uses\",\"auto_fixable\":false,\"description\":\"No call or read of this exported function was found. `coverage_pct` 0 means that the measured tests never ran it, null that coverage was not measured for it. `is_entry_file` = 1: something loads the file without an import; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that.\"}]\nNo coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["deprecated", "--json", "--format", "sarif"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.deprecated-symbols\",\n              \"name\": \"deprecated-symbols\",\n              \"shortDescription\": {\n                \"text\": \"What is deprecated, how much it is still used, and where.\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              },\n              \"fullDescription\": {\n                \"text\": \"\\nWhat is deprecated, how much it is still used, and where.\\n\\nOne row per `@deprecated` declaration, most used first: `uses`, `files`, `first_use` and `defined_in` (both `path:line`), `signature` and `doc_comment`. A use is any mention that leads to the declaration: a call, a component in JSX, a type, a constant. Uses in the declaring file count. Imports, exports, closing JSX tags and the declaration's mentions of itself don't.\\n\\n`reason` says how to read `uses`:\\n\\n| `reason`            | `uses` | Meaning                                                                                                                                                                                                      |\\n| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\\n| `used`              | number | Every use that leads to the declaration was counted.                                                                                                                                                         |\\n| `unused`            | `0`    | No use found.                                                                                                                                                                                                |\\n| `member`            | empty  | A method, property or namespace member. Their uses aren't followed yet.                                                                                                                                      |\\n| `unfollowed_import` | so far | Uses may be missing: an import of this name leads to no indexed file, or none was found and its file is loaded with `require()`, `import()` or, in a `.vue`, `.svelte`, `.astro` or `.mdx` file, `import *`. |\\n| `global`            | empty  | No use found, but the declaration is global and some mentions of its name lead nowhere.                                                                                                                      |\\n\\n`places=true` gives one row per use instead: `file_path`, `line_start` and `column_start` point at the use, `used_in` is the function or method around it and `component` the React component around it. Members and unused declarations have no rows there.\\n\\nIn a `.vue`, `.svelte`, `.astro` or `.mdx` file the import counts as the use, because Codemap reads nothing else there. Uses through `require()`, `import()` or a property of an object aren't counted. Overloads count as one function. A tag on an overload signature of a function with a body isn't read, and deprecated enum members, inline parameter types and object literal keys that hold no function aren't listed.\\n\\n```bash\\ncodemap deprecated\\ncodemap query --recipe deprecated-symbols --params places=true --format json\\n```\\n\\nPair with [`migrate-deprecated`](./migrate-deprecated.md) for writes; `actions[].command` is the apply hint (fill `{{row.name}}` from the row, and choose `REPLACEMENT`).\\n\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": [\n        {\n          \"ruleId\": \"codemap.deprecated-symbols\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"save (function): uses=1, files=1, reason=used, defined_in=src/store.ts:2, first_use=src/ui.tsx:3, signature=save(), doc_comment=@deprecated use put\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/store.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 2\n                }\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["boundaries", "--ci"],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.rule-violations\",\n              \"name\": \"rule-violations\",\n              \"shortDescription\": {\n                \"text\": \"Imports and calls that break a boundary or a rule of your config.\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              },\n              \"fullDescription\": {\n                \"text\": \"\\nImports and calls that break a boundary or a rule of your config.\\n\\nEach row is one place in the code that breaks one rule. `kind` says what sort of rule it is:\\n\\n| `kind`          | Comes from    | Finds                                                               | `matched_value`                          |\\n| --------------- | ------------- | ------------------------------------------------------------------- | ---------------------------------------- |\\n| `boundary`      | `boundaries:` | An import from a file in `from_glob` of a project file in `to_glob` | The imported file                        |\\n| `banned-import` | `rules:`      | An import whose specifier or resolved path matches `source`         | The specifier, or else the resolved path |\\n| `banned-call`   | `rules:`      | A call whose name (`calls.callee_name`) matches `callee`            | The name of the call                     |\\n\\nRows are predicates, not verdicts: `kind` and `rule_name` tell a gate or agent which rule matched.\\n\\nEvery row has **`line`** (also as **`line_start`** for the SARIF, annotation and Code Climate formats), **`message`** (for a boundary \\\"`from_glob` must not import `to_glob`\\\"; for the others the `message` of the rule, or `NULL`), **`reason`** (`boundary_deny_match` | `banned_import_match` | `banned_call_match`), and **`evidence_json`** (the rule that matched), so agents can cite why the row is there without reading the rule tables.\\n\\n`boundary` and `banned-import` read every import, and **`matched_via`** says which form it has:\\n\\n- `import`: an import statement or a `require()`.\\n- `re-export`: `export { x } from \\\"mod\\\"` or `export * from \\\"mod\\\"`. One row per statement, at the line of the `export` keyword.\\n- `lazy`: `import(\\\"mod\\\")` with a plain string.\\n\\nType-only imports count too. `banned-call` reads calls that are written in the code.\\n\\n`// codemap-ignore-next-line rule-violations` and `// codemap-ignore-file rule-violations` remove a match of every kind. For a re-export the comment goes above the `export` keyword and covers all names in the braces. For an `import()` over several lines, `line` is the line of the string, so the comment goes right above the string.\\n\\n## Configure\\n\\n`.codemap/config.ts`:\\n\\n```ts\\nimport { defineConfig } from \\\"@stainless-code/codemap\\\";\\n\\nexport default defineConfig({\\n  boundaries: [\\n    {\\n      name: \\\"ui-cant-touch-server\\\",\\n      from_glob: \\\"src/ui/**\\\",\\n      to_glob: \\\"src/server/**\\\",\\n    },\\n  ],\\n  rules: [\\n    {\\n      kind: \\\"banned-import\\\",\\n      name: \\\"ui-no-lodash\\\",\\n      from: \\\"src/ui/**\\\",\\n      source: \\\"lodash*\\\",\\n      message: \\\"Use the project's native helpers.\\\",\\n    },\\n    {\\n      kind: \\\"banned-call\\\",\\n      name: \\\"no-console-debug\\\",\\n      from: \\\"src/**\\\",\\n      callee: \\\"console.debug\\\",\\n    },\\n  ],\\n});\\n```\\n\\nUse a boundary to keep folders of the project apart. It looks at the file that an import leads to, so an alias or a relative path makes no difference. Use `banned-import` for packages: `lodash` is no file of the project, so a boundary never sees it.\\n\\nThe `action` of a boundary is `\\\"deny\\\"` when you leave it out. `\\\"allow\\\"` has no effect yet. `from` of a rule defaults to `*` (every indexed file).\\n\\nAll globs are SQLite `GLOB` patterns: an exact string matches exactly, and `*` / `?` / `[abc]` add glob semantics. SQLite's `*` matches any sequence of characters **including `/`**, so `src/ui/*` matches at any depth. SQLite has no single-segment wildcard: `[^/]` consumes one character and a following `*` crosses `/` again, so `src/ui/[^/]*` still matches `src/ui/forms/Input.tsx`. To confine a query to direct children of one directory, filter twice in ad-hoc SQL:\\n\\n```sql\\nSELECT file_path, source FROM imports\\nWHERE file_path GLOB 'src/ui/*'\\n  AND file_path NOT GLOB 'src/ui/*/*';\\n```\\n\\nThe glob of a rule can't stop at one directory level, because every `*` crosses `/`. For a single-level rule, keep the glob wide and filter `file_path` in the gate or in ad-hoc SQL as above.\\n\\nRules are reconciled on the next index pass. Editing `boundaries` or `rules` alone is enough to trigger one: the auto-index freshness check hashes them, so an auto-indexing query refreshes the tables before it reads.\\n\\nIf no rule of the kind you ask for is configured, the answer is empty and a message says so. A gate on this recipe fails then, because an empty list proves nothing.\\n\\n## Use\\n\\n```bash\\ncodemap query --recipe rule-violations --json\\ncodemap query --recipe rule-violations --params kind=banned-import --json\\ncodemap boundaries --json   # the same as --params kind=boundary\\ncodemap query --recipe rule-violations --format sarif > findings.sarif\\ncodemap query --recipe rule-violations --format annotations\\ncodemap query --recipe rule-violations --format codeclimate > gl-code-quality-report.json\\n```\\n\\nSARIF, annotations and Code Climate have one finding per row, at its line. The SARIF rule id is `codemap.rule-violations`; the name of your rule is in the text of the finding.\\n\\nGate example (`.codemap/config.ts`):\\n\\n```ts\\nexport default defineConfig({\\n  boundaries: [\\n    { name: \\\"ui-no-server\\\", from_glob: \\\"src/ui/**\\\", to_glob: \\\"src/server/**\\\" },\\n  ],\\n  gates: [\\n    {\\n      name: \\\"architecture\\\",\\n      recipe: \\\"rule-violations\\\",\\n      params: { kind: \\\"boundary\\\" },\\n      max: 0,\\n      level: \\\"error\\\",\\n    },\\n  ],\\n});\\n```\\n\\n## What it does not cover\\n\\n- Boundaries for an import that can't be resolved. In a monorepo whose dependencies aren't installed, that can be every import from one package to another. A `banned-import` on the specifier still works.\\n- `import()` with a computed path or a template string. Codemap can't tell which file it loads.\\n- `import(\\\"mod\\\").Name` inside a type.\\n- Re-export chains: a rule matches the module written in the file itself, so a banned `lodash` or a forbidden folder reached through `export * from \\\"./inner\\\"` is not a row. Ban the module in between or follow `re_export_chains`.\\n- Rules for one imported name (e.g. \\\"don't import this one named export\\\"): use `unimported-exports` or ad-hoc SQL over `import_specifiers`.\\n- Auto-fix. Rows are findings; the call is yours.\\n\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": "No boundaries are configured that forbid an import, so this answer says nothing about the code. Add \"boundaries\" to the Codemap config; the next index run reads them.\n"
+            }
+          },
+          {
+            "args": ["most-imported", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"to_path\":\"src/store.ts\",\"fan_in\":1,\"coverage_pct\":null}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-fan-in\",\"description\":\"`fan_in` files import this file. The recipe `importers-of-file` lists them; `coverage_pct` is its measured coverage, null when not measured.\"}]\nNo coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["deprecated-symbols"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unexpected argument \"deprecated-symbols\"\nRun codemap --help for usage.\n"
+            }
+          },
+          {
+            "args": ["nothing-like-it"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unexpected argument \"nothing-like-it\"\nRun codemap --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "-r",
+              "find-symbol-references",
+              "--params",
+              "name=save"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe find-symbol-references: missing required param \\\"file_path\\\" (string). Declared params: name (string, required), file_path (string, required), path_prefix (string, optional), row_limit (number, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "-r",
+              "find-jsx-usages",
+              "--params",
+              "component_name=Button"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/ui.tsx\",\"component_name\":\"Button\",\"line_start\":3,\"line_end\":3,\"is_self_closing\":1,\"is_fragment\":0,\"is_lowercase\":0,\"children_count\":0}]\n",
+              "err": "@codemap/actions [{\"type\":\"navigate-to-jsx-usages\",\"description\":\"Each row is one JSX element occurrence with line/column bounds.\"},{\"type\":\"apply-rename-preview\",\"description\":\"Component tag rename — uses `component_name` as `old`; replace NEW before apply. A dotted tag (`Sidebar.Tab`) names a member, which rename-preview does not rename.\",\"command\":\"codemap apply rename-preview --params old=Button,new=NEW --dry-run\"},{\"type\":\"apply-migrate-jsx-prop\",\"description\":\"Attribute rename on matching elements — replace OLD_ATTR/NEW_ATTR; `component_name` binds from query param.\",\"command\":\"codemap apply migrate-jsx-prop --params old_name=OLD_ATTR,new_name=NEW_ATTR,component_name=Button --dry-run --force\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "-r",
+              "find-import-sites",
+              "--params",
+              "source=./store"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe find-import-sites: unknown param \\\"source\\\". Declared params: imported_name (string, required), module (string, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "-r",
+              "migrate-jsx-prop",
+              "--params",
+              "component_name=Button,old_prop=color,new_prop=tone"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe migrate-jsx-prop: unknown param \\\"old_prop\\\". Declared params: old_name (string, required), new_name (string, required), in_file (string, optional), component_name (string, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "-r", "unused-imports"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/ui.tsx\",\"line_start\":1,\"line_end\":1,\"source\":\"./store\",\"unused_names\":\"[\\\"put\\\"]\",\"link_only_names\":\"[]\",\"location_kind\":\"import_specifier\",\"chain_depth\":0,\"before_pattern\":\"import { save, put } from \\\"./store\\\";\",\"after_pattern\":\"import { save } from \\\"./store\\\";\"}]\n",
+              "err": "@codemap/actions [{\"type\":\"remove-unused-import\",\"auto_fixable\":false,\"description\":\"Remove the unused names of an import statement, or all of it when none are used.\",\"command\":\"codemap apply unused-imports --params include_type_only=0 --dry-run --force\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "-r", "deprecated-symbols"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"save\",\"kind\":\"function\",\"uses\":1,\"files\":1,\"reason\":\"used\",\"file_path\":\"src/store.ts\",\"line_start\":2,\"column_start\":null,\"defined_in\":\"src/store.ts:2\",\"used_in\":null,\"component\":null,\"first_use\":\"src/ui.tsx:3\",\"signature\":\"save()\",\"doc_comment\":\"@deprecated use put\"}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-deprecated-uses\",\"description\":\"A declaration marked `@deprecated`; `uses` counts how often it is still used, and `reason` says how to read an empty count. `places=true` lists every use.\"},{\"type\":\"apply-migrate-deprecated\",\"description\":\"Rewrite call/import sites — fill `{{row.name}}` with the row's `name`, REPLACEMENT with the new identifier.\",\"command\":\"codemap apply migrate-deprecated --params symbol={{row.name}},replacement=REPLACEMENT --dry-run\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "SELECT d.from_path,\n  COUNT(*) AS deps,\n  (SELECT GROUP_CONCAT(to_path, ' | ')\n   FROM (SELECT to_path FROM dependencies d2 WHERE d2.from_path = d.from_path ORDER BY to_path ASC LIMIT 5))\n    AS sample_targets\nFROM dependencies d\nGROUP BY d.from_path\nORDER BY deps DESC, d.from_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-plan", "-r", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "recipe: fan-out\nanchor: global\nparams: row_limit=10\nmode: full — whole-repo recipe; it needs a complete index, not a scoped one.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-plan", "--json", "-r", "fan-out"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an index in memory only",
+    "steps": [
+      {
+        "write": {
+          "src/store.ts": "/** @deprecated use put */\nexport function save() {}\nexport function put() {}\n",
+          "src/ui.tsx": "import { save, put } from \"./store\";\nexport const Button = (p: { color: string }) => <b>{p.color}</b>;\nexport const App = () => { save(); return <Button color=\"red\" />; };\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "SELECT count(*) AS n FROM symbols"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"n\":5}]\n",
+              "err": "Ephemeral: this query needs the full index; indexing the whole project in memory.\nEphemeral: indexed 2 file(s) in <time> in memory; nothing written to the state dir.\n"
+            }
+          },
+          {
+            "args": ["query", "--ephemeral", "--json", "SELECT nope"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"no such column: nope. Use `codemap schema` to list columns.\"}\n",
+              "err": "Ephemeral: this query needs the full index; indexing the whole project in memory.\nEphemeral: indexed 2 file(s) in <time> in memory; nothing written to the state dir.\n"
+            }
+          },
+          {
+            "args": ["query", "--ephemeral", "--json", "DELETE FROM files"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"DELETE is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "CREATE TEMP TABLE x (a)"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"CREATE is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "--no-auto-index",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "-r",
+              "deprecated-symbols"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"save\",\"kind\":\"function\",\"uses\":1,\"files\":1,\"reason\":\"used\",\"file_path\":\"src/store.ts\",\"line_start\":2,\"column_start\":null,\"defined_in\":\"src/store.ts:2\",\"used_in\":null,\"component\":null,\"first_use\":\"src/ui.tsx:3\",\"signature\":\"save()\",\"doc_comment\":\"@deprecated use put\"}]\n",
+              "err": "Ephemeral: this query needs the full index; indexing the whole project in memory.\nEphemeral: indexed 2 file(s) in <time> in memory; nothing written to the state dir.\n@codemap/actions [{\"type\":\"review-deprecated-uses\",\"description\":\"A declaration marked `@deprecated`; `uses` counts how often it is still used, and `reason` says how to read an empty count. `places=true` lists every use.\"},{\"type\":\"apply-migrate-deprecated\",\"description\":\"Rewrite call/import sites — fill `{{row.name}}` with the row's `name`, REPLACEMENT with the new identifier.\",\"command\":\"codemap apply migrate-deprecated --params symbol={{row.name}},replacement=REPLACEMENT --dry-run\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "--save-baseline=x",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "--baseline=x",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "--base",
+              "HEAD",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: ephemeral mode writes no base index under <state-dir>/, so it has no --base path; run without ephemeral.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--no-auto-index", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"There is no index. Run `codemap --full`.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "batch",
+              "--ephemeral",
+              "--json",
+              "SELECT 1 AS n",
+              "SELECT count(*) AS n FROM files"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query batch: unknown option \\\"--ephemeral\\\". Run codemap query batch --help for usage.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"autoIndex\":false,\"gates\":[{\"name\":\"none\",\"sql\":\"SELECT file_path, name FROM symbols\",\"action\":\"count\",\"max\":0}]}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--json",
+              "SELECT count(*) AS n FROM symbols"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Codemap config <root>/.codemap/config.json: gates.0.level (gate \\\"none\\\"): Invalid option: expected one of \\\"error\\\"|\\\"warning\\\"|\\\"note\\\". \\\"gates.0.action\\\" (gate \\\"none\\\") is not a setting. Correct the name or delete it.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Codemap config <root>/.codemap/config.json: gates.0.level (gate \\\"none\\\"): Invalid option: expected one of \\\"error\\\"|\\\"warning\\\"|\\\"note\\\". \\\"gates.0.action\\\" (gate \\\"none\\\") is not a setting. Correct the name or delete it.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
