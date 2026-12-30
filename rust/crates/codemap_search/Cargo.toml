@@ -27,9 +27,7 @@ regex-automata.workspace = true
 regex-syntax.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true

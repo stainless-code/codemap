@@ -72,6 +72,25 @@ pub fn to_number(text: &str) -> Option<f64> {
     }
 }
 
+/// `1,234`
+pub fn number_with_commas(number: usize) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+/// `1 file`, `1,234 files`
+pub fn counted(amount: usize, one: &str) -> String {
+    let ending = if amount == 1 { "" } else { "s" };
+    format!("{} {one}{ending}", number_with_commas(amount))
+}
+
 /// Reads JSON the way `JSON.stringify` writes it: numbers are the point.
 pub fn stringify(value: &serde_json::Value) -> String {
     use serde_json::Value;

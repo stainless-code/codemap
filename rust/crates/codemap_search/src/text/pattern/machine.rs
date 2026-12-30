@@ -460,21 +460,39 @@ impl Run<'_> {
         mut at: usize,
     ) -> Result<Option<usize>, TooSlow> {
         let is_backward = matches!(self.steps[step], Step::Many { is_backward: true, .. });
-        let next = match &self.steps[step + 1] {
-            Step::Many { class, min: 1.., is_backward: way, .. } if *way == is_backward => {
-                Some(class)
-            }
-            _ => None,
-        };
         while at != least {
             let Some(before) = self.skip_one(at, !is_backward) else { break };
             at = before;
             self.clock.spend(1)?;
-            if next.is_none_or(|class| self.skip(class, at, is_backward).is_some()) {
+            if self.may_go_on(step + 1, at, is_backward) {
                 return Ok(Some(at));
             }
         }
         Ok(None)
+    }
+
+    /// A quick look at the next character.
+    fn may_go_on(&self, step: usize, at: usize, is_backward: bool) -> bool {
+        match &self.steps[step] {
+            Step::Many { class, min: 1.., is_backward: way, .. } if *way == is_backward => {
+                self.skip(class, at, is_backward).is_some()
+            }
+            Step::Same { groups, any_case: false, is_backward: false } if !is_backward => {
+                let wanted = self.text_of(groups).as_bytes().first();
+                wanted.is_none_or(|wanted| self.line.as_bytes().get(at) == Some(wanted))
+            }
+            _ => true,
+        }
+    }
+
+    /// Of the first group that has one. A group without a text is the same as nothing.
+    fn text_of(&self, groups: &[usize]) -> &str {
+        let texts = groups.iter().map(|group| {
+            let place = group * PLACES_OF_GROUP;
+            (self.places[place + 1], self.places[place + 2])
+        });
+        let found = texts.into_iter().find(|(start, _)| *start != NOWHERE);
+        found.map_or("", |(start, end)| &self.line[start..end])
     }
 
     /// Undoes everything, without another try.
@@ -552,11 +570,16 @@ impl Run<'_> {
     }
 
     fn character(&self, at: usize, is_backward: bool) -> Option<char> {
+        let place = if is_backward { at.checked_sub(1)? } else { at };
+        let byte = *self.line.as_bytes().get(place)?;
+        if byte.is_ascii() {
+            return Some(char::from(byte));
+        }
         let (before, after) = self.line.split_at(at);
         if is_backward { before.chars().next_back() } else { after.chars().next() }
     }
 
-    /// A group without a text is the same as nothing.
+    /// Behind the text of a group.
     fn skip_same(
         &self,
         groups: &[usize],
@@ -564,14 +587,7 @@ impl Run<'_> {
         is_backward: bool,
         at: usize,
     ) -> Option<usize> {
-        let texts = groups.iter().map(|group| {
-            let place = group * PLACES_OF_GROUP;
-            (self.places[place + 1], self.places[place + 2])
-        });
-        let Some((start, end)) = texts.into_iter().find(|(start, _)| *start != NOWHERE) else {
-            return Some(at);
-        };
-        let wanted = &self.line[start..end];
+        let wanted = self.text_of(groups);
         let mut at = at;
         let mut skip = |wanted: char| {
             let c = self.character(at, is_backward).filter(|c| is_same(wanted, *c, any_case))?;

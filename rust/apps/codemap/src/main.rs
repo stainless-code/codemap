@@ -6,8 +6,10 @@ mod open;
 mod output;
 mod query;
 mod recipes;
+mod removed;
 mod schema;
 mod search;
+mod show;
 mod skill;
 
 use std::env;
@@ -64,6 +66,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
         Some("search") => return Ok(search::run(&project)),
+        Some("show") => return Ok(show::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));
