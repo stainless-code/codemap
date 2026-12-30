@@ -34,6 +34,7 @@ pub(super) struct Mentions<'a> {
     pub(super) root: &'a Path,
     pub(super) plan: &'a Plan,
     pub(super) before: &'a Modules,
+    pub(super) after: &'a Modules,
     /// The names of modules that somebody has decided about: file, line, column.
     pub(super) known: &'a FxHashSet<(String, u32, u32)>,
 }
@@ -116,9 +117,12 @@ impl Mentions<'_> {
         Ok(left)
     }
 
+    /// The moved file that an alias or a package leads to, unless it still does.
     fn module_named(&self, file: &str, text: &str) -> Option<String> {
         let path = self.before.resolve(file, text, ImportKind::Import)?;
-        self.plan.moves(&path).then_some(path)
+        let led = self.after.resolve(self.plan.place_of(file), text, ImportKind::Import);
+        let is_lost = self.plan.moves(&path) && led.as_deref() != Some(self.plan.place_of(&path));
+        is_lost.then_some(path)
     }
 
     fn may_load(&self) -> String {
@@ -328,9 +332,12 @@ impl Search<'_> {
             if !glob.contains('/') || glob.starts_with("*/") || glob.starts_with("//") {
                 continue;
             }
-            for base in [folder_of(found.file), "."] {
+            let place = self.plan.place_of(found.file);
+            for (base, new_base) in [(folder_of(found.file), folder_of(place)), (".", ".")] {
                 let globs = Globs::new(&[join(base, glob)], &[]);
-                let loses = |file: &&MovedFile| globs.takes(&file.from) && !globs.takes(&file.to);
+                let new_globs = Globs::new(&[join(new_base, glob)], &[]);
+                let loses =
+                    |file: &&MovedFile| globs.takes(&file.from) && !new_globs.takes(&file.to);
                 if let Some(file) = self.plan.files.iter().find(loses) {
                     let reason =
                         format!("this pattern has {} today, and not {}", file.from, file.to);

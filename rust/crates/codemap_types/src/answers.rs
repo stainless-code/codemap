@@ -55,6 +55,9 @@ pub(crate) struct Answers {
     /// How much of a coverage report went into the index.
     #[serde(rename = "ingest-coverage")]
     ingest_coverage: codemap_coverage::Summary,
+    /// What a move changed, or would change with `--dry-run`.
+    #[serde(rename = "move")]
+    moved: codemap_edits::MoveAnswer,
     /// The comment for a pull request.
     #[serde(rename = "pr-comment")]
     pr_comment: Comment,

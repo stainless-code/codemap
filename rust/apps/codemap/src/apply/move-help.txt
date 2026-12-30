@@ -1,5 +1,5 @@
 Usage:
-  codemap move <path> <new path> [--dry-run | --yes] [--json]
+  codemap move <path> <new path> [--dry-run | --yes] [--commit <msg>] [--json]
 
 Gives a file or a folder a new place, and corrects every import that leads to it
 and every import in it. Each new name is written like the old one: relative or by
@@ -12,11 +12,13 @@ correct too. With a folder, all files in it move, also images, but not what Git
 ignores. All paths in the answer are those after the move.
 
 Options:
-  --dry-run   only say what would change
-  --yes       do it without a question
-  --json      answer as JSON
+  --dry-run       only say what would change
+  --yes           do it without a question
+  --commit <msg>  commit the files of the move, and nothing else. Refused if one of
+                  them has uncommitted changes
+  --json          answer as JSON
 
 Examples:
   codemap move src/a.ts src/lib/a.ts
   codemap move src/a.ts src/lib/ --yes
-  codemap move src/old src/new
+  codemap move src/old src/new --yes --commit "move old to new"

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use codemap_edits::{Mode, MoveAnswer, MoveRequest, Problem, move_files};
+use codemap_edits::{Mode, MoveAnswer, MoveRequest, Problem, commit_move, move_files};
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths};
@@ -23,6 +23,7 @@ struct Options {
     is_dry_run: bool,
     is_agreed: bool,
     is_json: bool,
+    commit: Option<String>,
 }
 
 fn refuse(message: impl std::fmt::Display) -> Refusal {
@@ -32,11 +33,20 @@ fn refuse(message: impl std::fmt::Display) -> Refusal {
 fn read(args: &[String]) -> Result<Options, Refusal> {
     let mut options = Options::default();
     let mut paths = Vec::new();
-    for arg in args {
+    let mut left = args.iter();
+    while let Some(arg) = left.next() {
         match &**arg {
             "--dry-run" => options.is_dry_run = true,
             "--yes" => options.is_agreed = true,
             "--json" => options.is_json = true,
+            "--commit" => {
+                let message = left.next().filter(|text| !text.is_empty() && !text.starts_with('-'));
+                options.commit = Some(
+                    message
+                        .ok_or_else(|| refuse("\"--commit\" requires a message string."))?
+                        .clone(),
+                );
+            }
             arg if arg.starts_with('-') => {
                 return Err(refuse(format!(
                     "unknown option \"{arg}\". Run `codemap move --help` for usage."
@@ -74,7 +84,7 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
             if options.is_json {
                 print(js::stringify(&answer));
             } else {
-                print(describe(&answer));
+                print(describe(&answer, &options));
             }
             if answer.conflicts.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
@@ -87,25 +97,34 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
 fn run_move(project: &Project, options: &Options) -> Result<Option<MoveAnswer>, Problem> {
     let config = project.config(&Overrides::default())?;
     let need = Need { reader: "This move", churn: false, no_update: false };
-    let mut request =
-        MoveRequest { config: &config, from: &options.from, to: &options.to, mode: Mode::DryRun };
+    let mut request = MoveRequest {
+        config: &config,
+        from: &options.from,
+        to: &options.to,
+        mode: Mode::DryRun,
+        commits: options.commit.is_some(),
+    };
     let open = || open_index(&config, &need);
     if !options.is_agreed {
         let preview = move_files(&open()?, &request)?;
         if options.is_dry_run || !can_ask() {
             return Ok(Some(preview));
         }
-        note(describe(&preview));
+        note(describe(&preview, options));
         if !ask()? {
             print("move: nothing was changed.");
             return Ok(None);
         }
     }
     request.mode = Mode::Apply;
-    move_files(&open()?, &request).map(Some)
+    let answer = move_files(&open()?, &request)?;
+    if let Some(message) = &options.commit {
+        commit_move(&config.root, message, &answer)?;
+    }
+    Ok(Some(answer))
 }
 
-fn describe(answer: &MoveAnswer) -> String {
+fn describe(answer: &MoveAnswer, options: &Options) -> String {
     let mut text = String::new();
     let summary = &answer.summary;
     if !answer.conflicts.is_empty() {
@@ -117,9 +136,13 @@ fn describe(answer: &MoveAnswer) -> String {
         return js::trim_end(&text).to_owned();
     }
     let is_done = answer.mode == Mode::Apply;
-    for file in &answer.moved {
-        let verb = if is_done { "moved" } else { "would move" };
-        _ = writeln!(text, "move: {verb} {} to {}", file.from, file.to);
+    let verb = if is_done { "moved" } else { "would move" };
+    match &*answer.moved {
+        [file] => _ = writeln!(text, "move: {verb} {} to {}", file.from, file.to),
+        files => {
+            let (from, to, count) = (&options.from, &options.to, js::counted(files.len(), "file"));
+            _ = writeln!(text, "move: {verb} {from} to {to}, {count}");
+        }
     }
     let names = js::counted(summary.names_changed, "import");
     let files = js::counted(summary.files_changed, "file");
@@ -165,6 +188,7 @@ mod tests {
         for (line, problem) in [
             ("a", "requires <path> and <new path>."),
             ("a b c", "unexpected argument \"c\"."),
+            ("a b --commit --yes", "\"--commit\" requires a message string."),
             ("a b --yes --dry-run", "--dry-run and --yes are mutually exclusive."),
             ("a b --force", "unknown option \"--force\". Run `codemap move --help` for usage."),
         ] {

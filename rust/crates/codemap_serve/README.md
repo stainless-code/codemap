@@ -12,7 +12,7 @@
 - **`call.stop`** is set when the client cancels, leaves, or the server ends. A running query ends by itself. Whatever else takes long asks `is_set()`.
 - **A tool without an arm** says that this version doesn't have it yet.
 
-`tools.json` is the answer to `tools/list`, compiled in and sent as it is. `src/serve-cases.test.ts` writes it, and the cases in `tests/`, from the TypeScript version.
+`tools.json` is the answer to `tools/list`, compiled in and sent as it is. `src/serve-cases.test.ts` writes it, and the cases in `tests/`, from the TypeScript version. `own-tools.json` has those that only this version has: `move`.
 
 ## No MCP library, and no async
 

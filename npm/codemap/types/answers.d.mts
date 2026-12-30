@@ -42,6 +42,8 @@ export interface Answers {
   impact: ImpactAnswer;
   /** How much of a coverage report went into the index. */
   "ingest-coverage": IngestCoverageAnswer;
+  /** What a move changed, or would change with `--dry-run`. */
+  move: MoveAnswer;
   /** The comment for a pull request. */
   "pr-comment": PrCommentAnswer;
   /** The rows of your SQL or of a recipe. */
@@ -160,7 +162,7 @@ interface ApplyConflict {
 }
 
 /** Why a row can't be applied. */
-type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash";
+type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash" | "new place is taken";
 
 interface ApplySummary {
   files: number;
@@ -1061,6 +1063,51 @@ interface SkippedCoverage {
 }
 
 type CoverageFormat = "istanbul" | "lcov" | "v8";
+
+interface MoveAnswer {
+  mode: ApplyMode;
+  applied: boolean;
+  moved: MovedFile[];
+  /**
+   * Imports that lead to the same files as before. All paths here are those
+   * after the move, in a dry run too.
+   */
+  changed: ChangedName[];
+  /** Places that may need a change, and that codemap left alone. */
+  left_alone: LeftAlone[];
+  /** Why nothing was written: files that changed in the meantime. */
+  conflicts: ApplyConflict[];
+  summary: MoveSummary;
+}
+
+interface MovedFile {
+  from: string;
+  to: string;
+}
+
+interface ChangedName {
+  file_path: string;
+  line_start: number;
+  before: string;
+  after: string;
+}
+
+interface LeftAlone {
+  file_path: string;
+  line_start: number;
+  /** What stands there. */
+  text: string;
+  reason: string;
+}
+
+interface MoveSummary {
+  files_moved: number;
+  /** Files with a changed import, also those that moved. */
+  files_changed: number;
+  names_changed: number;
+  left_alone: number;
+  conflicts: number;
+}
 
 interface PrCommentAnswer {
   markdown: string;

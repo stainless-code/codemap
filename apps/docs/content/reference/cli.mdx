@@ -19,7 +19,7 @@ related:
 | Ask about your code | [`impact`](#impact), [`show`](#show), [`search`](#search), [`trace`](#trace), [`explore`](#explore), [`file`](#file) |
 | Check a change | [`affected`](#affected), [`changes`](#changes), [`gate`](#gate), [`pr-comment`](#pr-comment) |
 | Ask in SQL or with a recipe | [`query`](#query), [`recipes`](#recipes), [`schema`](#schema), [short names](#short-names-of-recipes) |
-| Change code | [`rename`](#rename), [`apply`](#apply) |
+| Change code | [`rename`](#rename), [`move`](#move), [`apply`](#apply) |
 | Load coverage | [`ingest-coverage`](#ingest-coverage) |
 | Connect agents and programs | [`agents`](#agents), [`mcp`](#mcp), [`serve`](#serve), [`context`](#context), [`skill` and `rule`](#skill), [`verify`](#verify) |
 | Look after the index | [`codemap`](#codemap), [`watch`](#watch), [`unlock`](#unlock) |
@@ -702,6 +702,24 @@ Renames a function, class, type or constant in the whole project. Guide: [Rename
 | `--params <name>=<value>` | The parameters of [`rename-preview`](/recipes#rename-preview), such as `include_tests=false` |
 
 It is a short form of `codemap apply rename-preview` and takes the options of `apply`.
+
+## move
+
+```bash
+codemap move src/a.ts src/lib/a.ts --dry-run
+codemap move src/old src/new --yes
+```
+
+Gives a file or a folder a new place, and corrects the imports. Guide: [Move a file and correct its imports](/guides/move).
+
+| Option | Meaning |
+| --- | --- |
+| `--dry-run` | Only say what would change |
+| `--yes` | Do it without a question |
+| `--commit <msg>` | Commit the files of the move, and nothing else. Refused if one of them has uncommitted changes |
+| `--json` | Answer as JSON, with `moved`, `changed` and `left_alone` |
+
+Without `--yes` it asks in a terminal, and writes nothing anywhere else. A new path that ends with `/` is a folder for the file.
 
 ## apply
 

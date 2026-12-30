@@ -32,18 +32,6 @@ struct Args {
 }
 
 impl Args {
-    fn check(&self) -> Result<(), &'static str> {
-        if self.dry_run && self.yes {
-            return Err("dry_run and yes are mutually exclusive (dry_run never writes).");
-        }
-        if !self.dry_run && !self.yes {
-            return Err(
-                "this tool writes files. Pass {yes: true} for non-interactive runs, or {dry_run: true} for preview.",
-            );
-        }
-        Ok(())
-    }
-
     /// The arguments that say something about a recipe.
     fn of_recipe(&self) -> Vec<&'static str> {
         let given = [
@@ -55,6 +43,17 @@ impl Args {
             ("commit_message", self.commit_message.is_some()),
         ];
         given.into_iter().filter_map(|(name, is_given)| is_given.then_some(name)).collect()
+    }
+}
+
+/// Nobody can be asked, so the call has to say it.
+pub(super) const fn check_consent(is_dry_run: bool, is_agreed: bool) -> Result<(), &'static str> {
+    match (is_dry_run, is_agreed) {
+        (true, true) => Err("dry_run and yes are mutually exclusive (dry_run never writes)."),
+        (false, false) => Err(
+            "this tool writes files. Pass {yes: true} for non-interactive runs, or {dry_run: true} for preview.",
+        ),
+        _ => Ok(()),
     }
 }
 
@@ -70,7 +69,7 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
         }
         _ => {}
     }
-    args.check().map_err(refuse)?;
+    check_consent(args.dry_run, args.yes).map_err(refuse)?;
     let Args { recipe, rows, dry_run, .. } = &args;
     let mode = if *dry_run { Mode::DryRun } else { Mode::Apply };
     // The end of the server waits for files that are being written.
@@ -81,7 +80,7 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     })
 }
 
-fn failure_of(problem: &Problem) -> Failure {
+pub(super) fn failure_of(problem: &Problem) -> Failure {
     let status = if matches!(problem, Problem::Refused(_)) { 400 } else { 500 };
     Failure::new(status, problem.to_string())
 }

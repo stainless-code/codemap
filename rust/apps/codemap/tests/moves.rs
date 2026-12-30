@@ -915,3 +915,117 @@ fn a_package_moves_with_its_name() {
     assert_eq!(moved.changed(), ["packages/app/src/main.ts: ../../base/src/a"]);
     assert_eq!(moved.left_alone(), [""; 0]);
 }
+
+/// A repository with one commit, whose settings let the program commit too.
+fn repository(files: &[(&str, &str)]) -> Project {
+    let project = Project::new(files);
+    git(&project, &["init", "-q"]);
+    for (name, value) in [("user.name", "a"), ("user.email", "a@b.c"), ("commit.gpgsign", "false")]
+    {
+        git(&project, &["config", name, value]);
+    }
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "all"]);
+    project
+}
+
+#[test]
+fn a_move_can_be_committed_alone() {
+    let files = [
+        (".gitignore", ".codemap\n"),
+        ("src/Old.ts", "export const old = 1;\nexport const more = 2;\nexport const last = 3;\n"),
+        ("src/uses.ts", "import { old } from './Old';\nold;\n"),
+        ("src/other.ts", "export const other = 1;\n"),
+        ("src/new.ts", "export {};\n"),
+    ];
+    let project = repository(&files);
+    project.write("src/other.ts", "export const other = 2;\n");
+    git(&project, &["add", "src/other.ts"]);
+    let last =
+        |project: &Project| git(project, &["show", "--format=%s", "--name-status", "--no-renames"]);
+
+    let output = project.run(&["move", "src/Old.ts", "lib/old.ts", "--yes", "--commit", "move it"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(last(&project), "move it\n\nA\tlib/old.ts\nD\tsrc/Old.ts\nM\tsrc/uses.ts\n");
+    assert_eq!(git(&project, &["status", "--porcelain"]), "M  src/other.ts\n");
+
+    // A change of somebody else would be in the commit.
+    project.write("src/uses.ts", "import { old } from '../lib/old';\nold + 1;\n");
+    let before = project.files();
+    for more in [&["--yes"][..], &["--dry-run"]] {
+        let args = [&["move", "lib/old.ts", "src/old.ts", "--commit", "again"], more].concat();
+        let said = text(&project.run(&args));
+        assert!(said.contains("codemap move: ") && said.contains("uncommitted changes"), "{said}");
+        assert!(said.contains("src/uses.ts"), "{said}");
+        assert_eq!(project.files(), before);
+    }
+
+    // Git doesn't know this file yet, so there is no old one to take away.
+    let project = repository(&files);
+    project.write("src/fresh.ts", "export const fresh = 1;\n");
+    let args = ["move", "src/fresh.ts", "src/later.ts", "--yes", "--commit", "fresh"];
+    assert!(project.run(&args).status.success());
+    assert_eq!(last(&project), "fresh\n\nA\tsrc/later.ts\n");
+}
+
+#[test]
+fn a_name_that_changes_its_case_can_be_committed() {
+    let files = [
+        (".gitignore", ".codemap\n"),
+        ("src/Button.ts", "export const button = 1;\n"),
+        ("src/uses.ts", "import { button } from './Button';\nbutton;\n"),
+        ("src/other.ts", "export const other = 1;\n"),
+    ];
+    let args = ["move", "src/Button.ts", "src/button.ts", "--yes", "--commit", "case"];
+    let project = repository(&files);
+    let output = project.run(&args);
+    assert!(output.status.success(), "{}", text(&output));
+    let tracked = git(&project, &["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert_eq!(tracked, ".gitignore\nsrc/button.ts\nsrc/other.ts\nsrc/uses.ts\n");
+    assert_eq!(git(&project, &["status", "--porcelain"]), "");
+
+    let project = repository(&files);
+    project.write("src/other.ts", "export const other = 2;\n");
+    git(&project, &["add", "src/other.ts"]);
+    let said = text(&project.run(&args));
+    assert!(said.contains("while other changes are staged"), "{said}");
+    assert_eq!(project.read("src/uses.ts"), files[2].1);
+}
+
+#[test]
+fn what_still_leads_to_the_files_is_not_named() {
+    let files = [
+        ("package.json", "{ \"workspaces\": [\"packages/*\"] }\n"),
+        (
+            "packages/core/package.json",
+            "{ \"name\": \"@app/core\", \"exports\": \"./src/index.ts\" }\n",
+        ),
+        (
+            "packages/core/tsconfig.json",
+            "{ \"include\": [\"src/**/*\", \"./tests/*.ts\"], \"exclude\": [\"src\"] }\n",
+        ),
+        ("packages/core/src/index.ts", "export const core = 1;\n"),
+        ("packages/core/tests/a.ts", "export {};\n"),
+        ("scripts/build.js", "export const all = ['@app/core', 'packages/core'];\n"),
+    ];
+    let project = Project::new(&files);
+    let said = text(&project.run(&["move", "packages/core", "packages/base"]));
+    assert!(said.contains("move: would move packages/core to packages/base, 4 files\n"), "{said}");
+    let moved = project.check_move("packages/core", "packages/base");
+    assert_eq!(moved.left_alone(), ["scripts/build.js:1 packages/core"]);
+}
+
+#[test]
+fn python_is_not_followed() {
+    let files = [
+        (".codemap/config.json", "{ \"python\": true }\n"),
+        ("src/a.py", "import b\n"),
+        ("src/c.ts", "export {};\n"),
+    ];
+    let project = Project::new(&files);
+    let said = text(&project.run(&["move", "src/a.py", "src/b.py", "--yes"]));
+    let reason = "codemap doesn't follow the imports of Python yet";
+    assert!(said.contains(&format!("codemap move: src/a.py: {reason}.")), "{said}");
+    let moved = project.check_move("src", "lib");
+    assert_eq!(moved.left_alone(), ["lib/a.py:1 a.py"]);
+}

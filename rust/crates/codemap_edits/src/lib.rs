@@ -22,7 +22,7 @@ mod until_empty;
 
 pub use answer::{Answer, ChangedFile, Conflict, Mode, Place, Reason, StoppedBy, Summary};
 pub use apply::{apply_rows, with_edits};
-pub use commit::commit;
+pub use commit::{commit, commit_move};
 pub use evidence::evidence_hash;
 pub use imports::{For, RECIPES as FILLED_RECIPES};
 pub use line_edits::{Claim, Refused, claim, occurrences};
@@ -43,6 +43,16 @@ pub enum Problem {
     /// A sentence for the person who runs codemap.
     Refused(String),
     Index(rusqlite::Error),
+}
+
+impl Problem {
+    /// The same under the name of the command that somebody ran.
+    fn of_command(self, own: &str, name: &str) -> Self {
+        match self {
+            Self::Refused(why) => Self::Refused(why.replacen(own, name, 1)),
+            Self::Index(error) => Self::Index(error),
+        }
+    }
 }
 
 impl fmt::Display for Problem {

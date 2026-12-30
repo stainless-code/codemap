@@ -27,8 +27,8 @@ pub(super) struct Plan {
     /// The folder only changes its case, on a disk that has it under the new name
     /// already. Then it is renamed itself.
     pub(super) is_new_spelling: bool,
-    /// What Git ignores in the folder.
-    pub(super) stays: Vec<LeftAlone>,
+    /// What Git ignores in the folder, and files whose imports nobody follows.
+    pub(super) named: Vec<LeftAlone>,
     new_places: FxHashMap<String, String>,
 }
 
@@ -80,7 +80,7 @@ impl Plan {
             is_folder,
             emptied: Vec::new(),
             is_new_spelling: false,
-            stays: Vec::new(),
+            named: Vec::new(),
             new_places: FxHashMap::default(),
         };
         if is_folder {
@@ -94,9 +94,28 @@ impl Plan {
             plan.check_is_free(&real)?;
         }
         check_ignored(&real, &plan.files)?;
+        plan.name_unfollowed(ask)?;
         let places = plan.files.iter().map(|file| (file.from.clone(), file.to.clone()));
         plan.new_places = places.collect();
         Ok(plan)
+    }
+
+    /// Nobody knows which imports lead to these files.
+    fn name_unfollowed(&mut self, ask: &Ask) -> Result<(), Problem> {
+        for MovedFile { from, to } in &self.files {
+            let Some(language) = ask.unfollowed_language(from) else { continue };
+            let reason = format!("codemap doesn't follow the imports of {language} yet");
+            if !self.is_folder {
+                return refuse(format!("{from}: {reason}."));
+            }
+            self.named.push(LeftAlone {
+                file_path: to.clone(),
+                line_start: 1,
+                text: name_of(to).to_owned(),
+                reason,
+            });
+        }
+        Ok(())
     }
 
     /// Every file that Git doesn't ignore moves, also one that isn't in the index.
@@ -131,7 +150,7 @@ impl Plan {
         emptied.retain(|folder| !paths::is_below(folder, to));
         stays.sort_by(|a, b| js::compare(a, b));
         self.emptied = emptied;
-        self.stays = stays
+        self.named = stays
             .into_iter()
             .map(|path| LeftAlone {
                 text: name_of(&path).to_owned(),

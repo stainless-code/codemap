@@ -127,10 +127,17 @@ impl Names<'_> {
             };
         };
         let new_target = self.plan.place_of(&target);
-        if self.after.resolve(place, name, kind).as_deref() == Some(new_target) {
-            return Then::Stays;
-        }
         let example = Example { specifier: name, target: &target };
+        if self.after.resolve(place, name, kind).as_deref() == Some(new_target) {
+            // `../../src/a` leads from `src/lib` to `src/a` too, but nobody writes it.
+            let is_short = is_way(name)
+                && place != file
+                && self.before.name_like(example, file, &target, kind).as_deref() == Ok(name);
+            let shorter = is_short
+                .then(|| self.after.name_like(example, place, new_target, kind))
+                .and_then(Result::ok);
+            return shorter.filter(|it| it != name).map_or(Then::Stays, Then::Becomes);
+        }
         match self.after.name_like(example, place, new_target, kind) {
             Ok(new_name) => Then::Becomes(new_name),
             Err(why) => Then::LeftAlone(why_left_alone(why, new_target)),

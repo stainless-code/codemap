@@ -8,6 +8,7 @@ let answer = apply_recipe(&index.db, &request)?;               // rows of a reci
 let answer = apply_rows(Some(&index.db), root, &read_rows(json)?, mode)?; // rows that someone brings
 let answer = apply_until_empty(&request, 10, &mut |changed| /* an index that knows them */)?;
 commit(root, message, &answer)?;                               // `--commit`
+let moved = move_files(&index.db, &MoveRequest { config, from, to, mode, commits })?; // `codemap move`
 ```
 
 `fill_rows` and `rename_refusal` are for whoever only shows the rows of these recipes, and only if the recipe came with codemap.
@@ -50,6 +51,7 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`moving/names.rs`** asks two resolvers about each name of a module: one for the project as it is, one for the project after the move (`Modules::after_move`). A name that leads to the same file as before stays, every other one gets a new text from `name_like`, or is listed with a reason. So a name also changes if the moved file would stand in front of its target: `./lib` becomes `./lib/index` when `lib.ts` comes.
 - **`moving/read.rs`** and **`module_names.rs`** find the names in a file. The files are those that import a moved one, the moved ones themselves, and those with a text such as `vi.mock(` that may name one.
 - **`moving/mentions.rs`** names what isn't corrected, in every text file that Git doesn't ignore: a path to the file from the folder of the text, from its package or from the project; `dist/a.js` for `src/a.ts` in a config; a pattern or a folder in a config that has the file today and not after the move; a text that an alias leads to the file; an import that is put together at run time and starts with the way to it; and in the moved file itself, ways to files beside it and `__dirname`. A word alone, such as `a`, is no path. Lockfiles and changelogs are left out.
+- **`commit_move`** commits the files of the move and nothing else. On a disk that ignores case, Git keeps the old spelling of a name in a commit with `--only`. So a name that only changes its case is committed with everything that is staged, and refused if that is more.
 - **The edits are rows for `apply`,** and the new places are one more kind of change in `replace.rs`: first all texts are replaced at the old places, then the files get the new ones. Nothing is ever replaced there. If one step fails, everything goes back, and a folder that was made for the move is taken away again.
 
 ## Differences

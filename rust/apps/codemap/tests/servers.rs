@@ -1014,3 +1014,41 @@ fn a_changed_file_gives_the_code_of_the_right_symbol() {
     let printed = String::from_utf8(printed.stdout).unwrap();
     assert_eq!(printed, format!("a.ts:1-3 [STALE]\n  wanted()\n{why}\n"));
 }
+
+#[test]
+fn a_move_needs_consent_and_says_the_same_as_the_command() {
+    let folder = project();
+    let root = folder.path();
+    fs::write(root.join("a.ts"), "export const a = 1;\n").unwrap();
+    fs::write(root.join("b.ts"), "import { a } from './a';\na;\n").unwrap();
+    let mut mcp = Mcp::start(root);
+    let mut ask = |id: u32, more: Value| {
+        let mut arguments = json!({ "from": "a.ts", "to": "lib/a.ts" });
+        arguments.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        mcp.ask_tool(id, "move", &arguments);
+        mcp.receive_text(id)
+    };
+    let refused = ask(1, json!({}));
+    assert!(refused.contains("codemap move: this tool writes files."), "{refused}");
+    let from_command = |args: &[&str]| -> Value {
+        let args = [&["move", "a.ts", "lib/a.ts", "--json"], args].concat();
+        serde_json::from_slice(&codemap(root, &args).output().unwrap().stdout).unwrap()
+    };
+    let without_news = |answer: &str| -> Value {
+        let mut answer: Value = serde_json::from_str(answer).unwrap();
+        answer.as_object_mut().unwrap().remove("index_freshness");
+        answer
+    };
+    let dry = from_command(&["--dry-run"]);
+    assert_eq!(without_news(&ask(2, json!({ "dry_run": true }))), dry);
+    assert!(root.join("a.ts").exists());
+    let mut expected = dry;
+    expected["mode"] = "apply".into();
+    expected["applied"] = true.into();
+    assert_eq!(without_news(&ask(3, json!({ "yes": true }))), expected);
+    assert_eq!(
+        fs::read_to_string(root.join("b.ts")).unwrap(),
+        "import { a } from './lib/a';\na;\n"
+    );
+    assert!(!root.join("a.ts").exists() && root.join("lib/a.ts").exists());
+}

@@ -263,6 +263,11 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
 - **A Vue, Svelte or Astro page may have thousands of unclosed tags.** One of 700 KB took a minute or hit the time limit, and takes 10 ms now.
 
+**New**
+
+- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct. Also a tool of the servers.
+- **`./View.jsx` leads to `View.tsx`,** as in TypeScript.
+
 ### What depends on the TypeScript version
 
 **What people use**
