@@ -766,6 +766,35 @@ fn affected(folder: &Path, paths: &[&str]) -> (bool, String) {
     (done.status.success(), String::from_utf8(done.stderr).unwrap())
 }
 
+/// `git diff --name-only` names the folder of a submodule that has moved on.
+#[test]
+fn files_of_a_submodule_have_importers() {
+    let folder = project();
+    let root = folder.path();
+    let library = root.join("library");
+    fs::create_dir(&library).unwrap();
+    fs::write(library.join("x.ts"), "export const x = 1;\n").unwrap();
+    fs::write(library.join("old.ts"), "").unwrap();
+    fs::write(root.join("a.test.ts"), "import { x } from './library/x';\nx;\n").unwrap();
+    for place in [&library, root] {
+        git(place, &["init", "-q"]);
+        git(place, &["add", "-A"]);
+        git(place, &["commit", "-qm", "one"]);
+    }
+    fs::remove_file(library.join("old.ts")).unwrap();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    for path in ["library", "library/x.ts"] {
+        let (is_right, said) = affected(root, &[path]);
+        assert!(is_right && said.contains("1 test file imports"), "{path}: {said}");
+        assert!(!said.contains("there is no file"), "{path}: {said}");
+        mcp.ask_tool(1, "affected", &json!({ "paths": [path] }));
+        let text = mcp.receive().to_string();
+        assert!(text.contains("a.test.ts"), "{path}: {text}");
+    }
+    let (is_right, said) = affected(root, &["library/old.ts"]);
+    assert!(is_right && said.contains("nobody can tell"), "{said}");
+}
+
 #[test]
 fn a_deleted_file_is_never_refused() {
     let folder = project();

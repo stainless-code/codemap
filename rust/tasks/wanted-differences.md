@@ -78,6 +78,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - lookups after files changed > say what to do when codemap can't write to its folder: The index is up to date, so it answers although nobody can write to the folder. If the index is out of date, it says what the test expects.
 
+### src/cli/cmd-gate-fresh.test.ts
+
+- codemap gate refreshes the index like query > exits 1 with the reason when the refresh fails: The test damages the index. codemap makes a new one, so the refresh works. `a_gate_fails_when_the_index_cannot_follow_the_files` in `apps/codemap/tests/current.rs` holds a refresh that fails.
+
 ### src/cli/cmd-gate-limits.test.ts
 
 - reads the state directory of the base when the change turns it into a link: Git tracks this link, so the repository would decide which folder codemap writes to. `gate` refuses it, wherever it leads, and exits with 1.

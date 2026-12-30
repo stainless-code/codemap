@@ -50,13 +50,12 @@ fn find(config: &Config, listed: Option<&Files>) -> Vec<String> {
         found
     });
     folders.sort_unstable_by(|a, b| js::compare(a, b));
-    let own = git::common_folder(root).map(|folder| paths::canonical(&folder));
     let included = Included::new(config);
     folders.retain(|folder| {
         let place = root.join(folder);
         !paths::is_excluded(folder, &config.exclude_dir_names)
             && is_checked_out(&place)
-            && git::common_folder(&place).map(|folder| paths::canonical(&folder)) != own
+            && !git::share_repository(root, &place)
             && has_file_for_index(config, &included, folder)
     });
     folders

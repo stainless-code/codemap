@@ -6,7 +6,7 @@ use codemap_answers::Row;
 use codemap_commits::{Base, Place, changed_since, changed_to_working_tree, moved_paths};
 use codemap_db::rusqlite::Connection;
 use codemap_project::config::{Gate, GateLevel, GateScope};
-use codemap_project::{Config, Refusal, state};
+use codemap_project::{Config, Refusal, git, state};
 use codemap_query::signals::{Asked, FileHashes, params_as_text};
 use codemap_query::{Findings, Question, introduced_rows, path_columns, why_no_base};
 use codemap_recipes::{Catalog, Recipe, Resolved, is_list_limit, no_limits};
@@ -53,6 +53,9 @@ pub fn run_gates(
     }
 
     let run = Run::prepare(limits, config, open, warn)?;
+    if let Some(notice) = nothing_changed(limits, config) {
+        warn(&notice);
+    }
     let gates: Vec<GateOutcome> =
         limits.gates.iter().map(|gate| run.ask(gate, &limits.recipes)).collect();
     Ok(GateResult {
@@ -61,6 +64,24 @@ pub fn run_gates(
         changes: run.try_new_gates(),
         gates,
     })
+}
+
+/// On the main branch, `--base main` compares a commit with itself. A gate that
+/// only looks at the change then passes whatever is in the commit.
+fn nothing_changed(limits: &Limits, config: &Config) -> Option<String> {
+    let base = limits.base.as_ref()?;
+    let looks_at_change = |gate: &&Gate| gate.scope.is_some_and(|scope| scope != GateScope::All);
+    let gate = limits.gates.iter().find(looks_at_change)?;
+    if git::head(&config.root) != base.commit
+        || !changed_since(place_of(config), &base.commit, false).is_ok_and(|files| files.is_empty())
+    {
+        return None;
+    }
+    let short = base.commit.get(..10).unwrap_or(&base.commit);
+    Some(format!(
+        "The working tree has nothing that the merge base {short} doesn't have, so gates like \"{}\" had no change to look at. To judge the last commit, use `--base HEAD~1`.",
+        gate.name
+    ))
 }
 
 fn status_of(gates: &[GateOutcome]) -> Status {

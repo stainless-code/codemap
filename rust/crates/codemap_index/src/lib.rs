@@ -94,6 +94,15 @@ pub fn other_checkout(config: &Config, path: &str) -> Option<PathBuf> {
     (!is_known).then_some(checkout)
 }
 
+/// The same for `affected`, which knows who imports a file of a submodule or of a
+/// clone in the project.
+pub fn checkout_without_importers(config: &Config, path: &str) -> Option<PathBuf> {
+    other_checkout(config, path).filter(|checkout| {
+        !checkout.starts_with(paths::canonical(&config.root))
+            || git::share_repository(&config.root, checkout)
+    })
+}
+
 /// Milliseconds since 1970.
 fn now() -> i64 {
     let passed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();

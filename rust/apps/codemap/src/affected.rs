@@ -8,9 +8,9 @@ use codemap_impact::{
     Affected, AffectedProject, AffectedQuestion, TestFilter, affected, changed_paths,
     nothing_affected,
 };
-use codemap_index::{Need, count_files, other_checkout};
+use codemap_index::{Need, checkout_without_importers, count_files};
 use codemap_project::config::Overrides;
-use codemap_project::{Refusal, TypedPaths};
+use codemap_project::{Refusal, TypedPaths, paths};
 use codemap_text::js;
 
 use crate::Project;
@@ -102,16 +102,17 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
     let since = |commit| changed_since(place, commit, true);
     let written: Vec<_> = match &request.changed {
         Changed::Paths(paths) => paths.iter().map(|path| typed.in_project(path)).collect(),
-        Changed::Stdin => {
-            read_stdin()?.iter().map(|path| typed.in_project_from_git(path)).collect()
-        }
+        Changed::Stdin => read_stdin()?
+            .iter()
+            .map(|path| typed.in_project_from_git(&paths::unquoted(path)))
+            .collect(),
         Changed::Since(commit) => since(commit)?.into_iter().collect(),
         Changed::Open => since("HEAD")?.into_iter().collect(),
     };
     let changed = changed_paths(&config.root, written);
     let are_typed = matches!(request.changed, Changed::Paths(_) | Changed::Stdin);
     for path in changed.iter().filter(|_| are_typed) {
-        if let Some(checkout) = other_checkout(&config, path) {
+        if let Some(checkout) = checkout_without_importers(&config, path) {
             let checkout = checkout.display();
             return Err(refusal(&format!(
                 "`{path}` belongs to another checkout, {checkout}, which isn't in this index. Ask there, with `codemap --root {checkout} affected …`."

@@ -35,8 +35,8 @@ pub fn resolve(root: &Path, name: &str) -> Result<String, NoBase> {
     }
     let reason =
         if answer.stderr.is_empty() { String::new() } else { format!(" ({})", answer.stderr) };
-    let hint = shallow_hint(root);
-    Err(NoBase::NotFound(format!(r#"cannot resolve "{name}" to a commit{reason}.{hint}"#)))
+    let way_out = way_out(root, name);
+    Err(NoBase::NotFound(format!(r#"cannot resolve "{name}" to a commit{reason}.{way_out}"#)))
 }
 
 /// Where `HEAD` left the history of `name`.
@@ -55,6 +55,17 @@ fn ask(root: &Path, args: &[&str]) -> Result<Answer, NoBase> {
         let Refusal(reason) = cannot_start(&error);
         NoBase::NotFound(reason)
     })
+}
+
+/// What to do about a name that means nothing here, as a sentence of its own.
+pub(crate) fn way_out(root: &Path, name: &str) -> String {
+    let of_origin = format!("refs/remotes/origin/{name}");
+    if git::ask(root, &["show-ref", "--verify", &of_origin]).is_some() {
+        return format!(
+            r#" There is "origin/{name}": a clone has only that one until somebody checks out the branch."#
+        );
+    }
+    shallow_hint(root).to_owned()
 }
 
 fn shallow_hint(root: &Path) -> &'static str {

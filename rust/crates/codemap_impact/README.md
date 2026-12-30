@@ -60,6 +60,12 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
   If `api` is only handed on, as in `register(api)`, the caller stays certain. Else every `console.log(api)` would cast doubt on all of them.
 
+- **`affected` finds who imports a file that isn't indexed:** a picture, a query, a file that `include` leaves out, or the folder of a submodule. After an edit of `logo.svg`, the TypeScript version says "No test file imports `logo.svg`", although `header.ts` imports it and `header.test.ts` tests that.
+
+- **``import(`./pages/${name}.ts`)`` leaves the answer open.** If the change concerns a file that it may load, `affected` names the place, and `summary.terminated_by` is `"unresolved"`. The TypeScript version says `"exhausted"`, and a CI that runs only the list then misses tests. `import.meta.glob` isn't in the index, so it still goes unnoticed.
+
+- **`git diff --name-only | codemap affected --stdin` reads names in quotes.** Git writes `año.ts` as `"a\303\261o.ts"`. The TypeScript version takes that for the name of the file.
+
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 
 - **`affected` refuses a path that was never there.** `codemap affected src/nope.ts` ends with 1:

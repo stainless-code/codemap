@@ -45,6 +45,12 @@ pub fn other_checkout(root: &Path, path: &str) -> Option<PathBuf> {
     (find_top(&root).as_deref() != Some(checkout)).then(|| checkout.to_owned())
 }
 
+/// Whether both are worktrees of one repository.
+pub fn share_repository(one: &Path, other: &Path) -> bool {
+    let common = |folder| common_folder(folder).map(|common| paths::canonical(&common));
+    common(one) == common(other)
+}
+
 /// A repository that is only named by variables, for a folder without one.
 fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
     let read = |name| env::var_os(name).filter(|value| !value.is_empty());
@@ -129,8 +135,10 @@ pub fn past_of(folder: &Path, path: &str) -> Past {
     if find_top(folder).is_some_and(|top| top.join(path).exists()) {
         return Past::Known;
     }
-    // Asking for a commit that isn't here would download it.
+    // Asking for a commit that isn't here would download it. And what was in a
+    // submodule, only the submodule knows.
     let has_all = !head(folder).is_empty()
+        && other_checkout(folder, path).is_none()
         && local_history(folder) != LocalHistory::Commits
         && ask(folder, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("false");
     if !has_all {
