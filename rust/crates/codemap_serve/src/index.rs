@@ -214,3 +214,33 @@ fn newer_version(config: &Config) -> Option<Failure> {
 fn millis(elapsed: Duration) -> u64 {
     u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, process};
+
+    use codemap_project::config::{Overrides, UserConfig};
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn a_call_that_waited_too_long_hears_how_far_the_index_is() {
+        let folder = tempdir().unwrap();
+        let user = UserConfig::default();
+        let config =
+            Config::resolve(folder.path(), folder.path(), user, &Overrides::default(), &mut |_| {});
+        let config = config.unwrap();
+        assert_eq!(
+            not_yet(&config),
+            "The index is being built. Repeat the same call in a few seconds."
+        );
+        let id = process::id();
+        let lock = format!(
+            r#"{{"pid":{id},"started_at":"2999-01-01T00:00:00.000Z","files":{{"done":250,"total":900}}}}"#
+        );
+        fs::write(folder.path().join("index.lock"), lock).unwrap();
+        let text = not_yet(&config);
+        assert!(text.starts_with("The index is being built: 250 of 900 files after "), "{text}");
+    }
+}

@@ -206,6 +206,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn says_when_to_ask_again() {
+        let has_retry = |status| {
+            let Response { headers, .. } = Failure::new(status, "").into();
+            headers.contains(&("Retry-After", RETRY_AFTER.to_owned()))
+        };
+        assert!(has_retry(503));
+        assert!(!has_retry(500));
+    }
+
+    #[test]
     fn decodes_as_a_browser_does() {
         assert_eq!(percent_decoded("codemap%3A%2F%2Fa b").as_deref(), Some("codemap://a b"));
         assert_eq!(percent_decoded("%C3%BC").as_deref(), Some("ü"));
