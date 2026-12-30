@@ -3,12 +3,14 @@
 use codemap_agents::{MCP_INSTRUCTIONS, Skill, rule};
 use codemap_db::open_read_only;
 use codemap_index::Need;
+use codemap_project::paths;
 use codemap_query::read_schema;
 use codemap_recipes::{Catalog, read_recency};
+use codemap_search::file;
 use codemap_text::{js, removed_message};
 use serde_json::{Value, json};
 
-use crate::answer::Failure;
+use crate::answer::{Failure, with_member};
 use crate::server::{Call, Server};
 
 pub(crate) const START: &str = "codemap://";
@@ -135,13 +137,41 @@ pub(crate) fn read(
             .topic(topic)
             .map(|topic| Resource { content_type: MARKDOWN, text: topic.text(&server.catalog()) })),
         Some(("recipes", id)) => recipe(server, id, call),
-        Some(("files", _)) => Err(not_yet("files")),
+        Some(("files", path)) => file(server, path, call),
         Some(_) => Ok(None),
     }
 }
 
-fn not_yet(what: &str) -> Failure {
-    Failure::new(501, format!("This version of codemap doesn't have {START}{what} yet."))
+/// What the index knows about a file.
+fn file(server: &'static Server, encoded: &str, call: &Call) -> Result<Option<Resource>, Failure> {
+    let Some(path) = percent_decoded(encoded) else { return Ok(None) };
+    let need = Need { reader: "codemap://files", churn: false, no_update: false };
+    let open = server.index.open(&call.config, &need, call)?;
+    let path = paths::in_project(&call.config.root, &path);
+    let found = file::describe(&open.db, &path).map_err(|error| Failure::of_index(&error))?;
+    Ok(found.map(|found| {
+        let mut text = js::stringify(&found);
+        if open.has_news && open.freshness.warning.is_some() {
+            let freshness = js::stringify(&open.freshness);
+            text = with_member(&text, "index_freshness", &freshness).unwrap_or(text);
+        }
+        Resource { content_type: JSON, text }
+    }))
+}
+
+/// `decodeURIComponent`
+pub(crate) fn percent_decoded(text: &str) -> Option<String> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        let (digits, rest) = part.split_at_checked(2)?;
+        if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        bytes.push(u8::from_str_radix(digits, 16).ok()?);
+        bytes.extend(rest.as_bytes());
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// Short, because an agent reads all of it to choose one.
@@ -200,6 +230,15 @@ mod tests {
 
     /// Written by `src/serve-cases.test.ts`.
     const CASES: &str = include_str!("../tests/resources.json");
+
+    #[test]
+    fn decodes_as_a_browser_does() {
+        assert_eq!(percent_decoded("codemap%3A%2F%2Fa b").as_deref(), Some("codemap://a b"));
+        assert_eq!(percent_decoded("%C3%BC").as_deref(), Some("ü"));
+        for broken in ["%", "%4", "%zz", "%+1", "%C3", "%ü"] {
+            assert_eq!(percent_decoded(broken), None, "{broken}");
+        }
+    }
 
     #[test]
     fn lists_what_the_typescript_version_lists() {

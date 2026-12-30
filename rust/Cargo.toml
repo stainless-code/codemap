@@ -65,7 +65,7 @@ regex-automata = "0.4"
 regex-syntax = "0.8"
 # Reads the patterns of the TypeScript version as they are.
 regress = "0.12"
-rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 rustc-hash = "2"
 rustix = { version = "1", default-features = false, features = [
   "fs",

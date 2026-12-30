@@ -208,24 +208,24 @@ impl Answer<'_> {
     fn print_objects(&self, rows: &[Row]) -> Result<bool, String> {
         let recipe = self.run.recipe.as_ref();
         let name = self.run.format.name();
-        format::unusable_rows(name, &rows, self.run.ci).iter().for_each(note);
+        format::unusable_rows(name, rows, self.run.ci).iter().for_each(note);
         let has_rows = !rows.is_empty();
         let text = match self.run.format {
             Format::Json => {
-                let is_used = self.shape().needs_actions(&rows);
+                let is_used = self.shape().needs_actions(rows);
                 print(js::stringify(&rows));
                 self.note_actions(is_used);
                 return Ok(has_rows);
             }
-            Format::Text if has_rows => objects_to_table(&rows, has_colors()),
+            Format::Text if has_rows => objects_to_table(rows, has_colors()),
             Format::Text => "(no results)".to_owned(),
-            Format::Sarif => format::sarif(&rows, recipe),
-            Format::Annotations => format::annotations(&rows),
-            Format::Codeclimate => format::codeclimate(&rows, recipe),
-            Format::Mermaid => format::mermaid(&rows, recipe)?,
+            Format::Sarif => format::sarif(rows, recipe),
+            Format::Annotations => format::annotations(rows),
+            Format::Codeclimate => format::codeclimate(rows, recipe),
+            Format::Mermaid => format::mermaid(rows, recipe)?,
             Format::Badge => {
                 let group = recipe.and_then(|recipe| recipe.group.as_ref());
-                let count = Findings::count(&rows, group)?.count;
+                let count = Findings::count(rows, group)?.count;
                 let count = self.not_measured.is_none().then_some(count);
                 if self.run.badge_is_json {
                     format::badge_json(count)
@@ -233,8 +233,8 @@ impl Answer<'_> {
                     format::badge(count)
                 }
             }
-            Format::Diff => format::diff(&rows, &self.config.root),
-            Format::DiffJson => format::diff_json(&rows, &self.config.root),
+            Format::Diff => format::diff(rows, &self.config.root),
+            Format::DiffJson => format::diff_json(rows, &self.config.root),
         };
         // Without a comment, GitHub should see nothing at all.
         if self.run.format != Format::Annotations || !text.is_empty() {

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::access::Access;
 use super::request::Request;
 use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, with_member};
-use crate::resources::{self, unknown};
+use crate::resources::{self, percent_decoded, unknown};
 use crate::server::Server;
 use crate::stop::Stop;
 use crate::tools::{Tool, check};
@@ -144,21 +144,6 @@ fn resource(server: &'static Server, encoded: &str, stop: &Stop) -> Response {
     }
 }
 
-/// `decodeURIComponent`
-fn percent_decoded(text: &str) -> Option<String> {
-    let mut parts = text.split('%');
-    let mut bytes = parts.next()?.as_bytes().to_vec();
-    for part in parts {
-        let (digits, rest) = part.split_at_checked(2)?;
-        if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return None;
-        }
-        bytes.push(u8::from_str_radix(digits, 16).ok()?);
-        bytes.extend(rest.as_bytes());
-    }
-    String::from_utf8(bytes).ok()
-}
-
 fn tool(
     server: &'static Server,
     name: &str,
@@ -232,15 +217,6 @@ mod tests {
         };
         assert!(has_retry(503));
         assert!(!has_retry(500));
-    }
-
-    #[test]
-    fn decodes_as_a_browser_does() {
-        assert_eq!(percent_decoded("codemap%3A%2F%2Fa b").as_deref(), Some("codemap://a b"));
-        assert_eq!(percent_decoded("%C3%BC").as_deref(), Some("ü"));
-        for broken in ["%", "%4", "%zz", "%+1", "%C3", "%ü"] {
-            assert_eq!(percent_decoded(broken), None, "{broken}");
-        }
     }
 
     #[test]

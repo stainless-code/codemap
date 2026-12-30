@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
+use codemap_db::{Erased, FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{
     ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
 };
@@ -93,8 +93,17 @@ fn rebuild(
     let mut db = codemap_db::open(&config.database)?;
     db.busy_timeout(Duration::from_secs(1))?;
     let config = settings::with_stored(&db, config);
-    if codemap_db::is_outdated(&db)? && !codemap_db::erase(&mut db)? {
-        return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
+    if codemap_db::is_outdated(&db)? {
+        let Erased { is_gone, lost } = codemap_db::erase(&mut db)?;
+        if !lost.is_empty() {
+            session.say(Line::Note(format!(
+                "Warning: the index of an older version was made anew, but this version can't read what it had saved in {}.",
+                lost.join(", ")
+            )));
+        }
+        if !is_gone {
+            return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
+        }
     }
     let run = Run::prepare(&config, named, listed_at, session)?;
     codemap_db::rebuild(&mut db, |db| run.write(db, session))

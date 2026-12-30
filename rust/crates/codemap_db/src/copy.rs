@@ -46,11 +46,3 @@ fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
 fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::copy(from, to).map(drop)
 }
-
-/// Deletes from a copy what was recorded in the project itself, and its history.
-pub fn forget_recorded(db: &Connection) -> rusqlite::Result<()> {
-    db.execute_batch(
-        "DELETE FROM query_baselines; DELETE FROM coverage; DELETE FROM recipe_recency;
-         DELETE FROM file_churn; DELETE FROM meta WHERE key LIKE 'coverage_last_%' OR key LIKE 'churn_%';",
-    )
-}
