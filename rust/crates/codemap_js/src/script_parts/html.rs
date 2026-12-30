@@ -1,4 +1,5 @@
 use codemap_text::js;
+use rustc_hash::FxHashMap;
 
 use super::Part;
 use crate::parse::Lang;
@@ -18,6 +19,17 @@ struct Tag<'s> {
     end: usize,
 }
 
+/// A page, with what keeps a search for something that isn't there from going
+/// to the end each time.
+struct Page<'s> {
+    /// Up to the last `>`. A tag ends in it, or nowhere.
+    tags: &'s str,
+    /// Up to the last `-->`.
+    comments: &'s str,
+    /// By the end of an opening tag, where its element ends.
+    ends: FxHashMap<usize, usize>,
+}
+
 struct Script<'s> {
     tag: Tag<'s>,
     attributes: Vec<(&'s str, &'s str)>,
@@ -28,11 +40,12 @@ pub(super) fn top_level_scripts(source: &str) -> Scripts {
     let mut parts = Vec::new();
     let mut lang = None;
     let mut at = 0;
+    let mut page = Page::new(source);
     while let Some((start, end)) = next_place(source, at, &['<', '{']) {
-        let rest = &source[start..];
-        if let Some(length) = comment(rest).or_else(|| text_in_braces(rest)) {
+        let skipped = page.comment(start).or_else(|| text_in_braces(&source[start..]));
+        if let Some(length) = skipped {
             at = start + length;
-        } else if let Some(tag) = opening_tag(source, start) {
+        } else if let Some(tag) = opening_tag(page.tags, start) {
             if tag.name == "script" {
                 let script = Script::read(source, tag);
                 parts.extend(script.part(source));
@@ -41,7 +54,7 @@ pub(super) fn top_level_scripts(source: &str) -> Scripts {
             } else if tag.rest.ends_with('/') {
                 at = tag.end;
             } else {
-                at = element_end(source, tag.name, tag.end);
+                at = page.element_end(tag.name, tag.end);
             }
         } else {
             at = end;
@@ -61,12 +74,14 @@ pub(super) fn top_level_scripts(source: &str) -> Scripts {
 pub(super) fn astro_parts(source: &str) -> Vec<Part> {
     let (mut parts, mut at) =
         astro_frontmatter(source).map_or_default(|(frontmatter, end)| (vec![frontmatter], end));
+    let page = Page::new(source);
     while let Some((start, end)) = next_place(source, at, &['<', '{']) {
         let rest = &source[start..];
-        let skipped = comment(rest).or_else(|| jsx_comment(rest)).or_else(|| text_in_braces(rest));
+        let skipped =
+            page.comment(start).or_else(|| jsx_comment(rest)).or_else(|| text_in_braces(rest));
         if let Some(length) = skipped {
             at = start + length;
-        } else if let Some(tag) = script_tag(source, start) {
+        } else if let Some(tag) = script_tag(page.tags, start) {
             let script = Script::read(source, tag);
             if script.attributes.iter().all(|(name, _)| *name == "src") {
                 parts.extend(script.part(source));
@@ -150,7 +165,7 @@ fn tag_rest(text: &str) -> Option<usize> {
 }
 
 fn opening_tag(source: &str, start: usize) -> Option<Tag<'_>> {
-    let inside = source[start..].strip_prefix('<')?;
+    let inside = source.get(start..)?.strip_prefix('<')?;
     if !inside.starts_with(|c: char| c.is_ascii_alphabetic()) {
         return None;
     }
@@ -167,7 +182,7 @@ fn ends_name(rest: &str) -> bool {
 }
 
 fn script_tag(source: &str, start: usize) -> Option<Tag<'_>> {
-    let inside = source[start..].strip_prefix('<')?;
+    let inside = source.get(start..)?.strip_prefix('<')?;
     let name = inside.get(.."script".len()).filter(|name| name.eq_ignore_ascii_case("script"))?;
     let rest = &inside[name.len()..];
     if !ends_name(rest) {
@@ -199,34 +214,53 @@ fn other_tag(text: &str) -> Option<usize> {
     }
 }
 
-/// The end of the tag that closes this element, or where to go on without one.
-fn element_end(source: &str, name: &str, from: usize) -> usize {
-    let mut depth = 1;
-    let mut at = from;
-    while let Some((start, next)) = next_place(source, at, &['<']) {
-        at = next;
-        if let Some(length) = comment(&source[start..]) {
-            at = start + length;
-            continue;
-        }
-        let inside = &source[next..];
-        let is_closing = inside.starts_with('/');
-        let inside = &inside[usize::from(is_closing)..];
-        let Some(behind) = after_name(inside, name).filter(|rest| ends_name(rest)) else {
-            continue;
-        };
-        let Some(length) = tag_rest(behind) else { continue };
-        at = source.len() - behind.len() + length + 1;
-        if is_closing {
-            depth -= 1;
-        } else if !behind[..length].ends_with('/') {
-            depth += 1;
-        }
-        if depth == 0 {
-            return at;
-        }
+impl<'s> Page<'s> {
+    fn new(source: &'s str) -> Self {
+        let up_to = |end: &str| &source[..source.rfind(end).map_or(0, |at| at + end.len())];
+        Self { tags: up_to(">"), comments: up_to("-->"), ends: FxHashMap::default() }
     }
-    from
+
+    fn comment(&self, start: usize) -> Option<usize> {
+        comment(self.comments.get(start..)?)
+    }
+
+    /// The end of the tag that closes the element of this opening tag, or where
+    /// to go on without one. On the way it finds that of each element in between
+    /// with the same name.
+    fn element_end(&mut self, name: &str, from: usize) -> usize {
+        if let Some(&end) = self.ends.get(&from) {
+            return end;
+        }
+        let mut open = vec![from];
+        let mut at = from;
+        while let Some((start, next)) = next_place(self.tags, at, &['<']) {
+            at = next;
+            if let Some(length) = self.comment(start) {
+                at = start + length;
+                continue;
+            }
+            let inside = &self.tags[next..];
+            let is_closing = inside.starts_with('/');
+            let inside = &inside[usize::from(is_closing)..];
+            let Some(behind) = after_name(inside, name).filter(|rest| ends_name(rest)) else {
+                continue;
+            };
+            let Some(length) = tag_rest(behind) else { continue };
+            at = self.tags.len() - behind.len() + length + 1;
+            if !is_closing {
+                if !behind[..length].ends_with('/') {
+                    open.push(at);
+                }
+                continue;
+            }
+            self.ends.extend(open.pop().map(|opened| (opened, at)));
+            if open.is_empty() {
+                return at;
+            }
+        }
+        self.ends.extend(open.into_iter().map(|opened| (opened, opened)));
+        from
+    }
 }
 
 fn after_name<'s>(text: &'s str, name: &str) -> Option<&'s str> {
@@ -334,4 +368,27 @@ fn src_value(rest: &str) -> Option<usize> {
                 .and_then(|before| js::trim_end(before).strip_suffix("src"))
                 .is_some_and(|before| before.ends_with(js::is_space))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// If each of them were searched to the end, this would take minutes.
+    #[test]
+    fn a_page_can_have_many_tags_that_nobody_closes() {
+        const SCRIPT: &str = "<script>import a from \"./a\"</script>";
+        for (open, end, scripts) in [
+            ("<br>", "", 1),
+            ("<p>a", "</p>", 1),
+            ("<p><li>", "</li>", 1),
+            ("<a b=\"", "", 0),
+            ("<!-- ", "", 1),
+        ] {
+            let page = [&open.repeat(100_000), end, SCRIPT].concat();
+            assert_eq!(top_level_scripts(&page).parts.len(), scripts, "{open}");
+        }
+        let page = "<script ".repeat(100_000);
+        assert!(top_level_scripts(&page).parts.is_empty() && astro_parts(&page).is_empty());
+    }
 }

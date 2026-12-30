@@ -56,6 +56,7 @@ pub(crate) struct Replacement {
     changed_groups: FxHashSet<String>,
     /// Those at the top of the file, by name.
     changed_at_top: FxHashSet<String>,
+    /// Before or after, whether they have changed or not.
     namespaces: FxHashSet<String>,
     /// For each new symbol the id that it keeps, if others see no difference.
     pub(crate) kept: Vec<Option<i64>>,
@@ -569,7 +570,8 @@ impl Replacement {
         }
         let gone = old.declared.keys().filter(|key| !after.declared.contains_key(*key));
         changed_at_top.extend(gone.filter(|key| key.0.is_empty()).map(|key| key.1.clone()));
-        let namespaces = changed_groups.iter().filter(|top| is_namespace(top)).cloned().collect();
+        let tops = old.groups.keys().chain(after.groups.keys());
+        let namespaces = tops.filter(|top| is_namespace(top)).cloned().collect();
         Ok(Self {
             types_now: next.types(),
             before,
@@ -587,8 +589,10 @@ impl Replacement {
         let moved: FxHashSet<String> =
             changed_keys(&old.exports, &now.exports, |a, b| a == b).collect();
         let published = || old.published.iter().chain(&now.published);
-        let is_changed =
-            |local: &String| self.changed_at_top.contains(local) || self.namespaces.contains(local);
+        let is_changed = |local: &String| {
+            self.changed_at_top.contains(local)
+                || self.namespaces.contains(local) && self.changed_groups.contains(local)
+        };
         let changed = published().filter(|(_, local)| is_changed(local)).map(|(name, _)| name);
         let names: FxHashSet<String> = moved.iter().chain(changed).cloned().collect();
         // Nobody has come through an export without a declaration, so nothing says
@@ -620,7 +624,12 @@ impl Replacement {
         });
         let moved_or_retyped =
             moved.iter().chain(kind_changed.map(|(name, _)| name)).cloned().collect();
-        let is_seen_everywhere = moved.contains("*") || self.changed_groups.contains(AMBIENT);
+        // Behind `export = name`, a namespace passes on what stands at the top.
+        let mut defaults = published().filter(|(name, _)| *name == "default");
+        let is_namespace_default = defaults.any(|(_, local)| self.namespaces.contains(local));
+        let is_seen_everywhere = moved.contains("*")
+            || self.changed_groups.contains(AMBIENT)
+            || is_namespace_default && !self.changed_groups.is_empty();
         Ok(FileChange {
             path: self.before.path.clone(),
             names: if is_seen_everywhere { Names::All } else { Names::These(names) },
