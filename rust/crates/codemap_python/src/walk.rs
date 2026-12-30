@@ -73,6 +73,7 @@ impl FileKind {
 
 pub(crate) struct Walk<'a> {
     pub(crate) source: &'a str,
+    pub(crate) path: &'a str,
     pub(crate) lines: &'a Lines,
     pub(crate) facts: Facts<'a>,
     /// The innermost last. The module is always there.
@@ -86,6 +87,8 @@ pub(crate) struct Walk<'a> {
     /// Modules that `import a.b` binds on the way, and that the code uses.
     /// Each with its import.
     pub(crate) parents: FxHashMap<&'a str, usize>,
+    /// Names of the module that hold a folder of the project.
+    pub(crate) folders: FxHashMap<&'a str, Vec<&'a str>>,
     /// Where an object stands of which a function takes this member by its name.
     pub(crate) taken: FxHashMap<TextSize, &'a str>,
     pub(crate) modules: &'a dyn Modules,
@@ -96,12 +99,13 @@ pub(crate) struct Walk<'a> {
 impl<'a> Walk<'a> {
     pub(crate) fn new(
         source: &'a str,
-        path: &str,
+        path: &'a str,
         lines: &'a Lines,
         modules: &'a dyn Modules,
     ) -> Self {
         let mut walk = Self {
             source,
+            path,
             lines,
             facts: Facts::default(),
             around: Vec::new(),
@@ -110,6 +114,7 @@ impl<'a> Walk<'a> {
             is_annotation: false,
             parents: FxHashMap::default(),
             taken: FxHashMap::default(),
+            folders: FxHashMap::default(),
             modules,
             tests: Tests::default(),
             file: FileKind::of(path),

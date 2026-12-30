@@ -33,7 +33,8 @@
     "from .price import total, RATE\nfrom .base import Base as B\nclass Cart(B):\n    def pay(self):\n        super().pay()\n        return total(RATE)\n    def check(self): pass\n",
     "import shop.price\nimport shop.money.sums as s\nclass Cart:\n    def pay(self):\n        return shop.price.total(s.total([]))\n",
     "def pay():\n    from .price import total\n    return total(1)\n",
-    "from .money import sums\nfrom shop import total\ndef pay():\n    return sums.total(total(1))\n"
+    "from .money import sums\nfrom shop import total\ndef pay():\n    return sums.total(total(1))\n",
+    "from .gen import Value\ndef pay():\n    Value.get(Value())\n    from tools import other\n    other()\n"
   ],
   "shop/base.py": [
     "class Base:\n    def check(self): pass\n    def pay(self): return self.check()\n",
@@ -60,7 +61,8 @@
   "conftest.py": [
     "import pytest\npytest_plugins = ['tests.plugin']\n@pytest.fixture\ndef app(): return 1\n",
     "pytest_plugins = ['tests.other']\n",
-    ""
+    "",
+    "import sys, os\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), 'lib'))\n"
   ],
   "tests/__init__.py": ["", "from .plugin import mail\n"],
   "tests/plugin.py": [
@@ -70,7 +72,8 @@
   "tests/conftest.py": [
     "import pytest\nfrom shop.price import total\n@pytest.fixture\ndef app(app): return total(1)\n",
     "from .plugin import *\n",
-    "def app(): pass\n"
+    "def app(): pass\n",
+    "import pytest\n@pytest.fixture(autouse=True)\ndef path(monkeypatch):\n    monkeypatch.syspath_prepend('shop')\n"
   ],
   "tests/test_shop.py": [
     "import pytest\nfrom shop.cart import Cart\ndef test_pay(app, mail):\n    Cart().pay()\n@pytest.mark.parametrize('db', [1])\ndef test_given(db): pass\nclass TestIt:\n    @pytest.fixture\n    def app(self): pass\n    def test_in(self, app, db): pass\n",
@@ -83,6 +86,12 @@
   ],
   "tests/deep/test_more.py": [
     "def test_db(db, app): pass\n",
-    "from shop import total\ndef test_total(): total(1)\n"
+    "from shop import total\ndef test_total(): total(1)\n",
+    "def test_late():\n    import price\n    import tools\n    from money import sums\n    price.total(1)\n    tools.other()\n    sums.total(1)\n"
+  ],
+  "shop/gen.py": ["globals()\n", "class Value: pass\n"],
+  "shop/gen.pyi": [
+    "class Value:\n    def get(self): ...\n",
+    "def other(): ...\n"
   ]
 }

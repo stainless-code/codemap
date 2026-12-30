@@ -18,6 +18,7 @@ impl<'a> Walk<'a> {
     pub(crate) fn call(&mut self, call: &'a ExprCall) {
         self.mark_call(call);
         self.take_member(call);
+        self.search_path(call);
         let arguments = &call.arguments;
         let is_spread = arguments.args.iter().any(Expr::is_starred_expr)
             || arguments.keywords.iter().any(|keyword| keyword.arg.is_none());

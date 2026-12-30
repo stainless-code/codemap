@@ -29,6 +29,12 @@ pub(crate) fn add_imports_and_tests(rows: &mut Rows, path: Cell, facts: &Facts) 
     add_exports(rows, path, facts);
     add_dynamic_imports(rows, path, facts);
     add_tests(rows, path, facts);
+    // Some say where Python looks for modules.
+    rows.table(Table::RuntimeMarkers, &facts.runtime_markers, |row, marker| {
+        let kind = Cell::Fixed(marker.kind);
+        let (at, detail) = (marker.at, marker.detail.as_deref());
+        row.add(&[&path, &kind, &at.line, &at.column, &marker.end, &detail, &marker.scope]);
+    });
 }
 
 fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
@@ -194,11 +200,6 @@ fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
             &param.at.column,
             &param.end,
         ]);
-    });
-    rows.table(Table::RuntimeMarkers, &facts.runtime_markers, |row, marker| {
-        let kind = Cell::Fixed(marker.kind);
-        let (at, detail) = (marker.at, marker.detail.as_deref());
-        row.add(&[&path, &kind, &at.line, &at.column, &marker.end, &detail, &marker.scope]);
     });
 }
 

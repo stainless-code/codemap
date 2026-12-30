@@ -63,6 +63,18 @@ const LESSONS: &[Lesson] = &[
         ("src/storage.py", "class Base:\n    def put(self): pass\n"),
         ("run.py", "from acme.storage import Base\nclass Disk(Base):\n    def go(self): self.put()\n"),
     ], asks: &[(CALLS, &["go self.put -> src/storage.py Base.put"])] },
+    Lesson { number: 6, files: &[
+        ("scripts/report.py", "def load(x): pass\n"),
+        ("fake/tool.py", "def go(): pass\n"),
+        ("deep/er/one.py", "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parent.parent.parent / 'scripts'))\nimport report as rp\nrp.load('x')\n"),
+        ("deep/er/two.py", "import os, sys\nsys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', 'scripts'))\nimport report\nreport.load('x')\n"),
+        ("deep/er/three.py", "import report\nreport.load('x')\n"),
+        ("tests/conftest.py", "import os, pytest\n@pytest.fixture(autouse=True)\ndef paths(monkeypatch):\n    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), '..', 'fake'))\n"),
+        ("tests/test_a.py", "def test_a():\n    from tool import go\n    go()\n"),
+    ], asks: &[(
+        "SELECT file_path || ' ' || source || ' -> ' || coalesce(resolved_path, '?') AS row FROM imports WHERE source IN ('report', 'tool') ORDER BY 1",
+        &["deep/er/one.py report -> scripts/report.py", "deep/er/three.py report -> ?", "deep/er/two.py report -> scripts/report.py", "tests/test_a.py tool -> fake/tool.py"],
+    )] },
     Lesson { number: 7, files: &[
         ("pkg/__init__.py", ""),
         ("pkg/a/mod.py", "import pkg.b\nfrom . import near\n"),
@@ -178,6 +190,15 @@ const LESSONS: &[Lesson] = &[
         ("tests/conftest.py", "from helpers.db import db_fixture\n"),
         ("tests/test_a.py", "def test_a(db_fixture): pass\n"),
     ], asks: &[(CALLS, &["db_fixture pytest.fixture -> library", "test_a db_fixture -> helpers/db.py db_fixture"])] },
+    // Not in the list of others, but in OpenTelemetry: a module that a tool wrote.
+    Lesson { number: 41, files: &[
+        ("app/common_pb2.py", "globals()['Value'] = 1\n"),
+        ("app/common_pb2.pyi", "class Value:\n    def get(self): ...\ndef lost(): ...\n"),
+        ("a.py", "from app.common_pb2 import Value\nValue()\n"),
+    ], asks: &[
+        (CALLS, &["<module> Value -> app/common_pb2.pyi Value", "<module> globals -> ?"]),
+        ("query --recipe unimported-exports", &[]),
+    ] },
     Lesson { number: 39, files: &[
         ("scripts/entry.py", ""), ("src/main.py", ""),
     ], asks: &[("SELECT path AS row FROM files WHERE language = 'python' ORDER BY 1",

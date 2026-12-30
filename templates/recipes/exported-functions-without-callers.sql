@@ -54,6 +54,7 @@ LEFT JOIN suppressions sup
 WHERE s.kind = 'function'
   AND s.body_line_count IS NOT NULL
   AND s.is_exported = 1
+  AND s.file_path NOT GLOB '*.pyi'
   AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
   AND p.file_path IN ('', s.file_path)
   AND NOT EXISTS (

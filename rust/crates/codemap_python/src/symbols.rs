@@ -126,6 +126,7 @@ impl<'a> Walk<'a> {
     /// The names that a module or a class assigns. Those in a function are its
     /// own business.
     pub(crate) fn declare(&mut self, statement: &'a Stmt) {
+        self.remember_folder(statement);
         if self.innermost().kind == AroundKind::Function {
             return;
         }

@@ -13,6 +13,7 @@ mod names;
 mod offers;
 mod outline;
 mod rows;
+mod search_path;
 mod symbols;
 mod tests;
 mod walk;

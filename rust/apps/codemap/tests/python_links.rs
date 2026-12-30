@@ -353,6 +353,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     ];
     let mut expected = certain.to_vec();
     expected.extend([
+        "imported possibly passed_on app/__init__.py:1",
         "in_settings possibly named_in_text app/settings.py:2",
         "lost possibly import_leads_nowhere app/user.py:3",
         "page unknown has_decorator app/tools.py:8",

@@ -10132,7 +10132,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"55\"]"
+          "row": "[\"schema_version\",\"56\"]"
         },
         {
           "table": "meta",
@@ -11024,7 +11024,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"55\"]"
+          "row": "[\"schema_version\",\"56\"]"
         },
         {
           "table": "meta",

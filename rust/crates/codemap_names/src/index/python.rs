@@ -24,6 +24,9 @@ pub(crate) struct Python {
     imports: FxHashMap<(File, u32, Name), Vec<Import>>,
     /// The targets of `from a import *`.
     stars: FxHashMap<File, Vec<Option<File>>>,
+    /// The declarations beside a module, `a.pyi` for `a.py`. Nothing before
+    /// somebody has looked.
+    stubs: Option<FxHashMap<File, File>>,
     builtins: FxHashSet<Name>,
     loaded: Rc<Loaded>,
 }
@@ -67,6 +70,7 @@ impl Python {
             classes: FxHashSet::default(),
             imports: FxHashMap::default(),
             stars: FxHashMap::default(),
+            stubs: None,
             builtins: BUILTINS.iter().map(|name| texts.name(name)).collect(),
             loaded: Rc::clone(loaded),
         }
@@ -87,6 +91,18 @@ impl Python {
         }
         if self.files.is_empty() {
             return Ok(());
+        }
+        if self.stubs.is_none() {
+            let mut stubs = FxHashMap::default();
+            let mut statement = db.prepare(
+                "SELECT path FROM files WHERE language = 'python' AND path GLOB '*.pyi'",
+            )?;
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                let path = row.text(0)?;
+                stubs.insert(texts.file(&path[..path.len() - 1]), texts.file(path));
+            }
+            self.stubs = Some(stubs);
         }
         let is_chosen = files.condition("f.path");
         let mut statement = db.prepare_cached(&format!(
@@ -218,8 +234,12 @@ impl<'a> Index {
         if let Some(import) = self.python.import(module, 0, name).filter(|_| imported.is_some()) {
             return Some(Thing::Outside(module, import.source));
         }
-        // The later one replaces the names of the ones before.
-        self.python.stars_of(module).find_map(|star| self.offered_at(star, name, depth + 1))
+        // The later one replaces the names of the ones before. Code that a tool has
+        // written makes its names only when it runs, so they stand in the `.pyi`.
+        let starred = self.python.stars_of(module);
+        starred
+            .chain(self.python.stubs.as_ref()?.get(&module).copied())
+            .find_map(|file| self.offered_at(file, name, depth + 1))
     }
 
     /// The last one: `@overload` and `if` can come before it.

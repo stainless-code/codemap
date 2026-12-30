@@ -65,6 +65,9 @@ pub(crate) fn resolve_imports(
         .enumerate()
         .map(|(place, path)| Ok((path?, place)))
         .collect::<rusqlite::Result<_>>()?;
+    if let Some(python) = &resolver.python {
+        python.add_folders(folders_on_search_path(db)?);
+    }
     let mut imports = read_imports(db, files)?;
     // oxc-resolver remembers a tsconfig in the form in which it first met it, so
     // the order is part of the result.
@@ -99,6 +102,20 @@ pub(crate) fn resolve_imports(
         }
     }
     Ok(())
+}
+
+/// What files in Python add to `sys.path`.
+fn folders_on_search_path(db: &Connection) -> rusqlite::Result<FxHashMap<String, Vec<String>>> {
+    let mut statement = db.prepare(
+        "SELECT file_path, detail FROM runtime_markers
+         WHERE kind = 'sys-path' AND detail IS NOT NULL ORDER BY id",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut folders: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    while let Some(row) = rows.next()? {
+        folders.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(folders)
 }
 
 fn read_imports(db: &Connection, files: Option<&[String]>) -> rusqlite::Result<Vec<Import>> {

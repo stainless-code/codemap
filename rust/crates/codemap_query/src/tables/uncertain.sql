@@ -69,6 +69,14 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND (e.name = upper(e.name) OR e.name IN ('urlpatterns', 'app_name', 'app', 'application', 'handler400', 'handler403', 'handler404', 'handler500'))
   WHERE n.is_note = 0 AND n.name IS NULL
   UNION ALL
+  -- An `__init__.py` offers it, and nobody in the project takes it from there.
+  SELECT 4, x.file_path, x.name, 'possibly', 'passed_on', e.file_path || ':' || e.line_start
+  FROM module m
+  CROSS JOIN exports e ON e.file_path = m.path AND e.is_re_export = 1 AND e.kind = 're-export'
+  CROSS JOIN exports x ON x.file_path = e.re_export_resolved_path
+    AND x.name IN (e.re_export_imported_name, iif(e.name = '*', x.name, NULL))
+  WHERE m.place GLOB '*/__init__.py' OR e.name <> '*'
+  UNION ALL
   -- `from old.place.tools import save`, and there is another `tools.py`.
   SELECT 4, e.file_path, e.name, 'possibly', 'import_leads_nowhere',
     i.file_path || ':' || i.line_number

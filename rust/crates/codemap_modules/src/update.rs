@@ -91,7 +91,8 @@ impl Modules {
 
     /// Resolves the imports of all other files that can lead elsewhere now.
     pub fn relink(&self, db: &Connection, moves: &Moves) -> rusqlite::Result<Relinked> {
-        if !moves.have_files_moved() && !moves.have_others_moved() {
+        let have_folders_moved = self.may_move_search_path(moves);
+        if !moves.have_files_moved() && !moves.have_others_moved() && !have_folders_moved {
             return Ok(Relinked::default());
         }
         let indexed: FxHashSet<String> = db
@@ -152,6 +153,12 @@ impl Modules {
         })
     }
 
+    /// A `conftest.py` can say where Python looks, for all tests below it.
+    fn may_move_search_path(&self, moves: &Moves) -> bool {
+        self.resolver.python.is_some()
+            && moves.read.iter().any(|path| name_of(path) == "conftest.py")
+    }
+
     /// The imports of unread files for which the answer may be another one.
     fn movable(
         &self,
@@ -165,7 +172,8 @@ impl Modules {
             moves.added.iter().chain(moves.removed).map(|path| folder_of(path)).collect();
         let looks_at_folders = !places.is_empty() || moves.import_folders.have_changed();
         let have_modules_moved =
-            moves.added.iter().chain(moves.removed).any(|path| python::is_python(path));
+            moves.added.iter().chain(moves.removed).any(|path| python::is_python(path))
+                || self.may_move_search_path(moves);
         let finder = Finder::new(&self.resolver);
         let can_move = |import: &Import| {
             let Import { file, source, target, .. } = import;

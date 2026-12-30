@@ -32,6 +32,8 @@ passed_on AS MATERIALIZED (
   JOIN import_specifiers s
     ON s.file_path = e.file_path AND s.line = e.local_line AND s.column_start = e.local_column
   WHERE e.is_re_export = 1
+    -- An import that a module of Python only has for itself.
+    AND e.kind <> 'internal'
     AND NOT EXISTS (
       SELECT 1 FROM "references" r
       WHERE r.file_path = s.file_path
@@ -143,6 +145,8 @@ unimported AS (
     AND e.is_default = 0
     AND e.kind <> 'internal'
     AND NOT (e.name = '*' AND e.file_path IN (SELECT path FROM other_language_files))
+    -- Declarations of Python for code in another file.
+    AND e.file_path NOT GLOB '*.pyi'
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix

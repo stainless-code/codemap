@@ -10,7 +10,7 @@ mod roots;
 mod standard_library;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use rustc_hash::FxHashMap;
 
@@ -40,6 +40,8 @@ pub struct PythonModules {
     roots: Roots,
     folders: SharedMemo<String, Arc<Names>>,
     starts: SharedMemo<String, Arc<[Start]>>,
+    /// Folders that a file adds to `sys.path`.
+    added: RwLock<FxHashMap<String, Vec<String>>>,
 }
 
 /// A folder where Python begins to look.
@@ -93,7 +95,27 @@ impl PythonModules {
             root,
             folders: SharedMemo::default(),
             starts: SharedMemo::default(),
+            added: RwLock::default(),
         }
+    }
+
+    /// The folders that files add to `sys.path`, as far as somebody has read them.
+    pub(crate) fn add_folders(&self, added: FxHashMap<String, Vec<String>>) {
+        *self.added.write().unwrap_or_else(PoisonError::into_inner) = added;
+    }
+
+    /// What the file itself adds, and what pytest runs before it.
+    fn added_for(&self, file: &str) -> Vec<String> {
+        let added = self.added.read().unwrap_or_else(PoisonError::into_inner);
+        if added.is_empty() {
+            return Vec::new();
+        }
+        let above = file.match_indices('/').map(|(at, _)| &file[..=at]).chain([""]);
+        let settings = above.map(|folder| format!("{folder}conftest.py"));
+        let files = std::iter::once(file.to_owned()).chain(settings);
+        let folders = files.filter_map(|file| added.get(&file)).flatten().cloned().collect();
+        drop(added);
+        folders
     }
 
     /// Where `module` leads in this file: `a.b`, or `..a` with the dots.
@@ -151,6 +173,7 @@ impl PythonModules {
         let mut folders: Vec<String> = Vec::new();
         if !module.starts_with('.') {
             folders.extend(self.starts_of(file).iter().map(|start| start.folder.clone()));
+            folders.extend(self.added_for(file));
         }
         let ends = module.match_indices('.').map(|(at, _)| &module[..at]);
         for package in ends.chain([module]).filter(|package| !package.is_empty()) {
@@ -185,6 +208,12 @@ impl PythonModules {
         let is_library = is_standard(name);
         if is_library && is_loaded_first(name) {
             return Err(Target::StandardLibrary);
+        }
+        let added = self.added_for(file);
+        if let Some(found) = self.find_in(added.iter().map(String::as_str), name)
+            && !(is_library && matches!(found, Found::Folders { .. }))
+        {
+            return Ok(found);
         }
         let starts = self.starts_of(file);
         let folders =
