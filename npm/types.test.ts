@@ -105,6 +105,8 @@ describe.skipIf(process.platform === "win32")(
       expect(await load("--input-type=module", "-e", text)).toBe("function 7");
       const old = `const { defineConfig } = require("${PACKAGE}"); ${print}`;
       expect(await load("--input-type=commonjs", "-e", old)).toBe("function 7");
+      const manifest = `console.log(require("${PACKAGE}/package.json").version)`;
+      expect(await load("--input-type=commonjs", "-e", manifest)).toBe("1.2.3");
     });
   },
 );

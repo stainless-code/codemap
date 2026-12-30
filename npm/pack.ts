@@ -97,6 +97,8 @@ function writeMainPackage(
       ".": { types: "./index.d.mts", default: "./index.mjs" },
       "./answers.schema.json": "./types/answers.schema.json",
       "./config.schema.json": "./types/config.schema.json",
+      // Bundlers and version checks of others read it.
+      "./package.json": "./package.json",
     },
     files: ["bin", "types", "index.mjs", "index.d.mts", "CHANGELOG.md"],
     engines: { node: ">=18" },
