@@ -34,6 +34,19 @@ test("a changed row is one difference, not two", () => {
   expect(found[1]!.after).toBeUndefined();
 });
 
+test("a row that is gone may still have a twin", () => {
+  const found = (name: string) =>
+    differencesOf(
+      "symbols",
+      [symbol({}), symbol({ signature: "x" }), symbol({ name })],
+      [symbol({})],
+    ).map(({ before, hasTwin }) => [before!.name, hasTwin]);
+  expect(found("b")).toEqual([
+    ["a", true],
+    ["b", false],
+  ]);
+});
+
 test("equal rows are counted", () => {
   const rows = [{ name: "a" }, { name: "a" }];
   expect(differencesOf("any", rows, rows)).toEqual([]);

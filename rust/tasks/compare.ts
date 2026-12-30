@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { openCodemapDatabase } from "../../src/sqlite-db";
 import type { CodemapDatabase } from "../../src/sqlite-db";
-import { differencesOf, Findings, show } from "./wanted";
+import { differencesOf, Findings, KEYS, show } from "./wanted";
 import type { Row } from "./wanted";
 
 const USAGE = `usage: bun rust/tasks/compare.ts <expected.db> <actual.db> [table...]
@@ -35,15 +35,6 @@ const LINKS_WITHOUT_KEY: Record<string, string> = {
   receiver_symbol_id: "symbols",
 };
 
-/** Says which row a link leads to, in short. The others are named by all their columns. */
-const PLACES: Record<string, string> = {
-  jsx_elements: "file_path || ':' || line_start || ':' || column_start",
-  references:
-    "file_path || ':' || line_start || ':' || column_start || ' ' || kind || ' ' || name",
-  symbols:
-    "file_path || ':' || line_start || ':' || name_column_start || ' ' || kind || ' ' || name",
-};
-
 const quote = (name: string): string => `"${name}"`;
 
 class Index {
@@ -75,12 +66,10 @@ class Index {
   #placesOf(table: string): Map<unknown, string> {
     let known = this.#places.get(table);
     if (known === undefined) {
-      const place =
-        PLACES[table] ??
-        `json_array(${this.#columns(table).map(quote).join(", ")})`;
+      const place = (KEYS[table] ?? this.#columns(table)).map(quote).join(", ");
       const rows = this.#db
         .query<{ id: number; place: string }>(
-          `SELECT id, ${place} AS place FROM ${quote(table)}`,
+          `SELECT id, concat_ws(' ', ${place}) AS place FROM ${quote(table)}`,
         )
         .all();
       known = new Map(rows.map((row) => [row.id, row.place]));

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { compareRows, typescriptRows } from "../rust/tasks/plain-rows";
+import { compareRows, plain, typescriptRows } from "../rust/tasks/plain-rows";
 import type { PlainRows } from "../rust/tasks/plain-rows";
 
 const CASES = join(import.meta.dir, "../rust/crates/codemap_js/tests/cases");
@@ -44,7 +44,10 @@ test.each(FILES)("only what is better on purpose differs in %s", (file) => {
   for (const line of linesOf(file)) {
     const { source, rows = {}, better } = JSON.parse(line) as Case;
     if (better === undefined) continue;
-    const { findings, differences } = compareRows(rows, { ...rows, ...better });
+    const { findings, differences } = compareRows(
+      rows,
+      plain({ ...rows, ...better }),
+    );
     expect({ source, differences }).toEqual({ source, differences: [] });
     expect(findings.wanted.size).toBeGreaterThan(0);
   }

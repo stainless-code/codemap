@@ -92,6 +92,28 @@ const snakeCase = (name: string) =>
 const rowsIn = (rows: unknown): Row[] =>
   rows === undefined ? [] : ((Array.isArray(rows) ? rows : [rows]) as Row[]);
 
+/** An index says which row is meant only as long as no row before it comes or goes. */
+function withPlaces(rows: PlainRows): PlainRows {
+  const symbols = rowsIn(rows["symbols"]);
+  const placeOf = (index: unknown) => {
+    const { name, kind, line_start, name_column_start } =
+      symbols[Number(index)] ?? {};
+    return [line_start, name_column_start, kind, name].join(" ");
+  };
+  const tables = Object.entries(rows).map(([table, found]) => [
+    table,
+    rowsIn(found).map((row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([column, value]) => [
+          column,
+          column.endsWith("symbol_index") ? placeOf(value) : value,
+        ]),
+      ),
+    ),
+  ]);
+  return Object.fromEntries(tables) as PlainRows;
+}
+
 /** Ids come from the order of the rows, so what is the same has to be in the same one. */
 function isInOrder(
   before: readonly Row[],
@@ -108,7 +130,8 @@ function isInOrder(
 }
 
 /** What both versions find in a file, and which differences nobody wants. */
-export function compareRows(typescript: PlainRows, rust: PlainRows) {
+export function compareRows(before: PlainRows, after: PlainRows) {
+  const [typescript, rust] = [withPlaces(before), withPlaces(after)];
   const findings = new Findings();
   const differences: { table: string; text: string }[] = [];
   let rows = 0;

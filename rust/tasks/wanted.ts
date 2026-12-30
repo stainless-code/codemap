@@ -9,6 +9,8 @@ export interface Difference {
   table: string;
   before?: Row | undefined;
   after?: Row | undefined;
+  /** The other version has a row in the same place, but not for this one. */
+  hasTwin?: boolean;
 }
 
 type Column = (before: unknown, after: unknown, row: Row) => boolean;
@@ -19,8 +21,8 @@ interface Wanted {
   /** For `table.column`: whether a changed value is this difference. */
   columns?: Record<string, Column>;
   /** For a table: whether a row without a counterpart is. */
-  gone?: Record<string, (row: Row) => boolean>;
-  added?: Record<string, (row: Row) => boolean>;
+  gone?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
+  added?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
 }
 
 /** Strings, names and numbers, and every other character by itself. */
@@ -82,10 +84,11 @@ export const WANTED: readonly Wanted[] = [
 ];
 
 /** What makes a changed row the same one. Other tables have no changed rows. */
-const KEYS: Record<string, readonly string[]> = {
+export const KEYS: Record<string, readonly string[]> = {
   bindings: ["reference_id"],
   calls: ["file_path", "callee_name", "line_start", "column_start"],
   components: ["file_path", "name"],
+  file_metrics: ["file_path"],
   css_variables: ["file_path", "name", "scope", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
@@ -127,12 +130,21 @@ export function differencesOf(
     after: key && waiting.get(keyOf(row))?.shift(),
   }));
   const paired = new Set(pairs.map((pair) => pair.after));
-  return [
-    ...pairs,
+  const alone: Difference[] = [
+    ...pairs.filter((pair) => pair.after === undefined),
     ...added
       .filter((row) => !paired.has(row))
       .map((row) => ({ table, after: row })),
   ];
+  if (key !== undefined && alone.length > 0) {
+    const [old, now] = [before, after].map((rows) => new Set(rows.map(keyOf)));
+    for (const one of alone) {
+      one.hasTwin = one.before
+        ? now!.has(keyOf(one.before))
+        : old!.has(keyOf(one.after!));
+    }
+  }
+  return [...pairs.filter((pair) => pair.after !== undefined), ...alone];
 }
 
 function withoutSame(rows: readonly Row[], others: readonly Row[]): Row[] {
@@ -162,10 +174,12 @@ export function explain(
   difference: Difference,
   wanted: readonly Wanted[] = WANTED,
 ): string[] | undefined {
-  const { table, before, after } = difference;
+  const { table, before, after, hasTwin = false } = difference;
   if (before === undefined || after === undefined) {
     const found = wanted.find(({ gone, added }) =>
-      before === undefined ? added?.[table]?.(after!) : gone?.[table]?.(before),
+      before === undefined
+        ? added?.[table]?.(after!, hasTwin)
+        : gone?.[table]?.(before, hasTwin),
     );
     return found && [found.name];
   }
