@@ -1,6 +1,11 @@
 //! The walk for files where only the imports count: Vue, Svelte, Astro, MDX.
 
-use oxc::ast::ast::*;
+use oxc::ast::ast::{
+    AccessorProperty, AccessorPropertyType, ArrowFunctionExpression, CallExpression, Decorator,
+    Function, FunctionType, ImportAttribute, ImportExpression, MethodDefinition,
+    MethodDefinitionType, Program, PropertyDefinition, PropertyDefinitionType, SpreadElement,
+    TSImportType, TSIndexedAccessType,
+};
 use oxc::ast_visit::{Visit, walk};
 use oxc::syntax::scope::ScopeFlags;
 
