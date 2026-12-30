@@ -8,9 +8,9 @@ use crate::recipe::{
     Action, Anchor, Group, Identity, Measure, Param, ParamKind, Plan, Recipe, Scope,
 };
 
-const SYMBOL_PARAMS: [&str; 6] =
+pub const SYMBOL_PARAMS: [&str; 6] =
     ["name", "symbol", "symbol_name", "callee", "component_name", "imported_name"];
-const FILE_PARAMS: [&str; 5] = ["file", "file_path", "path", "in_file", "changed_files"];
+pub const FILE_PARAMS: [&str; 5] = ["file", "file_path", "path", "in_file", "changed_files"];
 
 const ANCHORS: [(&str, Anchor); 3] =
     [("symbol", Anchor::Symbol), ("file", Anchor::File), ("global", Anchor::Global)];

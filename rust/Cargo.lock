@@ -397,6 +397,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_part"
+version = "0.0.0"
+dependencies = [
+ "codemap_css",
+ "codemap_index",
+ "codemap_modules",
+ "codemap_project",
+ "codemap_recipes",
+ "codemap_text",
+ "memchr",
+ "rayon",
+ "regex",
+ "rusqlite",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_project"
 version = "0.0.0"
 dependencies = [

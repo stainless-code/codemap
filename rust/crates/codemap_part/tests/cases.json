@@ -1,0 +1,1851 @@
+[
+  {
+    "name": "a file with what it imports and who imports it",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file_path": "src/lib/save.ts"
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "two files",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "changed_files": "src/page.ts\u001esrc/theme.css"
+      }
+    },
+    "is": {
+      "files": [
+        "src/lib/index.ts",
+        "src/main.css",
+        "src/page.test.ts",
+        "src/page.ts",
+        "src/theme.css"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "two files on two lines",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/page.ts\r\n src/theme.css \n"
+      }
+    },
+    "is": {
+      "files": [
+        "src/lib/index.ts",
+        "src/main.css",
+        "src/page.test.ts",
+        "src/page.ts",
+        "src/theme.css"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "a file with ./ in front",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "path": "./src/lib/../lib/helpers.ts"
+      }
+    },
+    "is": {
+      "files": ["src/lazy.ts", "src/lib/helpers.ts", "src/lib/save.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "an absolute path",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "<top>/project/src/lib/helpers.ts"
+      }
+    },
+    "is": {
+      "files": ["src/lazy.ts", "src/lib/helpers.ts", "src/lib/save.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, one step",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/save.ts"
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, one step of 1",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/helpers.ts",
+        "max_depth": 1
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": ["src/lazy.ts", "src/lib/helpers.ts", "src/lib/save.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, three steps",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/helpers.ts",
+        "max_depth": 3
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, all steps",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/helpers.ts",
+        "max_depth": 50
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, no step",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/helpers.ts",
+        "max_depth": 0
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": ["src/lib/helpers.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, less than one step",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/helpers.ts",
+        "max_depth": -1
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": ["src/lazy.ts", "src/lib/helpers.ts", "src/lib/save.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, half a step",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/helpers.ts",
+        "max_depth": 1.5
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": ["src/lazy.ts", "src/lib/helpers.ts", "src/lib/save.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "importers, steps as a text",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "target": "src/lib/helpers.ts",
+        "max_depth": "2"
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "a file and a folder",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "changed_files": "src/page.ts\u001esrc/lib"
+      }
+    },
+    "is": {
+      "files": ["src/lib/index.ts", "src/page.test.ts", "src/page.ts"],
+      "notes": [["directory", "src/lib"]]
+    }
+  },
+  {
+    "name": "only a folder",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/lib"
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["directory", "src/lib"]]
+    }
+  },
+  {
+    "name": "the project itself",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "."
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["directory", "."]]
+    }
+  },
+  {
+    "name": "no file",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {}
+    },
+    "is": {
+      "files": "no-anchor-value",
+      "notes": []
+    }
+  },
+  {
+    "name": "an empty file",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": ""
+      }
+    },
+    "is": {
+      "files": "no-anchor-value",
+      "notes": []
+    }
+  },
+  {
+    "name": "null",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": null
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["missing", "null"]]
+    }
+  },
+  {
+    "name": "a file outside",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "other.ts": "export {}\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "../other.ts"
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["outside-root", "../other.ts"]]
+    }
+  },
+  {
+    "name": "a link to a file outside",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "other.ts": "export {}\n"
+    },
+    "link": {
+      "project/src/out.ts": "../../other.ts"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/out.ts"
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["symlink-outside", "src/out.ts"]]
+    }
+  },
+  {
+    "name": "a link to a file",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "link": {
+      "project/src/linked.ts": "page.ts"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/linked.ts"
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["symlink", "src/linked.ts"]]
+    }
+  },
+  {
+    "name": "a file behind a linked folder",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "link": {
+      "project/lib": "src/lib"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "lib/save.ts"
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["symlink", "lib/save.ts"]]
+    }
+  },
+  {
+    "name": "a deleted file that is imported",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/lib/save.ts"
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/page.test.ts"
+      ],
+      "notes": [["missing", "src/lib/save.ts"]]
+    }
+  },
+  {
+    "name": "a deleted file and its importers",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "changed_files": "src/lib/save.ts",
+        "max_depth": 5
+      },
+      "plan": {
+        "scope": "importers",
+        "depthParam": "max_depth",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": [["missing", "src/lib/save.ts"]]
+    }
+  },
+  {
+    "name": "a deleted index file",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/lib/index.ts"
+      }
+    },
+    "is": {
+      "files": ["src/page.ts"],
+      "notes": [["missing", "src/lib/index.ts"]]
+    }
+  },
+  {
+    "name": "a deleted file that nobody imports",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/nobody.ts"
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["missing", "src/nobody.ts"]]
+    }
+  },
+  {
+    "name": "a deleted file and one that is there",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "changed_files": "src/nobody.ts\u001esrc/page.ts"
+      }
+    },
+    "is": {
+      "files": ["src/lib/index.ts", "src/page.test.ts", "src/page.ts"],
+      "notes": [["missing", "src/nobody.ts"]]
+    }
+  },
+  {
+    "name": "a deleted file and an import nobody can follow",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "project/src/odd.ts": "import \"#unknown/thing\";\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/nobody.ts"
+      }
+    },
+    "is": {
+      "files": "unresolved-imports",
+      "notes": [["missing", "src/nobody.ts"]]
+    }
+  },
+  {
+    "name": "an ignored file",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "project/.gitignore": "dist\n",
+      "project/dist/out.js": "import \"../src/page\";\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "dist/out.js"
+      }
+    },
+    "is": {
+      "files": ["src/page.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "the start of a path",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "path_prefix": "src/lib/"
+      },
+      "plan": {
+        "scope": "neighbours",
+        "prefixParams": ["path_prefix"]
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "the start of a path in capitals",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "path_prefix": "SRC/L"
+      },
+      "plan": {
+        "scope": "neighbours",
+        "prefixParams": ["path_prefix"]
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "the start of a path with wildcards",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "path_prefix": "s%/_age"
+      },
+      "plan": {
+        "scope": "neighbours",
+        "prefixParams": ["path_prefix"]
+      }
+    },
+    "is": {
+      "files": [
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "the start of no path",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "path_prefix": "lib/"
+      },
+      "plan": {
+        "scope": "neighbours",
+        "prefixParams": ["path_prefix"]
+      }
+    },
+    "is": {
+      "files": [],
+      "notes": [["prefix-empty", "lib/"]]
+    }
+  },
+  {
+    "name": "the start of no path, and a file",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "path_prefix": "lib/",
+        "file": "src/page.ts"
+      },
+      "plan": {
+        "scope": "neighbours",
+        "prefixParams": ["path_prefix"]
+      }
+    },
+    "is": {
+      "files": ["src/lib/index.ts", "src/page.test.ts", "src/page.ts"],
+      "notes": [["prefix-empty", "lib/"]]
+    }
+  },
+  {
+    "name": "the start of a path outside",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "path_prefix": "../"
+      },
+      "plan": {
+        "scope": "neighbours",
+        "prefixParams": ["path_prefix"]
+      }
+    },
+    "is": {
+      "files": "anchors-rejected",
+      "notes": [["outside-root", "../"]]
+    }
+  },
+  {
+    "name": "calls",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/page.ts"
+      },
+      "plan": {
+        "scope": "calls",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": "transitive-needs-index",
+      "notes": []
+    }
+  },
+  {
+    "name": "ancestors",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/page.ts"
+      },
+      "plan": {
+        "scope": "ancestors",
+        "prefixParams": []
+      }
+    },
+    "is": {
+      "files": "transitive-needs-index",
+      "notes": []
+    }
+  },
+  {
+    "name": "a stylesheet",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/theme.css"
+      }
+    },
+    "is": {
+      "files": ["src/main.css", "src/theme.css"],
+      "notes": []
+    }
+  },
+  {
+    "name": "a script of a page",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "project/index.html": "<script type=\"module\" src=\"./src/page.ts\"></script>\n",
+      "project/src/App.vue": "<script setup>\nimport \"./page\";\n</script>\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/page.ts"
+      }
+    },
+    "is": {
+      "files": [
+        "src/App.vue",
+        "src/lib/index.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "a package of the workspace",
+    "write": {
+      "project/package.json": "{\"workspaces\":[\"packages/*\"]}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "project/packages/ui/package.json": "{\"name\":\"@app/ui\",\"exports\":\"./src/index.ts\"}",
+      "project/packages/ui/src/index.ts": "export const Button = 1;\n",
+      "project/packages/web/package.json": "{\"name\":\"@app/web\",\"dependencies\":{\"@app/ui\":\"workspace:*\"}}",
+      "project/packages/web/src/main.ts": "import { Button } from \"@app/ui\";\n"
+    },
+    "link": {
+      "project/node_modules/@app/ui": "../../packages/ui"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "packages/ui/src/index.ts"
+      }
+    },
+    "is": {
+      "files": ["packages/ui/src/index.ts", "packages/web/src/main.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "a specifier with escapes",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "project/src/esc.ts": "import \"./p\\x61ge\";\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/page.ts"
+      }
+    },
+    "is": {
+      "files": [
+        "src/esc.ts",
+        "src/lib/index.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "comments between the words",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n",
+      "project/src/com.ts": "import /* a */ { a } /* b */ from /* c */ \"./page\"; import // x\n\"./page\";\n"
+    },
+    "ask": {
+      "anchor": "file",
+      "params": {
+        "file": "src/page.ts"
+      }
+    },
+    "is": {
+      "files": [
+        "src/com.ts",
+        "src/lib/index.ts",
+        "src/page.test.ts",
+        "src/page.ts"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "the whole project",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "global",
+      "params": {
+        "file": "src/page.ts"
+      }
+    },
+    "is": {
+      "files": "global",
+      "notes": []
+    }
+  },
+  {
+    "name": "a name",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "save"
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/escaped.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts",
+        "src/text.md",
+        "src/theme.css"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "a name with a dollar",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "$save"
+      }
+    },
+    "is": {
+      "files": ["src/saved.ts"],
+      "notes": []
+    }
+  },
+  {
+    "name": "two names",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "save",
+        "symbol": "helper"
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/escaped.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts",
+        "src/text.md",
+        "src/theme.css"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "the same name twice",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "save",
+        "symbol": "save"
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/escaped.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts",
+        "src/text.md",
+        "src/theme.css"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "a member",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "Store.save"
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/escaped.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts",
+        "src/text.md",
+        "src/theme.css"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "a member with spaces and a dot at the end",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "Store. save ."
+      }
+    },
+    "is": {
+      "files": [
+        "src/alias.ts",
+        "src/escaped.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.test.ts",
+        "src/page.ts",
+        "src/text.md",
+        "src/theme.css"
+      ],
+      "notes": []
+    }
+  },
+  {
+    "name": "an unknown name",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "nothingHasThis"
+      }
+    },
+    "is": {
+      "files": [],
+      "notes": []
+    }
+  },
+  {
+    "name": "no name",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": ""
+      }
+    },
+    "is": {
+      "files": "no-anchor-value",
+      "notes": []
+    }
+  },
+  {
+    "name": "default",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "default"
+      }
+    },
+    "is": {
+      "files": "name-not-searchable",
+      "notes": []
+    }
+  },
+  {
+    "name": "a name with a wildcard",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "sa%"
+      }
+    },
+    "is": {
+      "files": "name-not-searchable",
+      "notes": []
+    }
+  },
+  {
+    "name": "not a name",
+    "write": {
+      "project/package.json": "{\"name\":\"app\"}",
+      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
+      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
+      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
+      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
+      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
+      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
+      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
+      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
+      "project/src/main.css": "@import url(./theme.css);\n",
+      "project/src/theme.css": ".save { color: red }\n",
+      "project/src/text.md": "save it with `save()`\n",
+      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
+      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
+    },
+    "ask": {
+      "anchor": "symbol",
+      "params": {
+        "name": "save it"
+      }
+    },
+    "is": {
+      "files": "name-not-searchable",
+      "notes": []
+    }
+  }
+]
