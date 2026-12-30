@@ -1,0 +1,157 @@
+{
+  "leaves": {
+    "a function": {
+      "files": {
+        "lib.ts": "export function NAME() {}"
+      },
+      "export": "NAME",
+      "is": "function"
+    },
+    "a default export": {
+      "files": {
+        "lib.ts": "export default function NAME() {}"
+      },
+      "export": "default",
+      "is": "function"
+    },
+    "exports.name of CommonJS": {
+      "files": {
+        "lib.js": "exports.NAME = function NAME() {};"
+      },
+      "export": "NAME",
+      "is": "function"
+    },
+    "a namespace import that is the default export": {
+      "files": {
+        "in.ts": "export function NAME() {}",
+        "lib.ts": "import * as all from \"./in\";\nexport default all;"
+      },
+      "export": "default",
+      "is": "object that holds its functions itself"
+    },
+    "a namespace import that is exported": {
+      "files": {
+        "in.ts": "export function NAME() {}",
+        "lib.ts": "import * as all from \"./in\";\nexport { all };"
+      },
+      "export": "all",
+      "is": "object that holds its functions itself"
+    },
+    "an object literal": {
+      "files": {
+        "lib.ts": "export const api = { NAME() {} };"
+      },
+      "export": "api",
+      "is": "object that holds its functions itself"
+    },
+    "an object that is the default export": {
+      "files": {
+        "lib.ts": "const api = { NAME() {} };\nexport default api;"
+      },
+      "export": "default",
+      "is": "object that holds its functions itself"
+    },
+    "a frozen object": {
+      "files": {
+        "lib.ts": "export const api = Object.freeze({ NAME() {} });"
+      },
+      "export": "api",
+      "is": "object that holds its functions itself"
+    },
+    "a class": {
+      "files": {
+        "lib.ts": "class Box { NAME() {} }\nexport const box = new Box();"
+      },
+      "export": "box",
+      "is": "object"
+    },
+    "a namespace": {
+      "files": {
+        "lib.ts": "export namespace Unit { export function NAME() {} }"
+      },
+      "export": "Unit",
+      "is": "object that holds its functions itself"
+    }
+  },
+  "arrives": {
+    "import { a as b }": {
+      "statement": "import { EXPORT as got } from \"./lib\";",
+      "value": "got"
+    },
+    "import * as": {
+      "statement": "import * as lib from \"./lib\";",
+      "value": "lib.EXPORT"
+    },
+    "require with a new name": {
+      "statement": "const { EXPORT: got } = require(\"./lib\");",
+      "value": "got"
+    },
+    "import()": {
+      "statement": "const { EXPORT: got } = await import(\"./lib\");",
+      "value": "got"
+    },
+    "import from an alias that nobody explains": {
+      "statement": "import { EXPORT as got } from \"@/lib\";",
+      "value": "got",
+      "ofDefault": "import got from \"@/lib\";"
+    },
+    "a re-export from an alias that nobody explains": {
+      "statement": "import { got } from \"./barrel\";",
+      "value": "got",
+      "barrel": "export { EXPORT as got } from \"~/lib\";"
+    },
+    "a barrel with a new name": {
+      "statement": "import { got } from \"./barrel\";",
+      "value": "got",
+      "barrel": "export { EXPORT as got } from \"./lib\";"
+    },
+    "import * as of a barrel": {
+      "statement": "import * as all from \"./barrel\";",
+      "value": "all.got",
+      "barrel": "export { EXPORT as got } from \"./lib\";"
+    }
+  },
+  "uses": {
+    "function": {
+      "a call": "VALUE();",
+      "a call under a new name": "const run = VALUE; run();",
+      "a list": "[1].map(VALUE);"
+    },
+    "object": {
+      "a call": "VALUE.NAME();",
+      "a new name": "const { NAME: run } = VALUE; run();",
+      "a new name with a default": "const { NAME: run = null } = VALUE; run();",
+      "a new name in an assignment": "let run; ({ NAME: run } = VALUE); run();",
+      "a new name in a loop": "for (const { NAME: run } of [VALUE]) run();",
+      "a new name in a parameter": "[VALUE].forEach(({ NAME: run }) => run());",
+      "a new name without a type": "const { NAME: run } = VALUE as any; run();",
+      "the same name, passed on": "const { NAME } = VALUE; [1].map(NAME);",
+      "a string key": "const { \"NAME\": run } = VALUE; run();",
+      "a key of the run time": "for (const key of keys()) VALUE[key]();"
+    },
+    "object that holds its functions itself": {
+      "a call": "VALUE.NAME();",
+      "a new name": "const { NAME: run } = VALUE; run();",
+      "a new name with a default": "const { NAME: run = null } = VALUE; run();",
+      "a new name in an assignment": "let run; ({ NAME: run } = VALUE); run();",
+      "a new name in a loop": "for (const { NAME: run } of [VALUE]) run();",
+      "a new name in a parameter": "[VALUE].forEach(({ NAME: run }) => run());",
+      "a new name without a type": "const { NAME: run } = VALUE as any; run();",
+      "the same name, passed on": "const { NAME } = VALUE; [1].map(NAME);",
+      "a string key": "const { \"NAME\": run } = VALUE; run();",
+      "a key of the run time": "for (const key of keys()) VALUE[key]();",
+      "a loop over its values": "Object.values(VALUE).forEach((run: any) => run());",
+      "a loop over its entries": "for (const [key, run] of Object.entries(VALUE)) run();",
+      "a copy": "use(Object.assign({}, VALUE));",
+      "a spread": "const copy = { ...VALUE };",
+      "a spread in an argument": "use({ ...VALUE });",
+      "an argument": "use(VALUE);",
+      "a property": "use({ methods: VALUE });",
+      "a list": "const list = [VALUE];",
+      "a new variable": "const same = VALUE;",
+      "an assignment": "let same; same = VALUE;",
+      "the rest of a pattern": "const { other, ...rest } = VALUE;",
+      "a return": "return VALUE;"
+    }
+  }
+}

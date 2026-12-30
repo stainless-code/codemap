@@ -157,9 +157,12 @@ impl Index {
             let work = Work { command: &[INDEX], config, part: part.as_ref() };
             let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
             // A run that was going on may have read a file before its last edit,
-            // or work with other settings.
+            // or work with other settings, or have failed because of them.
             need.no_update = is_own;
-            let said = said.map_err(|reason| Failure::new(500, reason))?;
+            let said = match said {
+                Err(reason) if is_own => return Err(Failure::new(500, reason)),
+                said => said.unwrap_or_default(),
+            };
             auto_indexed = read_report(&said)
                 .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
         }

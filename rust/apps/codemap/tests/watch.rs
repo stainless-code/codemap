@@ -295,3 +295,20 @@ fn an_edit_during_a_failure_is_not_forgotten() {
     version(&watching, codemap_db::SCHEMA_VERSION.trim_ascii());
     watching.becomes(&[("src/a.ts", "edited"), START[1], START[2]]);
 }
+
+#[test]
+fn nobody_watches_when_it_is_turned_off() {
+    let folder = tempfile::tempdir().unwrap();
+    for off in ["0", "false"] {
+        let run = codemap(folder.path()).arg("watch").env("CODEMAP_WATCH", off).output().unwrap();
+        assert_eq!(run.status.code(), Some(1));
+        let said = String::from_utf8(run.stderr).unwrap();
+        assert!(said.contains("codemap watch: watcher disabled"), "{said}");
+    }
+    // It was an option once.
+    let mut run = codemap(folder.path());
+    let run = run.args(["mcp", "--no-watch", "--watch"]).stdin(Stdio::null()).output().unwrap();
+    assert!(run.status.success());
+    let said = String::from_utf8(run.stderr).unwrap();
+    assert!(said.contains("codemap mcp: \"--watch\" has no effect any more."), "{said}");
+}

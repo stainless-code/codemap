@@ -80,7 +80,7 @@ function applyStep(top: string, step: Step): void {
   }
 }
 
-function commandFor(root: string, args: readonly string[]) {
+export function commandFor(root: string, args: readonly string[]) {
   return {
     command: [CLI, "--root", root, ...args],
     options: {
