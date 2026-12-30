@@ -4,6 +4,7 @@ mod aliases;
 mod apply;
 mod args;
 mod changes;
+mod context;
 mod explore;
 mod gate;
 mod impact;
@@ -14,9 +15,11 @@ mod output;
 mod pr_comment;
 mod query;
 mod recipes;
+mod removed;
 mod schema;
 mod search;
 mod servers;
+mod show;
 mod skill;
 mod trace;
 
@@ -61,6 +64,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     match command {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(VERSION),
+        Some("context") => return Ok(context::run(&project)),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("mcp") => return servers::mcp(&project),
         Some(servers::INDEX) => return servers::index(&project),
@@ -79,6 +83,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
         Some("search") => return Ok(search::run(&project)),
+        Some("show") => return Ok(show::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));

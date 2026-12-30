@@ -1,12 +1,6 @@
 //! Short commands for some recipes. They take all options of `query`.
 
-const ALIASES: [(&str, &[&str]); 5] = [
-    ("no-callers", &["exported-functions-without-callers"]),
-    ("deprecated", &["deprecated-symbols"]),
-    ("boundaries", &["rule-violations", "--params", "kind=boundary"]),
-    ("most-imported", &["fan-in"]),
-    ("least-covered", &["exports-by-coverage"]),
-];
+use codemap_recipes::ALIASES;
 
 /// The recipe behind a command, with its parameters.
 pub(crate) fn recipe_of(command: &str) -> Option<&'static [&'static str]> {

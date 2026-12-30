@@ -1,0 +1,80 @@
+use std::sync::LazyLock;
+
+use codemap_db::rusqlite::{Connection, Result, params};
+use codemap_text::js;
+use regex::Regex;
+
+/// `Store.save`, `Store#save` or `Store.#save`: the class, and the name.
+pub fn split_member_name(asked: &str) -> Option<(&str, &str)> {
+    static NAME: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^([\p{ID_Continue}$]+)(?:\.#?|#)([\p{ID_Continue}$]+)$")
+            .expect("a valid pattern")
+    });
+    let found = NAME.captures(asked)?;
+    Some((found.get(1)?.as_str(), found.get(2)?.as_str()))
+}
+
+const PLACES_NAMED: usize = 3;
+
+struct Holder {
+    kind: String,
+    path: String,
+    line: u32,
+    has_namesake: bool,
+    bases: Option<String>,
+}
+
+/// Why nothing was found for `Store.save`, if the index knows a `Store`.
+pub fn why_no_member(db: &Connection, asked: &str) -> Result<Option<String>> {
+    let Some((holder, name)) = split_member_name(asked) else { return Ok(None) };
+    let known = "SELECT 1 FROM symbols WHERE name = ? AND parent_name = ?";
+    if db.prepare_cached(known)?.exists([name, holder])? {
+        return Ok(None);
+    }
+    let holders: Vec<Holder> = db
+        .prepare_cached(
+            "SELECT kind, file_path, line_start, EXISTS (
+               SELECT 1 FROM symbols m WHERE m.name = ? AND m.file_path = s.file_path
+             ), (
+               SELECT GROUP_CONCAT(h.base_simple_name, ', ') FROM type_heritage h
+               WHERE h.child_name = s.name AND h.child_file_path = s.file_path
+             )
+             FROM symbols s WHERE name = ? AND kind != 'param'
+             ORDER BY file_path, line_start",
+        )?
+        .query_map(params![name, holder], |row| {
+            Ok(Holder {
+                kind: row.get(0)?,
+                path: row.get(1)?,
+                line: row.get(2)?,
+                has_namesake: row.get(3)?,
+                bases: row.get(4)?,
+            })
+        })?
+        .collect::<Result<_>>()?;
+    let classes: Vec<_> =
+        holders.iter().filter(|one| matches!(&*one.kind, "class" | "interface")).collect();
+    if classes.is_empty() {
+        let object = holders.iter().find(|one| one.has_namesake);
+        return Ok(object.map(|Holder { path, .. }| {
+            format!(
+                "Codemap knows the members of classes, not those of `{holder}`. {path} defines a `{name}`: ask for `{name}` alone."
+            )
+        }));
+    }
+    let places: Vec<_> = classes
+        .iter()
+        .take(PLACES_NAMED)
+        .map(|Holder { path, line, .. }| format!("{path}:{line}"))
+        .collect();
+    let more = classes.len().checked_sub(PLACES_NAMED).filter(|more| *more > 0);
+    let more =
+        more.map_or_else(String::new, |more| format!(" and {}", js::counted(more, "more place")));
+    let bases =
+        classes.iter().find_map(|one| one.bases.as_deref()).filter(|bases| !bases.is_empty());
+    let hint = bases.map_or_else(String::new, |bases| {
+        format!(" Look in what it extends or implements: {bases}.")
+    });
+    let places = places.join(", ");
+    Ok(Some(format!("`{holder}` has no member `{name}` of its own ({places}{more}).{hint}")))
+}

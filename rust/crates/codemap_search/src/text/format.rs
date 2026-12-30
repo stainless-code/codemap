@@ -67,7 +67,9 @@ pub fn to_text(answer: &Answer, request: &Request, style: Style) -> String {
     if !others.is_empty() {
         let others: Vec<_> = others
             .iter()
-            .map(|one| format!("{} {}", one.section.title(), number(one.count.lines)))
+            .map(|one| {
+                format!("{} {}", one.section.title(), js::number_with_commas(one.count.lines))
+            })
             .collect();
         notes.push(format!("Lines elsewhere: {}.", others.join(", ")));
     }
@@ -85,7 +87,7 @@ pub fn describe_gaps(answer: &Answer) -> Vec<String> {
     if !answer.unparsed.is_empty() {
         gaps.push(format!(
             "Functions are unknown in {} with a syntax error ({}).",
-            counted(answer.unparsed.len(), "file"),
+            js::counted(answer.unparsed.len(), "file"),
             named(&answer.unparsed)
         ));
     }
@@ -93,23 +95,6 @@ pub fn describe_gaps(answer: &Answer) -> Vec<String> {
         gap.push('.');
     }
     gaps
-}
-
-/// `1,234`
-pub(super) fn number(number: usize) -> String {
-    let digits = number.to_string();
-    let mut text = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text
-}
-
-fn counted(amount: usize, one: &str) -> String {
-    format!("{} {one}{}", number(amount), if amount == 1 { "" } else { "s" })
 }
 
 const PATHS_NAMED: usize = 3;
@@ -123,7 +108,7 @@ fn named(paths: &[String]) -> String {
 }
 
 fn lines_in_files(count: Count) -> String {
-    format!("{} in {}", counted(count.lines, "line"), counted(count.files, "file"))
+    format!("{} in {}", js::counted(count.lines, "line"), js::counted(count.files, "file"))
 }
 
 fn wanted(request: &Request) -> String {
@@ -165,7 +150,7 @@ fn nothing(answer: &Answer, request: &Request) -> String {
         "No line {verb} {}{}. Searched {}{case}.",
         wanted(request),
         rules(request),
-        counted(answer.searched_files, "text file")
+        js::counted(answer.searched_files, "text file")
     )];
     if let Some(any_case) = answer.any_case {
         sentences.push(format!("In any case (-i): {}.", lines_in_files(any_case)));
@@ -191,7 +176,7 @@ fn left_out(answer: &Answer) -> Vec<String> {
     }
     let mut not_searched = Vec::new();
     if left_out.binary > 0 {
-        not_searched.push(counted(left_out.binary, "binary file"));
+        not_searched.push(js::counted(left_out.binary, "binary file"));
     }
     for (one, many, paths) in [
         ("repository", "repositories", &left_out.repositories),
@@ -296,12 +281,12 @@ fn not_shown(section: &SectionCount) -> Option<String> {
     let mut folders: Vec<_> = not_shown
         .folders
         .iter()
-        .map(|one| format!("{} {}", one.folder, number(one.count.lines)))
+        .map(|one| format!("{} {}", one.folder, js::number_with_commas(one.count.lines)))
         .collect();
     let in_them: usize = not_shown.folders.iter().map(|one| one.count.lines).sum();
     let rest = not_shown.count.lines - in_them;
     if rest > 0 {
-        folders.push(format!("other folders {}", number(rest)));
+        folders.push(format!("other folders {}", js::number_with_commas(rest)));
     }
     Some(format!("  not shown: {}: {}", lines_in_files(not_shown.count), folders.join(", ")))
 }
