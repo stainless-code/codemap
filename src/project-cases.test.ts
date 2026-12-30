@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { differencesOf, Findings, KEYS, show } from "../rust/tasks/wanted";
+import {
+  differencesOf,
+  Findings,
+  inOrderOfRules,
+  KEYS,
+  show,
+} from "../rust/tasks/wanted";
 import type { Row } from "../rust/tasks/wanted";
 import {
   createProjects,
@@ -139,7 +145,8 @@ test("only what is better on purpose differs", () => {
       gone.some((one) => one.table === table && one.row === row);
     const should = tablesOf(before);
     const after = tablesOf([...before.filter((row) => !isGone(row)), ...added]);
-    for (const table of new Set([...should.keys(), ...after.keys()])) {
+    const tables = new Set([...should.keys(), ...after.keys()]);
+    for (const table of inOrderOfRules(tables)) {
       findings.add(
         differencesOf(table, should.get(table) ?? [], after.get(table) ?? []),
       );

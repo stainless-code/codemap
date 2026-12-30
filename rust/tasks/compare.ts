@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { openCodemapDatabase } from "../../src/sqlite-db";
 import type { CodemapDatabase } from "../../src/sqlite-db";
-import { differencesOf, Findings, KEYS, show } from "./wanted";
+import { differencesOf, Findings, inOrderOfRules, KEYS, show } from "./wanted";
 import type { Row } from "./wanted";
 
 const USAGE = `usage: bun rust/tasks/compare.ts <expected.db> <actual.db> [table...]
@@ -123,14 +123,7 @@ if (expectedPath === undefined || actualPath === undefined) {
 const expected = new Index(expectedPath);
 const actual = new Index(actualPath);
 const known = new Set([...expected.tables(), ...actual.tables()]);
-// Rules for symbols and references ask which parameters have moved.
-const tables =
-  wanted.length > 0
-    ? wanted
-    : [...known].toSorted(
-        (a, b) =>
-          Number(b === "function_params") - Number(a === "function_params"),
-      );
+const tables = wanted.length > 0 ? wanted : inOrderOfRules(known);
 
 const findings = new Findings();
 let different = 0;

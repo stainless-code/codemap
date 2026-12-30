@@ -23,7 +23,15 @@ interface Wanted {
   /** For a table: whether a row without a counterpart is. */
   gone?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
   added?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
+  /** Where one more scope moves the numbers of all others in the file. */
+  fileWith?: (scope: Row, old: Row | undefined) => boolean;
 }
+
+/** Rules for other tables ask what happened in these. */
+export const inOrderOfRules = (tables: Iterable<string>): string[] => {
+  const first = ["scopes", "function_params"];
+  return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
+};
 
 /** Strings, names and numbers, and every other character by itself. */
 const TOKEN = /"[^"]*"|'[^']*'|`[^`]*`|=>|[\w$]+|[^\s\w$]/g;
@@ -314,14 +322,28 @@ export function explain(
   return names.every((name) => name !== undefined) ? names : undefined;
 }
 
+const fileOf = (row: Row | undefined): unknown =>
+  row?.["file_path"] ??
+  row?.["child_file_path"] ??
+  String(row?.["reference_id"] ?? "").split(" ")[0];
+
 /** Counts what is wanted and keeps the rest. */
 export class Findings {
   readonly wanted = new Map<string, number>();
   readonly unknown: Difference[] = [];
+  readonly #files = new Map<unknown, string>();
 
-  add(differences: Iterable<Difference>): void {
+  add(differences: readonly Difference[]): void {
+    for (const { table, before, after } of differences) {
+      if (table !== "scopes" || after === undefined) continue;
+      const rule = WANTED.find(({ fileWith }) => fileWith?.(after, before));
+      if (rule !== undefined) this.#files.set(fileOf(after), rule.name);
+    }
     for (const difference of differences) {
-      const names = explain(difference);
+      const file = this.#files.get(
+        fileOf(difference.after ?? difference.before),
+      );
+      const names = file === undefined ? explain(difference) : [file];
       if (names === undefined) this.unknown.push(difference);
       for (const name of new Set(names)) {
         this.wanted.set(name, (this.wanted.get(name) ?? 0) + 1);

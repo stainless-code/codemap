@@ -1,5 +1,5 @@
 import { getAdapterForExtension } from "../../src/adapters/builtin";
-import { differencesOf, Findings, show } from "./wanted";
+import { differencesOf, Findings, inOrderOfRules, show } from "./wanted";
 import type { Difference, Row } from "./wanted";
 
 /**
@@ -135,11 +135,10 @@ export function compareRows(before: PlainRows, after: PlainRows) {
   const findings = new Findings();
   const differences: { table: string; text: string }[] = [];
   let rows = 0;
-  for (const name of new Set([
-    ...Object.keys(typescript),
-    ...Object.keys(rust),
-  ])) {
-    const table = snakeCase(name);
+  const names = [...Object.keys(typescript), ...Object.keys(rust)];
+  const nameOf = new Map(names.map((name) => [snakeCase(name), name]));
+  for (const table of inOrderOfRules(nameOf.keys())) {
+    const name = nameOf.get(table)!;
     const [should, is] = [rowsIn(typescript[name]), rowsIn(rust[name])];
     rows += should.length;
     const found = differencesOf(table, should, is);
