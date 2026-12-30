@@ -230,6 +230,11 @@ export const WANTED: readonly Wanted[] = [
     added: { import_specifiers: () => true, imports: () => true },
   },
   {
+    name: "Only its own name closes an element",
+    onlyInCases: true,
+    gone: { import_specifiers: () => true, imports: () => true },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
