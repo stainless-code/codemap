@@ -3,7 +3,8 @@
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{meta, set_meta};
-use codemap_project::{Config, find_files};
+use indexmap::IndexSet;
+use rustc_hash::FxHashSet;
 use serde::Serialize;
 
 const STATE: &str = "index_coverage";
@@ -63,35 +64,37 @@ pub(crate) fn state(db: &Connection) -> rusqlite::Result<Option<String>> {
     if db.table_exists(None, "meta")? { meta(db, STATE) } else { Ok(None) }
 }
 
-/// From now on the index holds only some files.
-pub(crate) fn begin_partial(db: &Connection) -> rusqlite::Result<()> {
-    set_meta(db, STATE, "partial")?;
-    set_meta(db, ANCHORS, "[]")?;
-    set_meta(db, FILES, "[]")
-}
-
-/// Adds files to those that the index holds.
-pub(crate) fn add_partial(
+/// What an index that doesn't hold the whole project holds from now on, too.
+/// `included` is how many files the project has.
+pub(crate) fn add(
     db: &Connection,
-    config: &Config,
-    paths: &[String],
+    files: &[String],
+    anchors: &[String],
+    included: usize,
 ) -> rusqlite::Result<()> {
-    let mut files = list(db, FILES)?;
-    for path in paths {
-        if !files.contains(path) {
-            files.push(path.clone());
-        }
-    }
     let mut is_indexed = db.prepare("SELECT 1 FROM files WHERE path = ?")?;
     let mut held = Vec::new();
-    for file in files {
+    for file in union(list(db, FILES)?, files) {
         if is_indexed.exists([&file])? {
             held.push(file);
         }
     }
-    set_meta(db, FILES, &serde_json::Value::from(held).to_string())?;
-    let included = find_files(config).map_or(0, |files| files.paths.len());
+    let to_json = |texts: Vec<String>| serde_json::Value::from(texts).to_string();
+    set_meta(db, STATE, "partial")?;
+    set_meta(db, ANCHORS, &to_json(union(list(db, ANCHORS)?, anchors)))?;
+    set_meta(db, FILES, &to_json(held))?;
     set_meta(db, INCLUDED, &included.to_string())
+}
+
+fn union(known: Vec<String>, more: &[String]) -> Vec<String> {
+    let all: IndexSet<String> = known.into_iter().chain(more.iter().cloned()).collect();
+    all.into_iter().collect()
+}
+
+/// Those of `files` that a partial index doesn't hold.
+pub(crate) fn missing(db: &Connection, files: &[String]) -> rusqlite::Result<Vec<String>> {
+    let held: FxHashSet<String> = list(db, FILES)?.into_iter().collect();
+    Ok(files.iter().filter(|file| !held.contains(*file)).cloned().collect())
 }
 
 fn is_partial(db: &Connection) -> rusqlite::Result<bool> {

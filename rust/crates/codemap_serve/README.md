@@ -40,7 +40,6 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 - **A newer index is left alone.** With two versions in use, two servers of the TypeScript version write the index anew in turns, each time somebody asks. Here the older server says that a newer version wrote it, and to restart. `codemap --full` still replaces it.
 - **A server follows its config file.** The TypeScript version notices only `entryFiles`. Change `include` there, and the server answers by the old list until it starts again, while each command makes the index by the new one.
-- **The first question makes the whole index.** The TypeScript version first indexes only the files around the question, and says `"coverage": "partial"`.
 - **A text search needs no program of its own,** and there may be more than two at a time. For the regular expression `(\w+HIT)` on a word with 3 million letters, the TypeScript version gives up after a second for each file. Here it has the answer after 0.03 seconds.
 - **A cancelled query ends.** `notifications/cancelled`, or an HTTP client that leaves, stops the SQL that is running. In the TypeScript version it runs to its end, and nobody else gets an answer meanwhile.
 - **Calls don't wait for each other,** so answers may come in another order than the questions. MCP allows that.
@@ -55,5 +54,6 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 ## Not here yet
 
-- The tool `verify`, the resource `codemap://files/{path}`, and in `query`, `query_batch` and `query_recipe` the arguments `texts`, `position`, `base` and the formats `diff` and `diff-json`. They wait for the crates that answer.
-- The watcher, and with it `--debounce` and the fields `watch_active`, `pending_sync`, `pending_paths` and `reindex_in_flight`. Until then each question looks at the files first.
+- **The tool `verify`, the resource `codemap://files/{path}`, and `base` in `query_recipe`.** They wait for the crates that answer.
+- **The watcher,** and with it `--debounce` and the fields `watch_active`, `pending_sync`, `pending_paths` and `reindex_in_flight`. Until then each question looks at the files first.
+- **An index of only the files around a question.** The first question makes the whole index. The TypeScript version starts with a part, and says `"coverage": "partial"`.

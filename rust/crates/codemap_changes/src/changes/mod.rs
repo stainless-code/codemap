@@ -108,14 +108,15 @@ pub fn find_base(root: &Path, name: &str) -> Result<BaseCommit, Refusal> {
 /// index is as new as it can be.
 pub fn find_facts(
     question: Question,
-    open: impl FnOnce() -> Result<Connection, Refusal>,
+    open: impl FnMut() -> Result<Connection, Refusal>,
     warn: &mut dyn FnMut(&str),
 ) -> Result<ChangeFacts, Problem> {
     let Question { config, base, settings, limit } = question;
     let old = Base { config, commit: &base.commit, user: &settings.user, with_all_files: false };
-    let old = old.open().map_err(|reason| Refusal(format!("codemap: {reason}")))?;
+    let (now, old) = old.open_with(open)?;
+    let old = old.map_err(|reason| Refusal(format!("codemap: {reason}")))?;
     if let Some(warning) = old.warning() {
         warn(&warning);
     }
-    describe_change(config, &open()?, &old, base, settings, limit)
+    describe_change(config, &now, &old, base, settings, limit)
 }

@@ -4,7 +4,7 @@ use codemap_db::rusqlite::types::Value;
 use codemap_edits::{FILLED_RECIPES, For, fill_rows};
 use codemap_project::Config;
 use codemap_recipes::Recipe;
-use codemap_search::text::Request;
+use codemap_search::text::{Most, Request};
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
@@ -18,14 +18,16 @@ pub struct Question<'a> {
     pub recipe: Option<&'a Recipe>,
     /// The values of the parameters of the recipe.
     pub values: &'a [Value],
-    /// Other SQL for the rows, with more columns than the recipe has. The tables
+    /// Other SQL for the rows, and its values, with more columns than the recipe has. The tables
     /// and the notices are still those of the recipe.
-    pub rows_sql: Option<&'a str>,
+    pub rows_sql: Option<(&'a str, &'a [Value])>,
     /// Only rows about these files.
     pub changed_files: Option<&'a FxHashSet<String>>,
     /// What to look for in the files, for the table `hits`. A recipe has it in
     /// its parameters.
     pub search: Option<&'a Request>,
+    /// How much `hits` may hold. A server has other questions to answer, too.
+    pub most_hits: Option<Most>,
     /// All files that there are, if Git can't list them: the folder of an old
     /// commit is no repository.
     pub files: Option<&'a [String]>,
@@ -100,10 +102,7 @@ impl<'a> Prepared<'a> {
     pub fn rows(&self) -> Result<Found, String> {
         let Self { question, db, config, .. } = self;
         sql::check(question.sql)?;
-        let (sql, values) = match question.rows_sql {
-            Some(sql) => (sql, &[][..]),
-            None => (question.sql, question.values),
-        };
+        let (sql, values) = question.rows_sql.unwrap_or((question.sql, question.values));
         let mut rows = Rows::read(db, sql, values)
             .map_err(|error| errors::explain(&error, db, sql, question.recipe.is_none()))?;
         if let Some(files) = question.changed_files {

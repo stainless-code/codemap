@@ -5,11 +5,11 @@ use std::time::Instant;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FileStore, set_meta};
 use codemap_modules::{
-    ExportGraph, Fingerprint, ModuleLinks, Modules, Moves, can_type_links_change,
+    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, can_type_links_change,
     write_re_export_chains,
 };
 use codemap_names::{ChangedNames, Changes as NameChanges, Reach};
-use codemap_project::{Config, git};
+use codemap_project::{Config, find_files, git};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::changes::{Changes, find_among};
@@ -18,6 +18,7 @@ use crate::coverage;
 use crate::files::read_files;
 use crate::full::{store_facts, write_new};
 use crate::inspect::{self, Snapshot, Unusable};
+use crate::part::Part;
 use crate::phases::Phase;
 use crate::report::Stored;
 use crate::run::{Indexed, Mode, Problem, REQUESTED};
@@ -30,22 +31,36 @@ pub(crate) struct Plan {
     /// Nobody asked for `file_churn`, so new commits can wait.
     skips_churn: bool,
     scope: Scope,
+    /// For a commit: where its packages are.
+    moved: Vec<Moved>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
     /// All that has changed.
     Project,
+    /// The same, for the files of another commit.
+    Commit,
     /// Only the files that somebody named.
     Named {
         /// The index doesn't hold the others either.
         is_index_partial: bool,
     },
+    /// What an answer needs, in an index that doesn't hold the others.
+    Part {
+        files: Vec<String>,
+        anchors: Vec<String>,
+        /// How many files the project has.
+        included: usize,
+    },
 }
 
 impl Plan {
     pub(crate) fn new(snapshot: Snapshot, skips_churn: bool) -> Self {
-        Self { snapshot, skips_churn, scope: Scope::Project }
+        Self { snapshot, skips_churn, scope: Scope::Project, moved: Vec::new() }
+    }
+
+    pub(crate) fn of_commit(snapshot: Snapshot, moved: Vec<Moved>) -> Self {
+        Self { snapshot, skips_churn: true, scope: Scope::Commit, moved }
     }
 
     /// Whether every file is as the index knows it, and leads where it did.
@@ -81,16 +96,17 @@ fn write(
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let started = Instant::now();
-    let is_idle = plan.is_empty() && plan.scope == Scope::Project;
+    let is_idle = plan.is_empty() && matches!(plan.scope, Scope::Project);
     let are_packages_installed = plan.are_packages_installed();
-    let Plan { snapshot, skips_churn, scope } = plan;
+    let Plan { snapshot, skips_churn, scope, moved } = plan;
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, changes } =
         snapshot;
 
+    let texts = copies::texts_of(db, config, changes.paths())?;
     let mut names = NameChanges::new(db);
     let Replaced { read, added, deleted, files, links } =
         replace_files(db, config, &changes, &mut names, session)?;
-    let modules = Modules::new(&config.root, fingerprint::tsconfig(config));
+    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved);
     modules.resolve_imports_of(db, &read)?;
     let mut import_folders = changes.import_folders;
     let moves = Moves {
@@ -113,6 +129,7 @@ fn write(
     };
     link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
     if !read.is_empty() || !deleted.is_empty() {
+        copies::read_shared(db, config, &texts)?;
         copies::find(db, &config.clones, session)?;
     }
 
@@ -136,21 +153,28 @@ fn write(
     let is_churn_kept = |stored: &Fingerprint| {
         added.is_empty() && (skips_churn || stored.churn == fingerprint.churn)
     };
-    if let Some(stored) = stored.filter(is_churn_kept) {
+    if matches!(scope, Scope::Part { .. }) {
+        // Whoever reads the history needs the whole index.
+        fingerprint.churn = String::new();
+    } else if matches!(scope, Scope::Commit) {
+        // It has no history.
+    } else if let Some(stored) = stored.filter(is_churn_kept) {
         fingerprint.churn = stored.churn;
     } else if !churn::update(db, config, &commit, &added, &mut |line| session.say(line))? {
         // The next run tries again.
         fingerprint.churn = String::new();
     }
     match scope {
-        Scope::Project => {
+        Scope::Project | Scope::Commit => {
             set_meta(db, "last_indexed_commit", &commit)?;
             set_meta(db, "files_listed_at", &listed_at.to_string())?;
         }
         Scope::Named { is_index_partial: true } => {
-            coverage::add_partial(db, config, &changes.changed)?;
+            let included = find_files(config).map_or(0, |files| files.paths.len());
+            coverage::add(db, &changes.changed, &[], included)?;
         }
         Scope::Named { is_index_partial: false } => {}
+        Scope::Part { files, anchors, included } => coverage::add(db, &files, &anchors, included)?,
     }
     settings::store(db, config)?;
     set_meta(db, "index_fingerprint", &fingerprint.to_string())?;
@@ -258,6 +282,56 @@ pub(crate) fn write_files(
     paths: &[String],
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
+    write_some(config, paths, None, session)
+}
+
+/// Adds the files that an answer needs to an index that doesn't hold the whole
+/// project, or begins one. Nothing if a new index has to be made.
+pub(crate) fn write_part(
+    config: &Config,
+    part: &Part,
+    session: &mut Session,
+) -> Result<Option<Indexed>, Problem> {
+    let needed: FxHashSet<&str> = part.files.iter().map(String::as_str).collect();
+    let mut held = held_files(config)?;
+    held.retain(|path| !needed.contains(path.as_str()));
+    // Reading it again wouldn't remove its rows.
+    let has_left = |path: &String| !part.project.contains(path) && config.root.join(path).exists();
+    if held.iter().any(has_left) {
+        return Ok(None);
+    }
+    let files = [part.files.clone(), held].concat();
+    let scope = Scope::Part {
+        files: files.clone(),
+        anchors: part.anchors.clone(),
+        included: part.project.len(),
+    };
+    let indexed = write_some(config, &files, Some(scope), session)?;
+    Ok(Some(match indexed.mode {
+        Mode::Full => indexed,
+        _ => Indexed { mode: Mode::Scoped, files: files.len(), ..indexed },
+    }))
+}
+
+/// The files of an index that may lack others.
+fn held_files(config: &Config) -> rusqlite::Result<Vec<String>> {
+    if !config.database.exists() {
+        return Ok(Vec::new());
+    }
+    let db = codemap_db::open_read_only(&config.database)?;
+    if codemap_db::is_outdated(&db)? || !db.table_exists(None, "files")? {
+        return Ok(Vec::new());
+    }
+    db.prepare("SELECT path FROM files ORDER BY path")?.query_map([], |row| row.get(0))?.collect()
+}
+
+/// Without a `scope`, somebody has named the files.
+fn write_some(
+    config: &Config,
+    paths: &[String],
+    scope: Option<Scope>,
+    session: &mut Session,
+) -> Result<Indexed, Problem> {
     let listed_at = now();
     let is_new = !config.database.exists();
     let mut db = codemap_db::open(&config.database)?;
@@ -274,8 +348,7 @@ pub(crate) fn write_files(
             codemap_db::create_indexes(db)?;
             codemap_db::create_link_indexes(db)?;
             set_meta(db, "schema_version", codemap_db::SCHEMA_VERSION)?;
-            settings::store(db, config)?;
-            coverage::begin_partial(db)
+            settings::store(db, config)
         })?;
     }
     let Some(snapshot) = look_at(&db, config, paths, listed_at)? else {
@@ -283,8 +356,9 @@ pub(crate) fn write_files(
         return write_new(config, paths, session);
     };
     let is_index_partial = coverage::state(&db)?.is_none_or(|state| state != "full");
+    let scope = scope.unwrap_or(Scope::Named { is_index_partial });
     session.result(format!("  Targeted reindex: {} files", paths.len()));
-    let plan = Plan { snapshot, skips_churn: false, scope: Scope::Named { is_index_partial } };
+    let plan = Plan { snapshot, skips_churn: false, scope, moved: Vec::new() };
     write_changes(db, config, plan, session)
 }
 

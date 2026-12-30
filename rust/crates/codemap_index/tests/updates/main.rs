@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod rows;
+mod worktrees;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,9 +12,11 @@ use std::{fs, thread};
 
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::FromSql;
-use codemap_index::{run_files, run_full, run_update};
-use codemap_project::Config;
+use codemap_index::{
+    Freshness, Mode, Need, Opened, Part, open_current, open_part, run_files, run_full, run_update,
+};
 use codemap_project::config::Overrides;
+use codemap_project::{Config, Refusal};
 use rustc_hash::{FxHashMap, FxHashSet};
 use tempfile::TempDir;
 
@@ -28,14 +31,14 @@ fn variants() -> BTreeMap<String, Vec<String>> {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Mode {
+enum Way {
     /// Finds out itself what has changed.
     Update,
     /// Is told.
     Files,
 }
 
-const MODES: [Mode; 2] = [Mode::Update, Mode::Files];
+const WAYS: [Way; 2] = [Way::Update, Way::Files];
 
 struct Project {
     root: PathBuf,
@@ -97,10 +100,10 @@ impl Project {
         run_files(&self.updated, &paths, &mut |_| ()).unwrap();
     }
 
-    fn run(&self, mode: Mode) {
-        match mode {
-            Mode::Update => run_update(&self.updated, false, &mut |_| ()).unwrap(),
-            Mode::Files => self.update(&[]),
+    fn run(&self, way: Way) {
+        match way {
+            Way::Update => run_update(&self.updated, false, &mut |_| ()).unwrap(),
+            Way::Files => self.update(&[]),
         }
     }
 
@@ -213,10 +216,10 @@ impl Random {
 
 #[test]
 fn files_are_edited_and_deleted_at_random() {
-    each_at_once(0..6, |seed| edit_at_random(seed, MODES[seed as usize % 2]));
+    each_at_once(0..6, |seed| edit_at_random(seed, WAYS[seed as usize % 2]));
 }
 
-fn edit_at_random(seed: u32, mode: Mode) {
+fn edit_at_random(seed: u32, way: Way) {
     let project = Project::new();
     let files: Vec<(String, Vec<String>)> = variants().into_iter().collect();
     let mut random = Random(seed);
@@ -235,9 +238,9 @@ fn edit_at_random(seed: u32, mode: Mode) {
             }
             paths.insert(path.as_str());
         }
-        match mode {
-            Mode::Update => project.run(mode),
-            Mode::Files => project.update(&paths.into_iter().collect::<Vec<_>>()),
+        match way {
+            Way::Update => project.run(way),
+            Way::Files => project.update(&paths.into_iter().collect::<Vec<_>>()),
         }
         let after = format!("step {step} with seed {seed}: {}", done.join(", "));
         project.assert_is_like_new(&after);
@@ -342,6 +345,9 @@ const MOVING_IMPORTS: &[MovingImport] = &[
 ];
 
 const G: &str = "export const g = 1;";
+const LIB: &str = "own/lib/package.json";
+/// Its `main` is built from a source.
+const BUILT: &str = r#"{"name":"@own/lib","main":"./dist/index.js"}"#;
 
 #[cfg(unix)]
 fn link(project: &Project, folder: &str, at: &str) {
@@ -355,11 +361,11 @@ fn link(project: &Project, folder: &str, at: &str) {
 /// The targets are in folders that the index leaves out.
 #[test]
 fn an_import_leads_to_another_file_outside_the_index() {
-    let cases = MOVING_IMPORTS.iter().flat_map(|import| MODES.map(|mode| (import, mode)));
-    each_at_once(cases, |(import, mode)| follow(import, mode));
+    let cases = MOVING_IMPORTS.iter().flat_map(|import| WAYS.map(|way| (import, way)));
+    each_at_once(cases, |(import, way)| follow(import, way));
 }
 
-fn follow(import: &MovingImport, mode: Mode) {
+fn follow(import: &MovingImport, way: Way) {
     let MovingImport { source, files, steps } = import;
     let project = Project::new();
     let user = format!("import {{ g }} from \"{source}\";\ng;");
@@ -373,8 +379,8 @@ fn follow(import: &MovingImport, mode: Mode) {
     project.update(&paths);
     for (index, (go, target)) in steps.iter().enumerate() {
         go(&project);
-        project.run(mode);
-        let after = format!("step {index} of {source} with {mode:?}");
+        project.run(way);
+        let after = format!("step {index} of {source} with {way:?}");
         let leads_to: Option<String> =
             project.ask("SELECT resolved_path FROM imports WHERE file_path = 'src/use.ts'");
         assert_eq!(leads_to.as_deref(), *target, "{after}");
@@ -382,18 +388,53 @@ fn follow(import: &MovingImport, mode: Mode) {
     }
 }
 
+/// All of these files are in the index.
+const OWN_SOURCE: MovingImport = MovingImport {
+    source: "@own/lib",
+    files: &[
+        ("package.json", r#"{"private":true,"workspaces":["own/*"]}"#),
+        ("own/lib/src/index.ts", G),
+    ],
+    steps: &[
+        (|project| project.write(LIB, BUILT), Some("own/lib/src/index.ts")),
+        (|project| project.write(LIB, r#"{"name":"@own/new","main":"./dist/index.js"}"#), None),
+        (|project| project.write(LIB, BUILT), Some("own/lib/src/index.ts")),
+        (|project| project.remove(LIB), None),
+        (|project| project.write(LIB, BUILT), Some("own/lib/src/index.ts")),
+        (|project| project.remove("own/lib/src/index.ts"), None),
+        (|project| project.write("own/lib/src/index.ts", G), Some("own/lib/src/index.ts")),
+        // Two of them leave open which is meant.
+        (|project| project.write("own/lib/src/index.tsx", G), None),
+        (|project| project.remove("own/lib/src/index.tsx"), Some("own/lib/src/index.ts")),
+        (
+            |project| {
+                project.write("own/lib/dist/index.js", G);
+                project.write("own/lib/src/index.tsx", G);
+            },
+            Some("own/lib/dist/index.js"),
+        ),
+        (|project| project.remove("own/lib/src/index.tsx"), Some("own/lib/src/index.ts")),
+        (|project| project.remove("own/lib/dist"), Some("own/lib/src/index.ts")),
+    ],
+};
+
+#[test]
+fn an_import_of_an_own_package_leads_to_its_source() {
+    follow(&OWN_SOURCE, Way::Update);
+}
+
 #[test]
 fn a_re_export_and_a_dynamic_import_lead_to_another_file() {
-    for mode in MODES {
+    for way in WAYS {
         let project = Project::new();
         project.write("src/again.ts", "export * from \"./dist/g\";");
         project.write("src/late.ts", "export const late = () => import(\"./dist/g\");");
         project.update(&["src/again.ts", "src/late.ts"]);
         project.write("src/dist/g.ts", G);
-        project.run(mode);
+        project.run(way);
         project.assert_is_like_new("a new file");
         project.remove("src/dist");
-        project.run(mode);
+        project.run(way);
         project.assert_is_like_new("a deleted one");
     }
 }
@@ -473,4 +514,171 @@ fn the_files_of_an_index_come_one_after_the_other() {
     is.remove("meta");
     should.remove("meta");
     assert_same(&is, &should, "the last file");
+}
+
+fn part_of(project: &Project, files: &[&str], anchor: &str) -> Part {
+    let all = codemap_project::find_files(&project.updated).unwrap().paths;
+    Part {
+        files: files.iter().map(|path| (*path).to_owned()).collect(),
+        anchors: vec![anchor.to_owned()],
+        project: all.into_iter().collect(),
+    }
+}
+
+/// Asks without a complete index, for an answer from these files. Gives how the
+/// index was updated, and the files that it holds.
+fn ask_part(project: &Project, files: &[&str], anchor: &str) -> (Option<Mode>, Vec<String>) {
+    let choose = || Ok(Some(part_of(project, files, anchor)));
+    let Opened { db, freshness } =
+        open_part(&project.updated, &NEED, &choose, &mut |_| ()).unwrap();
+    let held = db
+        .prepare("SELECT path FROM files ORDER BY path")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    (freshness.and_then(|freshness| freshness.auto_indexed).map(|indexed| indexed.mode), held)
+}
+
+const NEED: Need<'_> = Need { reader: "A test", churn: false, no_update: false };
+
+#[test]
+fn a_question_reads_only_the_files_that_it_needs() {
+    let project = Project::empty();
+    for (path, text) in [
+        ("a.ts", "export const a = 1;"),
+        ("b.ts", "import { a } from \"./a\";\na;"),
+        ("c.ts", "export const c = 1;"),
+    ] {
+        project.write(path, text);
+    }
+    let paths = |paths: &[&str]| paths.iter().map(|path| (*path).to_owned()).collect::<Vec<_>>();
+    let names = "SELECT group_concat(name, ' ' ORDER BY name) FROM symbols";
+
+    // For a name that nobody mentions.
+    assert_eq!(ask_part(&project, &[], "none"), (Some(Mode::Scoped), Vec::new()));
+    assert_eq!(ask_part(&project, &["b.ts"], "b"), (Some(Mode::Scoped), paths(&["b.ts"])));
+    assert_eq!(ask_part(&project, &["a.ts"], "a"), (Some(Mode::Scoped), paths(&["a.ts", "b.ts"])));
+    let leads_to = "SELECT resolved_symbol_id IS NOT NULL FROM bindings JOIN \"references\" r
+         ON r.id = reference_id WHERE r.file_path = 'b.ts' LIMIT 1";
+    assert!(project.ask::<bool>(leads_to), "the import leads to the file that came later");
+
+    let coverage = Freshness::read(&open(&project.updated), &project.updated).unwrap().coverage;
+    assert_eq!((coverage.coverage, coverage.indexed_files), ("partial", 2));
+    assert_eq!(coverage.include_set_files, 3);
+    assert_eq!(coverage.anchors, ["none", "b", "a"]);
+
+    // What the index holds is looked at again, also if this question doesn't need it.
+    project.write("a.ts", "export const changed = 1;");
+    project.remove("b.ts");
+    assert_eq!(ask_part(&project, &["c.ts"], "c"), (Some(Mode::Scoped), paths(&["a.ts", "c.ts"])));
+    assert_eq!(project.ask::<String>(names), "c changed");
+
+    // A question about everything completes it, and then nobody has to choose.
+    let all = open_current(&project.updated, &NEED, &mut |_| ()).unwrap();
+    assert_eq!(all.freshness.unwrap().auto_indexed.unwrap().mode, Mode::Full);
+    project.assert_is_like_new("a question about everything");
+    let never = || -> Result<Option<Part>, Refusal> { panic!("the index is complete") };
+    assert!(open_part(&project.updated, &NEED, &never, &mut |_| ()).unwrap().freshness.is_none());
+}
+
+#[test]
+fn a_question_needs_the_whole_project() {
+    let project = Project::empty();
+    project.write("a.ts", "export const a = 1;");
+    project.write("b.ts", "export const b = 1;");
+    ask_part(&project, &["a.ts"], "a");
+
+    // Still there, but no file of the project any more.
+    let choose = || {
+        let mut part = part_of(&project, &["b.ts"], "b");
+        part.project.remove("a.ts");
+        Ok(Some(part))
+    };
+    let opened = open_part(&project.updated, &NEED, &choose, &mut |_| ()).unwrap();
+    assert_eq!(opened.freshness.unwrap().auto_indexed.unwrap().mode, Mode::Full);
+
+    let project = Project::empty();
+    project.write("a.ts", "export const a = 1;");
+    let opened = open_part(&project.updated, &NEED, &|| Ok(None), &mut |_| ()).unwrap();
+    assert_eq!(opened.freshness.unwrap().auto_indexed.unwrap().mode, Mode::Full);
+}
+
+#[test]
+fn a_question_that_must_not_update_needs_all_its_files() {
+    let project = Project::empty();
+    project.write("a.ts", "export const a = 1;");
+    project.write("b.ts", "export const b = 1;");
+    ask_part(&project, &["a.ts"], "a");
+    let need = Need { no_update: true, ..NEED };
+    let ask = |files: &[&str]| {
+        let choose = || Ok(Some(part_of(&project, files, "x")));
+        open_part(&project.updated, &need, &choose, &mut |_| ()).map(drop)
+    };
+
+    assert!(ask(&["a.ts"]).is_ok());
+    assert_eq!(
+        ask(&["a.ts", "b.ts"]).unwrap_err().to_string(),
+        "The index is partial — 1 of 2 files (scoped to a) and does not cover this run's files (b.ts) — and automatic indexing is off, so this run would answer from incomplete data. Run `codemap --full` for a complete index, or drop `--no-auto-index`."
+    );
+    assert!(open_current(&project.updated, &need, &mut |_| ()).is_err());
+}
+
+/// Both share the tokens of their text. In `a.ts` a parser gives up on it.
+#[test]
+fn a_copy_has_an_ending_that_does_not_fit() {
+    const TEXT: &str = "export const a = () => <div title=\"a\">{[1, 2, 3].map((n) => n)}</div>;";
+    let project = Project::empty();
+    project.write("a.ts", "export const other = 1;");
+    project.write("b.tsx", TEXT);
+    project.write("c.tsx", TEXT);
+    project.run(Way::Update);
+    project.write("a.ts", TEXT);
+    project.run(Way::Update);
+    assert!(project.ask::<i64>("SELECT count(*) FROM clone_instances") > 0);
+    project.assert_is_like_new("the copy with the wrong ending came last");
+    project.write("b.tsx", "export const b = 1;");
+    project.remove("c.tsx");
+    project.run(Way::Update);
+    project.assert_is_like_new("only the wrong ending is left");
+}
+
+/// Code that a tool wrote is left out, although it is still there.
+#[test]
+fn an_imported_file_is_minified_and_comes_back() {
+    let readable = "export const wide = 1;\n".to_owned();
+    let minified = format!("export const wide = [{}];\n", "1,".repeat(3000));
+    let importer = |value: usize| {
+        format!(
+            "import \"./vendor.min.js\";
+             import {{ wide }} from \"./wide.js\";
+             export const later = () => import(\"./vendor.min.js\");
+             export const used = [wide, {value}];"
+        )
+    };
+    let steps: [(&str, &str, Option<String>); 9] = [
+        ("the importer is edited", "app/main.js", Some(importer(2))),
+        ("the target is edited", "app/vendor.min.js", Some("export const vendor = 2;".to_owned())),
+        ("a file is minified", "app/wide.js", Some(minified.clone())),
+        ("the importer is edited again", "app/main.js", Some(importer(3))),
+        ("the file is as it was", "app/wide.js", Some(readable.clone())),
+        ("the target is deleted", "app/vendor.min.js", None),
+        ("the target is back", "app/vendor.min.js", Some("export const vendor = 3;".to_owned())),
+        ("the file is minified again", "app/wide.js", Some(minified)),
+        ("the minified file is deleted", "app/wide.js", None),
+    ];
+    let project = Project::empty();
+    project.write("app/main.js", &importer(1));
+    project.write("app/vendor.min.js", "export const vendor = 1;");
+    project.write("app/wide.js", &readable);
+    project.run(Way::Update);
+    for (after, path, text) in steps {
+        match text {
+            Some(text) => project.write(path, &text),
+            None => project.remove(path),
+        }
+        project.run(Way::Update);
+        project.assert_is_like_new(after);
+    }
 }

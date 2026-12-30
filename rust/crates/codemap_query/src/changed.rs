@@ -1,11 +1,8 @@
 //! `--changed-since`: only what a change touches.
 
-use std::path::Path;
-use std::process::Output;
-
+use codemap_commits::{Place, changed_since};
 use codemap_db::rusqlite::types::Value;
-use codemap_project::{Config, DiskSpelling, git, state};
-use codemap_text::js;
+use codemap_project::{Config, Refusal};
 use rustc_hash::FxHashSet;
 
 /// The columns that name a file of the project.
@@ -32,57 +29,9 @@ pub(crate) fn touches<'a>(
     }
 }
 
-/// Files of the project that differ between the last common commit with `since`
-/// and the disk, new ones too.
+/// The files that a change touches: those that differ since `HEAD` left the
+/// history of `since`, and what isn't committed yet.
 pub fn files_changed_since(since: &str, config: &Config) -> Result<FxHashSet<String>, String> {
-    let root = &config.root;
-    if js::trim(since).is_empty() {
-        return Err("--changed-since requires a non-empty ref".to_owned());
-    }
-    let commit = format!("{since}^{{commit}}");
-    let found = run(root, &["rev-parse", "--show-prefix", "--verify", &commit])
-        .map_err(|reason| format!("cannot resolve \"{since}\" to a commit{}", in_brackets(&reason)))
-        .map_err(|reason| with_option(&reason))?;
-    let range = format!("{since}...HEAD");
-    let differ = run(root, &["diff", "--name-only", "-z", "--relative", &range])
-        .map_err(|reason| {
-            git::missing_files(since, &reason)
-                .unwrap_or_else(|| format!("git diff failed{}", in_brackets(&reason)))
-        })
-        .map_err(|reason| with_option(&reason))?;
-    let status = ["--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "-uall"];
-    let edited = run(root, &[&status[..], &["--", "."]].concat())
-        .map_err(|reason| format!("git status failed{}", in_brackets(&reason)))
-        .map_err(|reason| with_option(&reason))?;
-
-    let prefix = found.split('\n').next().unwrap_or_default().len();
-    let edited = edited.split('\0').filter_map(|line| line.get("XY ".len() + prefix..));
-    let spelling = DiskSpelling::of(root);
-    let is_ours = |path: &&str| !state::is_written_by_codemap(root, &config.state_dir, path);
-    let files = differ.split('\0').chain(edited).filter(|path| !path.is_empty()).filter(is_ours);
-    Ok(files
-        .map(|path| match &spelling {
-            Some(spelling) => spelling.spell(path),
-            None => path.to_owned(),
-        })
-        .collect())
-}
-
-fn with_option(reason: &str) -> String {
-    format!("--changed-since: {reason}")
-}
-
-fn in_brackets(reason: &str) -> String {
-    if reason.is_empty() { String::new() } else { format!(" ({reason})") }
-}
-
-/// What Git says, or why it doesn't.
-fn run(root: &Path, args: &[&str]) -> Result<String, String> {
-    let Output { status, stdout, stderr } =
-        git::command(root).args(args).output().map_err(|error| error.to_string())?;
-    if status.success() {
-        Ok(String::from_utf8_lossy(&stdout).into_owned())
-    } else {
-        Err(js::trim(&String::from_utf8_lossy(&stderr)).to_owned())
-    }
+    let place = Place { root: &config.root, state_dir: &config.state_dir };
+    changed_since(place, since, false).map_err(|Refusal(reason)| reason)
 }

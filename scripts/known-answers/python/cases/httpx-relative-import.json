@@ -1,0 +1,25 @@
+{
+  "kind": "imports",
+  "question": "Which files in httpx/ import from their neighbour `_exceptions` with a relative path, however many dots it has?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT file_path FROM imports WHERE source IN ('._exceptions', '.._exceptions') AND file_path LIKE 'httpx/%'"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "httpx/__init__.py",
+    "httpx/_auth.py",
+    "httpx/_client.py",
+    "httpx/_content.py",
+    "httpx/_decoders.py",
+    "httpx/_main.py",
+    "httpx/_models.py",
+    "httpx/_transports/default.py",
+    "httpx/_urlparse.py"
+  ],
+  "found": "Python's ast"
+}
