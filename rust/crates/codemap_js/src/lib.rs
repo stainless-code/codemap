@@ -16,7 +16,6 @@ mod heritage;
 mod imports_walk;
 mod jsdoc;
 mod jsx;
-mod lines;
 mod members;
 mod metrics;
 mod module_record;
@@ -56,7 +55,7 @@ use this_class::ThisClasses;
 use walk::Walk;
 
 pub use clone_tokens::CloneTokens;
-pub use lines::{Lines, Position};
+pub use codemap_text::{Lines, Position};
 pub use outline::{Outline, outline};
 pub use oxc;
 pub use oxc::allocator::Allocator;

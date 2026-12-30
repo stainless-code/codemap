@@ -15,8 +15,8 @@ use oxc_estree::{
     StructSerializer,
 };
 
-use crate::lines::Lines;
 use crate::parse::Parsed;
+use codemap_text::Lines;
 use shapes::{Shape, TokenKind, shape_of};
 use text::hashed;
 

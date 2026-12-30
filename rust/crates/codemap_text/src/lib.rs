@@ -1,5 +1,6 @@
 mod cut;
 pub mod js;
+mod lines;
 mod locale;
 mod markers;
 mod near;
@@ -8,6 +9,7 @@ mod removed;
 use sha2::{Digest, Sha256};
 
 pub use cut::{Cut, CutLine, cut_end, cut_line};
+pub use lines::{Lines, Position};
 pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, markers, suppressions};
 pub use near::did_you_mean;
