@@ -63,7 +63,16 @@ impl<'a> PackageDependents<'a> {
             .prepare("SELECT path FROM files")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        let mut imports: FxHashMap<String, Vec<NamedImport>> = FxHashMap::default();
+        Self::read_part(modules, db, project_files)
+    }
+
+    /// For an index of a part of the project. `project_files` are all of them.
+    pub fn read_part(
+        modules: &'a Modules,
+        db: &Connection,
+        project_files: FxHashSet<String>,
+    ) -> rusqlite::Result<Self> {
+        let mut imports = Vec::new();
         let mut statement = db.prepare(IMPORTS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
@@ -73,19 +82,27 @@ impl<'a> PackageDependents<'a> {
             }
             let file: String = row.get(0)?;
             let mut resolved: Option<String> = row.get(2)?;
-            let of_package = imports.entry(package_name(specifier).to_owned()).or_default();
             if resolved.is_none() && row.get(3)? {
                 // The index doesn't say where a re-export leads outside of it.
                 resolved = modules.resolve(&file, specifier, ImportKind::Import);
             }
-            of_package.push(NamedImport {
-                file,
-                specifier: specifier.to_owned(),
-                resolved,
-                is_type_only: row.get(4)?,
-            });
+            let specifier = specifier.to_owned();
+            imports.push(NamedImport { file, specifier, resolved, is_type_only: row.get(4)? });
         }
-        Ok(Self { modules, project_files, imports, known: Memo::default() })
+        Ok(Self::new(modules, project_files, imports))
+    }
+
+    /// Without an index.
+    pub fn new(
+        modules: &'a Modules,
+        project_files: FxHashSet<String>,
+        named: impl IntoIterator<Item = NamedImport>,
+    ) -> Self {
+        let mut imports: FxHashMap<String, Vec<NamedImport>> = FxHashMap::default();
+        for import in named {
+            imports.entry(package_name(&import.specifier).to_owned()).or_default().push(import);
+        }
+        Self { modules, project_files, imports, known: Memo::default() }
     }
 
     /// Those that a change of `file` can concern.
