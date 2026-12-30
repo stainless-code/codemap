@@ -29,7 +29,7 @@ interface Wanted {
 
 /** Rules for other tables ask what happened in these. */
 export const inOrderOfRules = (tables: Iterable<string>): string[] => {
-  const first = ["calls", "symbols", "scopes", "function_params"];
+  const first = ["calls", "bindings", "symbols", "scopes", "function_params"];
   return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
 };
 
@@ -188,6 +188,33 @@ const wasPutTogether: Column = (before, after) => {
     /\{"type":|rgb\(|\d/.test(old) ||
     words.every((word) => String(after).includes(word))
   );
+};
+
+const filesWithGlobals = new Set<unknown>();
+const globals = new Set<unknown>();
+const namesOfModule = new Set<string>();
+
+/** Between two symbols with one name in a file with `declare global`. */
+const leavesGlobal: Column = (before, after, { reference_id }) => {
+  const nameOf = (key: unknown) => String(key).split(" ").slice(0, 2).join(" ");
+  const [file] = String(after).split(" ");
+  if (!filesWithGlobals.has(file) || nameOf(before) !== nameOf(after)) {
+    return false;
+  }
+  const parts = String(reference_id).split(" ").slice(0, -3);
+  namesOfModule.add(parts.join(" "));
+  return true;
+};
+
+/** A call on such a name, or on a type that isn't merged with the global one. */
+const callsOfModule: Column = (_, after, row, old) => {
+  const [first] = String(row["callee_name"]).split(".");
+  if (globals.has(old["receiver_symbol_id"])) {
+    return after === null || !globals.has(after);
+  }
+  if (!namesOfModule.has(inFileOf(row, first))) return false;
+  sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
+  return true;
 };
 
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
@@ -358,6 +385,22 @@ export const WANTED: readonly Wanted[] = [
   {
     name: "The value of a CSS variable is what is written",
     columns: { "css_variables.value": wasPutTogether },
+  },
+  {
+    name: "A name of the module comes before one for everybody",
+    columns: {
+      "bindings.resolved_symbol_id": leavesGlobal,
+      "calls.callee_resolution_kind": callsOfModule,
+      "calls.callee_symbol_id": callsOfModule,
+      "calls.receiver_symbol_id": callsOfModule,
+      "symbols.signature": (before, after, row) => {
+        if (after !== `global ${String(before)}`) return false;
+        filesWithGlobals.add(fileOf(row));
+        globals.add(KEYS["symbols"]!.map((column) => row[column]).join(" "));
+        return true;
+      },
+      "type_heritage.base_symbol_id": leavesGlobal,
+    },
   },
   {
     name: "Each component of a statement counts",
