@@ -58,6 +58,8 @@ pub enum Mode {
     Full,
     /// Only what has changed.
     Incremental,
+    /// Only what an answer needs, in an index that doesn't hold the whole project.
+    Scoped,
 }
 
 impl fmt::Display for Mode {
@@ -65,6 +67,7 @@ impl fmt::Display for Mode {
         formatter.write_str(match self {
             Self::Full => "full",
             Self::Incremental => "incremental",
+            Self::Scoped => "scoped",
         })
     }
 }

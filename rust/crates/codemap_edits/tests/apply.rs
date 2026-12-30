@@ -1,10 +1,8 @@
 //! The TypeScript version wrote the expected answers: `src/apply-cases.test.ts`.
-#![cfg(unix)]
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use codemap_edits::{Mode, Row, apply_rows};
@@ -12,6 +10,9 @@ use codemap_text::hash;
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::Value;
+
+#[path = "../../../tasks/link.rs"]
+mod link;
 
 #[derive(Deserialize)]
 struct Case {
@@ -55,7 +56,7 @@ fn make(root: &Path, case: &Case) -> io::Result<()> {
     }
     for (path, target) in &case.links {
         folder_of(path)?;
-        symlink(target, root.join(path))?;
+        link::link(target, &root.join(path))?;
     }
     Ok(())
 }

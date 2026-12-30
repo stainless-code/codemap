@@ -6332,7 +6332,7 @@
           "space.ts": " \n\n",
           "shebang.mjs": "#!/usr/bin/env node\nimport fs from \"node:fs\";\nfs.readFileSync(\"a\");\n",
           "comment.ts": "// codemap-ignore-file unused-exports\n// only\n",
-          "nul.ts": {
+          "zero-byte.ts": {
             "hex": "636f6e73742061203d2022002030223b0a"
           },
           "escape.ts": "export const \\u0061b = \"\\ud83d\"; ab;\nexport { ab as \"a-b\" };\n"
@@ -6374,15 +6374,15 @@
         },
         {
           "table": "bindings",
-          "row": "[15,10,\"same-file\",0]"
+          "row": "[15,null,\"imported\",1]"
         },
         {
           "table": "bindings",
-          "row": "[16,null,\"imported\",1]"
+          "row": "[17,null,\"imported\",1]"
         },
         {
           "table": "bindings",
-          "row": "[18,null,\"imported\",1]"
+          "row": "[18,10,\"same-file\",0]"
         },
         {
           "table": "bindings",
@@ -6394,23 +6394,23 @@
         },
         {
           "table": "bindings",
-          "row": "[20,12,\"same-file\",0]"
+          "row": "[20,10,\"same-file\",0]"
         },
         {
           "table": "bindings",
-          "row": "[21,11,\"same-file\",0]"
+          "row": "[21,12,\"same-file\",0]"
         },
         {
           "table": "bindings",
-          "row": "[22,13,\"same-file\",0]"
+          "row": "[22,11,\"same-file\",0]"
         },
         {
           "table": "bindings",
-          "row": "[23,12,\"same-file\",0]"
+          "row": "[24,null,\"global\",1]"
         },
         {
           "table": "bindings",
-          "row": "[25,null,\"global\",1]"
+          "row": "[25,12,\"same-file\",0]"
         },
         {
           "table": "bindings",
@@ -6502,10 +6502,6 @@
         },
         {
           "table": "file_churn",
-          "row": "[\"nul.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
-        },
-        {
-          "table": "file_churn",
           "row": "[\"shebang.mjs\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
         },
         {
@@ -6515,6 +6511,10 @@
         {
           "table": "file_churn",
           "row": "[\"wide.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"zero-byte.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
         },
         {
           "table": "file_metrics",
@@ -6546,10 +6546,6 @@
         },
         {
           "table": "file_metrics",
-          "row": "[\"nul.ts\",2,1,1,0,0,1,0,0,0,0,0,0]"
-        },
-        {
-          "table": "file_metrics",
           "row": "[\"shebang.mjs\",4,3,1,0,0,0,0,0,0,0,0,0]"
         },
         {
@@ -6559,6 +6555,10 @@
         {
           "table": "file_metrics",
           "row": "[\"wide.ts\",2,1,1,0,0,3,0,0,0,0,0,0]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"zero-byte.ts\",2,1,1,0,0,1,0,0,0,0,0,0]"
         },
         {
           "table": "files",
@@ -6590,10 +6590,6 @@
         },
         {
           "table": "files",
-          "row": "[\"nul.ts\",\"4e4096c9c0e5f33ba1e1d6f761a6da65202d75413280999bc22fda3c06c79eb2\",17,2,\"ts\",0,0]"
-        },
-        {
-          "table": "files",
           "row": "[\"shebang.mjs\",\"f228f55c22a03701ed53f9b431b9049002d320950352edd1f4a7d89b732fb55f\",68,4,\"mjs\",0,1]"
         },
         {
@@ -6603,6 +6599,10 @@
         {
           "table": "files",
           "row": "[\"wide.ts\",\"1e871c0273cc13e24d1af238fc9b19e78b85675b5a6c84f73056f868edc5b7a8\",94,2,\"ts\",0,1]"
+        },
+        {
+          "table": "files",
+          "row": "[\"zero-byte.ts\",\"4e4096c9c0e5f33ba1e1d6f761a6da65202d75413280999bc22fda3c06c79eb2\",17,2,\"ts\",0,0]"
         },
         {
           "table": "import_specifiers",
@@ -6630,7 +6630,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"churn_indexed_commit\",\"a9e3a2e194d63baf1b44ddc4135999f82febeabd\"]"
+          "row": "[\"churn_indexed_commit\",\"69b42d94c01337a16c00ce357a4d628103521cd5\"]"
         },
         {
           "table": "meta",
@@ -6662,7 +6662,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"last_indexed_commit\",\"a9e3a2e194d63baf1b44ddc4135999f82febeabd\"]"
+          "row": "[\"last_indexed_commit\",\"69b42d94c01337a16c00ce357a4d628103521cd5\"]"
         },
         {
           "table": "meta",
@@ -6706,23 +6706,23 @@
         },
         {
           "table": "references",
-          "row": "[15,\"nul.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null]"
+          "row": "[15,\"shebang.mjs\",\"fs\",2,7,9,\"value\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"shebang.mjs\",\"fs\",2,7,9,\"value\",0,0,0,0,null,0,null]"
+          "row": "[16,\"shebang.mjs\",\"readFileSync\",3,3,15,\"member\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"shebang.mjs\",\"readFileSync\",3,3,15,\"member\",0,0,0,0,null,0,null]"
+          "row": "[17,\"shebang.mjs\",\"fs\",3,0,2,\"value\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"shebang.mjs\",\"fs\",3,0,2,\"value\",0,0,0,0,null,0,null]"
+          "row": "[18,\"wide.ts\",\"日本\",1,6,8,\"value\",0,1,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[19,\"wide.ts\",\"日本\",1,6,8,\"value\",0,1,0,0,null,0,null]"
+          "row": "[19,\"wide.ts\",\"é\",1,25,26,\"value\",0,1,0,0,null,0,null]"
         },
         {
           "table": "references",
@@ -6730,31 +6730,31 @@
         },
         {
           "table": "references",
-          "row": "[20,\"wide.ts\",\"é\",1,25,26,\"value\",0,1,0,0,null,0,null]"
+          "row": "[20,\"wide.ts\",\"日本\",1,29,31,\"value\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[21,\"wide.ts\",\"日本\",1,29,31,\"value\",0,0,0,0,null,0,null]"
+          "row": "[21,\"wide.ts\",\"x\",1,33,34,\"value\",0,1,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[22,\"wide.ts\",\"x\",1,33,34,\"value\",0,1,0,0,null,0,null]"
+          "row": "[22,\"wide.ts\",\"é\",1,37,38,\"value\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[23,\"wide.ts\",\"é\",1,37,38,\"value\",0,0,0,0,null,0,null]"
+          "row": "[23,\"wide.ts\",\"log\",1,57,60,\"member\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[24,\"wide.ts\",\"log\",1,57,60,\"member\",0,0,0,0,null,0,null]"
+          "row": "[24,\"wide.ts\",\"console\",1,49,56,\"value\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[25,\"wide.ts\",\"console\",1,49,56,\"value\",0,0,0,0,null,0,null]"
+          "row": "[25,\"wide.ts\",\"x\",1,61,62,\"value\",0,0,0,0,null,0,null]"
         },
         {
           "table": "references",
-          "row": "[26,\"wide.ts\",\"x\",1,61,62,\"value\",0,0,0,0,null,0,null]"
+          "row": "[26,\"zero-byte.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null]"
         },
         {
           "table": "references",
@@ -6822,10 +6822,6 @@
         },
         {
           "table": "scopes",
-          "row": "[\"nul.ts\",0,\"module\",null,1,1,null]"
-        },
-        {
-          "table": "scopes",
           "row": "[\"shebang.mjs\",0,\"module\",null,1,3,null]"
         },
         {
@@ -6837,6 +6833,10 @@
           "row": "[\"wide.ts\",0,\"module\",null,1,1,null]"
         },
         {
+          "table": "scopes",
+          "row": "[\"zero-byte.ts\",0,\"module\",null,1,1,null]"
+        },
+        {
           "table": "suppressions",
           "row": "[1,\"comment.ts\",0,\"unused-exports\"]"
         },
@@ -6846,19 +6846,19 @@
         },
         {
           "table": "symbols",
-          "row": "[10,\"nul.ts\",\"a\",\"const\",1,1,\"const a\",0,0,null,null,\"\\u0000 0\",null,null,null,null,1,6,7,0,null,null,null,null,0,0,null,null,null,null]"
+          "row": "[10,\"wide.ts\",\"日本\",\"const\",1,1,\"const 日本\",0,0,null,null,\"👍👍\",null,null,null,null,1,6,8,0,null,null,null,null,0,0,null,null,null,null]"
         },
         {
           "table": "symbols",
-          "row": "[11,\"wide.ts\",\"日本\",\"const\",1,1,\"const 日本\",0,0,null,null,\"👍👍\",null,null,null,null,1,6,8,0,null,null,null,null,0,0,null,null,null,null]"
+          "row": "[11,\"wide.ts\",\"é\",\"const\",1,1,\"const é\",0,0,null,null,null,null,null,null,null,1,25,26,0,null,null,null,null,0,0,null,null,\"[\\\"日本\\\"]\",null]"
         },
         {
           "table": "symbols",
-          "row": "[12,\"wide.ts\",\"é\",\"const\",1,1,\"const é\",0,0,null,null,null,null,null,null,null,1,25,26,0,null,null,null,null,0,0,null,null,\"[\\\"日本\\\"]\",null]"
+          "row": "[12,\"wide.ts\",\"x\",\"const\",1,1,\"const x\",0,0,null,null,null,null,null,null,null,1,33,34,0,null,null,null,null,0,0,null,null,\"[\\\"é\\\"]\",null]"
         },
         {
           "table": "symbols",
-          "row": "[13,\"wide.ts\",\"x\",\"const\",1,1,\"const x\",0,0,null,null,null,null,null,null,null,1,33,34,0,null,null,null,null,0,0,null,null,\"[\\\"é\\\"]\",null]"
+          "row": "[13,\"zero-byte.ts\",\"a\",\"const\",1,1,\"const a\",0,0,null,null,\"\\u0000 0\",null,null,null,null,1,6,7,0,null,null,null,null,0,0,null,null,null,null]"
         },
         {
           "table": "symbols",

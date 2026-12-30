@@ -9,6 +9,9 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
 
+#[path = "../../../../tasks/link.rs"]
+mod link;
+
 const DATE: &str = "2026-01-01T00:00:00Z";
 
 #[derive(Default, Deserialize)]
@@ -16,7 +19,7 @@ const DATE: &str = "2026-01-01T00:00:00Z";
 pub(crate) struct Step {
     git: Option<Vec<String>>,
     write: BTreeMap<String, Content>,
-    pub(crate) link: BTreeMap<String, String>,
+    link: BTreeMap<String, String>,
     delete: Vec<String>,
     commit_all_at: Option<String>,
 }
@@ -88,7 +91,7 @@ impl Step {
             fs::write(place(top, path), content.bytes()).unwrap();
         }
         for (path, target) in &self.link {
-            link(target, &place(top, path));
+            link::link(target, &place(top, path)).unwrap();
         }
         for path in &self.delete {
             fs::remove_file(top.join(path)).unwrap();
@@ -102,14 +105,6 @@ impl Step {
         }
     }
 }
-
-#[cfg(unix)]
-fn link(target: &str, place: &Path) {
-    std::os::unix::fs::symlink(target, place).unwrap();
-}
-
-#[cfg(not(unix))]
-fn link(_: &str, _: &Path) {}
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) struct Answer {
