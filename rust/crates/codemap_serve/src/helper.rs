@@ -1,0 +1,209 @@
+//! Long work that a server gives to a program of its own.
+//!
+//! A parser that crashes on a file ends that program and not the server, its
+//! memory goes back to the system, and a server that ends can stop it at once.
+
+use std::env;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{self, Child, ChildStdin, Command, Stdio};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use codemap_project::config::UserConfig;
+use codemap_project::{Config, Refusal};
+
+use crate::answer::Failure;
+use crate::log;
+use crate::server::Call;
+
+/// How often a waiting call looks around.
+const LOOK: Duration = Duration::from_millis(50);
+
+/// Does one piece of work at a time.
+#[derive(Debug)]
+pub(crate) struct Helper {
+    state: Mutex<State>,
+    has_ended: Condvar,
+}
+
+#[derive(Debug)]
+struct State {
+    run: Option<Run>,
+    /// How many runs have ended. A call that waits compares it.
+    ended: u64,
+    outcome: Outcome,
+    is_stopped: bool,
+}
+
+impl State {
+    const NEW: Self =
+        Self { run: None, ended: 0, outcome: Ok(Ok(String::new())), is_stopped: false };
+}
+
+/// What the last run said, or the reason that it gave for not doing its work.
+/// The outer error is a run that crashed.
+type Outcome = Result<Result<String, String>, String>;
+
+#[derive(Debug)]
+struct Run {
+    child: Child,
+    /// The run ends when this is closed.
+    _input: ChildStdin,
+}
+
+/// What a helper does, with the settings that count for it. It never loads the
+/// config itself: that could be a program of a change that nobody has read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Work<'a> {
+    pub(crate) command: &'a [&'a str],
+    pub(crate) config: &'a Config,
+}
+
+/// A run that ended by itself.
+pub(crate) struct Done {
+    /// What it said, or the reason that it gave for not doing its work
+    pub(crate) said: Result<String, String>,
+    /// Whether it began with this call
+    pub(crate) is_own: bool,
+}
+
+impl Helper {
+    pub(crate) const fn new() -> Self {
+        Self { state: Mutex::new(State::NEW), has_ended: Condvar::new() }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Doesn't wait for the end.
+    pub(crate) fn begin(&'static self, work: Work) -> Result<(), Failure> {
+        self.start(&mut self.state(), work)
+    }
+
+    /// Waits for the run that is going on, or for a new one. `not_yet` says how
+    /// far it is when the call can't wait any longer.
+    pub(crate) fn run(
+        &'static self,
+        work: Work,
+        call: &Call,
+        not_yet: impl FnOnce() -> String,
+    ) -> Result<Done, Failure> {
+        let mut state = self.state();
+        let is_own = state.run.is_none();
+        self.start(&mut state, work)?;
+        let before = state.ended;
+        loop {
+            if call.stop.is_set() || state.is_stopped {
+                return Err(Failure::new(500, "The call was cancelled."));
+            }
+            if state.ended > before {
+                let outcome = state.outcome.clone();
+                return outcome
+                    .map(|said| Done { said, is_own })
+                    .map_err(|reason| Failure::new(500, reason));
+            }
+            if Instant::now() >= call.deadline {
+                return Err(Failure::new(503, not_yet()));
+            }
+            state = self
+                .has_ended
+                .wait_timeout(state, LOOK)
+                .map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state);
+        }
+    }
+
+    /// Starts a run, unless one is going on.
+    fn start(&'static self, state: &mut State, work: Work) -> Result<(), Failure> {
+        if state.run.is_some() || state.is_stopped {
+            return Ok(());
+        }
+        let Work { command, config } = work;
+        let started = env::current_exe().and_then(|program| {
+            Command::new(program)
+                .args([Path::new("--root"), &config.root])
+                .args([Path::new("--state-dir"), &config.state_dir])
+                .args(command)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        });
+        let mut child = started.map_err(|error| {
+            Failure::new(500, format!("The index can't be made, because codemap doesn't start: {error}. After an update of codemap, restart this server."))
+        })?;
+        let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let (Some(mut input), Some(output), Some(errors)) = pipes else {
+            unreachable!("all of them are pipes");
+        };
+        let settings = serde_json::to_string(&config.user).expect("plain values");
+        // If it has ended already, its exit says more than this.
+        drop(writeln!(input, "{settings}"));
+        state.run = Some(Run { child, _input: input });
+        thread::spawn(move || self.follow(BufReader::new(errors), output));
+        Ok(())
+    }
+
+    /// Passes on what the run says, until it ends.
+    fn follow(&self, errors: impl BufRead, mut output: impl Read) {
+        let mut last = None;
+        for line in errors.lines().map_while(Result::ok) {
+            log(&line);
+            last = Some(line);
+        }
+        let mut said = String::new();
+        drop(output.read_to_string(&mut said));
+        let mut state = self.state();
+        let Some(mut run) = state.run.take() else { return };
+        state.outcome = match run.child.wait() {
+            Ok(status) if status.success() => Ok(Ok(said)),
+            Ok(status) => match last {
+                Some(reason) if status.code() == Some(1) => Ok(Err(reason)),
+                last => {
+                    let last = last.map_or_else(String::new, |line| format!(" {line}"));
+                    Err(format!("The index run stopped early ({status}).{last}"))
+                }
+            },
+            Err(error) => Err(error.to_string()),
+        };
+        state.ended += 1;
+        drop(state);
+        self.has_ended.notify_all();
+    }
+
+    /// Ends the run that is going on, for good. Gives its number.
+    pub(crate) fn stop(&self) -> Option<u32> {
+        let mut state = self.state();
+        state.is_stopped = true;
+        let run = state.run.take().map(|mut run| {
+            drop(run.child.kill());
+            drop(run.child.wait());
+            run.child.id()
+        });
+        drop(state);
+        self.has_ended.notify_all();
+        run
+    }
+}
+
+/// For the program that a server started: the settings it works with. It ends
+/// with the server, however that ends, because then its input is closed.
+pub fn settings_from_server() -> Result<UserConfig, Refusal> {
+    let mut line = String::new();
+    let read = io::stdin().read_line(&mut line).map_err(|error| error.to_string());
+    let settings =
+        read.and_then(|_| serde_json::from_str(&line).map_err(|error| error.to_string()));
+    let settings = settings.map_err(|error| {
+        Refusal(format!("codemap: only a server starts this command ({error})."))
+    })?;
+    thread::spawn(|| {
+        let mut nothing = [0; 64];
+        let mut input = io::stdin().lock();
+        while input.read(&mut nothing).is_ok_and(|length| length > 0) {}
+        #[expect(clippy::exit, reason = "the work itself is on another thread")]
+        process::exit(1);
+    });
+    Ok(settings)
+}

@@ -4,26 +4,24 @@ use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, fs, thread};
 
+use codemap_commits::Base;
 use codemap_index::{Line, Need, Opened, Running, open_current};
 use codemap_project::config::Overrides;
-use codemap_project::{Refusal, TypedPaths, paths};
-use codemap_serve::{HttpOptions, check_host, end_with_parent, run_http, run_mcp};
+use codemap_project::{Config, Refusal, paths};
+use codemap_serve::{HttpOptions, Place, check_host, run_http, run_mcp, settings_from_server};
 
-use crate::Project;
 use crate::output::{note, print};
+use crate::{Location, Project};
 
 const MCP_USAGE: &str = include_str!("mcp.txt");
 const SERVE_USAGE: &str = include_str!("serve.txt");
-
-/// What a server starts when it needs an index. Not for people.
-pub(crate) const INDEX: &str = "index-for-server";
 
 pub(crate) fn mcp(project: &Project) -> Result<ExitCode, Refusal> {
     let Some(options) = Options::read(project, &[])? else {
         print(MCP_USAGE);
         return Ok(ExitCode::SUCCESS);
     };
-    run_mcp(served(project, &options)?);
+    run_mcp(served(project, &options)?)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -44,8 +42,7 @@ pub(crate) fn serve(project: &Project) -> Result<ExitCode, Refusal> {
 /// log of the server, the last one into the answer to whoever waits. What it
 /// did goes to stdout.
 pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
-    end_with_parent();
-    let config = project.config(&Overrides::default())?;
+    let config = config_of_server(project)?;
     // `open_current` waits too, but not longer than a person would.
     while Running::find(&config.state_dir).is_some() {
         thread::sleep(Duration::from_millis(50));
@@ -61,6 +58,22 @@ pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
         print(serde_json::to_string(&run).expect("plain values"));
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Makes the index of another commit for a server.
+pub(crate) fn base_index(project: &Project) -> Result<ExitCode, Refusal> {
+    let config = config_of_server(project)?;
+    let commit = project.args.rest.get(1).map_or("", String::as_str);
+    let base = Base { config: &config, commit, user: &config.user, with_all_files: false };
+    base.open().map_err(|reason| Refusal(format!("codemap: {reason}")))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// By the settings that the server uses, which has said what is wrong with them.
+fn config_of_server(project: &Project) -> Result<Config, Refusal> {
+    let settings = settings_from_server()?;
+    let place = project.location()?;
+    Config::resolve(&place.root, &place.state_dir, settings, &Overrides::default(), &mut |_| {})
 }
 
 #[derive(Debug, Default)]
@@ -134,24 +147,14 @@ impl Options {
 }
 
 fn served(project: &Project, options: &Options) -> Result<codemap_serve::Project, Refusal> {
-    let config = project.config(&Overrides::default())?;
-    let args = project.args;
-    let mut index_command = vec!["--root".to_owned(), config.root.display().to_string()];
-    index_command.extend(["--state-dir".to_owned(), config.state_dir.display().to_string()]);
-    if let Some(file) = &args.config {
-        index_command.extend([
-            "--config".to_owned(),
-            TypedPaths::new(&project.root).to_open(file).display().to_string(),
-        ]);
-    }
-    index_command.push(INDEX.to_owned());
-    let label = format!("codemap {}", args.rest[0]);
-    let watches = !options.no_watch && may_watch(&config.root, &label);
+    let location = project.location()?;
+    let label = format!("codemap {}", project.args.rest[0]);
+    let watches = !options.no_watch && may_watch(&location.root, &label);
+    let Location { root, state_dir, config_file } = location;
     Ok(codemap_serve::Project {
         root: project.root.clone(),
         is_above_here: project.is_above_here,
-        config,
-        index_command,
+        place: Place { root, state_dir, config_file },
         watches,
     })
 }

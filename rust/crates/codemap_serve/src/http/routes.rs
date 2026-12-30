@@ -6,13 +6,12 @@ use serde_json::{Value, json};
 
 use super::access::Access;
 use super::request::Request;
-use crate::answer::{Answer, Body, Failure, freshness_headers, to_json, with_member};
+use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, to_json, with_member};
 use crate::resources::{self, unknown};
-use crate::server::{Call, Server};
+use crate::server::Server;
 use crate::stop::Stop;
 use crate::tools::{Tool, check};
 
-const JSON: &str = "application/json; charset=utf-8";
 /// Seconds after which it makes sense to ask again.
 const RETRY_AFTER: &str = "5";
 
@@ -95,8 +94,8 @@ pub(super) fn answer(
 }
 
 fn freshness_of(server: &Server) -> Option<Freshness> {
-    let config = &server.project.config;
-    Freshness::read(&open_read_only(&config.database).ok()?, config).ok()
+    let config = server.settings.without_running().ok()?;
+    Freshness::read(&open_read_only(&config.database).ok()?, &config).ok()
 }
 
 fn health(server: &Server) -> Response {
@@ -114,7 +113,8 @@ fn resource(server: &'static Server, encoded: &str, stop: &Stop) -> Response {
     let Some(uri) = percent_decoded(encoded) else {
         return Response::error(400, "codemap serve: invalid percent-encoding in resource URI.");
     };
-    match resources::read(server, &uri, &Call::new(stop.clone())) {
+    let read = server.call(stop.clone()).and_then(|call| resources::read(server, &uri, &call));
+    match read {
         Ok(Some(resource)) => Response::new(200, resource.content_type, resource.text),
         Ok(None) => Response::error(
             404,
@@ -182,6 +182,7 @@ fn read_arguments(body: &[u8]) -> Result<Value, String> {
 fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
     let mut response = match body {
         Body::Text { text, content_type } => Response::new(200, content_type, text),
+        Body::Whole(json) => Response::new(200, JSON, json),
         Body::Json(json) => {
             let merged = freshness
                 .as_ref()
@@ -203,6 +204,16 @@ fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_when_to_ask_again() {
+        let has_retry = |status| {
+            let Response { headers, .. } = Failure::new(status, "").into();
+            headers.contains(&("Retry-After", RETRY_AFTER.to_owned()))
+        };
+        assert!(has_retry(503));
+        assert!(!has_retry(500));
+    }
 
     #[test]
     fn decodes_as_a_browser_does() {

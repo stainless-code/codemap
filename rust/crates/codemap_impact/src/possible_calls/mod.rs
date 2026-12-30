@@ -85,6 +85,8 @@ pub(crate) struct OpenCalls<'db> {
     /// Constants with the name of the function that is asked for.
     pub(crate) other_variables: FxHashSet<i64>,
     pub(crate) unknown_bare_calls: IndexMap<i64, BareCall>,
+    /// Each call, and the function that it may not run any more.
+    pub(crate) replaced_calls: IndexMap<i64, i64>,
     pub(crate) calls_of_object_functions: IndexSet<i64>,
     pub(crate) module_objects: ModuleObjectSearch<'db>,
     pub(crate) callers: Callers,
@@ -201,6 +203,10 @@ pub(crate) fn find_possible_calls(
     found_calls.extend(keys::find_calls_through_keys(db, &in_objects)?);
     found_calls.extend(uses_of_names.few_calls_from_objects(steps, &open.unknown_bare_calls));
     found_calls.extend(through_modules.open_calls);
+    for (call_id, function) in &open.replaced_calls {
+        let step = steps.iter().position(|step| step.ids.contains(function));
+        found_calls.extend(step.map(|step| StepCall { step, call_id: *call_id }));
+    }
     let mut all_calls = found_calls.clone();
     all_calls.extend(keys::find_calls_through_open_keys(db, &importables, steps, &in_objects)?);
 

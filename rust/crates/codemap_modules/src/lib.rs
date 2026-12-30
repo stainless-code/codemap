@@ -28,6 +28,7 @@ mod re_export_chains;
 mod resolver;
 mod specifier;
 mod tsconfig;
+mod update;
 mod version_range;
 mod workspaces;
 
@@ -51,6 +52,7 @@ pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use specifier::{is_built_in, package_name};
 pub use tsconfig::{Jsx, Tsconfig};
+pub use update::{ModuleLinks, Moves, Relinked, can_type_links_change};
 pub use workspaces::workspace_folders;
 
 /// The modules of one project, for one run: it remembers what it read from the
@@ -110,7 +112,7 @@ impl Modules {
     /// Fills `resolved_path` of `imports`, `exports` and `dynamic_imports`, and
     /// the table `dependencies`.
     pub fn resolve_imports(&self, db: &Connection) -> rusqlite::Result<()> {
-        imports::resolve_imports(db, &self.resolver)
+        imports::resolve_imports(db, &self.resolver, None)
     }
 
     /// Fills `files.is_barrel` and the tables about packages, cycles and
@@ -124,7 +126,7 @@ impl Modules {
 
     /// Fills `files.is_barrel` and the tables about packages.
     pub fn write_packages(&self, db: &Connection) -> rusqlite::Result<()> {
-        barrels::mark_barrels(db)?;
+        barrels::mark_barrels(db, None)?;
         packages::write_packages(db, &self.root)
     }
 
@@ -150,10 +152,14 @@ impl Modules {
         let mut folders = ImportFolders::default();
         folders.follow(db, &self.resolver, &files, &[], listed_at)?;
         folders.store(db)?;
-        let list = |paths: &[String]| serde_json::Value::from(paths).to_string();
-        set_meta(db, "resolution_coverage", &coverage.json())?;
-        set_meta(db, "tsconfig_files", &list(&inputs.tsconfig_files))?;
-        set_meta(db, "tracked_manifests", &list(&inputs.tracked_manifests))?;
+        coverage.store(db)?;
+        store_inputs(db, inputs)?;
         Ok(coverage)
     }
+}
+
+fn store_inputs(db: &Connection, inputs: &ResolverInputs) -> rusqlite::Result<()> {
+    let list = |paths: &[String]| serde_json::Value::from(paths).to_string();
+    set_meta(db, "tsconfig_files", &list(&inputs.tsconfig_files))?;
+    set_meta(db, "tracked_manifests", &list(&inputs.tracked_manifests))
 }

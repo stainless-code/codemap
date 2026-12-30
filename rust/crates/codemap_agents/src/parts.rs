@@ -6,7 +6,6 @@ use codemap_project::jsonc::{self, Key};
 use codemap_text::js;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 /// What was new when a part was written, and goes away with it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -38,9 +37,7 @@ const MCP_ENTRY: [&str; 2] = [SERVERS, "codemap"];
 
 /// Git changes the ends of lines on checkout when `core.autocrlf` is set.
 pub(crate) fn hash(part: &str) -> String {
-    let digest = Sha256::digest(part.replace("\r\n", "\n"));
-    let digits = digest.iter().flat_map(|byte| [byte >> 4, byte & 15]);
-    digits.filter_map(|digit| char::from_digit(digit.into(), 16)).collect()
+    codemap_text::hash(&part.replace("\r\n", "\n"))
 }
 
 pub(crate) fn is_empty(value: Option<&Value>) -> bool {

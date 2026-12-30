@@ -16,6 +16,9 @@ use super::{Caller, Link, caller_node};
 use crate::module_objects::ModuleObjectSearch;
 use crate::object_functions::find_certain_calls;
 use crate::possible_calls::BareCall;
+use crate::sql::{json, rows};
+
+const REPLACED: &str = include_str!("replaced.sql");
 
 /// A name that only counts in one file.
 type NameInFile = (String, String);
@@ -47,6 +50,9 @@ pub(super) struct CallerSearch<'db> {
     pub(super) unknown_bare_calls: IndexMap<i64, BareCall>,
     pub(super) calls_of_object_functions: IndexSet<i64>,
     pub(super) module_objects: ModuleObjectSearch<'db>,
+    /// Calls through an object whose function may be another one by then, with
+    /// the function that was in it.
+    pub(super) replaced_calls: IndexMap<i64, i64>,
     /// Calls of the target in the target.
     pub(super) target_calls: FxHashSet<i64>,
     target_step: CallerStep,
@@ -115,6 +121,7 @@ impl<'db> CallerSearch<'db> {
             unknown_bare_calls: IndexMap::new(),
             calls_of_object_functions: IndexSet::new(),
             module_objects: ModuleObjectSearch::new(db),
+            replaced_calls: IndexMap::new(),
             target_calls: FxHashSet::default(),
             target_step,
             values: Values::new(db),
@@ -175,7 +182,12 @@ impl<'db> CallerSearch<'db> {
         calls_of_bases: &[Rc<CallSite>],
     ) -> rusqlite::Result<Vec<Caller>> {
         let mut callers: IndexMap<_, Caller> = IndexMap::new();
-        for call in self.calls_worth_a_look(step, calls_of_bases)? {
+        let calls = self.calls_worth_a_look(step, calls_of_bases)?;
+        self.find_replaced(step, &calls)?;
+        for call in calls {
+            if self.replaced_calls.contains_key(&call.id) {
+                continue;
+            }
             let id = call.callee_symbol_id;
             let is_resolved =
                 call.object_function_id.is_some() || id.is_some_and(|id| step.ids.contains(&id));
@@ -237,6 +249,26 @@ impl<'db> CallerSearch<'db> {
                 .then(a.symbol_id.unwrap_or(0).cmp(&b.symbol_id.unwrap_or(0)))
         });
         Ok(callers)
+    }
+
+    /// `const store = { save }; store.save = other;` and then `store.save()`.
+    fn find_replaced(&mut self, step: &CallerStep, calls: &[Rc<CallSite>]) -> rusqlite::Result<()> {
+        let mut function_of: IndexMap<i64, i64> = IndexMap::new();
+        for call in calls {
+            if let Some(id) = call.callee_symbol_id.filter(|id| step.ids.contains(id))
+                && call.callee_kind.as_deref() == Some("function")
+                && call.callee_name.contains('.')
+            {
+                function_of.insert(call.id, id);
+            }
+        }
+        if function_of.is_empty() {
+            return Ok(());
+        }
+        let calls: Vec<_> = function_of.keys().collect();
+        let replaced: Vec<i64> = rows(self.db, REPLACED, [json(&calls)], |row| row.get(0))?;
+        self.replaced_calls.extend(replaced.into_iter().map(|call| (call, function_of[&call])));
+        Ok(())
     }
 
     /// All calls with the name of the step, and those that lead to it by

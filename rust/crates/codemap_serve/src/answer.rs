@@ -1,9 +1,14 @@
 use codemap_index::Freshness;
+use codemap_project::Refusal;
 use codemap_text::js;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::index::Open;
+
+pub(crate) const JSON: &str = "application/json; charset=utf-8";
+pub(crate) const PLAIN: &str = "text/plain; charset=utf-8";
+pub(crate) const SARIF: &str = "application/sarif+json";
 
 /// What a tool found.
 #[derive(Debug)]
@@ -20,6 +25,8 @@ pub(crate) struct Answer {
 pub(crate) enum Body {
     /// An object, a list or a plain value, written as `JSON.stringify` does
     Json(String),
+    /// An object that says itself how its index stands to the files
+    Whole(String),
     Text {
         text: String,
         content_type: &'static str,
@@ -51,8 +58,7 @@ impl Answer {
         Self { body: Body::Json(json), notes: Notes::default(), freshness: None, has_news: false }
     }
 
-    pub(crate) fn text(text: String) -> Self {
-        let content_type = "text/plain; charset=utf-8";
+    pub(crate) fn text(text: String, content_type: &'static str) -> Self {
         Self { body: Body::Text { text, content_type }, ..Self::json(String::new()) }
     }
 
@@ -93,6 +99,13 @@ pub(crate) fn freshness_headers(freshness: &Freshness) -> Vec<(&'static str, Str
 impl Failure {
     pub(crate) fn new(status: u16, message: impl Into<String>) -> Self {
         Self { status, message: message.into() }
+    }
+}
+
+/// The question or the settings can't be used as they are.
+impl From<Refusal> for Failure {
+    fn from(Refusal(reason): Refusal) -> Self {
+        Self::new(400, reason)
     }
 }
 

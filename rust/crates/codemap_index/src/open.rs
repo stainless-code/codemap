@@ -1,17 +1,19 @@
 //! Opens the index for an answer, and brings it up to date first.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_project::{Config, Refusal};
 
 use crate::coverage::{self, IndexCoverage};
 use crate::freshness::{AutoIndexed, Freshness};
+use crate::full::write_new;
 use crate::inspect::{State, inspect};
-use crate::phases::Phases;
-use crate::run::{Indexed, Problem, write_new};
-use crate::{Line, Lock, settings};
+use crate::run::{Indexed, Mode, Problem};
+use crate::session::Session;
+use crate::update::{Plan, write_changes};
+use crate::{Line, settings};
 
 const ABSENT: &str = "There is no index. Run `codemap --full`.";
 const OUTDATED: &str = "The index is from an older build. Run `codemap --full`.";
@@ -51,16 +53,13 @@ pub fn open_current(
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need);
     }
-    if let Some(db) = open_if_current(config, need)? {
+    let seen = Seen::now(config, need)?;
+    if let Some(Seen { state: State::Current, db }) = seen {
         return Ok(Opened { db, freshness: None });
     }
 
     let started = Instant::now();
-    let indexed = update(config, need, &mut |line| {
-        if let Line::Note(_) = line {
-            report(line);
-        }
-    })?;
+    let indexed = update(config, need, seen, report)?;
     let db = open(&config.database)?;
     let freshness = match indexed {
         None => None,
@@ -76,26 +75,8 @@ pub fn open_current(
 /// The index if it is up to date. This waits for nobody and changes nothing,
 /// for a server, whose runs are programs of their own.
 pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection>, Problem> {
-    if !config.database.exists() {
-        return Ok(None);
-    }
-    let db = open(&config.database)?;
-    let is_current = is_complete(&db)? && matches!(state_of(&db, config, need)?, State::Current);
-    Ok(is_current.then_some(db))
-}
-
-/// Nothing if another run has done it in the meantime.
-fn update(
-    config: &Config,
-    need: &Need,
-    report: &mut dyn FnMut(Line),
-) -> Result<Option<(&'static str, usize)>, Problem> {
-    let mut lock = Lock::wait(&config.state_dir, report)?;
-    if open_if_current(config, need)?.is_some() {
-        return Ok(None);
-    }
-    let Indexed { files, .. } = write_new(config, &mut lock, &mut Phases::start(false)?, report)?;
-    Ok(Some(("full", files)))
+    let seen = Seen::now(config, need)?;
+    Ok(seen.filter(|seen| matches!(seen.state, State::Current)).map(|seen| seen.db))
 }
 
 /// Whether there is an index at all, also one that is out of date.
@@ -105,8 +86,67 @@ pub fn has_index(database: &Path) -> bool {
     database.exists() && look().unwrap_or(true)
 }
 
-fn state_of(db: &Connection, config: &Config, need: &Need) -> rusqlite::Result<State> {
-    inspect(db, &settings::with_stored(db, config), need.churn)
+/// A look without a lock, and the index as it was then.
+struct Seen {
+    state: State,
+    db: Connection,
+}
+
+impl Seen {
+    /// Nothing without a complete index.
+    fn now(config: &Config, need: &Need) -> rusqlite::Result<Option<Self>> {
+        if !config.database.exists() {
+            return Ok(None);
+        }
+        let db = open(&config.database)?;
+        if !is_complete(&db)? {
+            return Ok(None);
+        }
+        let state = inspect(&db, &settings::with_stored(&db, config), need.churn)?;
+        Ok(Some(Self { state, db }))
+    }
+
+    /// Every run leaves its time in `meta`.
+    fn is_still_true(&self, db: &Connection) -> rusqlite::Result<bool> {
+        let read = |db: &Connection| -> rusqlite::Result<Vec<(String, String)>> {
+            db.prepare("SELECT key, value FROM meta ORDER BY key")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        };
+        Ok(read(&self.db)? == read(db)?)
+    }
+}
+
+/// Nothing if another run has done it in the meantime.
+fn update(
+    config: &Config,
+    need: &Need,
+    seen: Option<Seen>,
+    report: &mut dyn FnMut(Line),
+) -> Result<Option<(Mode, usize)>, Problem> {
+    let mut session = Session::wait(&config.state_dir, report)?;
+    if config.database.exists() {
+        let db = codemap_db::open(&config.database)?;
+        db.busy_timeout(Duration::from_secs(1))?;
+        if is_complete(&db)? {
+            let config = settings::with_stored(&db, config);
+            let state = match seen {
+                Some(seen) if seen.is_still_true(&db)? => seen.state,
+                _ => inspect(&db, &config, need.churn)?,
+            };
+            match state {
+                State::Current => return Ok(None),
+                State::Unusable => {}
+                State::Behind(snapshot) => {
+                    let plan = Plan::new(*snapshot, !need.churn);
+                    let indexed = write_changes(db, &config, plan, &mut session)?;
+                    return Ok(Some((indexed.mode, indexed.files)));
+                }
+            }
+        }
+    }
+    let Indexed { mode, files, .. } = write_new(config, &[], &mut session)?;
+    Ok(Some((mode, files)))
 }
 
 fn is_complete(db: &Connection) -> rusqlite::Result<bool> {
