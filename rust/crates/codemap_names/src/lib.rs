@@ -73,7 +73,8 @@ impl<'db> ChangedNames<'db> {
         let files: u32 = db.query_row("SELECT count(*) FROM files", [], |row| row.get(0))?;
         let files = files as usize;
         let is_most = reach.bindings.len().max(reach.callers.len()) > files / MOST_FILES_SHARE;
-        let index = if is_most { Index::load(db, &mut texts)? } else { Index::empty(&mut texts) };
+        let index =
+            if is_most { Index::load(db, &mut texts)? } else { Index::empty(db, &mut texts)? };
         Ok(Self { db, texts, index, reach })
     }
 

@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
-use crate::index::{Group, Index, Kind, Modules, Symbol};
+use crate::index::{Group, Index, Kind, Modules, Need, Symbol};
 use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
@@ -76,7 +76,7 @@ fn is_candidate(symbol: &Symbol) -> bool {
     !matches!(symbol.kind, Kind::Param | Kind::TypeParam | Kind::Member | Kind::Other)
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Base {
     file: Option<File>,
     id: Option<i64>,
@@ -190,7 +190,31 @@ impl Resolver<'_> {
         if let Some(id) = same_file {
             return Base::same_file(file, id);
         }
-        self.imported(clause).unwrap_or_else(Base::unresolved)
+        let imported = self.imported(clause);
+        if let Some(base) = imported
+            && base.id.is_some()
+        {
+            return base;
+        }
+        self.through_quoted_module(clause).or(imported).unwrap_or_else(Base::unresolved)
+    }
+
+    /// `declare module "x" { … }` has the base, or it stands in such a block and
+    /// the base in the module that the block adds to.
+    fn through_quoted_module(&self, clause: &Clause) -> Option<Base> {
+        let &Clause { file, scope, space, base, .. } = clause;
+        let need = match space {
+            Space::Value => Need::Value,
+            Space::Type => Need::Type,
+        };
+        let symbol = if let Some(import) = self.index.imports.named(file, base) {
+            self.index.declared_for(file, import, need)?
+        } else {
+            let module = self.index.extended_around(file, Some(scope))?;
+            self.index.exported(module, base, need)?.symbol()?
+        };
+        (space.fit(symbol.kind) != Fit::Other)
+            .then_some(Base::imported(symbol.file, Some(symbol.id)))
     }
 
     fn imported(&self, clause: &Clause) -> Option<Base> {
@@ -246,8 +270,8 @@ impl Resolver<'_> {
 
     fn default_of(&self, file: File, space: Space) -> Option<i64> {
         let defaults = self.index.symbols.defaults(file);
-        let has_top = defaults.iter().any(|symbol| symbol.is_top);
-        let candidates = defaults.iter().filter(|symbol| symbol.is_top || !has_top);
+        let has_top = defaults.iter().any(|symbol| symbol.scope == 0);
+        let candidates = defaults.iter().filter(|symbol| symbol.scope == 0 || !has_top);
         let best = candidates.min_by_key(|symbol| space.fit(symbol.kind))?;
         (space.fit(best.kind) != Fit::Other).then_some(best.id)
     }

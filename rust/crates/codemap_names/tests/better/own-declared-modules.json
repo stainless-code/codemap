@@ -1,0 +1,42 @@
+{
+  "gone": [
+    "value rule at src/use.ts:1:7 is imported, not in the project",
+    "value Paths at src/use.ts:1:15 is imported, not in the project",
+    "value Data at src/use.ts:2:14 is imported, not in the project",
+    "value Base at src/use.ts:2:20 is imported, not in the project",
+    "value read at src/use.ts:3:19 is imported, not in the project",
+    "value Value at src/use.ts:3:33 is imported, not in the project",
+    "value only at src/use.ts:3:40 is imported, not in the project",
+    "type Paths at src/use.ts:8:19 is imported, not in the project",
+    "type Data at src/use.ts:8:32 is imported, not in the project",
+    "value read at src/use.ts:8:47 is imported, not in the project",
+    "value rule at src/use.ts:8:52 is imported, not in the project",
+    "value Value at src/use.ts:8:59 is imported, not in the project",
+    "value only at src/use.ts:8:66 is imported, not in the project",
+    "type Base at src/use.ts:9:29 is imported, not in the project",
+    "type Data at src/use.ts:10:30 is imported, not in the project",
+    "class Mine implements Base at src/use.ts:9 is unresolved",
+    "interface More extends Data at src/use.ts:10 is unresolved",
+    "read() at src/use.ts:8:47 is library"
+  ],
+  "new": [
+    "value rule at src/use.ts:1:7 is imported, #13 const rule at typings/a.d.ts:8:8",
+    "value Paths at src/use.ts:1:15 is imported, #12 type Paths at typings/a.d.ts:7:14",
+    "value Data at src/use.ts:2:14 is imported, #8 interface Data at typings/a.d.ts:3:12",
+    "value Base at src/use.ts:2:20 is imported, #22 interface Base at typings/b.d.ts:1:70",
+    "value read at src/use.ts:3:19 is imported, #6 function decode at typings/a.d.ts:2:11",
+    "value Value at src/use.ts:3:33 is imported, #10 const Data at typings/a.d.ts:4:8",
+    "value only at src/use.ts:3:40 is imported, #21 function only at typings/b.d.ts:1:46",
+    "type Paths at src/use.ts:8:19 is imported, #12 type Paths at typings/a.d.ts:7:14",
+    "type Data at src/use.ts:8:32 is imported, #8 interface Data at typings/a.d.ts:3:12",
+    "value read at src/use.ts:8:47 is imported, #6 function decode at typings/a.d.ts:2:11",
+    "value rule at src/use.ts:8:52 is imported, #13 const rule at typings/a.d.ts:8:8",
+    "value Value at src/use.ts:8:59 is imported, #10 const Data at typings/a.d.ts:4:8",
+    "value only at src/use.ts:8:66 is imported, #21 function only at typings/b.d.ts:1:46",
+    "type Base at src/use.ts:9:29 is imported, #22 interface Base at typings/b.d.ts:1:70",
+    "type Data at src/use.ts:10:30 is imported, #8 interface Data at typings/a.d.ts:3:12",
+    "class Mine implements Base at src/use.ts:9 is imported, from typings/b.d.ts, #22 interface Base at typings/b.d.ts:1:70",
+    "interface More extends Data at src/use.ts:10 is imported, from typings/a.d.ts, #8 interface Data at typings/a.d.ts:3:12",
+    "read() at src/use.ts:8:47 is imported, #6 function decode at typings/a.d.ts:2:11"
+  ]
+}

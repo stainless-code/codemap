@@ -102,6 +102,8 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 
   `beside_tracked_files` adds these files to the fingerprint.
 
+- **A type in `import()` closes a cycle.** With `import("./b").B` in `a.ts` and `import type { A } from "./a"` in `b.ts`, both are in `module_cycles` as `type`. There, only `import type` counts.
+
 ## Known differences
 
 - **`installed` has a fixed order,** see above. The value is the one that the TypeScript version computes at its next update, so it accepts the index.

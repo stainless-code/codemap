@@ -35,10 +35,11 @@ impl<'a> Symbols<'a> {
         let (line_start, line_end) = cx.line_range(class.span);
         let (is_exported, is_default_export) =
             self.modules.export_flags(cx, class.unstable_address(), name);
+        let signature = class_signature(cx, class, name);
         let first_decorator = class.decorators.first();
         let mut row = SymbolRow {
             line_end,
-            signature: self.modules.mark_global(cx, class_signature(cx, class, name)),
+            signature: self.modules.mark_declared(cx, class.declare, signature),
             is_exported,
             is_default_export,
             doc_comment: cx.doc_before(class.span.start).or_else(|| {

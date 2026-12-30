@@ -1,4 +1,5 @@
 mod cut;
+pub mod globals;
 pub mod js;
 mod lines;
 mod locale;

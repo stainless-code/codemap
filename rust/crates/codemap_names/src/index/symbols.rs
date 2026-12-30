@@ -97,7 +97,8 @@ pub(crate) struct Symbols {
 pub(crate) struct DefaultExport {
     pub(crate) id: i64,
     pub(crate) kind: Kind,
-    pub(crate) is_top: bool,
+    pub(crate) name: Name,
+    pub(crate) scope: u32,
 }
 
 const SYMBOLS: &str = "
@@ -134,14 +135,15 @@ impl Symbols {
         while let Some(row) = rows.next()? {
             let kind = Kind::from(row.text(5)?);
             let (id, file, scope) = (row.get(0)?, row.file(1, texts)?, row.get(4)?);
+            let name = row.name(2, texts)?;
             if row.get(9)? {
-                let symbol = DefaultExport { id, kind, is_top: scope == 0 };
+                let symbol = DefaultExport { id, kind, name, scope };
                 self.defaults.entry(file).or_default().push(symbol);
             }
             all.push(Symbol {
                 id,
                 file,
-                name: row.name(2, texts)?,
+                name,
                 line: row.get(3)?,
                 scope,
                 kind,

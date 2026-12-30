@@ -29,7 +29,14 @@ interface Wanted {
 
 /** Rules for other tables ask what happened in these. */
 export const inOrderOfRules = (tables: Iterable<string>): string[] => {
-  const first = ["calls", "bindings", "symbols", "scopes", "function_params"];
+  const first = [
+    "dynamic_imports",
+    "calls",
+    "bindings",
+    "symbols",
+    "scopes",
+    "function_params",
+  ];
   return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
 };
 
@@ -86,6 +93,9 @@ const isMovedKey = (key: unknown) => {
   return movedParams.has([name, line, column].join(" "));
 };
 const isMoved = (row: Row) => movedParams.has(placeIn(row));
+
+const keyOf = (table: string, row: Row) =>
+  KEYS[table]!.map((column) => row[column]).join(" ");
 
 /** From the decorator to the name behind it. */
 const isBehindDecorator: Column = (_, __, row, old) => {
@@ -216,6 +226,88 @@ const callsOfModule: Column = (_, after, row, old) => {
   sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
   return true;
 };
+
+const quotedModules = new Set<string>();
+const declaredInModules = new Set<unknown>();
+const sourcesOfModules = new Set<string>();
+
+/** What stands in `declare module "x" { … }`. */
+const noteQuotedModules = (symbols: readonly Row[]) => {
+  for (const { file_path, kind, name, signature } of symbols) {
+    const isQuoted = /^(?:declare )?module ['"]/.test(String(signature));
+    if (kind === "namespace" && isQuoted) {
+      quotedModules.add(`${file_path} ${name}`).add(String(file_path));
+    }
+  }
+  for (const row of symbols) {
+    if (quotedModules.has(`${row["file_path"]} ${row["parent_name"]}`)) {
+      declaredInModules.add(keyOf("symbols", row));
+    }
+  }
+};
+
+const isDefaultOfModule: Column = (before, after, row) =>
+  Number(before) === 0 &&
+  Number(after) === 1 &&
+  Boolean(row["is_default_export"]) &&
+  declaredInModules.has(keyOf("symbols", row));
+
+/** From an import into such a block, or out of one that adds to a module. */
+const usesQuotedModule: Column = (_, __, row, old) => {
+  const target = row["resolved_symbol_id"] ?? row["base_symbol_id"];
+  const kind = row["resolution_kind"];
+  if (declaredInModules.has(target)) {
+    sourcesOfModules.add(inFileOf(row, String(target).split(" ")[0]));
+  }
+  const wasOutside =
+    old["is_external"] === 1 || old["resolution_kind"] === "unresolved";
+  return (
+    wasOutside &&
+    target != null &&
+    (kind === "imported" || kind === "re-exported") &&
+    (declaredInModules.has(target) || quotedModules.has(String(fileOf(row))))
+  );
+};
+
+const callsQuotedModule: Column = (_, __, row, old) => {
+  const callee = row["callee_symbol_id"];
+  if (old["callee_symbol_id"] !== null || !declaredInModules.has(callee)) {
+    return false;
+  }
+  return true;
+};
+
+const typeLinks: [from: unknown, to: unknown][] = [];
+const filesInTypeCycles = new Set<unknown>();
+
+/** `import("./b").B` in a type. */
+const noteTypeLinks = (dynamicImports: readonly Row[]) => {
+  for (const { file_path, source_kind, resolved_path } of dynamicImports) {
+    if (source_kind === "type" && resolved_path !== null) {
+      typeLinks.push([file_path, resolved_path]);
+    }
+  }
+};
+
+/** Such a type links two files of one cycle, so the whole cycle may be new. */
+const noteTypeCycles = (cycles: readonly Row[]) => {
+  const byType = cycles.filter(({ kind }) => kind === "type");
+  const rowOf = new Map(byType.map((row) => [row["file_path"], row]));
+  const sizes = new Set(
+    typeLinks
+      .filter(([from, to]) => {
+        const size = rowOf.get(from)?.["cycle_size"];
+        return size !== undefined && size === rowOf.get(to)?.["cycle_size"];
+      })
+      .map(([from]) => rowOf.get(from)!["cycle_size"]),
+  );
+  for (const { file_path, cycle_size } of byType) {
+    if (sizes.has(cycle_size)) filesInTypeCycles.add(file_path);
+  }
+};
+
+const isInTypeCycle = ({ file_path, kind }: Row) =>
+  kind === "type" && filesInTypeCycles.has(file_path);
 
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
   kind === "class" && owner_symbol_name == null;
@@ -396,11 +488,61 @@ export const WANTED: readonly Wanted[] = [
       "symbols.signature": (before, after, row) => {
         if (after !== `global ${String(before)}`) return false;
         filesWithGlobals.add(fileOf(row));
-        globals.add(KEYS["symbols"]!.map((column) => row[column]).join(" "));
+        globals.add(keyOf("symbols", row));
         return true;
       },
       "type_heritage.base_symbol_id": leavesGlobal,
     },
+  },
+  {
+    name: "JSDoc of JavaScript names types of other files",
+    added: {
+      dynamic_imports: ({ file_path, source_kind }) =>
+        source_kind === "type" &&
+        (file_path === undefined || /\.[cm]?jsx?$/.test(String(file_path))),
+    },
+  },
+  {
+    name: "`declare module` says what a module has",
+    added: {
+      call_sources: (row) =>
+        sourcesOfModules.has(inFileOf(row, row["source_path"])),
+      dynamic_imports: ({ file_path, source_kind, scope_local_id }) =>
+        source_kind === "type" &&
+        quotedModules.has(String(file_path)) &&
+        String(scope_local_id).startsWith("namespace "),
+    },
+    columns: {
+      "bindings.is_external": usesQuotedModule,
+      "bindings.resolution_kind": usesQuotedModule,
+      "bindings.resolved_symbol_id": usesQuotedModule,
+      "calls.callee_resolution_kind": callsQuotedModule,
+      "calls.callee_symbol_id": callsQuotedModule,
+      "symbols.is_default_export": isDefaultOfModule,
+      "symbols.is_exported": isDefaultOfModule,
+      "type_heritage.base_file_path": usesQuotedModule,
+      "type_heritage.base_symbol_id": usesQuotedModule,
+      "type_heritage.resolution_kind": usesQuotedModule,
+    },
+  },
+  {
+    name: "A signature says `declare`",
+    columns: {
+      "symbols.signature": (before, after, row, old) => {
+        const [, rest] = /^declare ((?:const|let|var|class|enum) .*)$/s.exec(
+          String(after),
+        ) ?? [undefined, undefined];
+        return (
+          rest !== undefined &&
+          (rest === before || isCompleteType(before, rest, row, old))
+        );
+      },
+    },
+  },
+  {
+    name: "A type in `import()` closes a cycle",
+    added: { module_cycles: isInTypeCycle },
+    gone: { module_cycles: isInTypeCycle },
   },
   {
     name: "Each component of a statement counts",
@@ -581,7 +723,16 @@ export class Findings {
     );
   }
 
-  add(differences: readonly Difference[]): void {
+  /** All rows of a table before and after. Gives the differences. */
+  compare(
+    table: string,
+    before: readonly Row[],
+    after: readonly Row[],
+  ): Difference[] {
+    if (table === "symbols") noteQuotedModules(after);
+    if (table === "dynamic_imports") noteTypeLinks(after);
+    if (table === "module_cycles") noteTypeCycles(after);
+    const differences = differencesOf(table, before, after);
     // The rules for changed rows ask which rows are new.
     const isNew = ({ before }: Difference) => Number(before === undefined);
     for (const difference of differences.toSorted(
@@ -593,6 +744,7 @@ export class Findings {
         this.wanted.set(name, (this.wanted.get(name) ?? 0) + 1);
       }
     }
+    return differences;
   }
 }
 

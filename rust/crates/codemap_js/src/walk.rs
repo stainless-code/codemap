@@ -39,6 +39,7 @@ use oxc::span::{GetSpan, Span};
 use oxc::syntax::scope::ScopeFlags;
 
 use crate::ast::{FunctionValue, Params, declared_name, pattern_span, type_identifier};
+use crate::augmentations::push_names_of_augmented;
 use crate::behavior::Behavior;
 use crate::body_hash::CanonicalText;
 use crate::calls::Call;
@@ -47,6 +48,7 @@ use crate::components::Components;
 use crate::context::{Context, MemberKind, NamedFunction};
 use crate::dynamic_imports::DynamicImports;
 use crate::function_results::{FunctionResults, note_then_callback};
+use crate::jsdoc_types::push_types_in_docs;
 use crate::jsx::Jsx;
 use crate::patterns::Owner;
 use crate::references::References;
@@ -515,6 +517,8 @@ impl<'a> Visit<'a> for Walk<'a> {
         self.symbols.program(&self.cx, it);
         walk::walk_program(self, it);
         self.imports.exit_program(&mut self.cx);
+        push_types_in_docs(&mut self.cx);
+        push_names_of_augmented(&mut self.cx, &self.symbols.modules.augmentations);
     }
 
     // Names

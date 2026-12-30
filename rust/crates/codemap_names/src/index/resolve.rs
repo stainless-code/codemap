@@ -1,6 +1,7 @@
 use super::Index;
 use super::exports::Modules;
-use super::symbols::{Kind, Symbol};
+use super::imports::Import;
+use super::symbols::{Form, Kind, Symbol};
 use crate::texts::{File, Name};
 
 /// TypeScript looks names up in two spaces: `class` is in both.
@@ -150,14 +151,25 @@ impl Index {
         }
         if let Some(import) = self.imports.named(site.file, site.name) {
             let need = site.need(site.spaces()[0]);
-            return self
+            let published = self
                 .imports
                 .target_of(site.file, import)
-                .and_then(|target| self.exported(target, import.imported, need))
-                .unwrap_or(Binding::Outside);
+                .and_then(|target| self.exported(target, import.imported, need));
+            if published.and_then(Binding::symbol).is_none()
+                && let Some(symbol) = self.declared_for(site.file, import, need)
+            {
+                return Binding::Imported(Some(symbol));
+            }
+            return published.unwrap_or(Binding::Outside);
         }
         if self.is_import_equals(site.file, site.name) {
             return Binding::Outside;
+        }
+        if is_own
+            && let Some(module) = self.extended_around(site.file, site.scope)
+            && let Some(published) = self.exported(module, site.name, site.need(site.spaces()[0]))
+        {
+            return published;
         }
         if self.globals.has(site.name, site.space) { Binding::Global } else { Binding::Unresolved }
     }
@@ -179,6 +191,42 @@ impl Index {
             return Some(Binding::ReExported(self.top_level(file, name, need)));
         }
         self.exports.re_export(file, name).map(|_| Binding::Imported(None))
+    }
+
+    /// What `declare module "x" { … }` declares for a file that imports it. Of
+    /// several, the one that fits best, then the one in the first file.
+    pub(crate) fn declared_for(&self, file: File, import: Import, need: Need) -> Option<&Symbol> {
+        let files = self.quoted.declared_for(file, import.source).iter();
+        let found = files.flat_map(|&file| self.quoted_members(file, import));
+        found
+            .filter(|symbol| !self.quoted.is_shared(symbol))
+            .min_by_key(|symbol| need.rank(symbol.kind))
+    }
+
+    fn quoted_members(&self, file: File, import: Import) -> Vec<&Symbol> {
+        let Import { source, imported: name, .. } = import;
+        let mut blocks = self.symbols.declared(file, source).iter();
+        let block = blocks.find(|symbol| symbol.form == Form::QuotedModule);
+        // All blocks of a file for one module are in one group.
+        let Some(group) = block.and_then(|block| self.scopes.group_of_declaration(block)) else {
+            return Vec::new();
+        };
+        let is_in_block = |scope| self.scopes.group_of(file, scope) == Some(group);
+        let named = |name| self.symbols.named(file, name).iter();
+        if name != Name::DEFAULT {
+            let members = named(name).filter(|symbol| symbol.is_exported);
+            return members.filter(|symbol| is_in_block(symbol.scope)).collect();
+        }
+        let defaults = self.symbols.defaults(file).iter();
+        let defaults = defaults.filter(|symbol| is_in_block(symbol.scope));
+        defaults.flat_map(|one| named(one.name).filter(|symbol| symbol.id == one.id)).collect()
+    }
+
+    /// The module that `declare module "./x" { … }` around a scope adds to.
+    pub(crate) fn extended_around(&self, file: File, scope: Option<u32>) -> Option<File> {
+        let scopes = self.scopes.of(file);
+        std::iter::successors(scope, |&scope| scopes.parent(scope))
+            .find_map(|scope| self.quoted.extended(file, scope))
     }
 
     fn top_level(&self, file: File, name: Name, need: Need) -> Option<&Symbol> {
