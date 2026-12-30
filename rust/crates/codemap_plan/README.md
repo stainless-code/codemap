@@ -23,6 +23,8 @@ It writes nothing, and it doesn't bring the index up to date.
 
 **Without an index,** `codemap_index::read_imports` reads only the imports, into an index in memory. So the same queries answer both ways.
 
+`tests/cases.json` has the files that the TypeScript version chooses without an index, for 53 questions. `src/plan-cases.test.ts` checks that it still does. Where this version is right with fewer files, `here` has them, and `why`.
+
 ## Different from TypeScript
 
 - **Imports are parsed, not searched for in the text.** `"from './a'"` in a string or a comment is no import. `vi.mock("./a", factory)` doesn't count either: it loads nothing, and the index has no edge for it.

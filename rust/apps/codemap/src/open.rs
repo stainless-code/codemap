@@ -41,6 +41,15 @@ pub(crate) fn open_part_of_index(
     Ok(db)
 }
 
+/// Like [`open_index`], for a question about nothing but imports. Without a
+/// complete index it doesn't make one, but reads the imports of all files.
+pub(crate) fn open_imports(config: &Config, need: &Need) -> Result<Connection, Refusal> {
+    let Opened { db, freshness } = codemap_index::open_imports(config, need, &mut print_note)
+        .map_err(|problem| Refusal(problem.to_string()))?;
+    freshness.iter().flat_map(Freshness::notes).for_each(note);
+    Ok(db)
+}
+
 /// What stands on stderr already, and isn't said again.
 #[derive(Default)]
 pub(crate) struct Said(RefCell<Vec<String>>);

@@ -76,7 +76,7 @@ impl Plan<'_> {
 
     /// Without an index, a use of a name looks like its declaration.
     fn files_of_names_on_disk(
-        &self,
+        &mut self,
         config: &Config,
         names: &[String],
     ) -> Result<Result<Vec<String>, NeedsAll>, Problem> {
@@ -87,10 +87,10 @@ impl Plan<'_> {
         if needs_only_mentions && !names.iter().all(|name| can_be_found(name)) {
             return Ok(Err(NeedsAll::NameNotInText));
         }
-        let all = find_files(config)?.paths;
-        let mut files = files_with(&config.root, &all, names);
+        let all = self.project.insert(find_files(config)?.paths);
+        let mut files = files_with(&config.root, all, names);
         if !needs_only_mentions {
-            files.extend(neighbours(&from_disk(config)?, &files)?);
+            files.extend(neighbours(&from_disk(config, all)?, &files)?);
         } else if files.len() > 200 && files.len() > all.len() / 4 {
             return Ok(Err(NeedsAll::NameTooCommon));
         }

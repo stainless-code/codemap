@@ -35,6 +35,10 @@ With `"autoIndex": false` nothing is read, and a partial index answers only if i
 
 It becomes a whole run if the settings have changed, or if a file of the index still exists but doesn't belong to the project any more.
 
+### An answer that only follows imports
+
+`open_imports` doesn't make an index if there is no complete one. It reads the imports, exports and tests of all files into memory with `read_imports`, which takes about a fifth of the CPU time of a whole index: 15 s instead of 76 s for the 38,000 files of n8n. `affected` uses it.
+
 ## An update
 
 After each one, the index has the same rows as a new one. Only the numbers of the rows can differ. That is what `tests/updates` and `tasks/updates.ts` check.

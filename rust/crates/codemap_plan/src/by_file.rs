@@ -4,7 +4,7 @@ use std::path::Path;
 
 use codemap_impact::{GoneFiles, find_gone_files, importers_of};
 use codemap_project::paths::{LinkFree, below, canonical, leads_out, resolve};
-use codemap_project::{Config, DiskSpelling};
+use codemap_project::{Config, DiskSpelling, find_files};
 use codemap_recipes::{FILE_PARAMS, Scope};
 use codemap_text::js;
 
@@ -51,7 +51,7 @@ impl Plan<'_> {
             Ok(db) => db,
             Err(reason) => {
                 self.unusable = Some(reason);
-                from_disk(config)?
+                from_disk(config, self.project.insert(find_files(config)?.paths))?
             }
         };
 

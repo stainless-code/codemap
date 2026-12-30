@@ -4,11 +4,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_project::{Config, Refusal};
+use codemap_project::{Config, Refusal, find_files};
 
 use crate::coverage::{self, IndexCoverage};
+use crate::fingerprint::modules;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
+use crate::imports_only::read_imports;
 use crate::inspect::{State, inspect};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
@@ -93,6 +95,27 @@ fn open_with(
         }
     };
     Ok(Opened { db, freshness })
+}
+
+/// As [`open_current`], for a question that only follows imports. Without a
+/// complete index it doesn't wait for one: it reads just these rows of all files,
+/// into memory.
+pub fn open_imports(
+    config: &Config,
+    need: &Need,
+    report: &mut dyn FnMut(Line),
+) -> Result<Opened, Problem> {
+    if need.no_update || !config.auto_index || has_all(config)? {
+        return open_current(config, need, report);
+    }
+    let started = Instant::now();
+    let paths = find_files(config)?.paths;
+    let files = paths.len();
+    let db = read_imports(config.root.clone(), paths, &modules(config))?;
+    let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
+    let auto_indexed = Some(AutoIndexed { mode: Mode::Imports, files, elapsed_ms });
+    let freshness = Freshness { auto_indexed, ..Freshness::read(&db, config)? };
+    Ok(Opened { db, freshness: Some(freshness) })
 }
 
 /// The index if it is up to date. This waits for nobody and changes nothing,
