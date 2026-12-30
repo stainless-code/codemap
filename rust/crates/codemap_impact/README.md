@@ -62,7 +62,9 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` finds who imports a file that isn't indexed:** a picture, a query, a file that `include` leaves out, or the folder of a submodule. After an edit of `logo.svg`, the TypeScript version says "No test file imports `logo.svg`", although `header.ts` imports it and `header.test.ts` tests that.
 
-- **``import(`./pages/${name}.ts`)`` leaves the answer open.** If the change concerns a file that it may load, `affected` names the place, and `summary.terminated_by` is `"unresolved"`. The TypeScript version says `"exhausted"`, and a CI that runs only the list then misses tests. `import.meta.glob` isn't in the index, so it still goes unnoticed.
+- **``import(`./pages/${name}.ts`)`` leaves the answer open.** If the change concerns a file that it may load, `affected` names the place, and `summary.terminated_by` is `"unresolved"`. The TypeScript version says `"exhausted"`, and a CI that runs only the list then misses tests.
+
+- **`import.meta.glob("./pages/*.ts")` and `require.context(…)` import the files that fit,** for `affected`, for `impact` on a file and for the nearest test in `changes`. A new page counts without an edit of the file with the pattern. If a part of the pattern is only known when the code runs, the place is named as above. The TypeScript version says "No test file imports it".
 
 - **`git diff --name-only | codemap affected --stdin` reads names in quotes.** Git writes `año.ts` as `"a\303\261o.ts"`. The TypeScript version takes that for the name of the file.
 
