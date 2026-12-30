@@ -292,6 +292,14 @@ fn a_query_without_an_index_makes_one() {
 }
 
 #[test]
+fn a_batch_without_input_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let run = codemap(folder.path(), &["query", "batch", "--stdin"]).output().unwrap();
+    assert_eq!(text(&run), "{\"error\":\"codemap query batch: stdin was empty.\"}\n");
+    assert_eq!(run.status.code(), Some(1));
+}
+
+#[test]
 fn performance_divides_the_whole_run_into_phases() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();

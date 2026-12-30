@@ -331,31 +331,33 @@ impl Typed {
 }
 
 fn baseline_name<'a>(
-    arg: &'a str,
+    arg: &str,
     inline: Option<&'a str>,
     left: &mut Left<'a>,
 ) -> Result<BaselineName, String> {
     let has_space = |name: &str| name.contains(js::is_space);
-    match inline {
-        Some("") => {
-            let flag = arg.trim_end_matches('=');
-            Err(format!(
-                "\"{flag}=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name."
-            ))
+    // What has a space is the SQL.
+    let next = left.args.first().filter(|next| !next.starts_with('-') && !has_space(next));
+    let name = match (inline, next) {
+        (Some(name), _) => name,
+        (None, Some(name)) => {
+            left.next();
+            name
         }
-        Some(name) if has_space(name) => Err(format!(
-            "\"{arg}\" has a space in the name of the baseline. Use a name without spaces."
-        )),
-        Some(name) => Ok(BaselineName::Given(name.to_owned())),
-        None => match left.args.first() {
-            // What has a space is the SQL.
-            Some(next) if !next.starts_with('-') && !has_space(next) => {
-                left.next();
-                Ok(BaselineName::Given(next.clone()))
-            }
-            _ => Ok(BaselineName::OfRecipe),
-        },
+        (None, None) => return Ok(BaselineName::OfRecipe),
+    };
+    if name.is_empty() {
+        let flag = arg.trim_end_matches('=');
+        return Err(format!(
+            "\"{flag}=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name."
+        ));
     }
+    if has_space(name) {
+        return Err(format!(
+            "\"{arg}\" has a space in the name of the baseline. Use a name without spaces."
+        ));
+    }
+    Ok(BaselineName::Given(name.to_owned()))
 }
 
 enum Problem {
