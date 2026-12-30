@@ -15,10 +15,11 @@ use crate::Problem;
 use crate::files::threads;
 use crate::pool::{Finished, Pool, Work};
 use crate::read::{is_script, is_too_deep, language_of, read_text, time_limit};
-use crate::rows::{add_script_parts, add_stylesheet};
+use crate::rows::{add_script_parts, add_stylesheet, add_test_suites};
 
 /// An index in memory of these files of the project, with nothing but the files,
-/// their imports and `dependencies`. Files that can't be read are left out.
+/// their imports, `dependencies` and `test_suites`. Files that can't be read are
+/// left out.
 pub fn read_imports(
     root: PathBuf,
     paths: Vec<String>,
@@ -69,10 +70,11 @@ impl Work for Files {
                 add_stylesheet(&mut rows, place, &Stylesheet { imports, ..Stylesheet::default() });
             }
             language if is_script(language) => {
-                let FileRows { imports, exports, dynamic_imports, .. } =
+                let FileRows { imports, exports, dynamic_imports, test_suites, .. } =
                     extract(&arena, &source, path);
                 let parts = ScriptRows { imports, exports, dynamic_imports, ..Default::default() };
                 add_script_parts(&mut rows, place, &parts);
+                add_test_suites(&mut rows, place, &test_suites);
             }
             _ => {
                 if let Some(parts) = extract_script_parts(&arena, &source, path) {
