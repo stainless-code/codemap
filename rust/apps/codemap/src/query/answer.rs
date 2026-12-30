@@ -5,14 +5,14 @@ use std::process::ExitCode;
 use std::time::SystemTime;
 
 use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
-use codemap_db::rusqlite::Connection;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, git};
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
-    Baseline, Difference, Findings, Notices, Question, add_row_keys, compare_with_baseline,
-    files_changed_since, format, group_rows, save_baseline, surface, write_surface,
+    Baseline, Difference, Findings, Found, Notices, Prepared, Question, add_row_keys,
+    compare_with_baseline, files_changed_since, format, group_rows, save_baseline, surface,
+    write_surface,
 };
 use codemap_recipes::{Action, Resolved, record_run};
 use codemap_text::js;
@@ -39,11 +39,9 @@ pub(super) fn give(project: &Project, run: &Run) -> ExitCode {
 /// An option that this version can't do yet.
 fn missing(run: &Run) -> Option<&'static str> {
     let options = [
-        ("--text", !run.search.texts.is_empty()),
         ("--ephemeral", run.ephemeral),
         ("--position", run.position),
         ("--base", run.base.is_some()),
-        ("--format diff", matches!(run.format, Format::Diff | Format::DiffJson)),
     ];
     options.into_iter().find(|(_, is_asked)| *is_asked).map(|(name, _)| name)
 }
@@ -51,7 +49,6 @@ fn missing(run: &Run) -> Option<&'static str> {
 struct Answer<'a> {
     run: &'a Run,
     config: &'a Config,
-    question: Question<'a>,
     values: &'a Resolved,
     actions: Vec<Action>,
     /// Why there is no number, if there is none.
@@ -79,17 +76,28 @@ impl Answer<'_> {
             no_update: !run.auto_index,
         };
         let db = open_index(config, &need).map_err(|refusal| refusal.0)?;
+        let search = run.search.request();
         let question = Question {
             sql: &run.sql,
             recipe,
             values: &values.0,
             changed_files: changed_files.as_ref(),
-        };
-        let Notices { messages, not_measured } = question.notices(&db, config, &[])?;
+            search: search.as_ref(),
+            ..Question::default()
+        }
+        .prepare(&db, config)?;
+        let Notices { messages, not_measured } = question.notices()?;
         let is_measured = not_measured.is_none();
         let actions = recipe.map_or_default(|recipe| recipe.actions_for(&run.params));
-        let answer = Answer { run, config, question, values: &values, actions, not_measured };
-        let has_rows = answer.print(db)?;
+        let answer = Answer { run, config, values: &values, actions, not_measured };
+        let has_rows = if let Some(name) = &run.save_baseline {
+            let rows = question.rows()?.into_objects();
+            // The index is written to, so nobody may read it here.
+            drop(db);
+            answer.save(name, rows)?
+        } else {
+            answer.print(&question)?
+        };
         messages.iter().for_each(note);
         if let Some(recipe) = recipe.filter(|_| config.recipe_recency) {
             record(&recipe.id, &config.database);
@@ -98,10 +106,10 @@ impl Answer<'_> {
     }
 
     /// Whether there are rows.
-    fn print(&self, db: Connection) -> Result<bool, String> {
+    fn print(&self, question: &Prepared) -> Result<bool, String> {
         let run = self.run;
         if let Some(path) = &run.surface {
-            let rows = self.write_surface(&db, Path::new(path))?;
+            let rows = self.write_surface(question, Path::new(path))?;
             return if run.row_keys {
                 self.print_with_keys(rows)
             } else {
@@ -109,24 +117,18 @@ impl Answer<'_> {
             };
         }
         if run.row_keys {
-            return self.print_with_keys(self.objects(&db)?);
-        }
-        if let Some(name) = &run.save_baseline {
-            let rows = self.objects(&db)?;
-            // The index is written to, so nobody may read it here.
-            drop(db);
-            return self.save(name, rows);
+            return self.print_with_keys(question.rows()?.into_objects());
         }
         if let Some(name) = &run.baseline {
-            return self.compare(&db, name);
+            return self.compare(question, name);
         }
         if let Some(by) = run.group_by {
-            return self.print_groups(self.objects(&db)?, by);
+            return self.print_groups(question.rows()?.into_objects(), by);
         }
         if !matches!(run.format, Format::Text | Format::Json) {
-            return self.print_objects(self.objects(&db)?);
+            return self.print_objects(question.rows()?.into_objects());
         }
-        let rows = self.question.rows(&db, self.config).and_then(|rows| {
+        let rows = question.rows().and_then(|rows| {
             // Counting findings can fail as the query can.
             let findings = if run.summary { Some(self.count(&rows)?) } else { None };
             Ok((rows, findings))
@@ -136,16 +138,11 @@ impl Answer<'_> {
             Some(findings) => self.print_count(&findings),
             None if run.format == Format::Json => {
                 print(rows.to_json());
-                let has_own = rows.columns.iter().any(|column| column == "actions");
-                self.note_actions(!rows.rows.is_empty() && !has_own);
+                self.note_actions(!rows.is_empty() && !rows.has_actions());
             }
             None => print(rows.to_table(has_colors())),
         }
-        Ok(!rows.rows.is_empty())
-    }
-
-    fn objects(&self, db: &Connection) -> Result<Vec<Row>, String> {
-        self.question.rows(db, self.config).map(|rows| rows.to_objects())
+        Ok(!rows.is_empty())
     }
 
     fn explain(&self, reason: &str) -> String {
@@ -153,10 +150,10 @@ impl Answer<'_> {
         format!("{start}{reason}")
     }
 
-    fn count(&self, rows: &Rows) -> Result<Findings, String> {
+    fn count(&self, rows: &Found) -> Result<Findings, String> {
         match self.run.recipe.as_ref().and_then(|recipe| recipe.group.as_ref()) {
-            Some(group) => Findings::in_groups(&rows.to_objects(), group),
-            None => Ok(Findings::rows(rows.rows.len())),
+            Some(group) => Findings::in_groups(&rows.clone().into_objects(), group),
+            None => Ok(Findings::rows(rows.len())),
         }
     }
 
@@ -206,7 +203,8 @@ impl Answer<'_> {
                     format::badge(count)
                 }
             }
-            Format::Diff | Format::DiffJson => return Err(not_yet("--format diff").0),
+            Format::Diff => format::diff(&rows, &self.config.root),
+            Format::DiffJson => format::diff_json(&rows, &self.config.root),
         };
         // Without a comment, GitHub should see nothing at all.
         if self.run.format != Format::Annotations || !text.is_empty() {
@@ -304,11 +302,11 @@ impl Answer<'_> {
         Ok(*row_count > 0)
     }
 
-    fn compare(&self, db: &Connection, name: &str) -> Result<bool, String> {
-        let now = self.objects(db)?;
+    fn compare(&self, question: &Prepared, name: &str) -> Result<bool, String> {
+        let now = question.rows()?.into_objects();
         let recipe = self.run.recipe.as_ref();
         let (baseline, Difference { added, removed }) =
-            compare_with_baseline(db, name, &now, recipe)?;
+            compare_with_baseline(question.db(), name, &now, recipe)?;
         let is_measured = self.not_measured.is_none();
         let (more, less, count) = (added.len(), removed.len(), now.len());
         if self.run.format == Format::Json {
@@ -350,13 +348,14 @@ impl Answer<'_> {
         Ok(count > 0)
     }
 
-    fn write_surface(&self, db: &Connection, path: &Path) -> Result<Vec<Row>, String> {
-        let rows = self.objects(db)?;
+    fn write_surface(&self, question: &Prepared, path: &Path) -> Result<Vec<Row>, String> {
+        let rows = question.rows()?.into_objects();
         let recipe = self.run.recipe.as_ref();
         let params = recipe.map_or_default(|recipe| params_as_text(recipe.params(), self.values));
         let asked =
             Asked { recipe: recipe.map(|recipe| &*recipe.id), sql: &self.run.sql, params: &params };
-        let content: Value = surface(db, &asked, recipe, &rows, &git::head(&self.config.root))?;
+        let content: Value =
+            surface(question.db(), &asked, recipe, &rows, &git::head(&self.config.root))?;
         write_surface(path, &content).map_err(|error| format!("{}: {error}", path.display()))?;
         note(format!(
             "Wrote decision surface {} ({} row(s), surface version {}).",

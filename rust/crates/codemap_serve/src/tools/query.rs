@@ -73,20 +73,20 @@ impl Statement<'_> {
             recipe: self.recipe,
             values: self.values,
             changed_files: changed_files.as_ref(),
+            ..Question::default()
         };
-        let rows = question.rows(&open.db, &server.project.config)?;
+        let rows = question.prepare(&open.db, &server.project.config)?.rows()?;
         if *summary == Some(true) {
             let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
             let findings = match group {
-                Some(group) => Findings::in_groups(&rows.to_objects(), group)?,
-                None => Findings::rows(rows.rows.len()),
+                Some(group) => Findings::in_groups(&rows.into_objects(), group)?,
+                None => Findings::rows(rows.len()),
             };
             let count = findings.count;
             let json = json!({ "count": count }).to_string();
             return Ok(Found { json, has_rows_without_actions: false });
         }
-        let has_own = rows.columns.iter().any(|column| column == "actions");
-        let has_rows_without_actions = !rows.rows.is_empty() && !has_own;
+        let has_rows_without_actions = !rows.is_empty() && !rows.has_actions();
         Ok(Found { json: rows.to_json(), has_rows_without_actions })
     }
 }

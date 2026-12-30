@@ -4,6 +4,7 @@ pub(crate) mod groups;
 pub(crate) mod notes;
 mod reach;
 mod text;
+mod untied;
 
 use std::cmp::Reverse;
 
@@ -33,6 +34,7 @@ use crate::walk::{
 use crate::{Problem, in_snapshot};
 use groups::{DirectRows, Group, group_of};
 use reach::Reach;
+pub use untied::{ListedUses, untied_uses_note};
 
 const DEFAULT_SHOWN: usize = 50;
 /// The counts are of all rows, so the walk goes on when the list is full.

@@ -92,6 +92,11 @@ pub(super) fn find_target(
     Ok(FoundTarget { target, namesakes, property: Some(property.definitions) })
 }
 
+/// Whether the name means a property of `file`.
+pub(crate) fn is_property(db: &Connection, name: &str, file: &str) -> rusqlite::Result<bool> {
+    Ok(find_target(db, name, Some(&[file.to_owned()]))?.property.is_some())
+}
+
 /// Whether a definition is one of those that `target` means.
 pub(super) fn picks(target: &Target) -> impl Fn(&Definition) -> bool + use<> {
     let files: FxHashSet<String> = target.matched_in.iter().cloned().collect();

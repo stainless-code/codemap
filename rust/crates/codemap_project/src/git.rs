@@ -185,7 +185,8 @@ pub fn list_new_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal>
 
 /// Those that a sparse checkout leaves out.
 pub fn files_not_checked_out(root: &Path) -> Vec<String> {
-    let is_sparse = folder_of_repository(root).is_some_and(|dir| dir.join("info/sparse-checkout").exists());
+    let is_sparse =
+        folder_of_repository(root).is_some_and(|dir| dir.join("info/sparse-checkout").exists());
     if !is_sparse {
         return Vec::new();
     }

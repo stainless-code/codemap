@@ -1,15 +1,18 @@
-use codemap_answers::{Rows, errors, sql};
+use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::Value;
+use codemap_edits::{FILLED_RECIPES, For, fill_rows};
 use codemap_project::Config;
 use codemap_recipes::Recipe;
+use codemap_search::text::Request;
+use codemap_text::js;
 use rustc_hash::FxHashSet;
 
 use crate::changed::touches;
-use crate::tables::add_tables;
+use crate::tables;
 
 /// SQL that a person or an agent wrote, or a recipe.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Question<'a> {
     pub sql: &'a str,
     pub recipe: Option<&'a Recipe>,
@@ -17,18 +20,146 @@ pub struct Question<'a> {
     pub values: &'a [Value],
     /// Only rows about these files.
     pub changed_files: Option<&'a FxHashSet<String>>,
+    /// What to look for in the files, for the table `hits`. A recipe has it in
+    /// its parameters.
+    pub search: Option<&'a Request>,
+    /// All files that there are, if Git can't list them: the folder of an old
+    /// commit is no repository.
+    pub files: Option<&'a [String]>,
+    /// A folder without a file to search is a gap, and no mistake.
+    pub may_have_no_files: bool,
 }
 
-impl Question<'_> {
-    pub fn rows(&self, db: &Connection, config: &Config) -> Result<Rows, String> {
-        sql::check(self.sql)?;
-        add_tables(db, config, self.sql)?;
-        let mut rows = Rows::read(db, self.sql, self.values)
-            .map_err(|error| errors::explain(&error, db, self.sql, self.recipe.is_none()))?;
-        if let Some(files) = self.changed_files {
+/// A question to one index, with the tables that it needs.
+#[derive(Debug)]
+pub struct Prepared<'a> {
+    pub(crate) question: Question<'a>,
+    pub(crate) db: &'a Connection,
+    pub(crate) config: &'a Config,
+    /// What the search left out, in sentences.
+    pub(crate) gaps: Vec<String>,
+}
+
+impl<'a> Question<'a> {
+    /// Fills the tables that exist only for one query. `db` is the index of the
+    /// project that `config` describes.
+    pub fn prepare(self, db: &'a Connection, config: &'a Config) -> Result<Prepared<'a>, String> {
+        let gaps = tables::add_all(&self, db, config)?;
+        Ok(Prepared { question: self, db, config, gaps })
+    }
+
+    /// Whether it reads files that the index doesn't have. At an old commit,
+    /// they have to be written first.
+    pub fn reads_all_files(&self) -> bool {
+        sql::reads(self.sql, "file_mentions") || sql::reads(self.sql, "hits")
+    }
+
+    /// The value of a parameter.
+    pub(crate) fn value(&self, name: &str) -> Option<&'a Value> {
+        let params = self.recipe?.params();
+        self.values.get(params.iter().position(|param| param.name == name)?)
+    }
+
+    pub(crate) fn text(&self, name: &str) -> &'a str {
+        match self.value(name) {
+            Some(Value::Text(text)) => text,
+            _ => "",
+        }
+    }
+
+    /// The id of the recipe, or `""`.
+    pub(crate) fn recipe_id(&self) -> &'a str {
+        self.recipe.map_or("", |recipe| &recipe.id)
+    }
+
+    /// The id of a recipe that came with codemap, or `""`.
+    pub(crate) fn bundled_id(&self) -> &'a str {
+        self.recipe.filter(|recipe| !recipe.is_own).map_or("", |recipe| &recipe.id)
+    }
+}
+
+impl<'a> Prepared<'a> {
+    pub const fn db(&self) -> &'a Connection {
+        self.db
+    }
+
+    pub fn rows(&self) -> Result<Found, String> {
+        let Self { question, db, config, .. } = self;
+        sql::check(question.sql)?;
+        let mut rows = Rows::read(db, question.sql, question.values).map_err(|error| {
+            errors::explain(&error, db, question.sql, question.recipe.is_none())
+        })?;
+        if let Some(files) = question.changed_files {
             let is_touched = touches(&rows.columns, files);
             rows.rows.retain(|row| is_touched(row));
         }
-        Ok(rows)
+        let id = question.bundled_id();
+        if !FILLED_RECIPES.contains(&id) {
+            return Ok(Found::Rows(rows));
+        }
+        fill_rows(db, config, id, rows.to_objects(), For::Reading)
+            .map(Found::Edits)
+            .map_err(|problem| self.explain(problem))
+    }
+
+    pub(crate) fn explain(&self, problem: codemap_edits::Problem) -> String {
+        let Question { sql, recipe, .. } = self.question;
+        match problem {
+            codemap_edits::Problem::Refused(reason) => reason,
+            codemap_edits::Problem::Index(error) => {
+                errors::explain(&error, self.db, sql, recipe.is_none())
+            }
+        }
+    }
+}
+
+/// The rows of an answer.
+#[derive(Clone, Debug)]
+pub enum Found {
+    Rows(Rows),
+    /// They don't all have the same columns.
+    Edits(Vec<Row>),
+}
+
+impl Found {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Rows(rows) => rows.rows.len(),
+            Self::Edits(rows) => rows.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Whether the rows say themselves what to do with them.
+    pub fn has_actions(&self) -> bool {
+        match self {
+            Self::Rows(rows) => rows.columns.iter().any(|column| column == "actions"),
+            Self::Edits(rows) => rows.iter().all(|row| row.contains_key("actions")),
+        }
+    }
+
+    pub fn into_objects(self) -> Vec<Row> {
+        match self {
+            Self::Rows(rows) => rows.to_objects(),
+            Self::Edits(rows) => rows,
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        match self {
+            Self::Rows(rows) => rows.to_json(),
+            Self::Edits(rows) => js::stringify(&rows.iter().cloned().collect()),
+        }
+    }
+
+    pub fn to_table(&self, has_colors: bool) -> String {
+        match self {
+            Self::Rows(rows) => rows.to_table(has_colors),
+            Self::Edits(rows) if rows.is_empty() => "(no results)".to_owned(),
+            Self::Edits(rows) => objects_to_table(rows, has_colors),
+        }
     }
 }

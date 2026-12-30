@@ -38,7 +38,8 @@ pub use affected::{
 };
 pub use aliases::unfollowed_aliases;
 pub use answer::{
-    Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
+    Callers, Folder, Impact, ImpactMatch, ImpactQuestion, ListedUses, MoreFolders, Summary,
+    find_impact, untied_uses_note,
 };
 pub use class_members::{ClassMembers, Member, Replaced};
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
