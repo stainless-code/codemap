@@ -3,14 +3,15 @@
 
 use std::env;
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 
 use codemap_text::js;
 use regex::Regex;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::paths::{self, FileState};
 use crate::{PINNED, Refusal, program};
@@ -129,27 +130,144 @@ pub enum Past {
     Unclear,
 }
 
-/// Whether there is or was a file with this path, from here or from the top of
-/// the repository.
-pub fn past_of(folder: &Path, path: &str) -> Past {
-    if find_top(folder).is_some_and(|top| top.join(path).exists()) {
-        return Past::Known;
+/// Whether there are or were files with these paths, from here or from the top of
+/// the repository, in the same order. However many there are, Git starts at most
+/// three times.
+pub fn pasts_of(folder: &Path, paths: &[&str]) -> Vec<Past> {
+    let Some(top) = work_tree(folder) else { return vec![Past::Unclear; paths.len()] };
+    let mut pasts: Vec<Past> = paths
+        .iter()
+        .map(|path| match path {
+            path if top.join(path).exists() => Past::Known,
+            // What was in a submodule, only the submodule knows.
+            path if other_checkout(folder, path).is_some() => Past::Unclear,
+            _ => Past::Unknown,
+        })
+        .collect();
+    let mut search = Search::default();
+    for (index, path) in paths.iter().enumerate() {
+        if pasts[index] == Past::Unknown {
+            let here = paths::in_project(&top, &folder.join(path).to_string_lossy());
+            search.add(index, [here, paths::normal(path)]);
+        }
     }
-    // Asking for a commit that isn't here would download it. And what was in a
-    // submodule, only the submodule knows.
-    let has_all = !head(folder).is_empty()
-        && other_checkout(folder, path).is_none()
-        && local_history(folder) != LocalHistory::Commits
-        && ask(folder, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("false");
-    if !has_all {
-        return Past::Unclear;
+    if search.open.is_empty() {
+        return pasts;
     }
-    let (here, from_top) = (format!(":(literal){path}"), format!(":(top,literal){path}"));
-    // Without the full history, Git leaves out a side branch that made a file and
-    // deleted it.
-    let last = ["log", "--all", "--full-history", "--max-count=1", "--format=%H", "--"];
-    let found = ask(folder, &[&last[..], &[&here, &from_top]].concat());
-    if found.is_some() { Past::Known } else { Past::Unknown }
+    let is_sure = has_whole_history(folder) && search.run(folder);
+    for (index, past) in pasts.iter_mut().enumerate().filter(|(_, past)| **past == Past::Unknown) {
+        if !search.open.contains(&index) {
+            *past = Past::Known;
+        } else if !is_sure {
+            *past = Past::Unclear;
+        }
+    }
+    pasts
+}
+
+/// Asking for a commit that isn't here would download it.
+fn has_whole_history(folder: &Path) -> bool {
+    local_history(folder) != LocalHistory::Commits
+        && ask(folder, &["rev-parse", "--is-shallow-repository", "HEAD"])
+            .is_some_and(|answer| answer.starts_with("false\n"))
+}
+
+fn work_tree(folder: &Path) -> Option<PathBuf> {
+    find_top(folder).or_else(|| named_repository(folder).map(|[_, (_, work_tree)]| work_tree))
+}
+
+/// Looks in the history for paths, until it has them all.
+#[derive(Default)]
+struct Search {
+    /// From the top of the repository, each with the paths that can mean it.
+    names: FxHashMap<String, Vec<usize>>,
+    /// Paths that no commit had so far.
+    open: FxHashSet<usize>,
+}
+
+impl Search {
+    fn add(&mut self, path: usize, names: [String; 2]) {
+        self.open.insert(path);
+        for name in names {
+            let is_outside = name.starts_with("../") || Path::new(&name).has_root();
+            if !name.is_empty() && !is_outside {
+                self.names.entry(name).or_default().push(path);
+            }
+        }
+    }
+
+    /// Whether Git could look at everything that is still open.
+    ///
+    /// Git compares each file with each path that it is asked for. So with many of
+    /// them it is faster to read all names, and most changes are in the latest
+    /// commits.
+    fn run(&mut self, folder: &Path) -> bool {
+        /// With 1,000 paths and 21,000 commits: 10 s with a filter, 2 s without.
+        const FEW: usize = 200;
+        if self.names.len() > FEW {
+            self.read(Self::log(folder).arg("--max-count=1000"), "");
+        }
+        let Self { names, open } = &*self;
+        let is_open = |name: &&String| names[*name].iter().any(|index| open.contains(index));
+        let names: Vec<&String> = names.keys().filter(is_open).collect();
+        if names.is_empty() {
+            return true;
+        }
+        if names.len() > FEW {
+            return self.read(&mut Self::log(folder), "");
+        }
+        // A line can't hold a name with a line break.
+        let (in_arguments, in_lines): (Vec<_>, Vec<_>) = names
+            .into_iter()
+            .map(|name| format!(":(top,literal){name}"))
+            .partition(|spec| spec.contains('\n'));
+        let mut git = Self::log(folder);
+        git.args(["--stdin", "--"]).args(in_arguments);
+        let in_lines: String = in_lines.iter().flat_map(|spec| [spec, "\n"]).collect();
+        self.read(&mut git, &format!("--\n{in_lines}"))
+    }
+
+    /// The names of all files that a commit changed, the latest first.
+    fn log(folder: &Path) -> Command {
+        let mut git = command(folder);
+        // Without the full history, Git leaves out a side branch that made a file
+        // and deleted it. `-c` adds what only a merge has.
+        git.args(["-c", "diff.relative=false", "-c", "log.showRoot=true", "log", "--all"])
+            .args(["--full-history", "-c", "--name-only", "--no-renames", "--format=", "-z"])
+            .args(["--no-show-signature", "--no-ext-diff"])
+            .env("GIT_LITERAL_PATHSPECS", "0");
+        git
+    }
+
+    /// Whether Git came to an end, or has shown them all.
+    fn read(&mut self, git: &mut Command, input: &str) -> bool {
+        let git = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let Ok(mut git) = git.spawn() else { return false };
+        let (Some(mut stdin), Some(output)) = (git.stdin.take(), git.stdout.take()) else {
+            unreachable!("both are pipes");
+        };
+        // Git reads all of it before it answers. If it ends early, it has no answer.
+        drop(stdin.write_all(input.as_bytes()));
+        drop(stdin);
+        let mut names = BufReader::new(output).split(0);
+        while !self.open.is_empty()
+            && let Some(Ok(name)) = names.next()
+        {
+            let name = String::from_utf8_lossy(name.strip_prefix(b"\n").unwrap_or(&name));
+            let folders = name.rmatch_indices('/').map(|(slash, _)| &name[..slash]);
+            for name in iter::once(&*name).chain(folders) {
+                for index in self.names.get(name).into_iter().flatten() {
+                    self.open.remove(index);
+                }
+            }
+        }
+        if self.open.is_empty() {
+            drop(git.kill());
+            drop(git.wait());
+            return true;
+        }
+        git.wait().is_ok_and(|status| status.success())
+    }
 }
 
 /// Changes whenever Git adds, commits or switches. Nothing without a repository.
