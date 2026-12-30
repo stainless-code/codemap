@@ -147,8 +147,9 @@ marked AS (
     (
       SELECT MIN(r.line_start)
       FROM symbols s
-      JOIN bindings b ON b.resolved_symbol_id = s.id
-      JOIN "references" r ON r.id = b.reference_id
+      -- Few uses lead to one name, but a file has many references.
+      CROSS JOIN bindings b ON b.resolved_symbol_id = s.id
+      CROSS JOIN "references" r ON r.id = b.reference_id
       WHERE s.file_path = u.file_path
         AND u.is_re_export = 0
         AND s.name = u.local_name
