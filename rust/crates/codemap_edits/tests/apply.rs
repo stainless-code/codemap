@@ -84,8 +84,8 @@ fn writes_the_same_as_the_typescript_version() {
 
         assert_eq!(serde_json::to_value(answer).unwrap(), case.answer, "{}", case.name);
         for (path, before) in &case.files {
-            let expected =
-                case.changed_files.get(path).map_or(before.bytes(), |text| text.as_bytes());
+            let changed = case.changed_files.get(path).map(String::as_bytes);
+            let expected = changed.unwrap_or_else(|| before.bytes());
             assert_eq!(fs::read(root.join(path)).unwrap(), expected, "{}: {path}", case.name);
         }
         let left: Vec<_> = fs::read_dir(&root)

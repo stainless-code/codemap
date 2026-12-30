@@ -8,6 +8,8 @@ pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
+  codemap apply <recipe-id> | --rows <file.json>
+  codemap rename <old> <new>
   codemap version
 
 Options:

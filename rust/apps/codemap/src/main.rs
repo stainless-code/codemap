@@ -1,3 +1,4 @@
+mod apply;
 mod args;
 mod index;
 mod open;
@@ -45,6 +46,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
         Some("query") => return Ok(query::run(&project)),
+        Some("apply" | "rename") => return apply::run(&project),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)

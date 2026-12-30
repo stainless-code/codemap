@@ -14,9 +14,14 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_answers.workspace = true
+codemap_js.workspace = true
+codemap_modules.workspace = true
 codemap_project.workspace = true
 codemap_text.workspace = true
 dunce.workspace = true
+indexmap.workspace = true
+regex.workspace = true
 rusqlite.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true

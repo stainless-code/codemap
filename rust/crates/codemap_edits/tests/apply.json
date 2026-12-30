@@ -55,7 +55,7 @@
       {
         "file_path": "a.ts",
         "line_start": 3,
-        "before_pattern": "thr",
+        "before_pattern": "thre",
         "after_pattern": ""
       }
     ],
@@ -79,7 +79,7 @@
       }
     },
     "changed_files": {
-      "a.ts": "11111\ntwo\nee\n4"
+      "a.ts": "11111\ntwo\ne\n4"
     }
   },
   {
