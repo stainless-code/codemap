@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::sync::Mutex;
 use std::thread;
 
 use project::codemap;
@@ -54,10 +55,16 @@ struct Call {
 #[test]
 fn tools_answer_the_same_as_in_the_typescript_version() {
     let cases: Vec<Case> = serde_json::from_str(include_str!("tools.json")).unwrap();
-    let wrong: Vec<String> = thread::scope(|scope| {
-        let checks: Vec<_> = cases.iter().map(|case| scope.spawn(|| check(case))).collect();
-        checks.into_iter().flat_map(|check| check.join().unwrap()).collect()
+    let wrong = Mutex::new(Vec::new());
+    thread::scope(|scope| {
+        for case in &cases {
+            scope.spawn(|| {
+                let found = check(case);
+                wrong.lock().unwrap().extend(found);
+            });
+        }
     });
+    let wrong = wrong.into_inner().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
