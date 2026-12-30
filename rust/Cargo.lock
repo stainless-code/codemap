@@ -135,6 +135,7 @@ dependencies = [
  "codemap_edits",
  "codemap_impact",
  "codemap_index",
+ "codemap_pin",
  "codemap_plan",
  "codemap_project",
  "codemap_query",
@@ -408,6 +409,19 @@ dependencies = [
  "rusqlite",
  "rustc-hash",
  "serde_json",
+]
+
+[[package]]
+name = "codemap_pin"
+version = "0.0.0"
+dependencies = [
+ "codemap_index",
+ "codemap_project",
+ "codemap_text",
+ "regex",
+ "serde_json",
+ "signal-hook",
+ "tempfile",
 ]
 
 [[package]]

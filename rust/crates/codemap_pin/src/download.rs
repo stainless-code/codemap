@@ -1,0 +1,141 @@
+//! With a program of the system, which knows its proxies and certificates. A
+//! TLS of our own would add megabytes to every codemap, for something that few
+//! projects use, once for each version.
+
+use std::env;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use codemap_text::js;
+
+const CHECKSUMS: &str = "checksums.txt";
+const LONGEST_MS: u64 = 300_000;
+
+/// The archive, once its checksum is the one of the release.
+pub(crate) fn verified_archive(
+    release: &str,
+    file: &str,
+    folder: &Path,
+) -> Result<PathBuf, String> {
+    let archive = folder.join(file);
+    get(&format!("{release}/{file}"), &archive)?;
+    let list = folder.join(CHECKSUMS);
+    get(&format!("{release}/{CHECKSUMS}"), &list)?;
+    let list = fs::read_to_string(list).map_err(|error| format!("{CHECKSUMS}: {error}"))?;
+    let expected =
+        checksum_of(file, &list).ok_or_else(|| format!("{CHECKSUMS} has no entry for {file}"))?;
+    let bytes = fs::read(&archive).map_err(|error| format!("{file}: {error}"))?;
+    let actual = codemap_text::hash(&bytes);
+    if actual != expected {
+        return Err(format!("checksum mismatch for {file} (expected {expected}, got {actual})"));
+    }
+    Ok(archive)
+}
+
+fn checksum_of(file: &str, list: &str) -> Option<String> {
+    list.split('\n').find_map(|line| {
+        let mut parts = line.split_ascii_whitespace();
+        let (sum, name) = (parts.next()?, parts.next()?);
+        let is_sum = sum.len() == 64 && sum.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let is_file = name.strip_prefix('*').unwrap_or(name) == file;
+        (is_sum && is_file).then(|| sum.to_ascii_lowercase())
+    })
+}
+
+fn get(url: &str, to: &Path) -> Result<(), String> {
+    let longest = env::var("CODEMAP_DOWNLOAD_TIMEOUT_MS").ok();
+    let longest = longest.and_then(|given| js::trim(&given).parse().ok());
+    let longest = longest.filter(|millis| *millis > 0).unwrap_or(LONGEST_MS);
+    match with_curl(url, to, longest) {
+        Err(Failed::NoProgram) => match with_wget(url, to, longest) {
+            Err(Failed::NoProgram) => {
+                Err("neither curl nor wget is there to download it".to_owned())
+            }
+            done => done.map_err(|failed| failed.explain(url, longest)),
+        },
+        done => done.map_err(|failed| failed.explain(url, longest)),
+    }
+}
+
+enum Failed {
+    NoProgram,
+    TimedOut,
+    Status(String),
+    Network(String),
+}
+
+impl Failed {
+    fn explain(self, url: &str, longest: u64) -> String {
+        match self {
+            Self::NoProgram => format!("download failed for {url}"),
+            Self::TimedOut => format!(
+                "download timed out after {longest}ms: {url} (set CODEMAP_DOWNLOAD_TIMEOUT_MS to change the limit)"
+            ),
+            Self::Status(status) => format!("download failed for {url} (HTTP {status})"),
+            Self::Network(reason) => format!("download failed for {url} ({reason})"),
+        }
+    }
+}
+
+fn run(command: &mut Command) -> Result<Output, Failed> {
+    command.stdin(Stdio::null()).output().map_err(|error| match error.kind() {
+        ErrorKind::NotFound => Failed::NoProgram,
+        _ => Failed::Network(error.to_string()),
+    })
+}
+
+fn with_curl(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
+    const TIMED_OUT: i32 = 28;
+    let mut curl = Command::new(crate::archive::of_system("curl"));
+    // Without the settings of the user, which could change where it writes to.
+    curl.args(["-q", "-sS", "--location", "--fail", "--write-out", "%{http_code}"]);
+    if url.starts_with("https:") {
+        curl.args(["--proto", "=https"]);
+    }
+    let seconds = format!("{}.{:03}", longest / 1000, longest % 1000);
+    curl.args(["--max-time", &seconds, "--output"]).arg(to).args(["--", url]);
+    let done = run(&mut curl)?;
+    if done.status.success() {
+        return Ok(());
+    }
+    let status = String::from_utf8_lossy(&done.stdout).into_owned();
+    Err(match done.status.code() {
+        Some(TIMED_OUT) => Failed::TimedOut,
+        _ if status.starts_with(['4', '5']) => Failed::Status(status),
+        _ => Failed::Network(first_line(&done, "curl: ")),
+    })
+}
+
+/// Alpine has only this one.
+fn with_wget(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
+    let seconds = longest.div_ceil(1000).to_string();
+    let done = run(Command::new("wget").args(["-T", &seconds, "-O"]).arg(to).arg(url))?;
+    if done.status.success() { Ok(()) } else { Err(Failed::Network(first_line(&done, "wget: "))) }
+}
+
+fn first_line(done: &Output, start: &str) -> String {
+    let said = String::from_utf8_lossy(&done.stderr);
+    let mut lines = said.split('\n').map(str::trim_ascii).filter(|line| !line.is_empty());
+    // wget says first what it is going to do.
+    let line = lines.clone().find(|line| line.starts_with(start)).or_else(|| lines.next());
+    line.map_or_else(
+        || done.status.to_string(),
+        |line| line.strip_prefix(start).unwrap_or(line).to_owned(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_a_checksum() {
+        let sum = "AB".repeat(32);
+        let list = format!("{}  other\n{sum} *a.zip\r\nshort  b.zip\n", "0".repeat(64));
+        assert_eq!(checksum_of("a.zip", &list), Some("ab".repeat(32)));
+        assert_eq!(checksum_of("b.zip", &list), None);
+        assert_eq!(checksum_of("zip", &list), None);
+    }
+}
