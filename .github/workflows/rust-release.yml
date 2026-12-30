@@ -271,7 +271,7 @@ jobs:
             *) name=linux_arm64 ;;
           esac
           sh scripts/install.sh "$RELEASE/archives/codemap_${VERSION}_$name.tar.gz"
-          npm/smoke.sh "$VERSION" "$HOME/.codemap-cli/codemap"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin npm/smoke.sh "$VERSION" "$HOME/.codemap-cli/codemap"
           sh scripts/install.sh --uninstall
           test ! -e "$HOME/.codemap-cli/codemap"
 
