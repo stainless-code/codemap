@@ -31,5 +31,6 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     if source {
         found.add_sources(&open.db, root).map_err(broken)?;
     }
+    found.explain(&lookup, &call.config, &open.db);
     Ok(Answer::json(js::stringify(&found)).with(open))
 }
