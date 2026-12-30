@@ -105,21 +105,11 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 - **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
 - **A list in brackets in `pnpm-workspace.yaml` is read,** as in `packages: ["packages/*"]`, also over many lines. There, the packages of the project aren't found.
 - **A workflow may have Windows line ends.** There, no line with `run:` in it is read as a command, so each package in it is only a possible mention.
+- **Every script has its line,** also beside one with a number as its name. There, `{ "dev": "vite", "1": "tsx" }` gives `vite` no line: JavaScript lists `"1"` first, and the search in the text only goes forward.
 
 ## Bugs in the TypeScript version
 
 Copied, unless it says so, so that both give the same rows. To be fixed there first.
-
-1. **A script with a number as its name hides the lines of the others.** JavaScript lists `"1"` first, and the search for the text only goes forward. `vite` gets no line here:
-
-   ```json
-   {
-     "scripts": {
-       "dev": "vite",
-       "1": "tsx"
-     }
-   }
-   ```
 
 1. **`$$` in an import of an own package means `$`,** because `replaceAll("*", rest)` reads it as a pattern. With `"./*": "./dist/*.js"`, the import `@w/core/$$a` leads to `src/$a.ts`, although `src/$$a.ts` is there.
 

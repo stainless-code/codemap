@@ -1,4 +1,4 @@
-//! JSON as JavaScript reads it.
+//! Reads JSON, also with comments and trailing commas.
 
 use std::cmp::Ordering;
 
@@ -10,9 +10,7 @@ pub(crate) type Object = Map<String, Value>;
 /// Editors on Windows can put a byte order mark before it.
 pub(crate) fn parse(text: &str) -> Option<Value> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut value = serde_json::from_str(text).ok()?;
-    put_numbers_first(&mut value);
-    Some(value)
+    serde_json::from_str(text).ok()
 }
 
 pub(crate) fn parse_object(text: &str) -> Option<Object> {
@@ -20,27 +18,6 @@ pub(crate) fn parse_object(text: &str) -> Option<Object> {
         Value::Object(fields) => Some(fields),
         _ => None,
     }
-}
-
-/// An object in JavaScript lists keys such as `"1"` before all others.
-fn put_numbers_first(value: &mut Value) {
-    match value {
-        Value::Array(items) => items.iter_mut().for_each(put_numbers_first),
-        Value::Object(fields) => {
-            fields.values_mut().for_each(put_numbers_first);
-            if fields.keys().any(|key| place_of(key).is_some()) {
-                let mut entries: Vec<_> = std::mem::take(fields).into_iter().collect();
-                entries.sort_by_key(|(key, _)| place_of(key).unwrap_or(u32::MAX));
-                fields.extend(entries);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn place_of(key: &str) -> Option<u32> {
-    let is_number = key == "0" || (!key.starts_with(['0', '+']) && !key.is_empty());
-    is_number.then(|| key.parse().ok()).flatten().filter(|place| *place != u32::MAX)
 }
 
 /// Every text in it, as far down as it goes.
@@ -164,12 +141,6 @@ fn without_comments(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keys_that_are_numbers_come_first() {
-        let fields = parse_object(r#"{"b":1,"10":1,"2":1,"01":1,"a":1}"#).unwrap();
-        assert_eq!(fields.keys().collect::<Vec<_>>(), ["2", "10", "b", "01", "a"]);
-    }
 
     #[test]
     fn comments_and_trailing_commas_go_but_not_in_strings() {
