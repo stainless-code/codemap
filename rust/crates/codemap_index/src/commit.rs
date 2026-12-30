@@ -2,7 +2,7 @@
 //! their own. It has no history.
 
 use codemap_db::rusqlite;
-use codemap_db::{meta, open_read_only, remove_index};
+use codemap_db::{delete, meta, open_read_only};
 use codemap_modules::Moved;
 use codemap_project::{Config, find_files_of_commit};
 
@@ -41,7 +41,7 @@ pub fn index_commit(target: CommitToIndex, project: &Config) -> Result<(), Probl
         let plan = Plan::of_commit(snapshot, target.moved.to_vec());
         write_changes(db, target.config, plan, &mut session)?;
     } else {
-        remove_index(&target.config.database)?;
+        delete(&target.config.database)?;
         write_new_of_commit(target, &mut session)?;
     }
     Ok(())
