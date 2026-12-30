@@ -59,12 +59,9 @@ pub(super) fn top_level_scripts(source: &str) -> Scripts {
 /// Astro bundles a script only when it has no attribute but `src`.
 /// <https://docs.astro.build/en/guides/client-side-scripts/#script-processing>
 pub(super) fn astro_parts(source: &str) -> Vec<Part> {
-    let mut parts = Vec::new();
-    let mut at = 0;
-    if let Some((frontmatter, end)) = astro_frontmatter(source) {
-        parts.push(frontmatter);
-        at = end;
-    }
+    let frontmatter = astro_frontmatter(source);
+    let mut at = frontmatter.as_ref().map_or(0, |(_, end)| *end);
+    let mut parts: Vec<_> = frontmatter.map(|(part, _)| part).into_iter().collect();
     while let Some((start, end)) = next_place(source, at, &['<', '{']) {
         let rest = &source[start..];
         let skipped = comment(rest).or_else(|| jsx_comment(rest)).or_else(|| text_in_braces(rest));
@@ -88,13 +85,9 @@ fn astro_frontmatter(source: &str) -> Option<(Part, usize)> {
     loop {
         let rest = &source[at..];
         let skipped = js::spaces(rest);
-        match comment(&rest[skipped..]) {
-            Some(length) => at += skipped + length,
-            None => {
-                at += skipped;
-                break;
-            }
-        }
+        at += skipped;
+        let Some(length) = comment(&rest[skipped..]) else { break };
+        at += length;
     }
     let start = at + "---".len();
     let text = source[at..].strip_prefix("---")?;

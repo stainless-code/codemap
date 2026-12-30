@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 
-import { getAdapterForExtension } from "../../src/adapters/builtin";
-import type { ParsedFilePayload } from "../../src/adapters/types";
+import { plain, typescriptRows } from "./plain-rows";
+import type { PlainRows } from "./plain-rows";
 
 const USAGE = `usage: bun rust/tasks/compare-files.ts <folder> [list]
 
@@ -18,94 +18,6 @@ const EXTRACT =
 const EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx|css|vue|svelte|astro|mdx)$/i;
 const SHOWN = Number(process.env["SHOWN"] ?? 3);
 
-type Row = Record<string, unknown>;
-type Rows = Record<string, unknown>;
-
-/** Columns that are filled in when a row is stored. */
-const WHEN_MISSING: Record<string, Row> = {
-  symbols: { is_async: 0, is_generator: 0 },
-  imports: { kind: "import" },
-  exports: { is_type_only: 0 },
-  calls: {
-    is_method_call: 0,
-    is_constructor_call: 0,
-    is_optional_chain: 0,
-    is_optional_member: 0,
-  },
-};
-
-/** Known only after all files were read, or the same for all rows of a file. */
-const NOT_HERE = new Set([
-  "file_path",
-  "child_file_path",
-  "resolved_path",
-  "base_file_path",
-  "base_symbol_id",
-]);
-
-const AS_JSON = new Set(["value_type", "receiver_type"]);
-
-/** Lone halves of a surrogate pair become U+FFFD in SQLite. */
-function normalize(value: unknown): unknown {
-  if (typeof value === "string") return value.toWellFormed();
-  return typeof value === "boolean" ? Number(value) : value;
-}
-
-function plainRow(row: Row, table: string): string {
-  const fields: Row = {};
-  for (const [key, value] of Object.entries({
-    ...WHEN_MISSING[table],
-    ...row,
-  })) {
-    if (value == null || NOT_HERE.has(key)) continue;
-    if (typeof value === "object") {
-      fields[key] = plainRow(value as Row, key);
-    } else if (table === "typeMembers" && key === "name") {
-      fields[key] = String(value).toWellFormed();
-    } else {
-      fields[key] = normalize(value);
-    }
-  }
-  return JSON.stringify(
-    Object.fromEntries(
-      Object.entries(fields).sort(([a], [b]) => (a < b ? -1 : 1)),
-    ),
-  );
-}
-
-const TABLE_OF_CSS: Record<string, string> = {
-  cssVariables: "variables",
-  cssClasses: "classes",
-  cssKeyframes: "keyframes",
-  cssImports: "imports",
-};
-
-function typescriptRows(root: string, path: string): Rows {
-  const absPath = join(root, path);
-  const source = readFileSync(absPath, "utf8");
-  const extension = path.slice(path.lastIndexOf(".")).toLowerCase();
-  const { category: _, ...rows }: ParsedFilePayload = getAdapterForExtension(
-    extension,
-  )!.parse({ absPath, relPath: path, source, captureEditPositions: true });
-  return Object.fromEntries(
-    Object.entries(rows)
-      .filter(([table]) => table !== "cssImportSources")
-      .map(([table, value]) => [
-        TABLE_OF_CSS[table] ?? table,
-        Array.isArray(value) ? value.map(asStored) : value,
-      ]),
-  );
-}
-
-/** Types of values are stored as JSON. */
-const asStored = (row: Row): Row =>
-  Object.fromEntries(
-    Object.entries(row).map(([key, value]) => [
-      key,
-      AS_JSON.has(key) && value != null ? JSON.stringify(value) : value,
-    ]),
-  );
-
 interface Result {
   files: number;
   /** The TypeScript version throws, so there is nothing to compare with. */
@@ -115,16 +27,11 @@ interface Result {
 }
 
 function differencesOf(path: string, table: string, a: unknown, b: unknown) {
-  const should = Array.isArray(a) ? a : a == null ? [] : [a];
-  const is = Array.isArray(b) ? b : b == null ? [] : [b];
-  const plain = (row: unknown) =>
-    typeof row === "object" && row !== null
-      ? plainRow(row as Row, table)
-      : String(normalize(row));
+  const [should, is] = [a, b].map((rows) =>
+    rows === undefined ? [] : Array.isArray(rows) ? rows : [rows],
+  ) as [unknown[], unknown[]];
   for (let i = 0; i < Math.max(should.length, is.length); i++) {
-    const [left, right] = [should[i], is[i]].map((row) =>
-      row === undefined ? "nothing" : plain(row),
-    );
+    const [left, right] = [should[i], is[i]].map((row) => JSON.stringify(row));
     if (left !== right) {
       const counts = `${should.length} and ${is.length} rows, first at ${i}`;
       return [{ path, table, text: `${counts}\n  - ${left}\n  + ${right}` }];
@@ -152,17 +59,16 @@ function compare(root: string, paths: string[]): Result {
   }
   for (const [i, path] of paths.entries()) {
     if (!lines[i]) break;
-    const rust = JSON.parse(lines[i]) as Rows;
-    let typescript: Rows;
+    const { path: _, ...rust } = plain(JSON.parse(lines[i]) as object);
+    let typescript: PlainRows;
     try {
-      typescript = typescriptRows(root, path);
+      typescript = typescriptRows(path, readFileSync(join(root, path), "utf8"));
     } catch (error) {
       result.unreadable.push(`${path}: ${String(error)}`);
       continue;
     }
     result.files++;
     const tables = new Set([...Object.keys(typescript), ...Object.keys(rust)]);
-    tables.delete("path");
     for (const table of tables) {
       const should = typescript[table];
       result.rows += Array.isArray(should) ? should.length : 1;

@@ -1,4 +1,5 @@
 use codemap_text::count;
+use memchr::memchr_iter;
 use oxc::span::Span;
 
 /// A place as the index has it: lines from 1, columns from 0 in UTF-16 units.
@@ -25,7 +26,7 @@ struct WideChar {
 impl Lines {
     pub(crate) fn of(source: &str) -> Self {
         let mut starts = vec![0];
-        starts.extend(source.match_indices('\n').map(|(at, _)| count(at + 1)));
+        starts.extend(memchr_iter(b'\n', source.as_bytes()).map(|at| count(at + 1)));
         let mut wide = Vec::new();
         if !source.is_ascii() {
             let mut surplus = 0;
