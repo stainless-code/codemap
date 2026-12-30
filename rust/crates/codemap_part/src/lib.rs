@@ -11,8 +11,9 @@ mod specifiers;
 
 use codemap_modules::Modules;
 use codemap_project::{Config, Refusal, find_files};
-use codemap_recipes::{Anchor, Plan, Recipe, SYMBOL_PARAMS, Values};
+use codemap_recipes::{Anchor, Plan, Recipe, SYMBOL_PARAMS, Scope, Values};
 use codemap_text::js;
+use importers::Around;
 use serde_json::Value;
 
 pub use anchors::{Note, NoteKind};
@@ -25,6 +26,9 @@ pub enum Question {
     /// Something about the files that `values` name, and about those that `plan`
     /// adds to them.
     Files { values: Values, plan: Option<Plan> },
+    /// Which tests a change of these files concerns. That also leads through
+    /// packages which are imported by their name.
+    Affected { changed: Vec<String>, max_depth: u32 },
     /// Something about names, which also leads to other files.
     Names,
     /// Something about the whole project.
@@ -75,8 +79,8 @@ impl Question {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub files: Files,
-    /// How many files the project has.
-    pub all: usize,
+    /// All of them, if somebody had to look.
+    pub project: Vec<String>,
     /// What the question names: files, folders or names.
     pub anchors: Vec<String>,
     /// About each of them that leads to no file.
@@ -109,19 +113,24 @@ pub enum Reason {
 
 /// Reads the files of the project, so ask only if there is no complete index.
 pub fn choose(config: &Config, modules: &Modules, question: &Question) -> Result<Choice, Refusal> {
-    let all =
-        |reason, all, anchors, notes| Choice { files: Files::All(reason), all, anchors, notes };
+    let all = |reason| {
+        let files = Files::All(reason);
+        Ok(Choice { files, project: Vec::new(), anchors: Vec::new(), notes: Vec::new() })
+    };
+    let around = |values, plan, through_packages| {
+        let project = find_files(config)?.paths;
+        let around = Around { root: &config.root, modules, project: &project, through_packages };
+        let (files, anchors, notes) = around.find(values, plan);
+        Ok(Choice { files, project, anchors, notes })
+    };
     match question {
-        Question::All => Ok(all(Reason::Global, 0, Vec::new(), Vec::new())),
-        Question::Names => Ok(all(Reason::NeedsIndex, 0, Vec::new(), Vec::new())),
+        Question::All => all(Reason::Global),
+        Question::Names => all(Reason::NeedsIndex),
+        Question::Mentions(names) if names.is_empty() => all(Reason::NoAnchor),
+        Question::Mentions(names) if !names.iter().all(|name| mentions::is_spelled_out(name)) => {
+            all(Reason::NotSearchable)
+        }
         Question::Mentions(names) => {
-            let anchors = names.clone();
-            if names.is_empty() {
-                return Ok(all(Reason::NoAnchor, 0, anchors, Vec::new()));
-            }
-            if !names.iter().all(|name| mentions::is_spelled_out(name)) {
-                return Ok(all(Reason::NotSearchable, 0, anchors, Vec::new()));
-            }
             let project = find_files(config)?.paths;
             let files = mentions::find(&config.root, &project, names);
             let files = if mentions::are_too_common(files.len(), project.len()) {
@@ -129,13 +138,22 @@ pub fn choose(config: &Config, modules: &Modules, question: &Question) -> Result
             } else {
                 Files::Only(files)
             };
-            Ok(Choice { files, all: project.len(), anchors, notes: Vec::new() })
+            Ok(Choice { files, project, anchors: names.clone(), notes: Vec::new() })
         }
-        Question::Files { values, plan } => {
-            let project = find_files(config)?.paths;
-            let chosen = importers::Search { root: &config.root, modules, project: &project };
-            let (files, anchors, notes) = chosen.around(values, plan.as_ref());
-            Ok(Choice { files, all: project.len(), anchors, notes })
+        Question::Files { values, plan } => around(values, plan.as_ref(), false),
+        Question::Affected { changed, max_depth } => {
+            // With the first step that is too many, which the answer mentions.
+            let steps = max_depth.saturating_add(1);
+            let values = Values::from_iter([
+                ("changed_files".to_owned(), changed.join("\n").into()),
+                ("max_depth".to_owned(), steps.into()),
+            ]);
+            let plan = Plan {
+                scope: Scope::Importers,
+                depth_param: Some("max_depth".to_owned()),
+                prefix_params: Vec::new(),
+            };
+            around(&values, Some(&plan), true)
         }
     }
 }

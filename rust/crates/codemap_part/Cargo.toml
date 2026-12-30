@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 codemap_css.workspace = true
+codemap_impact.workspace = true
 codemap_modules.workspace = true
 codemap_project.workspace = true
 codemap_recipes.workspace = true

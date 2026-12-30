@@ -4,25 +4,29 @@ use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use codemap_modules::{ImportKind, Loads, Modules};
+use codemap_impact::has_test_name;
+use codemap_modules::paths::folder_of;
+use codemap_modules::{ImportKind, Loads, Modules, NamedImport, PackageDependents, package_name};
 use codemap_recipes::{Plan, Scope, Values};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
 use crate::anchors::{Anchors, Note, NoteKind, starts_with};
 use crate::specifiers::{self, Specifier};
 use crate::{Files, Reason};
 
-pub(crate) struct Search<'a> {
+pub(crate) struct Around<'a> {
     pub(crate) root: &'a Path,
     pub(crate) modules: &'a Modules,
     pub(crate) project: &'a [String],
+    /// Also to those who import a package without leading to its source.
+    pub(crate) through_packages: bool,
 }
 
-impl Search<'_> {
+impl Around<'_> {
     /// With what the question names, and with notes about that.
-    pub(crate) fn around(
+    pub(crate) fn find(
         &self,
         values: &Values,
         plan: Option<&Plan>,
@@ -70,8 +74,12 @@ impl Search<'_> {
                 let mut frontier = seeds.clone();
                 let mut seen = seeds;
                 let mut gone = &anchors.gone[..];
+                let packages = self.through_packages.then(|| imports.packages());
                 for _ in 0..depth(values, plan) {
-                    let found = imports.importers_of(&frontier, gone)?;
+                    let mut found = imports.importers_of(&frontier, gone)?;
+                    if let Some(packages) = &packages {
+                        found.extend(users_of(&frontier, packages));
+                    }
                     frontier = found.into_iter().filter(|file| seen.insert(file.clone())).collect();
                     if frontier.is_empty() {
                         break;
@@ -114,30 +122,30 @@ struct Import {
 /// What all files of the project import. An import is followed only when it may
 /// lead to a file that somebody looks for.
 struct Imports<'a> {
-    search: &'a Search<'a>,
+    around: &'a Around<'a>,
     /// In the order of the project.
     of_files: Vec<Vec<Import>>,
     places: FxHashMap<&'a str, usize>,
 }
 
 impl<'a> Imports<'a> {
-    fn read(search: &'a Search<'a>) -> Self {
+    fn read(around: &'a Around<'a>) -> Self {
         let specifiers: Vec<Vec<Specifier>> =
-            search.project.par_iter().map(|path| specifiers::read(search.root, path)).collect();
+            around.project.par_iter().map(|path| specifiers::read(around.root, path)).collect();
         let import = |(specifier, kind)| Import { specifier, kind, target: OnceCell::new() };
         Self {
-            search,
+            around,
             of_files: specifiers
                 .into_iter()
                 .map(|specifiers| specifiers.into_iter().map(import).collect())
                 .collect(),
-            places: (0..).zip(search.project).map(|(at, path)| (&**path, at)).collect(),
+            places: (0..).zip(around.project).map(|(at, path)| (&**path, at)).collect(),
         }
     }
 
     /// Files of the project that `files` import.
     fn imported_by(&self, files: &BTreeSet<String>) -> Vec<String> {
-        let Search { root, modules, .. } = *self.search;
+        let Around { root, modules, .. } = *self.around;
         let mut found = Vec::new();
         for file in files {
             if let Some(&place) = self.places.get(&**file) {
@@ -163,9 +171,9 @@ impl<'a> Imports<'a> {
         gone: &[String],
     ) -> Result<Vec<String>, Reason> {
         let names = Names::of(targets);
-        let gone_paths = (!gone.is_empty()).then(|| self.search.modules.gone_paths(gone));
+        let gone_paths = (!gone.is_empty()).then(|| self.around.modules.gone_paths(gone));
         let mut found = Vec::new();
-        for (file, imports) in self.search.project.iter().zip(&self.of_files) {
+        for (file, imports) in self.around.project.iter().zip(&self.of_files) {
             if targets.contains(file) {
                 continue;
             }
@@ -186,10 +194,36 @@ impl<'a> Imports<'a> {
         Ok(found)
     }
 
+    /// Who imports the packages of the project by their name.
+    fn packages(&self) -> PackageDependents<'a> {
+        let Around { modules, project, .. } = *self.around;
+        let folders: BTreeSet<&str> = project.iter().map(|path| folder_of(path)).collect();
+        let packages = folders.iter().flat_map(|folder| modules.packages_around(folder));
+        let names: FxHashSet<String> = packages.map(|package| package.name().to_owned()).collect();
+        let named = project.iter().zip(&self.of_files).flat_map(|(file, imports)| {
+            let of_packages =
+                imports.iter().filter(|import| names.contains(package_name(&import.specifier)));
+            of_packages.map(|import| NamedImport {
+                file: file.clone(),
+                specifier: import.specifier.clone(),
+                resolved: self.target(file, import).cloned(),
+                is_type_only: false,
+            })
+        });
+        PackageDependents::new(modules, project.iter().cloned().collect(), named)
+    }
+
     fn target<'i>(&self, file: &str, import: &'i Import) -> Option<&'i String> {
         let Import { specifier, kind, target } = import;
-        target.get_or_init(|| self.search.modules.resolve(file, specifier, *kind)).as_ref()
+        target.get_or_init(|| self.around.modules.resolve(file, specifier, *kind)).as_ref()
     }
+}
+
+/// Nobody is concerned by a change of a test, except who imports the test itself.
+fn users_of(files: &BTreeSet<String>, packages: &PackageDependents) -> Vec<String> {
+    let sources = files.iter().filter(|file| !has_test_name(file));
+    let groups = sources.flat_map(|file| packages.of_file(file));
+    groups.flat_map(|group| group.importers.keys().cloned().collect::<Vec<_>>()).collect()
 }
 
 /// The names of files and of the folders around them. `./a/b` leads to none
