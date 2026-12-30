@@ -1,0 +1,16 @@
+{
+  "kind": "structure",
+  "question": "Which files in tests/test_runner_apps/ have a syntax error?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT file_path FROM parse_errors WHERE file_path LIKE 'tests/test_runner_apps/%'"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": ["tests/test_runner_apps/tagged/tests_syntax_error.py"],
+  "found": "Python's compiler, on every file of the folder"
+}

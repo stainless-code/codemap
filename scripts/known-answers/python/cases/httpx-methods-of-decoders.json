@@ -1,0 +1,47 @@
+{
+  "kind": "structure",
+  "question": "Which methods do the classes in httpx/_decoders.py have?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND s.file_path = 'httpx/_decoders.py'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpx/_decoders.py#ContentDecoder.decode",
+    "httpx/_decoders.py#ContentDecoder.flush",
+    "httpx/_decoders.py#IdentityDecoder.decode",
+    "httpx/_decoders.py#IdentityDecoder.flush",
+    "httpx/_decoders.py#DeflateDecoder.__init__",
+    "httpx/_decoders.py#DeflateDecoder.decode",
+    "httpx/_decoders.py#DeflateDecoder.flush",
+    "httpx/_decoders.py#GZipDecoder.__init__",
+    "httpx/_decoders.py#GZipDecoder.decode",
+    "httpx/_decoders.py#GZipDecoder.flush",
+    "httpx/_decoders.py#BrotliDecoder.__init__",
+    "httpx/_decoders.py#BrotliDecoder.decode",
+    "httpx/_decoders.py#BrotliDecoder.flush",
+    "httpx/_decoders.py#ZStandardDecoder.__init__",
+    "httpx/_decoders.py#ZStandardDecoder.decode",
+    "httpx/_decoders.py#ZStandardDecoder.flush",
+    "httpx/_decoders.py#MultiDecoder.__init__",
+    "httpx/_decoders.py#MultiDecoder.decode",
+    "httpx/_decoders.py#MultiDecoder.flush",
+    "httpx/_decoders.py#ByteChunker.__init__",
+    "httpx/_decoders.py#ByteChunker.decode",
+    "httpx/_decoders.py#ByteChunker.flush",
+    "httpx/_decoders.py#TextChunker.__init__",
+    "httpx/_decoders.py#TextChunker.decode",
+    "httpx/_decoders.py#TextChunker.flush",
+    "httpx/_decoders.py#TextDecoder.__init__",
+    "httpx/_decoders.py#TextDecoder.decode",
+    "httpx/_decoders.py#TextDecoder.flush",
+    "httpx/_decoders.py#LineDecoder.__init__",
+    "httpx/_decoders.py#LineDecoder.decode",
+    "httpx/_decoders.py#LineDecoder.flush"
+  ],
+  "found": "Python's ast"
+}

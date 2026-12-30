@@ -10,6 +10,10 @@ export const KINDS = [
   "unused imports",
   "left behind",
   "text",
+  "structure",
+  "copied code",
+  "imports",
+  "tests",
 ] as const;
 
 export interface KnownCase {

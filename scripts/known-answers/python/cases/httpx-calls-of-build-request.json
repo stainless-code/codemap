@@ -1,0 +1,23 @@
+{
+  "kind": "callers",
+  "question": "On which lines, tests left out, is a method `build_request` called?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=build_request"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "httpx/_client.py:812",
+    "httpx/_client.py:855",
+    "httpx/_client.py:1527",
+    "httpx/_client.py:1570"
+  ],
+  "found": "Python's ast"
+}

@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `to_bytes` of httpx/_utils.py?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "impact",
+      "to_bytes",
+      "--in",
+      "httpx/_utils.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpx/_auth.py#BasicAuth._build_auth_header",
+    "httpx/_auth.py#NetRCAuth._build_auth_header",
+    "httpx/_auth.py#DigestAuth.__init__",
+    "httpx/_multipart.py#DataField.render_data",
+    "httpx/_multipart.py#FileField.get_length",
+    "httpx/_multipart.py#FileField.render_data"
+  ],
+  "found": "Python's ast: calls of the name; each file imports it from _utils, read by hand"
+}
