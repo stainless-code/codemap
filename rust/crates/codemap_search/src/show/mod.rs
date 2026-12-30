@@ -19,6 +19,7 @@ use serde::Serialize;
 
 pub use member::{split_member_name, why_no_member};
 pub use query::{Query, read_typed_query};
+pub use written::where_written;
 
 /// What is asked for: a name, or a query.
 #[derive(Clone, Debug, Default)]

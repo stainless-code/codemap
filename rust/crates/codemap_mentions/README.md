@@ -17,6 +17,7 @@ at the same time on as many cores as there are.
 | `patterns` | `import.meta.glob`, `require.context`, a path with a variable, `node scripts/*.js`           |
 | `names`    | which file a name means: from the folder of the text, the project, or the build of a package |
 | `comments` | whether a place is a comment, which loads nothing                                            |
+| `commands` | whether a command only looks at the file, as `eslint src/a.ts` does                          |
 
 ## Different from TypeScript
 
@@ -25,3 +26,6 @@ at the same time on as many cores as there are.
   other way round.
 - A file that is nested very deeply is read to its end, so the patterns behind
   such a place are found too.
+- `eslint src/a.ts`, `prettier`, `tsc --noEmit`, `rm` or `git add` in a script run
+  nothing, and `nodemon --watch "src/**"` runs only what stands behind it. So the
+  file stays in the list, with `named_in`. TypeScript counts it as reached.
