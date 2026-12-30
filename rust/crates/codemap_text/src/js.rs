@@ -127,6 +127,20 @@ pub fn stringify(value: &serde_json::Value) -> String {
     }
 }
 
+/// `encodeURIComponent`
+pub fn encode_uri_component(text: &str) -> String {
+    use std::fmt::Write;
+    let mut encoded = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            write!(encoded, "%{byte:02X}").expect("a text takes everything");
+        }
+    }
+    encoded
+}
+
 /// `JSON.stringify(value, null, 2)`
 pub fn stringify_pretty(value: &serde_json::Value) -> String {
     let mut text = String::new();

@@ -10,7 +10,7 @@ import type { Random } from "./random";
 const USAGE = `usage: bun rust/tasks/compare-commands.ts <command> <folder> <state folder> <state folder of TypeScript> <first seed> <count>
 
 Runs a command with random questions about the project in both versions, and
-compares what they print and their exit codes. Commands: context, show, verify. Each version has
+compares what they print and their exit codes. Commands: context, file, show, verify. Each version has
 its own index, so make both first. Exit code 1 if an answer differs.`;
 
 const PROGRAM =
@@ -113,6 +113,20 @@ const askContext = (random: Random): string[] =>
       option === "--for" ? [option, pick(random, INTENTS)] : [option],
     );
 
+function askFile(random: Random, symbols: readonly Symbol[]): string[] {
+  const { file_path } = pick(random, symbols);
+  const path = pick(random, [
+    file_path,
+    file_path,
+    `./${file_path}`,
+    join(resolve(folder!), file_path),
+    folderOf(file_path) || ".",
+    `${file_path}x`,
+    `é ${file_path}`,
+  ]);
+  return [path, ...(random(2) === 0 ? ["--compact"] : [])];
+}
+
 const SURFACES = [
   ["--recipe", "fan-out"],
   ["--recipe", "files-largest", "--params", "row_limit=50"],
@@ -181,6 +195,7 @@ function askVerify(random: Random): string[] {
 
 const QUESTIONS: Record<string, typeof askShow> = {
   context: askContext,
+  file: askFile,
   show: askShow,
   verify: askVerify,
 };

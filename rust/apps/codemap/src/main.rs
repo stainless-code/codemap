@@ -6,6 +6,7 @@ mod args;
 mod changes;
 mod context;
 mod explore;
+mod file;
 mod gate;
 mod impact;
 mod index;
@@ -84,6 +85,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
         Some("search") => return Ok(search::run(&project)),
+        Some("file") => return Ok(file::run(&project)),
         Some("show") => return Ok(show::run(&project)),
         Some("verify") => return Ok(verify::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {

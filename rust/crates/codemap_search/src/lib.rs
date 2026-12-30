@@ -2,6 +2,7 @@
 
 pub mod context;
 mod enclosing;
+pub mod file;
 pub mod files;
 pub mod show;
 pub mod text;
