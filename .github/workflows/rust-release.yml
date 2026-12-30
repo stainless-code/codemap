@@ -1,0 +1,261 @@
+# Builds everything that a release of the Rust version needs (docs/packaging.md § The Rust version).
+# It publishes nothing: the packages and archives stay with the run, for a week.
+name: Rust release build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the packages. Empty takes the one of package.json.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-release-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  platforms:
+    name: Read the list of platforms
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.read.outputs.list }}
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Read it
+        id: read
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          {
+            echo "list=$(jq -c . npm/platforms.json)"
+            echo "version=${VERSION:-$(jq -r .version package.json)}"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # Without a cache: what is published comes from the sources alone.
+  build:
+    name: Build ${{ matrix.platform.target }}
+    needs: platforms
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 30
+    continue-on-error: ${{ !matrix.platform.required }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.platforms.outputs.list) }}
+    env:
+      TARGET: ${{ matrix.platform.target }}
+      CODEMAP_VERSION: ${{ needs.platforms.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Add the target
+        working-directory: rust
+        run: rustup target add "$TARGET"
+
+      - name: Zig, the C compiler and linker for other platforms
+        if: matrix.platform.zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          use-cache: false
+
+      - name: cargo-zigbuild
+        if: matrix.platform.zig
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: cargo-zigbuild@0.25.1
+
+      - name: OpenHarmony SDK
+        id: ohos
+        if: matrix.platform.os == 'openharmony'
+        uses: Boshen/setup-ohos-sdk@edb865a89a712f1f15dbad932dfa9cfce849d95c # v1.0.0
+        with:
+          components: native
+          cache: false
+
+      - name: Build
+        env:
+          OHOS_SDK_NATIVE: ${{ steps.ohos.outputs.ohos_sdk_native }}
+        run: npm/build.sh "$TARGET"
+
+      # A Mac with Apple Silicon runs only signed programs. The compiler does
+      # that for its own kind, this one is for the other.
+      - name: Sign it for this machine
+        if: matrix.platform.os == 'darwin'
+        run: codesign --force --sign - "rust/target/$TARGET/release/codemap"
+
+      - name: Emulator
+        if: matrix.platform.packages
+        env:
+          PACKAGES: ${{ matrix.platform.packages }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends "${packages[@]}"
+
+      - name: System files of Android
+        if: matrix.platform.os == 'android'
+        env:
+          IMAGE: ${{ matrix.platform.cpu == 'arm64'
+            && 'termux/termux-docker@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32'
+            || 'termux/termux-docker@sha256:6bfeab1b2220579050fcca7e5b0d16c94fb87e6648b91228d3938376eebe586f' }}
+        run: |
+          mkdir android
+          container="$(docker create "$IMAGE")"
+          docker cp "$container:/data/data/com.termux/files/usr/opt/aosp" android/system
+
+      - name: Start it
+        if: matrix.platform.os != 'freebsd'
+        env:
+          EMULATOR: ${{ matrix.platform.emulator }}
+          FILE: ${{ matrix.platform.os == 'win32' && 'codemap.exe' || 'codemap' }}
+        run: |
+          read -ra emulator <<< "$EMULATOR"
+          npm/smoke.sh "$CODEMAP_VERSION" "${emulator[@]}" "rust/target/$TARGET/release/$FILE"
+
+      - name: Start it on FreeBSD
+        if: matrix.platform.os == 'freebsd'
+        uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
+        with:
+          operating_system: freebsd
+          version: "15.0"
+          environment_variables: CODEMAP_VERSION TARGET
+          run: sh npm/smoke.sh "$CODEMAP_VERSION" "rust/target/$TARGET/release/codemap"
+
+      - name: Keep the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ matrix.platform.target }}
+          path: rust/target/${{ matrix.platform.target }}/release/codemap${{ matrix.platform.os == 'win32' && '.exe' || '' }}
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  pack:
+    name: Packages, archives and the formula
+    needs: [platforms, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Download the programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: program-*
+          path: ${{ runner.temp }}/programs
+
+      # A platform that didn't build or start has no program here, and gets no package.
+      - name: Pack them
+        env:
+          VERSION: ${{ needs.platforms.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/programs"
+          for folder in program-*; do mv "$folder" "${folder#program-}"; done
+          cd "$GITHUB_WORKSPACE"
+          bun npm/pack.ts "$RUNNER_TEMP/programs" "$RUNNER_TEMP/release" --version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          tar -cf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP" release
+
+      # As one tar, because an artifact loses the right to run a file.
+      - name: Keep everything
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release.tar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  install:
+    name: Install it on ${{ matrix.runner }}
+    needs: [platforms, pack]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          [
+            ubuntu-latest,
+            ubuntu-24.04-arm,
+            macos-latest,
+            macos-26-intel,
+            windows-latest,
+            windows-11-arm,
+          ]
+    env:
+      VERSION: ${{ needs.platforms.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+
+      - name: Download everything
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - name: npm, pnpm, yarn and bun, from a registry on this machine
+        run: |
+          tar -xf release.tar -C "$RUNNER_TEMP"
+          echo "RELEASE=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
+          npm install --global pnpm@12.30.1 yarn@1.22.22
+          bun npm/try-install.ts "$RUNNER_TEMP/release"
+
+      - name: The archive with install.sh
+        if: runner.os != 'Windows'
+        run: |
+          export HOME="$RUNNER_TEMP/installer-home" SHELL=/bin/bash
+          mkdir -p "$HOME"
+          case "$(uname -sm)" in
+            "Darwin arm64") name=darwin_arm64 ;;
+            "Darwin x86_64") name=darwin_amd64 ;;
+            "Linux x86_64") name=linux_amd64 ;;
+            *) name=linux_arm64 ;;
+          esac
+          sh scripts/install.sh "$RELEASE/archives/codemap_${VERSION}_$name.tar.gz"
+          npm/smoke.sh "$VERSION" "$HOME/.codemap-cli/codemap"
+          sh scripts/install.sh --uninstall
+          test ! -e "$HOME/.codemap-cli/codemap"
+
+      - name: The archive with install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli
+        run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/standalone" | Out-Null
+          Copy-Item "$env:RELEASE/archives/*" "$env:RUNNER_TEMP/standalone"
+          scripts/standalone/install-smoke.ps1
