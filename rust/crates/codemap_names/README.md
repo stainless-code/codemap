@@ -78,9 +78,9 @@ Copied, so that both give the same rows. To be fixed there first.
    }
    ```
 
-2. **`import console = require("./a")` counts as the global `console`,** because such an import has no specifier. The same goes for `process`, `module` and every other name in `GLOBALS`.
+1. **`import console = require("./a")` counts as the global `console`,** because such an import has no specifier. The same goes for `process`, `module` and every other name in `GLOBALS`.
 
-3. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.
+1. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.
 
    ```ts
    import * as api from "./a";
@@ -89,4 +89,4 @@ Copied, so that both give the same rows. To be fixed there first.
    }
    ```
 
-4. **The type of an overloaded method depends on who asks first.** The type is remembered by symbol, but two classes with one name and an interface see different overloads. Found by reading; no project has it.
+1. **The type of an overloaded method depends on who asks first.** The type is remembered by symbol, but two classes with one name and an interface see different overloads. Found by reading; no project has it.

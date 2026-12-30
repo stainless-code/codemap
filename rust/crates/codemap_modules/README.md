@@ -74,7 +74,7 @@ Seven hashes with `:` between them. The next run compares them with its own.
 
 ## Known differences
 
-- **`installed` has a fixed order,** see bug 7. The value is the one that the TypeScript version computes at its next update, so it accepts the index.
+- **`installed` has a fixed order,** see below. The value is the one that the TypeScript version computes at its next update, so it accepts the index.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.
 
 By reading, not seen in a check:
@@ -100,26 +100,26 @@ The cases don't hold `installed`, nor what stands for a folder in `import_folder
 
 ## Bugs in the TypeScript version
 
-Copied, except for the seventh, so that both give the same rows. To be fixed there first.
+Copied, unless it says so, so that both give the same rows. To be fixed there first.
 
 1. **A `package.json` that begins with a byte order mark loses its workspaces.** `import "@w/core"` then leads nowhere. `readManifestPatterns` parses the text as it is, while `readManifest` removes the mark.
 
-2. **The same mark in an installed `package.json`** makes the package count as not installed: its commands are unknown. Found in `readInstalled`.
+1. **The same mark in an installed `package.json`** makes the package count as not installed: its commands are unknown. Found in `readInstalled`.
 
-3. **A list on one line in `pnpm-workspace.yaml` isn't read,** so the packages of the project aren't found.
+1. **A list on one line in `pnpm-workspace.yaml` isn't read,** so the packages of the project aren't found.
 
    ```yaml
    packages: ["packages/*"]
    ```
 
-4. **A workflow with Windows line ends has no commands.** Every package in it is only a possible mention, because `.` in `SCRIPT_KEY` doesn't match `\r`.
+1. **A workflow with Windows line ends has no commands.** Every package in it is only a possible mention, because `.` in `SCRIPT_KEY` doesn't match `\r`.
 
    ```yaml
    steps:
      - run: vite build
    ```
 
-5. **A script with a number as its name hides the lines of the others.** JavaScript lists `"1"` first, and the search for the text only goes forward. `vite` gets no line here:
+1. **A script with a number as its name hides the lines of the others.** JavaScript lists `"1"` first, and the search for the text only goes forward. `vite` gets no line here:
 
    ```json
    {
@@ -130,11 +130,11 @@ Copied, except for the seventh, so that both give the same rows. To be fixed the
    }
    ```
 
-6. **`$$` in an import of an own package means `$`,** because `replaceAll("*", rest)` reads it as a pattern. With `"./*": "./dist/*.js"`, the import `@w/core/$$a` leads to `src/$a.ts`, although `src/$$a.ts` is there.
+1. **`$$` in an import of an own package means `$`,** because `replaceAll("*", rest)` reads it as a pattern. With `"./*": "./dist/*.js"`, the import `@w/core/$$a` leads to `src/$a.ts`, although `src/$$a.ts` is there.
 
-7. **The first update after a full run believes that packages were installed,** and resolves all their imports again. A full run hashes the lockfiles and `node_modules` in the order of the disk, an update in the order of Git. In a project with six `node_modules`, `installed` went from `c982…` to `c397…` although nothing had changed. `discoverManifestPaths` in `index-fingerprint.ts` should give the order of `findManifests` in `git-tree.ts`. **Not copied:** this crate always uses the order of the update.
+1. **The first update after a full run believes that packages were installed,** and resolves all their imports again. A full run hashes the lockfiles and `node_modules` in the order of the disk, an update in the order of Git. In a project with six `node_modules`, `installed` went from `c982…` to `c397…` although nothing had changed. `discoverManifestPaths` in `index-fingerprint.ts` should give the order of `findManifests` in `git-tree.ts`. **Not copied:** this crate always uses the order of the update.
 
-8. **An edit that adds only an `import()` doesn't remember where it looked.** If its target comes later and isn't in the index, the next update doesn't notice:
+1. **An edit that adds only an `import()` doesn't remember where it looked.** If its target comes later and isn't in the index, the next update doesn't notice:
 
    ```ts
    // the edit adds this line; Git ignores src/dist/, which doesn't exist yet

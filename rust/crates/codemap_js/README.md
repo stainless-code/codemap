@@ -81,7 +81,7 @@ Copied, so that both give the same rows. To be fixed there first.
    }
    ```
 
-2. **Functions with different objects have the same `body_hash`,** and so do components with different elements, because `value` and `name` are left out everywhere and not only in literals and identifiers.
+1. **Functions with different objects have the same `body_hash`,** and so do components with different elements, because `value` and `name` are left out everywhere and not only in literals and identifiers.
 
    ```tsx
    function a() {
@@ -92,39 +92,39 @@ Copied, so that both give the same rows. To be fixed there first.
    }
    ```
 
-3. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`.
+1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`.
 
-4. **The type of a rest parameter is missing:** `...names: string[]` has no `type_text` and the signature `...names`.
+1. **The type of a rest parameter is missing:** `...names: string[]` has no `type_text` and the signature `...names`.
 
-5. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
+1. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
 
-6. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
+1. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
 
-7. **`for (const x of xs)` gives two symbols `x`** in the same scope, with the signatures `x` and `const x`.
+1. **`for (const x of xs)` gives two symbols `x`** in the same scope, with the signatures `x` and `const x`.
 
-8. **`[1] as const` is a reference to a value named `const`.**
+1. **`[1] as const` is a reference to a value named `const`.**
 
-9. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
+1. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
 
-10. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
+1. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
 
-11. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
+1. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
 
-12. **MDX: an empty frontmatter reaches to the next `---`,** and imports in between are lost.
+1. **MDX: an empty frontmatter reaches to the next `---`,** and imports in between are lost.
 
-    ```mdx
-    ---
-    ---
+   ```mdx
+   ---
+   ---
 
-    import a from "a";
+   import a from "a";
 
-    ---
-    ```
+   ---
+   ```
 
-13. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
+1. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
 
-14. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
+1. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
 
-15. **The type arguments of a base with a dot are missing:** `extends B.C<D>` has no `type_args`, `extends F<G>` has.
+1. **The type arguments of a base with a dot are missing:** `extends B.C<D>` has no `type_args`, `extends F<G>` has.
 
-16. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.
+1. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.
