@@ -36,3 +36,4 @@ cd .. && bun test --preload ./rust/tasks/against-rust.ts --preload ./rust/tasks/
 ## Differences
 
 - **New and deleted files without a declaration are listed** in `files.without_changed_declarations`. The TypeScript version forgets them as soon as the change adds or removes a declaration anywhere: add `a.ts` with `export function a() {}` and `b.ts` with `import "./a"`, and only Rust names `b.ts`.
+- **The fields of `lost_last_use` always come in one order.** In the TypeScript version `used_before` stands before `test_files` for a file, and behind it for a name.
