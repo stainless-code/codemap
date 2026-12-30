@@ -11,6 +11,7 @@ repository = "https://github.com/stainless-code/codemap"
 publish = false
 
 [workspace.dependencies]
+codemap_agents = { path = "crates/codemap_agents" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_glob = { path = "crates/codemap_glob" }
