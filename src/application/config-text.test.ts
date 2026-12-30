@@ -1,4 +1,6 @@
 import { expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 
 import { readConfigText } from "./config-text";
 
@@ -68,8 +70,14 @@ it.each([
   expect(read(`export default ${nested};`)).toBeUndefined();
 });
 
-it("gives up on code that nests very deep", () => {
-  expect(
-    read(`export default { gates: ${"!".repeat(29_000)}1 };`),
-  ).toBeUndefined();
+it("gives up on code that nests deeper than the stack", () => {
+  const code = `import { readConfigText } from ${JSON.stringify(join(import.meta.dir, "config-text.ts"))};
+const text = "export default { gates: " + "- ".repeat(14_000) + "1 };";
+console.log(readConfigText("config.ts", text));`;
+  const { stdout, stderr } = spawnSync(process.execPath, ["-e", code], {
+    encoding: "utf8",
+    // External: Bun has a larger stack than Node, which runs the published command.
+    env: { ...process.env, BUN_JSC_maxPerThreadStackUsage: "1000000" },
+  });
+  expect(stdout.trim(), stderr).toBe("undefined");
 });
