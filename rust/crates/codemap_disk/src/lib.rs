@@ -1,15 +1,18 @@
 //! The one door to the disk for everything that decides whether an index is up
 //! to date. See `README.md`.
 
+mod planned;
 mod state;
 
 use std::cell::RefCell;
-use std::fs::{self, File, Metadata, ReadDir};
+use std::ffi::OsString;
+use std::fs::{self, DirEntry, File, FileType, Metadata, ReadDir};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashMap;
 
+pub use planned::{Planned, is_planned};
 pub use state::{Clock, Remembered};
 
 thread_local! {
@@ -98,45 +101,48 @@ fn note<T>(path: &Path, found: io::Result<T>) -> io::Result<T> {
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    note(path, fs::read(path))
+    note(path, planned::at(path).and_then(fs::read))
 }
 
 /// Nothing but text.
 pub fn read_to_string(path: &Path) -> io::Result<String> {
-    note(path, fs::read_to_string(path))
+    note(path, planned::at(path).and_then(fs::read_to_string))
 }
 
 /// The first bytes, at most so many.
 pub fn read_start(path: &Path, most: u64) -> io::Result<Vec<u8>> {
     let mut start = Vec::new();
-    let read = File::open(path).and_then(|file| file.take(most).read_to_end(&mut start));
+    let read = planned::at(path)
+        .and_then(File::open)
+        .and_then(|file| file.take(most).read_to_end(&mut start));
     note(path, read.map(|_| start))
 }
 
 pub fn open(path: &Path) -> io::Result<File> {
-    note(path, File::open(path))
+    note(path, planned::at(path).and_then(File::open))
 }
 
 /// Follows links.
 pub fn metadata(path: &Path) -> io::Result<Metadata> {
-    note(path, fs::metadata(path))
+    note(path, planned::at(path).and_then(fs::metadata))
 }
 
 pub fn symlink_metadata(path: &Path) -> io::Result<Metadata> {
-    note(path, fs::symlink_metadata(path))
+    note(path, planned::at_itself(path).and_then(fs::symlink_metadata))
 }
 
+/// The disk as it is, also while a move is planned. [`entries`] knows better.
 pub fn read_dir(path: &Path) -> io::Result<ReadDir> {
     note(path, fs::read_dir(path))
 }
 
 pub fn read_link(path: &Path) -> io::Result<PathBuf> {
-    note(path, fs::read_link(path))
+    note(path, planned::at_itself(path).and_then(fs::read_link))
 }
 
 /// Without the `\\?\` that Windows puts in front.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    note(path, dunce::canonicalize(path))
+    note(path, planned::real(path))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,16 +157,17 @@ pub enum Kind {
 /// What is there, behind a link too. Whoever only asks whether something is there
 /// asks this: a file that counts without being on the disk needs only one place.
 pub fn kind(path: &Path) -> io::Result<Kind> {
-    metadata(path).map(|found| Kind::of(&found))
+    metadata(path).map(|found| Kind::from(found.file_type()))
 }
 
 /// The same for a link itself.
 pub fn own_kind(path: &Path) -> io::Result<Kind> {
-    symlink_metadata(path).map(|found| Kind::of(&found))
+    symlink_metadata(path).map(|found| Kind::from(found.file_type()))
 }
 
-impl Kind {
-    fn of(found: &Metadata) -> Self {
+impl From<FileType> for Kind {
+    #[expect(clippy::filetype_is_file, reason = "a pipe is something else")]
+    fn from(found: FileType) -> Self {
         if found.is_file() {
             Self::File
         } else if found.is_dir() {
@@ -185,8 +192,26 @@ pub fn is_dir(path: &Path) -> bool {
     kind(path).is_ok_and(|kind| kind == Kind::Folder)
 }
 
+/// What a folder has, as the disk spells it, in no particular order. A link is
+/// a link. Nothing for a folder that can't be read.
+pub fn entries(folder: &Path) -> Vec<(String, Kind)> {
+    let text = |name: OsString| name.to_string_lossy().into_owned();
+    if let Some(names) = planned::names(folder) {
+        let names = note(folder, names).unwrap_or_default();
+        let entry = |name: OsString| Some((own_kind(&folder.join(&name)).ok()?, name));
+        return names
+            .into_iter()
+            .filter_map(entry)
+            .map(|(kind, name)| (text(name), kind))
+            .collect();
+    }
+    let entries = read_dir(folder).into_iter().flatten().flatten();
+    let entry =
+        |entry: DirEntry| Some((text(entry.file_name()), Kind::from(entry.file_type().ok()?)));
+    entries.filter_map(entry).collect()
+}
+
 /// The names in a folder as the disk spells them, in no particular order.
 pub fn names(folder: &Path) -> Vec<String> {
-    let entries = read_dir(folder).into_iter().flatten().flatten();
-    entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+    entries(folder).into_iter().map(|(name, _)| name).collect()
 }

@@ -2,13 +2,14 @@
 
 use std::path::Path;
 
+use codemap_disk::Kind;
 use codemap_text::js;
 use fast_glob::glob_match;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
 use crate::json;
-use crate::paths::{folder_of, text};
+use crate::paths::folder_of;
 
 /// Below `root`, in the order of the patterns.
 pub fn workspace_folders(root: &Path) -> Vec<String> {
@@ -126,13 +127,10 @@ fn expand(root: &Path, pattern: &str) -> Vec<String> {
             Vec::new()
         };
     };
-    let Ok(entries) = codemap_disk::read_dir(&root.join(base)) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter(|entry| codemap_disk::is_dir(&entry.path()))
-        .map(|entry| format!("{base}/{}", entry.file_name().to_string_lossy()))
+    codemap_disk::names(&root.join(base))
+        .into_iter()
+        .map(|name| format!("{base}/{name}"))
+        .filter(|folder| codemap_disk::is_dir(&root.join(folder)))
         .collect()
 }
 
@@ -148,24 +146,13 @@ fn find_manifests(root: &Path, pattern: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut open = vec![start];
     while let Some(folder) = open.pop() {
-        let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let path = if folder.is_empty() {
-                text(Path::new(&name))
-            } else {
-                format!("{folder}/{}", name.to_string_lossy())
-            };
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_dir() {
+        for (name, kind) in codemap_disk::entries(&root.join(&folder)) {
+            let path = if folder.is_empty() { name.clone() } else { format!("{folder}/{name}") };
+            if kind == Kind::Folder {
                 if name != "node_modules" && path.split('/').count() < deepest {
                     open.push(path);
                 }
-            } else if !kind.is_symlink() && name == "package.json" && glob_match(pattern, &path) {
+            } else if kind != Kind::Link && name == "package.json" && glob_match(pattern, &path) {
                 found.push(folder_of(&path).to_owned());
             }
         }

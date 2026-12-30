@@ -16,6 +16,15 @@ Without `noting`, the functions are those of `std::fs`.
 
 `kind` says what is at a path, and `names` which names a folder has. Everybody asks these two, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file that counts as there without being on the disk, such as one of another commit, needs only these places, and `read` for what is in it.
 
+## What will be there
+
+`Planned` is the disk as it will be after a move that nobody has made yet. Inside `planned.look(|| …)`, all of these functions answer for it, on this thread: a moved file is at its new place and no longer at the old one, a new folder has its names, an emptied one is gone, and a link into an emptied folder leads nowhere. So the resolver can say where an import will lead before a file is written. `read_dir` is the exception, because it gives a type of `std`: whoever should know about a move asks `entries`.
+
+```rust
+let planned = Rc::new(Planned::new(&[(old_path, new_path)], &emptied_folders));
+planned.look(|| is_file(&new_path)); // true, and the disk is as before
+```
+
 ## What it compares
 
 For each path that somebody asked for, also if nothing was there: the disk, the number of the file, its size, and the times of the last change of its content and of its settings (`ctime`). Behind a link, the same for what it leads to. A folder has another time as soon as a name in it comes, goes or changes. `lstat` for all of it, on up to 8 threads, takes 6 ms for 8,700 paths and 26 ms for 35,000 (Mac Studio, December 2026), and no other program has to start.
