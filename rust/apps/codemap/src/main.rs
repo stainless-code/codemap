@@ -1,8 +1,10 @@
+mod agents;
 mod args;
 mod index;
 mod open;
 mod output;
 mod query;
+mod skill;
 
 use std::env;
 use std::path::PathBuf;
@@ -12,6 +14,12 @@ use args::Args;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, choose_root, paths, state};
 use output::{note, print};
+
+/// A release sets the version of its packages when it builds.
+const VERSION: &str = match option_env!("CODEMAP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 fn main() -> ExitCode {
     let args: Vec<String> =
@@ -32,9 +40,10 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         .iter()
         .take_while(|arg| *arg != "--")
         .any(|arg| matches!(&**arg, "--help" | "-h"));
-    let is_version = matches!(command, Some("--version" | "-V" | "version"));
+    let needs_no_project =
+        matches!(command, Some("--version" | "-V" | "version" | "skill" | "rule"));
     let root = choose_root(args.root.as_deref(), args.state_dir.as_deref());
-    if root.is_above_here && !asks_for_help && !is_version {
+    if root.is_above_here && !asks_for_help && !needs_no_project {
         note(format!(
             "codemap: the project is {}. For this folder alone, add --root .",
             root.path.display()
@@ -43,8 +52,11 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     let project = Project { args, root: root.path };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
-        Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
+        Some("--version" | "-V" | "version") => print(VERSION),
+        Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("query") => return Ok(query::run(&project)),
+        Some("rule") => return skill::run_rule(&args.rest[1..]),
+        Some("skill") => return skill::run_skill(&args.rest[1..]),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)

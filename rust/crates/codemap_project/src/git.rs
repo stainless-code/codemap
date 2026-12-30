@@ -12,7 +12,8 @@ use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use crate::{Refusal, paths};
+use crate::Refusal;
+use crate::paths::{self, FileState};
 
 /// They name a repository, for example in a hook. Ours is the one of the project.
 const REPOSITORY_VARIABLES: [&str; 11] = [
@@ -99,6 +100,12 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     }
 }
 
+/// Changes whenever Git adds, commits or switches. Nothing without a repository.
+pub(crate) fn state(folder: &Path) -> Option<[Option<FileState>; 3]> {
+    let git_dir = folder_of_repository(folder)?;
+    Some(["index", "HEAD", "logs/HEAD"].map(|name| paths::state_of(&git_dir.join(name))))
+}
+
 /// Where Git keeps the index and `HEAD` of a working tree.
 pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     if let Some([(_, git_dir), _]) = named_repository(folder) {
@@ -125,6 +132,22 @@ pub(crate) fn tracks_files_in(folder: &Path) -> bool {
     drop(git.kill());
     drop(git.wait());
     has_one
+}
+
+/// The files below `folder` that differ between two commits. Nothing if Git
+/// doesn't know one of them.
+pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String>> {
+    if from == to {
+        return Some(Vec::new());
+    }
+    let output = command(folder)
+        .args(["diff", "--name-only", "-z", "--no-renames", "--relative"])
+        .arg(format!("{from}..{to}"))
+        .output()
+        .ok()?;
+    let paths = output.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty());
+    let paths = paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect();
+    output.status.success().then_some(paths)
 }
 
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those

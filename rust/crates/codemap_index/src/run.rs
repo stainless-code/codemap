@@ -7,13 +7,14 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use codemap_clones::Found;
 use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{
     Coverage, ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
 };
 use codemap_names::Names;
-use codemap_project::config::{Boundary, DEFAULT_INCLUDE, Rule};
+use codemap_project::config::{Boundary, Clones, DEFAULT_INCLUDE, Rule};
 use codemap_project::{
     Config, Files as ProjectFiles, Refusal, find_files, find_files_of_commit, git,
     no_match_message, state,
@@ -64,10 +65,7 @@ impl fmt::Display for Problem {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::Refusal(refusal) => refusal.fmt(formatter),
-            Self::Database(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
-                formatter.write_str("SQLite database is locked (SQLITE_BUSY). Retry when the other process releases its lock.")
-            }
-            Self::Database(error) => error.fmt(formatter),
+            Self::Database(error) => formatter.write_str(&codemap_db::message(error)),
             Self::Io(error) => error.fmt(formatter),
         }
     }
@@ -86,17 +84,7 @@ pub fn run_full(
     let mut lock = Lock::acquire(&config.state_dir, report)?;
     let started = Instant::now();
     let mut phases = Phases::start(measures)?;
-    if let Some(folder) = config.database.parent() {
-        fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
-    }
-    let listed_at = now();
-    let is_first = !config.database.exists() && env::var_os(LOG_THE_FIRST_INDEX).is_none();
-    let coverage = if is_first {
-        let run = Run::prepare(config, listed_at, &mut phases, report)?;
-        codemap_db::create(&config.database, |db| run.write(db, &mut lock, &mut phases, report))?
-    } else {
-        rebuild(config, listed_at, &mut lock, &mut phases, report)?
-    };
+    let Indexed { coverage, .. } = write_new(config, &mut lock, &mut phases, report)?;
     report_coverage(&coverage, report);
     phases.finish(report);
 
@@ -128,6 +116,33 @@ pub fn index_commit(config: &Config, commit: &str, moved: &[Moved]) -> Result<()
     Ok(())
 }
 
+/// What a run has done.
+pub(crate) struct Indexed {
+    /// Files that were read.
+    pub(crate) files: usize,
+    pub(crate) coverage: Coverage,
+}
+
+/// Reads all files. Whoever calls this holds the lock.
+pub(crate) fn write_new(
+    config: &Config,
+    lock: &mut Lock,
+    phases: &mut Phases,
+    report: &mut dyn FnMut(Line),
+) -> Result<Indexed, Problem> {
+    if let Some(folder) = config.database.parent() {
+        fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
+    }
+    let listed_at = now();
+    let is_first = !config.database.exists() && env::var_os(LOG_THE_FIRST_INDEX).is_none();
+    if is_first {
+        let run = Run::prepare(config, listed_at, phases, report)?;
+        codemap_db::create(&config.database, |db| run.write(db, lock, phases, report))
+    } else {
+        rebuild(config, listed_at, lock, phases, report)
+    }
+}
+
 /// Replaces an index that others may be reading.
 fn rebuild(
     config: &Config,
@@ -135,7 +150,7 @@ fn rebuild(
     lock: &mut Lock,
     phases: &mut Phases,
     report: &mut dyn FnMut(Line),
-) -> Result<Coverage, Problem> {
+) -> Result<Indexed, Problem> {
     let mut db = codemap_db::open(&config.database)?;
     db.busy_timeout(Duration::from_secs(1))?;
     let is_outdated = codemap_db::is_outdated(&db)?;
@@ -192,7 +207,7 @@ impl<'a> Run<'a> {
         phases.enter(Phase::Other);
         let churn = Churn::start(config, Arc::new(paths.iter().cloned().collect()))?;
         // Before the files: what changes from here on is seen by the next run.
-        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, &commit);
+        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, None, &commit);
         let started = Instant::now();
         Ok(Self {
             config,
@@ -210,7 +225,7 @@ impl<'a> Run<'a> {
     fn prepare_commit(config: &'a Config, commit: &str, moved: &'a [Moved]) -> Self {
         let listed_at = now();
         let ProjectFiles { paths, known_to_git, .. } = find_files_of_commit(config);
-        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, "");
+        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, None, "");
         Self {
             config,
             commit: commit.to_owned(),
@@ -231,7 +246,7 @@ impl<'a> Run<'a> {
         lock: &mut Lock,
         phases: &mut Phases,
         report: &mut dyn FnMut(Line),
-    ) -> Result<Coverage, Problem> {
+    ) -> Result<Indexed, Problem> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
         let files = self.store_files(db, lock, phases, report)?;
@@ -261,12 +276,9 @@ impl<'a> Run<'a> {
         drop(names);
         phases.enter(Phase::IndexCreate);
         codemap_db::create_link_indexes(db)?;
-        phases.enter(Phase::Other);
         if self.config.clones.enabled {
-            report(Line::Detail(
-                "[clones] this version can't look for copied code yet, so the clone tables stay empty."
-                    .to_owned(),
-            ));
+            phases.enter(Phase::Clones);
+            find_copies(db, &self.config.clones, report)?;
         }
         phases.enter(Phase::Stats);
         self.report_files(db, &files, report)?;
@@ -286,7 +298,7 @@ impl<'a> Run<'a> {
         }
         set_meta(db, "index_fingerprint", &fingerprint.to_string())?;
         phases.enter(Phase::Commit);
-        Ok(coverage)
+        Ok(Indexed { files: files.files, coverage })
     }
 
     fn store_files(
@@ -298,7 +310,11 @@ impl<'a> Run<'a> {
     ) -> Result<Stored, Problem> {
         let total = self.paths.len();
         let root = &self.config.root;
-        let files = Arc::new(Files { root: root.clone(), paths: self.paths.clone() });
+        let files = Arc::new(Files {
+            root: root.clone(),
+            paths: self.paths.clone(),
+            wants_clone_tokens: self.config.clones.enabled,
+        });
         let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
         let mut store = FileStore::new(db)?;
         let mut stored = Stored::default();
@@ -323,6 +339,9 @@ impl<'a> Run<'a> {
             if let Some(reason) = &content.failure {
                 stored.failures += 1;
                 self.report_error(path, reason, report);
+            }
+            if let Some((content_hash, tokens)) = &content.clone_tokens {
+                codemap_clones::store_tokens(db, content_hash, tokens)?;
             }
             match store.add(&content.rows) {
                 Err(error) if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
@@ -473,11 +492,11 @@ fn content_of(
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
             let parser = if is_stylesheet(path) { "CSS parser" } else { "parser" };
-            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")))
+            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")), false)
         }
         Finished::TimedOut(limit) => {
             let failure = format!("parse timed out after {}ms", limit.as_millis());
-            read(root, path, Attempt::TimedOut(&failure))
+            read(root, path, Attempt::TimedOut(&failure), false)
         }
     }
 }
@@ -487,6 +506,19 @@ fn first_paths<'a>(paths: impl Iterator<Item = &'a String>, count: usize) -> Str
     let shown: Vec<&str> = paths.take(SHOWN).map(String::as_str).collect();
     let more = if count > SHOWN { ", ..." } else { "" };
     format!("{}{more}", shown.join(", "))
+}
+
+fn find_copies(
+    db: &Connection,
+    config: &Clones,
+    report: &mut dyn FnMut(Line),
+) -> rusqlite::Result<()> {
+    let Clones { min_tokens, mode, .. } = config;
+    let Found { groups, instances } = codemap_clones::find_copies(db, *min_tokens)?;
+    report(Line::Detail(format!(
+        "[clones] {groups} groups / {instances} instances (mode={mode}, min_tokens={min_tokens})"
+    )));
+    Ok(())
 }
 
 fn store_rules(db: &Connection, config: &Config) -> rusqlite::Result<()> {

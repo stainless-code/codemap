@@ -11,7 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+codemap_agents.workspace = true
 codemap_answers.workspace = true
+codemap_db.workspace = true
 codemap_index.workspace = true
 codemap_project.workspace = true
 codemap_text.workspace = true

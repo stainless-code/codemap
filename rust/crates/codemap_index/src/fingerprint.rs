@@ -33,13 +33,15 @@ pub fn settings_of(config: &Config, commit: &str) -> String {
     )
 }
 
+/// `manifests` are those of the project if somebody has already looked.
 pub(crate) fn read(
     config: &Config,
     known_to_git: &FxHashSet<String>,
+    manifests: Option<Vec<String>>,
     commit: &str,
 ) -> (ResolverInputs, Fingerprint) {
     with_settings(config, |settings| {
-        let inputs = ResolverInputs::read(&settings.project, known_to_git);
+        let inputs = ResolverInputs::read(&settings.project, known_to_git, manifests);
         let fingerprint = Fingerprint::new(settings, &inputs, commit);
         (inputs, fingerprint)
     })
@@ -54,7 +56,7 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
-    let settings = Settings {
+    read(&Settings {
         schema_version: SCHEMA_VERSION,
         project,
         include: &config.include,
@@ -68,8 +70,7 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
             lines: config.churn.lines,
             file: config.churn.file.as_deref(),
         },
-    };
-    read(&settings)
+    })
 }
 
 fn boundary(boundary: &config::Boundary) -> Boundary<'_> {

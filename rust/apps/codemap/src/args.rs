@@ -8,6 +8,9 @@ pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
+  codemap agents install | status | uninstall
+  codemap skill [<topic> | --full]
+  codemap rule
   codemap version
 
 Options:
@@ -25,6 +28,7 @@ Options:
   --with-churn-lines
                   Count added and removed lines per file in Git's history
                   (until churn.lines changes in the config)
+  --with-clones   Look for copied code (until clones changes in the config)
   --help, -h      Show this help
 "#;
 

@@ -94,9 +94,77 @@ pub fn no_match_message(patterns: &[String]) -> String {
     )
 }
 
+/// For patterns that don't come from the config.
+pub(crate) fn globs_of(patterns: &[&str], excluded: &[String]) -> Globs {
+    let patterns: Vec<String> = patterns.iter().map(|&pattern| pattern.to_owned()).collect();
+    Globs::new(&patterns, &below(excluded))
+}
+
+fn below(folders: &[String]) -> Vec<String> {
+    folders.iter().map(|name| format!("**/{name}/**")).collect()
+}
+
+/// Which single files count, without a walk through the project.
+#[derive(Debug)]
+pub struct Included<'a> {
+    config: &'a Config,
+    globs: Globs,
+    link_free: paths::LinkFree,
+}
+
+impl<'a> Included<'a> {
+    pub fn new(config: &'a Config) -> Self {
+        let root = config.root.to_string_lossy();
+        let globs = globs(&config.include, &root, &config.exclude_tracked_dir_names);
+        Self { config, globs, link_free: paths::LinkFree::default() }
+    }
+
+    /// Whether the settings ask for a file with this name. Folders such as
+    /// `build` don't count here, because Git may track files in them.
+    pub fn takes(&self, path: &str) -> bool {
+        self.globs.takes(path)
+    }
+
+    /// Whether it can be read: it is a file, no link leads to it, and no tool
+    /// wrote it.
+    pub fn is_readable(&mut self, path: &str) -> bool {
+        self.link_free.is_file(&self.config.root, path) && !self.is_bundled(path)
+    }
+
+    /// Whether anything is there, and no link leads to it.
+    pub fn is_there(&mut self, path: &str) -> bool {
+        self.link_free.metadata(&self.config.root, path).is_some()
+    }
+
+    pub fn is_bundled(&self, path: &str) -> bool {
+        self.config.skip_bundled_files && bundled::is_bundled(&self.config.root, path)
+    }
+}
+
+/// For names that may be spelled in another way. It rather takes too many.
+#[derive(Debug)]
+pub struct IncludedInAnyCase(Option<Globs>);
+
+impl IncludedInAnyCase {
+    pub fn new(config: &Config) -> Self {
+        // A letter in brackets already stands for something else.
+        let is_plain = |pattern: &String| !pattern.contains(['[', '\\', '!']);
+        let patterns: Vec<String> =
+            config.include.iter().filter(|pattern| !pattern.starts_with('!')).cloned().collect();
+        Self(patterns.iter().all(is_plain).then(|| {
+            let patterns: Vec<String> = patterns.iter().map(|one| in_any_case(one)).collect();
+            Globs::new(&patterns, &[])
+        }))
+    }
+
+    pub fn takes(&self, path: &str) -> bool {
+        self.0.as_ref().is_none_or(|globs| globs.takes(path))
+    }
+}
+
 /// `root` is where full paths in the patterns count from.
 fn globs(include: &[String], root: &str, excluded: &[String]) -> Globs {
-    let below: Vec<String> = excluded.iter().map(|name| format!("**/{name}/**")).collect();
+    let below = below(excluded);
     let root = format!("{}/", paths::with_slashes(root));
     let is_default = include == DEFAULT_INCLUDE;
     let patterns: Vec<String> = include

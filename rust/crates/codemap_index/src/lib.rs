@@ -1,9 +1,15 @@
 //! Fills the index of a project: reads all files, and writes their rows and
 //! everything that is derived from them in one transaction.
 
+mod changes;
 mod churn;
+mod coverage;
 mod fingerprint;
+mod freshness;
+mod inspect;
 mod lock;
+mod open;
+mod parallel;
 mod phases;
 mod pool;
 mod read;
@@ -13,8 +19,11 @@ mod settings;
 
 use std::time::SystemTime;
 
+pub use coverage::IndexCoverage;
 pub use fingerprint::settings_of;
+pub use freshness::{AutoIndexed, Freshness};
 pub use lock::{Lock, is_alive};
+pub use open::{Need, Opened, open_current};
 pub use run::{Problem, index_commit, run_full};
 
 /// One line for the person who runs codemap.
