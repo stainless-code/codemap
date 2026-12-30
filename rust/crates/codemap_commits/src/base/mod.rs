@@ -38,9 +38,8 @@ pub struct Base<'a> {
 #[derive(Debug)]
 pub struct BaseIndex {
     pub db: Connection,
-    /// The project in the folder of the commit.
-    pub root: PathBuf,
-    pub database: PathBuf,
+    /// Its settings, for the folder of the commit.
+    pub config: Config,
     /// Files that the system didn't allow to write, so nobody can say anything
     /// about them.
     pub unwritten: Vec<String>,
@@ -74,7 +73,8 @@ impl Base<'_> {
         let db = codemap_db::open_read_only(&database).map_err(|error| {
             Refusal(format!("the index of the base commit can't be opened ({error})."))
         })?;
-        Ok(BaseIndex { db, root: found.root, database, unwritten: found.unwritten })
+        let config = self.config_in(&found.root)?;
+        Ok(BaseIndex { db, config, unwritten: found.unwritten })
     }
 
     fn identity(&self) -> String {
@@ -163,14 +163,16 @@ impl Base<'_> {
     }
 
     fn index(&self, root: &Path, moved: &[Moved]) -> Result<(), Refusal> {
+        let config = self.config_in(root)?;
+        index_commit(&config, self.commit, moved).map_err(|problem| Refusal(problem.to_string()))
+    }
+
+    fn config_in(&self, root: &Path) -> Result<Config, Refusal> {
         let root = codemap_project::paths::canonical(root);
         let state_dir = state::folder(&root, None);
         let user = self.user.clone();
-        let mut config =
-            Config::resolve(&root, &state_dir, user, &Overrides::default(), &mut |_| {})?;
-        config.database = database_in(&root);
-        config.clones = self.config.clones.clone();
-        index_commit(&config, self.commit, moved).map_err(|problem| Refusal(problem.to_string()))
+        let config = Config::resolve(&root, &state_dir, user, &Overrides::default(), &mut |_| {})?;
+        Ok(Config { database: database_in(&root), clones: self.config.clones.clone(), ..config })
     }
 }
 
@@ -200,7 +202,7 @@ impl BaseIndex {
         let project = project_folder(&config.root);
         let own = commit.below(&project);
         let paths = own.iter().map(|(path, _)| (*path).to_owned()).collect();
-        let marker = self.root.join(WHOLE);
+        let marker = self.config.root.join(WHOLE);
         if marker.exists() {
             return Ok(paths);
         }
@@ -208,7 +210,7 @@ impl BaseIndex {
         let missing: Vec<(&str, &CommitFile)> = own
             .into_iter()
             .filter(|(path, _)| {
-                fs::symlink_metadata(self.root.join(path))
+                fs::symlink_metadata(self.config.root.join(path))
                     .map_or(true, |found| found.is_file() && found.len() == 0)
             })
             .collect();
@@ -220,9 +222,9 @@ impl BaseIndex {
         for (path, file) in &missing {
             let source = scratch.path.join(&file.path);
             if fs::symlink_metadata(&source).is_ok()
-                && folders.make_for(&self.root, path).map_err(cannot_write)?
+                && folders.make_for(&self.config.root, path).map_err(cannot_write)?
             {
-                fs::rename(source, self.root.join(path)).map_err(cannot_write)?;
+                fs::rename(source, self.config.root.join(path)).map_err(cannot_write)?;
             }
         }
         if forbidden.is_empty() {

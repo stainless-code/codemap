@@ -167,7 +167,7 @@ pub(super) fn describe_change(
     limit: Option<usize>,
 ) -> Result<ChangeFacts, Problem> {
     let now = Side::read(now, config.root.clone())?;
-    let before = Side::read(&base.db, base.root.clone())?;
+    let before = Side::read(&base.db, base.config.root.clone())?;
     let place = ProjectPlace { root: &config.root, state_dir: &config.state_dir };
     let changed = changed_to_working_tree(place, &commit.commit)?;
     let files = &changed.files;

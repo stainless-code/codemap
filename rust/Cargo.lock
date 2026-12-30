@@ -351,6 +351,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_mentions"
+version = "0.0.0"
+dependencies = [
+ "codemap_glob",
+ "codemap_js",
+ "codemap_modules",
+ "codemap_project",
+ "codemap_text",
+ "rayon",
+ "regex",
+ "regress",
+ "rusqlite",
+ "rustc-hash",
+]
+
+[[package]]
 name = "codemap_modules"
 version = "0.0.0"
 dependencies = [
@@ -402,6 +418,8 @@ version = "0.0.0"
 dependencies = [
  "codemap_answers",
  "codemap_db",
+ "codemap_impact",
+ "codemap_mentions",
  "codemap_modules",
  "codemap_project",
  "codemap_recipes",

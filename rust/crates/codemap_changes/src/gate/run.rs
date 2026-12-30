@@ -219,7 +219,7 @@ impl<'a> Run<'a> {
     }
 
     fn find_rows(&self, question: Question, scope: Scope) -> Result<Found, String> {
-        let mut rows = question.rows(&self.db)?.to_objects();
+        let mut rows = question.rows(&self.db, self.config)?.to_objects();
         let notices = question.notices_without_cut(&self.db, self.config, &[])?;
         if let Some(reason) = notices.not_measured {
             return Err(reason);
@@ -234,13 +234,13 @@ impl<'a> Run<'a> {
                 question.cut_notice(&self.db, Some(&rows))
             }
             Scope::Introduced(base) => {
-                let missing = question.notices_without_cut(&base.db, self.config, &[])?;
+                let missing = question.notices_without_cut(&base.db, &base.config, &[])?;
                 if let Some(reason) = missing.not_measured {
                     return Err(format!(
                         "the merge base can't be compared. {reason} Or use scope \"changed\" or \"all\"."
                     ));
                 }
-                let before = question.rows(&base.db)?.to_objects();
+                let before = question.rows(&base.db, &base.config)?.to_objects();
                 let cut = question.cut_notice(&self.db, Some(&rows)).or_else(|| {
                     let cut = question.cut_notice(&base.db, Some(&before))?;
                     Some(format!("At the merge base, {cut}"))

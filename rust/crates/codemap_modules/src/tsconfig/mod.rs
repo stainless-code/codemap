@@ -140,6 +140,17 @@ impl Tsconfigs {
         })
     }
 
+    pub(crate) fn has_alias_into_project(&self, file: &Path, specifier: &str) -> bool {
+        let is_own = |target: &String| {
+            !Path::new(target).components().any(|part| part.as_os_str() == "node_modules")
+        };
+        self.is_alias(file, specifier)
+            && self
+                .all_mappings_for(file)
+                .iter()
+                .any(|mapping| mapping.mapped(specifier).iter().any(is_own))
+    }
+
     fn mappings_beside(&self, path: &Path) -> Rc<[Rc<Mapping>]> {
         self.applicable.get(path, || {
             self.with_siblings(path).iter().map(|path| self.mapping_of(path)).collect()
@@ -278,6 +289,18 @@ impl Tsconfigs {
             }
         }
         inputs.into_iter().collect()
+    }
+
+    /// Those of `inputs_of` that aren't there.
+    pub(crate) fn missing_inputs_for(&self, files: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+        let configs: IndexSet<PathBuf> = match &self.setting {
+            Tsconfig::None => IndexSet::new(),
+            Tsconfig::File(path) => IndexSet::from([path.clone()]),
+            Tsconfig::Nearest => files.filter_map(|file| self.nearest_to(folder(&file))).collect(),
+        };
+        let mut inputs = self.inputs_of(configs.into_iter().collect());
+        inputs.retain(|input| !input.is_file());
+        inputs
     }
 
     fn read(&self, path: &Path) -> Option<Rc<TsconfigFile>> {
@@ -441,15 +464,21 @@ impl Tsconfigs {
 impl Mapping {
     /// Where `paths` and `baseUrl` lead for an import, in this order.
     pub(crate) fn targets(&self, specifier: &str) -> Vec<String> {
+        self.mapped(specifier).into_iter().chain(self.place_below_base(specifier)).collect()
+    }
+
+    /// Where `paths` lead.
+    pub(crate) fn mapped(&self, specifier: &str) -> Vec<String> {
         if is_relative(specifier) {
             return Vec::new();
         }
-        let mapped = self.pattern_for(specifier);
-        let mapped = mapped.into_iter().flat_map(|(_, star, targets)| {
-            targets.iter().map(move |target| target.replacen('*', star, 1))
-        });
-        let from_base = self.base_url.as_ref().map(|base| text(&resolve(base, specifier)));
-        mapped.chain(from_base).collect()
+        let Some((_, star, targets)) = self.pattern_for(specifier) else { return Vec::new() };
+        targets.iter().map(|target| target.replacen('*', star, 1)).collect()
+    }
+
+    pub(crate) fn place_below_base(&self, specifier: &str) -> Option<String> {
+        let base = self.base_url.as_ref().filter(|_| !is_relative(specifier))?;
+        Some(text(&resolve(base, specifier)))
     }
 
     /// The pattern, what its `*` stands for, and where it leads. TypeScript takes

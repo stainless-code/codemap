@@ -1,3 +1,4 @@
+mod affected;
 mod agents;
 mod aliases;
 mod apply;
@@ -68,6 +69,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some(servers::INDEX) => return servers::index(&project),
         Some("ingest-coverage") => return ingest_coverage::run(&project),
         Some("query") => return Ok(query::run(&project)),
+        Some("affected") => return Ok(affected::run(&project)),
         Some("impact") => return Ok(impact::run(&project)),
         Some("trace") => return Ok(trace::run(&project)),
         Some("explore") => return Ok(explore::run(&project)),
