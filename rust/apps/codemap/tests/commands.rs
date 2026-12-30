@@ -135,7 +135,8 @@ fn as_shown(answer: Answer, root: &Path) -> Answer {
     let root = root.to_str().unwrap();
     // JSON writes each `\` of a path on Windows twice.
     let in_json = root.replace('\\', r"\\");
-    let below_root = Regex::new(r#"<root>[^\s"]+"#).unwrap();
+    // Not the `\` of a quote behind the path.
+    let below_root = Regex::new(r#"<root>(?:\\*[^\s"\\])+"#).unwrap();
     let time = Regex::new(r" in \d+ms\.").unwrap();
     let shown = |text: String| {
         let text = text.replace(&in_json, "<root>").replace(root, "<root>");

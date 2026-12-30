@@ -1,0 +1,1843 @@
+[
+  {
+    "name": "options that commands refuse",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export const a = 1;\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["affected", "--changed-since"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap affected: \"--changed-since\" requires a git ref (e.g. origin/main).\n"
+            }
+          },
+          {
+            "args": ["affected", "--params", "changed_files=src/a.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap affected: changed_files is built from stdin/git/positional paths — omit from --params.\n"
+            }
+          },
+          {
+            "args": ["affected", "--params", "max_depth=1.5"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap affected: --params max_depth=\"1.5\" must be a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["affected", "--params", "max_depth=not-a-number"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap affected: --params max_depth=\"not-a-number\" must be a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["affected", "--stdin", "src/a.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap affected: pass positional paths OR --stdin, not both.\n"
+            }
+          },
+          {
+            "args": ["apply", "--rows", "-", "--commit", "rename", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: --rows can't be combined with --commit. Run `codemap apply --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["apply", "--rows", "-", "--force", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: --rows can't be combined with --force. Run `codemap apply --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["apply", "--rows", "-", "--max-passes", "10", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: --rows can't be combined with --max-passes. Run `codemap apply --help` for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "apply",
+              "--rows",
+              "-",
+              "--max-passes",
+              "2",
+              "--commit",
+              "rename",
+              "--yes"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: --rows can't be combined with --max-passes, --commit. Run `codemap apply --help` for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "apply",
+              "--rows",
+              "-",
+              "--params",
+              "old=a,new=b",
+              "--yes"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: --rows can't be combined with --params. Run `codemap apply --help` for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "apply",
+              "--rows",
+              "-",
+              "--until-empty",
+              "--max-passes",
+              "2",
+              "--yes"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: --rows can't be combined with --until-empty, --max-passes. Run `codemap apply --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["apply", "--rows", "-", "rename-preview", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: --rows can't be combined with <recipe-id>. Run `codemap apply --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["apply", "rename-preview", "--commit", "", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: \"--commit\" requires a message string.\n"
+            }
+          },
+          {
+            "args": ["apply", "rename-preview", "--commit", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: \"--commit\" requires a message string.\n"
+            }
+          },
+          {
+            "args": ["apply", "rename-preview", "--max-passes", "", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: \"--max-passes\" requires a positive integer.\n"
+            }
+          },
+          {
+            "args": ["apply", "rename-preview", "--max-passes", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: \"--max-passes\" requires a positive integer.\n"
+            }
+          },
+          {
+            "args": ["apply", "rename-preview", "--params", "", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: \"--params\" requires a value (k=v[,k=v]).\n"
+            }
+          },
+          {
+            "args": ["apply", "rename-preview", "--params", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: \"--params\" requires a value (k=v[,k=v]).\n"
+            }
+          },
+          {
+            "args": ["context", "--for"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--for\\\" requires an intent string in quotes.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["context", "--for", ""],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--for\\\" requires an intent string in quotes.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["context", "--for", "   "],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--for\\\" requires an intent string in quotes.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["context", "--for", "--compact"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--for\\\" requires an intent string in quotes.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["context", "--nope"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap context: unknown option \\\"--nope\\\". Run codemap context --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["explore"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap explore: pass at least one symbol name. Run codemap explore --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: missing <target>. Run `codemap impact --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["impact", "a", "b"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unexpected extra argument \"b\". Pass exactly one target (symbol name or file path).\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--depth", "-1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--depth -1\" must be a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--depth", "1.5"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--depth 1.5\" must be a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--direction"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--direction\" requires a value (up|down|both).\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--direction", "sideways"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unknown --direction \"sideways\". Expected: up | down | both.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--in\" requires a path prefix or file path.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--limit", "-5"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--limit -5\" must be a positive integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--limit", "0"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--limit 0\" must be a positive integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--unknown"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unknown option \"--unknown\". Run `codemap impact --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--via", "telepathy"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unknown --via \"telepathy\". Expected: dependencies | calls | imports | all.\n"
+            }
+          },
+          {
+            "args": ["ingest-coverage"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: missing <path>. Run `codemap ingest-coverage --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["ingest-coverage", "a.json", "b.json"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: unexpected extra argument \"b.json\". Pass exactly one path.\n"
+            }
+          },
+          {
+            "args": ["ingest-coverage", "x", "--source", "lcov"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: unknown option \"--source\". Run `codemap ingest-coverage --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["mcp", "--debounce", "abc"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap mcp: \"--debounce abc\" is not a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["mcp", "--port", "3000"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap mcp: unknown option \"--port\". Run `codemap mcp --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["query"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] \"<SQL>\" | codemap query [...] --recipe <id> | codemap query --print-sql <id>\nRun codemap query --help for more.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--",
+              "SELECT path FROM files ORDER BY path",
+              "--ci"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unexpected argument \"--ci\". Put the whole SQL in quotes: codemap query \"<SQL>\".\n"
+            }
+          },
+          {
+            "args": ["query", "-- all files SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown option \"-- all files SELECT 1\". To pass it as SQL: codemap query -- \"<SQL>\". The SQL after a \"--\" comment starts on a new line.\n"
+            }
+          },
+          {
+            "args": ["query", "--badge-style", "json", "-r", "rule-violations"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--badge-style\" is only valid with --format badge.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--base",
+              "HEAD",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with ad-hoc SQL.\n"
+            }
+          },
+          {
+            "args": ["query", "--base", "main", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with ad-hoc SQL.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--baseline",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--baseline\" needs an explicit name when used without --recipe. Use --baseline=<name>.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--baseline=a b",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--baseline=a b\" has a space in the name of the baseline. Use a name without spaces.\n"
+            }
+          },
+          {
+            "args": ["query", "--baselines", "-r", "fan-out"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": ["query", "--baselines", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--baselines",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": ["query", "--changed-since"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--changed-since\" requires a git ref. Example: codemap query --changed-since origin/main -r fan-out\n"
+            }
+          },
+          {
+            "args": ["query", "--changed-since", "--json", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--changed-since\\\" requires a git ref. Example: codemap query --changed-since origin/main -r fan-out\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--changed-since", "main", "--baselines"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ci",
+              "--format",
+              "json",
+              "-r",
+              "deprecated-symbols"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--ci\\\" aliases \\\"--format sarif\\\"; cannot combine with --format json.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--ci", "--json", "-r", "deprecated-symbols"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--ci\\\" and \\\"--json\\\" are mutually exclusive (--ci aliases --format sarif; --json aliases --format json).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--drop-baseline"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--drop-baseline\" requires a name. Example: codemap query --drop-baseline pre-refactor\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--drop-baseline",
+              "files",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --drop-baseline only takes a name; it does not compose with SQL or any other --recipe / --params / --save-baseline / --baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": ["query", "--ephemeral", "--baseline=pre", "-r", "fan-out"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).\n"
+            }
+          },
+          {
+            "args": ["query", "--ephemeral", "--baselines"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).\n"
+            }
+          },
+          {
+            "args": ["query", "--ephemeral", "--drop-baseline", "pre"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).\n"
+            }
+          },
+          {
+            "args": ["query", "--ephemeral", "--no-auto-index", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.\n"
+            }
+          },
+          {
+            "args": ["query", "--ephemeral", "--print-sql", "fan-out"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --ephemeral runs a query against an in-memory index; it does not compose with --print-plan or --print-sql (neither runs a query).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--recipe",
+              "fan-out",
+              "--print-plan"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --ephemeral runs a query against an in-memory index; it does not compose with --print-plan or --print-sql (neither runs a query).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ephemeral",
+              "--save-baseline",
+              "-r",
+              "fan-out"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).\n"
+            }
+          },
+          {
+            "args": ["query", "--format"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--format\" requires a value (text | json | sarif | annotations | mermaid | diff | diff-json | codeclimate | badge).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "--group-by",
+              "directory",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format annotations cannot be combined with --group-by (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "--save-baseline=base",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format annotations cannot be combined with --save-baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--badge-style",
+              "xml",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown --badge-style \"xml\". Known styles: markdown, json.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--baseline",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format badge cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--group-by",
+              "directory",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format badge cannot be combined with --group-by (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--summary",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format badge cannot be combined with --summary (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "--baseline=base",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format codeclimate cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "--group-by",
+              "directory",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format codeclimate cannot be combined with --group-by (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "--summary",
+              "-r",
+              "rule-violations"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format codeclimate cannot be combined with --summary (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "--baseline",
+              "-r",
+              "deprecated-symbols"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format sarif cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "--baseline=base",
+              "SELECT 1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format sarif cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "sarif", "--summary", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format sarif cannot be combined with --summary (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "xml", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown --format \"xml\". Known formats: text, json, sarif, annotations, mermaid, diff, diff-json, codeclimate, badge.\n"
+            }
+          },
+          {
+            "args": ["query", "--format=", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--format\" requires a value (text | json | sarif | annotations | mermaid | diff | diff-json | codeclimate | badge).\n"
+            }
+          },
+          {
+            "args": ["query", "--group-by"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--group-by\" requires a mode (owner | directory | package).\n"
+            }
+          },
+          {
+            "args": ["query", "--group-by", "branch", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown --group-by mode \"branch\". Known modes: owner, directory, package.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--group-by",
+              "directory",
+              "--baseline",
+              "-r",
+              "fan-out"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --group-by cannot be combined with --save-baseline or --baseline (different output shapes).\n"
+            }
+          },
+          {
+            "args": ["query", "--group-by", "directory", "--baselines"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--group-by",
+              "directory",
+              "--drop-baseline",
+              "x"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --drop-baseline only takes a name; it does not compose with SQL or any other --recipe / --params / --save-baseline / --baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--group-by",
+              "directory",
+              "--save-baseline",
+              "-r",
+              "fan-out"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --group-by cannot be combined with --save-baseline or --baseline (different output shapes).\n"
+            }
+          },
+          {
+            "args": ["query", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \\\"<SQL>\\\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json=yes",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown option \"--json=yes\". Run codemap query --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--nonsense",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown option \"--nonsense\". Run codemap query --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--params",
+              "a=b",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --params can only be used with --recipe.\n"
+            }
+          },
+          {
+            "args": ["query", "--params", "kind=function", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --params can only be used with --recipe.\n"
+            }
+          },
+          {
+            "args": ["query", "--position", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with ad-hoc SQL.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--position",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with ad-hoc SQL.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan requires --recipe <id>. Example: codemap query --recipe find-references --params name=foo --print-plan\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--print-sql\" requires a recipe id. Example: codemap query --print-sql fan-out\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in", "--base", "main"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-sql prints no SQL for --base: base_value comes from the same recipe, run on the index of the base commit.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--print-sql",
+              "fan-in",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-sql does not take a SQL string; only the recipe id.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "nope"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"nope\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--recipe\" requires a recipe id. Example: codemap query --recipe fan-out\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "fan-in",
+              "--baseline",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "fan-in",
+              "--print-plan",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan does not take a SQL string; only the recipe id and --params.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "fan-in",
+              "--save-baseline",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "fan-in",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-out", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT 1\".\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "nope"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"nope\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--save-baseline"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \"<SQL>\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\n"
+            }
+          },
+          {
+            "args": ["query", "--save-baseline", "--baseline", "-r", "fan-out"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --save-baseline and --baseline are mutually exclusive in one run.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--save-baseline",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--save-baseline\" needs an explicit name when used without --recipe (recipe id is the default name otherwise). Use --save-baseline=<name>.\n"
+            }
+          },
+          {
+            "args": ["query", "--save-baseline=", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--save-baseline=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--save-baseline=a b",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--save-baseline=a b\" has a space in the name of the baseline. Use a name without spaces.\n"
+            }
+          },
+          {
+            "args": ["query", "--summary", "--baselines"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": ["query", "--summary", "--drop-baseline", "x"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --drop-baseline only takes a name; it does not compose with SQL or any other --recipe / --params / --save-baseline / --baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": ["query", "-r"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"-r\" requires a recipe id. Example: codemap query -r fan-out\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "duplicates",
+              "--print-plan",
+              "--badge-style",
+              "json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan composes only with --recipe, --params, and --json (it neither runs the query nor writes an index).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "duplicates",
+              "--print-plan",
+              "--max-depth",
+              "2"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown option \"--max-depth\". Run codemap query --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "duplicates",
+              "--print-plan",
+              "--no-auto-index"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan composes only with --recipe, --params, and --json (it neither runs the query nor writes an index).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "duplicates",
+              "--print-plan",
+              "--print-sql",
+              "fan-out"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan composes only with --recipe, --params, and --json (it neither runs the query nor writes an index).\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "duplicates", "--print-plan", "--summary"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan composes only with --recipe, --params, and --json (it neither runs the query nor writes an index).\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "duplicates", "--print-plan", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan does not take a SQL string; only the recipe id and --params.\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-in", "--base"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--base\" requires a git ref. Example: codemap query --recipe large-functions --base origin/main\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-in", "--base", "main", "--baseline"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with --baseline.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "fan-in",
+              "--baseline",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "fan-in",
+              "--position",
+              "--json",
+              "--with-row-keys"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: --position and --base add columns to the rows of a recipe; they do not compose with --with-row-keys.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-in", "--position", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with --print-plan.\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-in", "--position", "--save-baseline"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with --save-baseline.\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-in", "--position", "--summary"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with --summary.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "fan-in",
+              "--position",
+              "--surface",
+              "f.json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with --surface.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "fan-in",
+              "--save-baseline",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "-r",
+              "fan-in",
+              "SELECT path FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-ot", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"fan-ot\". Did you mean `fan-out`, `fan-in`? Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "-r", "fan-out", "--params="],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--params\" requires key=value pairs. Example: --params old=foo,new=bar\n"
+            }
+          },
+          {
+            "args": ["query", "SELECT", "path", "FROM", "files"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unexpected argument \"path\". Put the whole SQL in quotes: codemap query \"<SQL>\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--base",
+              "HEAD"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with ad-hoc SQL.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--baseline"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--baseline\" needs an explicit name when used without --recipe. Use --baseline=<name>.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--baselines"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --baselines is a list-only operation; it does not take SQL or any other --recipe / --params / --save-baseline / --baseline / --drop-baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--drop-baseline",
+              "files"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --drop-baseline only takes a name; it does not compose with SQL or any other --recipe / --params / --save-baseline / --baseline / --summary / --changed-since / --group-by flag.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--json=yes"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown option \"--json=yes\". Run codemap query --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--nonsense"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown option \"--nonsense\". Run codemap query --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--params",
+              "a=b"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --params can only be used with --recipe.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--position"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --position and --base add columns to the rows of a recipe; they do not compose with ad-hoc SQL.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--print-sql",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-sql does not take a SQL string; only the recipe id.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--recipe",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--recipe",
+              "fan-in",
+              "--baseline"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--recipe",
+              "fan-in",
+              "--print-plan"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --print-plan does not take a SQL string; only the recipe id and --params.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--recipe",
+              "fan-in",
+              "--save-baseline"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "--save-baseline"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--save-baseline\" needs an explicit name when used without --recipe (recipe id is the default name otherwise). Use --save-baseline=<name>.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "SELECT path FROM files ORDER BY path",
+              "-r",
+              "fan-in"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --recipe does not take a SQL string; remove \"SELECT path FROM files ORDER BY path\".\n"
+            }
+          },
+          {
+            "args": ["query", "batch"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query batch: pass --stdin or --file. Run codemap query batch --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "batch", "--stdin", "--file", "x.json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query batch: --stdin and --file are mutually exclusive.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["rule", "extra"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rule: unexpected argument \"extra\". Run `codemap rule --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["search"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: what to search for? For example 'Cannot read'.\n"
+            }
+          },
+          {
+            "args": ["search", "--foo"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: unknown option \"--foo\". To search for it: codemap search -- '--foo'. All options: codemap search --help.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "--in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"--in\" needs a folder, file or pattern.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "--limit", "many"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"--limit\" needs a whole number, or -1 for all.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "--only", "docs"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"--only\" needs code, tests or other.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "-C", "-1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"-C\" needs a number of lines.\n"
+            }
+          },
+          {
+            "args": ["serve", "--bogus"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: unknown option \"--bogus\". Run `codemap serve --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["serve", "--debounce", "abc"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: \"--debounce abc\" is not a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["serve", "--host", "0.0.0.0"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: non-loopback bind requires --token (use a long random secret). Example: codemap serve --host 0.0.0.0 --token $(openssl rand -hex 32)\n"
+            }
+          },
+          {
+            "args": ["serve", "--host", "::"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: non-loopback bind requires --token (use a long random secret). Example: codemap serve --host 0.0.0.0 --token $(openssl rand -hex 32)\n"
+            }
+          },
+          {
+            "args": ["serve", "--port"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: \"--port\" requires a number (1-65535).\n"
+            }
+          },
+          {
+            "args": ["serve", "--port", "0"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: \"--port 0\" is not a valid port (1-65535).\n"
+            }
+          },
+          {
+            "args": ["serve", "--port", "65536"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: \"--port 65536\" is not a valid port (1-65535).\n"
+            }
+          },
+          {
+            "args": ["serve", "--port", "abc"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: \"--port abc\" is not a valid port (1-65535).\n"
+            }
+          },
+          {
+            "args": ["serve", "--token"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap serve: \"--token\" requires a non-empty secret (use a long random string).\n"
+            }
+          },
+          {
+            "args": ["show"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: missing <name> or --query. Run `codemap show --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:foo", "--kind", "function"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: --kind / --in apply to exact-name mode only; use kind: / path: / in: inside --query.\n"
+            }
+          },
+          {
+            "args": ["show", "foo", "--in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: \"--in\" requires a value.\n"
+            }
+          },
+          {
+            "args": ["show", "foo", "--kind"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: \"--kind\" requires a value.\n"
+            }
+          },
+          {
+            "args": ["show", "foo", "--print-sql"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: \"--print-sql\" requires --query.\n"
+            }
+          },
+          {
+            "args": ["show", "foo", "--query", "name:foo"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: pass either <name> or --query, not both.\n"
+            }
+          },
+          {
+            "args": ["show", "foo", "--regex"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: unknown option \"--regex\". Run `codemap show --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["show", "foo", "bar"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: unexpected extra argument \"bar\". Pass exactly one symbol name or use --query.\n"
+            }
+          },
+          {
+            "args": ["skill", "--json"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap skill: unexpected argument \"--json\". Run `codemap skill --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["skill", "overview", "recipes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap skill: unexpected argument \"recipes\". Run `codemap skill --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["trace"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap trace: --from and --to are required. Run codemap trace --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--cite",
+              "sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: --surface <file> is required. Write one with `codemap query --recipe <id> --surface <file>`.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": ["verify", "--surface", "s.json"],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: nothing to check. Pass --cite <signal_id> and/or --doc <path>.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": ["verify", "--surface", "s.json", "--cite", "sig_nope"],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: --cite \"sig_nope\" is not a signal_id. Cite the `sig_` id exactly as the surface records it.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": ["verify", "--surface", "s.json", "--doc", ""],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: --doc requires a path.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": ["watch", "--bogus"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap watch: unknown option \"--bogus\". Run `codemap watch --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["watch", "--debounce"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap watch: \"--debounce\" requires a non-negative integer (milliseconds).\n"
+            }
+          },
+          {
+            "args": ["watch", "--debounce", "-5"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap watch: \"--debounce\" requires a non-negative integer (milliseconds).\n"
+            }
+          },
+          {
+            "args": ["watch", "--debounce", "abc"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap watch: \"--debounce abc\" is not a non-negative integer.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
