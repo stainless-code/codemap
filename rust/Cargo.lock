@@ -130,12 +130,16 @@ dependencies = [
  "codemap_answers",
  "codemap_changes",
  "codemap_commits",
+ "codemap_coverage",
  "codemap_db",
+ "codemap_edits",
  "codemap_impact",
  "codemap_index",
  "codemap_project",
  "codemap_query",
  "codemap_recipes",
+ "codemap_search",
+ "codemap_serve",
  "codemap_text",
  "dunce",
  "serde",
@@ -147,7 +151,10 @@ dependencies = [
 name = "codemap_agents"
 version = "0.0.0"
 dependencies = [
+ "codemap_db",
  "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
  "codemap_text",
  "regex",
  "serde",
@@ -222,6 +229,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_coverage"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_project",
+ "codemap_text",
+ "percent-encoding",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_css"
 version = "0.0.0"
 dependencies = [
@@ -244,6 +265,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_edits"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_css",
+ "codemap_js",
+ "codemap_modules",
+ "codemap_project",
+ "codemap_text",
+ "dunce",
+ "indexmap",
+ "rayon",
+ "regex",
+ "rusqlite",
+ "rustc-hash",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_glob"
 version = "0.0.0"
 dependencies = [
@@ -255,6 +298,7 @@ dependencies = [
 name = "codemap_impact"
 version = "0.0.0"
 dependencies = [
+ "codemap_db",
  "codemap_modules",
  "codemap_names",
  "codemap_project",
@@ -286,7 +330,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
 ]
 
@@ -387,6 +430,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_search"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_glob",
+ "codemap_js",
+ "codemap_project",
+ "codemap_text",
+ "memchr",
+ "oxc",
+ "rayon",
+ "regex",
+ "regex-automata",
+ "regex-syntax",
+ "rustc-hash",
+ "rustix",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "codemap_serve"
+version = "0.0.0"
+dependencies = [
+ "codemap_agents",
+ "codemap_answers",
+ "codemap_db",
+ "codemap_edits",
+ "codemap_impact",
+ "codemap_index",
+ "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
+ "codemap_text",
+ "httparse",
+ "rustix",
+ "serde",
+ "serde_json",
+ "signal-hook",
+]
+
+[[package]]
 name = "codemap_text"
 version = "0.0.0"
 dependencies = [
@@ -394,6 +479,7 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
+ "sha2",
  "unicode-normalization",
 ]
 
@@ -758,6 +844,12 @@ checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
 dependencies = [
  "hashbrown 0.17.2",
 ]
+
+[[package]]
+name = "httparse"
+version = "1.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "hybrid-array"
@@ -1871,6 +1963,26 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signal-hook"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e172ce136889b21a5488cfe8601c0a2c97cff11816705e9ab91943b4778efb07"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
+name = "signal-hook-registry"
+version = "1.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+dependencies = [
+ "errno",
+ "libc",
+]
 
 [[package]]
 name = "simd-json"

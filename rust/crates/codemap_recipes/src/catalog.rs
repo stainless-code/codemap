@@ -79,6 +79,16 @@ impl Catalog {
         self.ids().into_iter().filter_map(|id| self.find(id)).collect()
     }
 
+    /// What happened to a recipe that somebody knows: it can't be used, or it
+    /// has another name now.
+    pub fn problem(&self, id: &str) -> Option<String> {
+        if let Some(problem) = self.problem_of(id) {
+            return Some(problem.to_owned());
+        }
+        let (old, new) = RENAMED.iter().find(|(old, _)| *old == id)?;
+        Some(format!("\"{old}\" is now called \"{new}\"."))
+    }
+
     /// Why a recipe of the project can't be used.
     pub fn problem_of(&self, id: &str) -> Option<&str> {
         self.broken.iter().find(|(broken, _)| broken == id).map(|(_, problem)| &**problem)
@@ -93,11 +103,8 @@ impl Catalog {
 
     /// Why there is no recipe with this id. `command` is who says it.
     pub fn unknown(&self, id: &str, command: &str) -> String {
-        if let Some(problem) = self.problem_of(id) {
+        if let Some(problem) = self.problem(id) {
             return format!("{command}: {problem}");
-        }
-        if let Some(new) = new_name(id) {
-            return format!("{command}: \"{id}\" is now called \"{new}\".");
         }
         let near = did_you_mean(id, &self.ids());
         format!(

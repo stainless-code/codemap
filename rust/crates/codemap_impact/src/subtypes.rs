@@ -28,7 +28,7 @@ pub(crate) fn find_subtypes(
             rows(db, SUBTYPES, [json(&bases)], |row| {
                 Ok((row.get(0)?, row.get(1)?, Place::read(row, 2)?, row.get(4)?))
             })?;
-        bases = Vec::new();
+        bases.clear();
         for (id, name, place, extends) in below {
             if let Some(id) = id {
                 if !seen.insert(id) {

@@ -51,11 +51,8 @@ pub fn open_current(
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need);
     }
-    if config.database.exists() {
-        let db = open(&config.database)?;
-        if is_complete(&db)? && matches!(state_of(&db, config, need)?, State::Current) {
-            return Ok(Opened { db, freshness: None });
-        }
+    if let Some(db) = open_if_current(config, need)? {
+        return Ok(Opened { db, freshness: None });
     }
 
     let started = Instant::now();
@@ -76,6 +73,17 @@ pub fn open_current(
     Ok(Opened { db, freshness })
 }
 
+/// The index if it is up to date. This waits for nobody and changes nothing,
+/// for a server, whose runs are programs of their own.
+pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection>, Problem> {
+    if !config.database.exists() {
+        return Ok(None);
+    }
+    let db = open(&config.database)?;
+    let is_current = is_complete(&db)? && matches!(state_of(&db, config, need)?, State::Current);
+    Ok(is_current.then_some(db))
+}
+
 /// Nothing if another run has done it in the meantime.
 fn update(
     config: &Config,
@@ -83,11 +91,8 @@ fn update(
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(&'static str, usize)>, Problem> {
     let mut lock = Lock::wait(&config.state_dir, report)?;
-    if config.database.exists() {
-        let db = open(&config.database)?;
-        if is_complete(&db)? && matches!(state_of(&db, config, need)?, State::Current) {
-            return Ok(None);
-        }
+    if open_if_current(config, need)?.is_some() {
+        return Ok(None);
     }
     let Indexed { files, .. } = write_new(config, &mut lock, &mut Phases::start(false)?, report)?;
     Ok(Some(("full", files)))

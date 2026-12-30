@@ -78,7 +78,7 @@ pub fn pick_files(user: &UserConfig, files: &[&str]) -> Vec<bool> {
         .map(|path| {
             (globs.takes(path) || globs_folded.takes(&fold(path)))
                 && !paths::is_excluded(path, &exclude_dir_names)
-                && !(skip_bundled_files && bundled::has_bundled_name(path))
+                && !(skip_bundled_files && bundled::is_bundled_by_name(path))
         })
         .collect()
 }

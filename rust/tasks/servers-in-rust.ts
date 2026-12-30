@@ -1,0 +1,174 @@
+/**
+ * For tests that start a server inside of the test: `createMcpServer` and
+ * `handleRequest` pass everything on to the Rust program.
+ */
+import { mock } from "bun:test";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+
+import * as httpServer from "../../src/application/http-server";
+import * as mcpServer from "../../src/application/mcp-server";
+import * as config from "../../src/config";
+
+interface Options {
+  root: string;
+  version: string;
+  env?: NodeJS.ProcessEnv | undefined;
+  host?: string;
+  token?: string | undefined;
+  stateDir?: string | undefined;
+}
+
+const folder = mkdtempSync(join(tmpdir(), "codemap-against-rust-"));
+const children = new Set<ChildProcess>();
+process.on("exit", () => {
+  for (const child of children) child.kill("SIGKILL");
+  rmSync(folder, { recursive: true, force: true });
+});
+
+/** The settings that a test gives to the runtime, by project. */
+const settings = new Map<string, string>();
+const { resolveCodemapConfig } = config;
+mock.module("../../src/config", () => ({
+  ...config,
+  resolveCodemapConfig(...args: Parameters<typeof resolveCodemapConfig>) {
+    settings.set(args[0], JSON.stringify(args[1] ?? {}));
+    return resolveCodemapConfig(...args);
+  },
+}));
+
+let files = 0;
+
+function argsFor({ root, stateDir }: Options, command: string[]): string[] {
+  const args = ["--root", root];
+  if (stateDir !== undefined) args.push("--state-dir", stateDir);
+  const given = settings.get(root);
+  if (given !== undefined) {
+    const file = join(folder, `${files++}.json`);
+    writeFileSync(file, given);
+    args.push("--config", file);
+  }
+  return [...args, ...command, "--no-watch"];
+}
+
+function start(program: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+  const child = spawn(program, args, {
+    env: { ...process.env, ...env },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  createInterface({ input: child.stderr }).on("line", (line) => {
+    if (!/: listening on |, shutting down\.\.\.$/.test(line))
+      console.error(line);
+  });
+  children.add(child);
+  child.once("exit", () => children.delete(child));
+  return child;
+}
+
+export function useServersOf(program: string, version: string): void {
+  mock.module("../../src/application/mcp-server", () => ({
+    ...mcpServer,
+    createMcpServer(options: Options) {
+      let child: ChildProcess;
+      let client: Transport;
+      return {
+        async connect(transport: Transport) {
+          client = transport;
+          child = start(program, argsFor(options, ["mcp"]), options.env);
+          transport.onmessage = (message) =>
+            void child.stdin!.write(`${JSON.stringify(message)}\n`);
+          createInterface({ input: child.stdout! }).on("line", (line) => {
+            void transport.send(JSON.parse(line) as JSONRPCMessage);
+          });
+          await transport.start();
+        },
+        async close() {
+          const ended = new Promise((done) => child.once("exit", done));
+          child.stdin!.end();
+          await ended;
+          await client.close();
+        },
+      };
+    },
+  }));
+
+  const servers = new Map<string, Promise<number>>();
+  async function portOf(options: Options): Promise<number> {
+    const { root, token, host = "127.0.0.1" } = options;
+    const key = JSON.stringify([root, token, host, settings.get(root)]);
+    let port = servers.get(key);
+    if (port === undefined) {
+      port = startHttp(program, options);
+      servers.set(key, port);
+    }
+    return port;
+  }
+
+  mock.module("../../src/application/http-server", () => ({
+    ...httpServer,
+    async handleRequest(
+      incoming: IncomingMessage,
+      answer: ServerResponse,
+      options: Options,
+    ) {
+      const port = await portOf(options);
+      const from = `:${incoming.socket.localPort}`;
+      const headers = { ...incoming.headers };
+      if (headers.host?.endsWith(from) === true) {
+        headers.host = `${headers.host.slice(0, -from.length)}:${port}`;
+      }
+      const { method, url } = incoming;
+      const { host = "127.0.0.1" } = options;
+      const passed = request({ host, port, method, path: url, headers });
+      answer.once("close", () => passed.destroy());
+      const reply = await new Promise<IncomingMessage>((done, fail) => {
+        passed.once("response", done).once("error", fail);
+        incoming.pipe(passed);
+      });
+      const chunks: Buffer[] = [];
+      for await (const chunk of reply) chunks.push(chunk as Buffer);
+      // A test makes up its own version.
+      const own = Buffer.concat(chunks)
+        .toString()
+        .replace(`"version":"${version}"`, `"version":"${options.version}"`);
+      for (const [name, value] of Object.entries(reply.headers)) {
+        if (value !== undefined && name !== "content-length") {
+          answer.setHeader(name, value);
+        }
+      }
+      answer.setHeader("X-Codemap-Version", options.version);
+      answer.statusCode = reply.statusCode!;
+      answer.end(own);
+    },
+  }));
+}
+
+async function startHttp(program: string, options: Options): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((done) => probe.close(done));
+  const { host = "127.0.0.1", token } = options;
+  const command = ["serve", "--host", host, "--port", String(port)];
+  if (token !== undefined) command.push("--token", token);
+  const child = start(program, argsFor(options, command));
+  const url = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+  const isUp = () =>
+    fetch(`${url}/health`).then(
+      ({ ok }) => ok,
+      () => false,
+    );
+  while (child.exitCode === null && !(await isUp())) await Bun.sleep(10);
+  return port;
+}

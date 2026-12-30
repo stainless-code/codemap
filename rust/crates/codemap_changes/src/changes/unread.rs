@@ -127,7 +127,7 @@ impl<'a> Unread<'a> {
         let kinds: Vec<&str> = SCRIPT_KINDS.into_iter().chain(STYLE_KINDS).collect();
         let changed =
             self.changed.iter().filter(|path| !paths::is_excluded(path, exclude_dir_names));
-        let mut files: Vec<String> = git::list_tracked_files(root)
+        let mut files: Vec<String> = git::list_tracked_files(root)?
             .ok_or_else(|| Refusal("codemap: git ls-files failed.".to_owned()))?
             .into_iter()
             .chain(changed.cloned())

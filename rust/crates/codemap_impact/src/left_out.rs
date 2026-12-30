@@ -7,7 +7,7 @@ use codemap_project::{Config, Refusal, find_files, git, paths};
 use codemap_text::js;
 use rusqlite::Connection;
 
-use crate::Error;
+use crate::Problem;
 use crate::sql::has_rows;
 use crate::words::with_commas;
 
@@ -18,7 +18,7 @@ const SCRIPT_PARTS: [&str; 4] = ["astro", "mdx", "svelte", "vue"];
 pub(crate) fn missing_calls_note(
     db: &Connection,
     config: &Config,
-) -> Result<Option<String>, Error> {
+) -> Result<Option<String>, Problem> {
     if config.include == DEFAULT_INCLUDE {
         return Ok(None);
     }
@@ -49,25 +49,25 @@ pub(crate) fn missing_calls_note(
 
 fn script_files(config: &Config) -> Result<Vec<String>, Refusal> {
     let root = &config.root;
-    let mut found = match git::list_files(root, &config.exclude_dir_names)? {
-        Some(listed) => {
-            let mut found: Vec<_> = listed.into_iter().collect();
-            found.retain(|path| {
-                let ending = path.rsplit_once('.').map(|(_, ending)| ending);
-                ending.is_some_and(|ending| SCRIPT_PARTS.contains(&ending))
-                    && !paths::is_excluded(path, &config.exclude_tracked_dir_names)
-                    && fs::symlink_metadata(root.join(path)).is_ok_and(|found| found.is_file())
-            });
-            found
-        }
-        None => {
-            let include = vec![format!("**/*.{{{}}}", SCRIPT_PARTS.join(","))];
-            find_files(&Config { include, ..config.clone() })?.paths
-        }
+    let mut found = if let Some(listed) = git::list_files(root, &config.exclude_dir_names)? {
+        let mut found: Vec<_> = listed.into_iter().collect();
+        found.retain(|path| {
+            SCRIPT_PARTS.contains(&ending_of(path))
+                && !paths::is_excluded(path, &config.exclude_tracked_dir_names)
+                && fs::symlink_metadata(root.join(path)).is_ok_and(|found| found.is_file())
+        });
+        found
+    } else {
+        let include = vec![format!("**/*.{{{}}}", SCRIPT_PARTS.join(","))];
+        find_files(&Config { include, ..config.clone() })?.paths
     };
-    found.retain(|path| !path.ends_with(".mdx") || has_import(config, path));
+    found.retain(|path| ending_of(path) != "mdx" || has_import(config, path));
     found.sort_unstable_by(|a, b| js::compare(a, b));
     Ok(found)
+}
+
+fn ending_of(path: &str) -> &str {
+    path.rsplit_once('.').map_or("", |(_, ending)| ending)
 }
 
 /// An `.mdx` file without one is plain text.

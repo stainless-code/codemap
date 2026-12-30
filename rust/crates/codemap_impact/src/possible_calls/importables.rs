@@ -25,7 +25,8 @@ pub(crate) struct Importable {
 #[derive(Serialize)]
 struct Holder<'a> {
     step: usize,
-    holder: &'a str,
+    #[serde(rename = "holder")]
+    name: &'a str,
     file_path: &'a str,
     is_target: bool,
 }
@@ -46,7 +47,7 @@ pub(super) fn find_importables(
             // A function in an object.
             Some("") => {}
             Some(holder) => {
-                holders.push(Holder { step, holder, file_path, is_target: *is_target });
+                holders.push(Holder { step, name: holder, file_path, is_target: *is_target });
             }
         }
     }

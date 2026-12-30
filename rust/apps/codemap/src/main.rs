@@ -1,17 +1,23 @@
 mod agents;
 mod aliases;
+mod apply;
 mod args;
 mod changes;
+mod explore;
 mod gate;
 mod impact;
 mod index;
+mod ingest_coverage;
 mod open;
 mod output;
 mod pr_comment;
 mod query;
 mod recipes;
 mod schema;
+mod search;
+mod servers;
 mod skill;
+mod trace;
 
 use std::env;
 use std::path::PathBuf;
@@ -19,14 +25,8 @@ use std::process::ExitCode;
 
 use args::Args;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, TypedPaths, choose_root, paths, state};
+use codemap_project::{Config, Refusal, TypedPaths, VERSION, choose_root, paths, state};
 use output::{note, print};
-
-/// A release sets the version of its packages when it builds.
-const VERSION: &str = match option_env!("CODEMAP_VERSION") {
-    Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
-};
 
 fn main() -> ExitCode {
     let args: Vec<String> =
@@ -56,7 +56,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
             root.path.display()
         ));
     }
-    let project = Project { args, root: root.path };
+    let project = Project { args, root: root.path, is_above_here: root.is_above_here };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(VERSION),
@@ -64,11 +64,19 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("changes") => return Ok(changes::run(&project)),
         Some("gate") => return Ok(gate::run(&project)),
         Some("pr-comment") => return Ok(pr_comment::run(&project)),
+        Some("mcp") => return servers::mcp(&project),
+        Some(servers::INDEX) => return servers::index(&project),
+        Some("ingest-coverage") => return ingest_coverage::run(&project),
         Some("query") => return Ok(query::run(&project)),
+        Some("impact") => return Ok(impact::run(&project)),
+        Some("trace") => return Ok(trace::run(&project)),
+        Some("explore") => return Ok(explore::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
-        Some("skill") => return skill::run_skill(&args.rest[1..]),
+        Some("serve") => return servers::serve(&project),
+        Some("skill") => return skill::run_skill(&args.rest[1..], &project.state_dir()),
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
+        Some("search") => return Ok(search::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));
@@ -77,7 +85,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
                 return Ok(query::run(&Project { args: &args, ..project }));
             }
         }
-        Some("impact") => return Ok(impact::run(&project)),
+        Some("apply" | "rename") => return apply::run(&project),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)
@@ -86,6 +94,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
 struct Project<'a> {
     args: &'a Args,
     root: PathBuf,
+    is_above_here: bool,
 }
 
 struct Location {
@@ -95,11 +104,22 @@ struct Location {
     config_file: Option<PathBuf>,
 }
 
+impl Location {
+    fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
+        let Self { root, state_dir, config_file } = self;
+        Config::load(root, state_dir, config_file.as_deref(), overrides, &mut |line| note(line))
+    }
+}
+
 impl Project<'_> {
     /// Reads the config.
     fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
-        let Location { root, state_dir, config_file } = self.location()?;
-        Config::load(&root, &state_dir, config_file.as_deref(), overrides, &mut |line| note(line))
+        self.location()?.config(overrides)
+    }
+
+    /// For a command that writes nothing.
+    fn config_to_read(&self) -> Result<Config, Refusal> {
+        self.find_location()?.config(&Overrides::default())
     }
 
     /// The state folder is created with it, because every command writes to it.

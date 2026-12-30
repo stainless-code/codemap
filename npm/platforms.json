@@ -4,28 +4,34 @@
     "os": "darwin",
     "cpu": "arm64",
     "required": true,
-    "archive": "darwin_arm64"
+    "archive": "darwin_arm64",
+    "runner": "macos-latest"
   },
   {
     "target": "x86_64-apple-darwin",
     "os": "darwin",
     "cpu": "x64",
     "required": true,
-    "archive": "darwin_amd64"
+    "archive": "darwin_amd64",
+    "runner": "macos-26-intel"
   },
   {
     "target": "aarch64-unknown-linux-gnu",
     "os": "linux",
     "cpu": "arm64",
     "libc": "glibc",
-    "required": true
+    "required": true,
+    "runner": "ubuntu-24.04-arm",
+    "zig": "aarch64-unknown-linux-gnu.2.17"
   },
   {
     "target": "x86_64-unknown-linux-gnu",
     "os": "linux",
     "cpu": "x64",
     "libc": "glibc",
-    "required": true
+    "required": true,
+    "runner": "ubuntu-latest",
+    "zig": "x86_64-unknown-linux-gnu.2.17"
   },
   {
     "target": "aarch64-unknown-linux-musl",
@@ -33,7 +39,9 @@
     "cpu": "arm64",
     "libc": "musl",
     "required": true,
-    "archive": "linux_arm64"
+    "archive": "linux_arm64",
+    "runner": "ubuntu-24.04-arm",
+    "zig": "aarch64-unknown-linux-musl"
   },
   {
     "target": "x86_64-unknown-linux-musl",
@@ -41,19 +49,118 @@
     "cpu": "x64",
     "libc": "musl",
     "required": true,
-    "archive": "linux_amd64"
+    "archive": "linux_amd64",
+    "runner": "ubuntu-latest",
+    "zig": "x86_64-unknown-linux-musl"
   },
   {
     "target": "x86_64-pc-windows-msvc",
     "os": "win32",
     "cpu": "x64",
     "required": true,
-    "archive": "windows_amd64"
+    "archive": "windows_amd64",
+    "runner": "windows-latest"
   },
   {
     "target": "aarch64-pc-windows-msvc",
     "os": "win32",
     "cpu": "arm64",
-    "required": true
+    "required": true,
+    "runner": "windows-11-arm"
+  },
+  {
+    "target": "i686-pc-windows-msvc",
+    "os": "win32",
+    "cpu": "ia32",
+    "runner": "windows-latest"
+  },
+  {
+    "target": "armv7-unknown-linux-gnueabihf",
+    "os": "linux",
+    "cpu": "arm",
+    "libc": "glibc",
+    "runner": "ubuntu-latest",
+    "zig": "armv7-unknown-linux-gnueabihf.2.17",
+    "emulator": "qemu-arm -L /usr/arm-linux-gnueabihf",
+    "packages": "qemu-user libc6-armhf-cross"
+  },
+  {
+    "target": "armv7-unknown-linux-musleabihf",
+    "os": "linux",
+    "cpu": "arm",
+    "libc": "musl",
+    "runner": "ubuntu-latest",
+    "zig": "armv7-unknown-linux-musleabihf",
+    "emulator": "qemu-arm",
+    "packages": "qemu-user"
+  },
+  {
+    "target": "riscv64gc-unknown-linux-gnu",
+    "os": "linux",
+    "cpu": "riscv64",
+    "libc": "glibc",
+    "runner": "ubuntu-latest",
+    "zig": "riscv64gc-unknown-linux-gnu.2.27",
+    "emulator": "qemu-riscv64 -L /usr/riscv64-linux-gnu",
+    "packages": "qemu-user libc6-riscv64-cross"
+  },
+  {
+    "target": "riscv64gc-unknown-linux-musl",
+    "os": "linux",
+    "cpu": "riscv64",
+    "libc": "musl",
+    "runner": "ubuntu-latest",
+    "zig": "riscv64gc-unknown-linux-musl",
+    "emulator": "qemu-riscv64",
+    "packages": "qemu-user"
+  },
+  {
+    "target": "powerpc64le-unknown-linux-gnu",
+    "os": "linux",
+    "cpu": "ppc64",
+    "libc": "glibc",
+    "runner": "ubuntu-latest",
+    "zig": "powerpc64le-unknown-linux-gnu.2.19",
+    "emulator": "qemu-ppc64le -L /usr/powerpc64le-linux-gnu",
+    "packages": "qemu-user libc6-ppc64el-cross"
+  },
+  {
+    "target": "s390x-unknown-linux-gnu",
+    "os": "linux",
+    "cpu": "s390x",
+    "libc": "glibc",
+    "runner": "ubuntu-latest",
+    "zig": "s390x-unknown-linux-gnu.2.17",
+    "emulator": "qemu-s390x -L /usr/s390x-linux-gnu",
+    "packages": "qemu-user libc6-s390x-cross"
+  },
+  {
+    "target": "x86_64-unknown-freebsd",
+    "os": "freebsd",
+    "cpu": "x64",
+    "runner": "ubuntu-latest",
+    "zig": "x86_64-unknown-freebsd"
+  },
+  {
+    "target": "aarch64-linux-android",
+    "os": "android",
+    "cpu": "arm64",
+    "runner": "ubuntu-latest",
+    "emulator": "qemu-aarch64 -L android",
+    "packages": "qemu-user"
+  },
+  {
+    "target": "armv7-linux-androideabi",
+    "os": "android",
+    "cpu": "arm",
+    "runner": "ubuntu-latest",
+    "emulator": "qemu-arm -L android",
+    "packages": "qemu-user"
+  },
+  {
+    "target": "aarch64-unknown-linux-ohos",
+    "os": "openharmony",
+    "cpu": "arm64",
+    "runner": "ubuntu-24.04-arm"
   }
 ]

@@ -2,39 +2,41 @@
 
 use codemap_modules::paths::{folder_of, join};
 use rusqlite::Connection;
+use rustc_hash::FxHashMap;
 
-use super::wanted::Wanted;
 use crate::aliases::without_code_ending;
 use crate::place::Place;
 use crate::sql::rows;
 
 const PATTERNS: &str = include_str!("patterns.sql");
 
-/// The wanted modules that such a load may give, and where it stands.
+/// Which of `modules` such a load may give, and where it stands.
 pub(super) fn find_loads(
     db: &Connection,
-    wanted: &Wanted,
+    modules: &[&str],
 ) -> rusqlite::Result<Vec<(String, Place)>> {
     let patterns: Vec<(Place, String)> =
         rows(db, PATTERNS, [], |row| Ok((Place::read(row, 0)?, row.get(2)?)))?;
+    if patterns.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut of_stem: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
+    for module in modules {
+        of_stem.entry(without_code_ending(module)).or_default().push(module);
+    }
     let mut found = Vec::new();
     for (place, pattern) in patterns {
         let folder = folder_of(&place.file_path);
-        let mut add = |fits: &dyn Fn(&str) -> bool| {
-            let modules = wanted.modules().filter(|module| fits(module));
-            found.extend(modules.map(|module| (module.to_owned(), place.clone())));
-        };
-        if let Some((start, end)) = split_at_variables(&pattern) {
+        let given: Vec<&str> = if let Some((start, end)) = split_at_variables(&pattern) {
             let (start, end) = (join(folder, start), without_code_ending(end));
-            add(&|module| is_between(module, &start, end));
+            modules.iter().copied().filter(|module| is_between(module, &start, end)).collect()
         } else {
             let path = join(folder, &pattern);
             let index = format!("{path}/index");
-            for path in [path, index] {
-                let stem = without_code_ending(&path);
-                add(&|module| without_code_ending(module) == stem);
-            }
-        }
+            let stems = [without_code_ending(&path), without_code_ending(&index)];
+            stems.iter().filter_map(|stem| of_stem.get(stem)).flatten().copied().collect()
+        };
+        found.extend(given.into_iter().map(|module| (module.to_owned(), place.clone())));
     }
     Ok(found)
 }
@@ -48,9 +50,10 @@ fn split_at_variables(pattern: &str) -> Option<(&str, &str)> {
 
 /// Whether `path` is `start`, a name and `end`. The name has no `/`.
 fn is_between(path: &str, start: &str, end: &str) -> bool {
-    let name = without_code_ending(path)
+    // Most paths start differently, which is quick to see.
+    let name = path
         .strip_prefix(start)
-        .and_then(|rest| rest.strip_suffix(end))
+        .and_then(|rest| without_code_ending(rest).strip_suffix(end))
         .filter(|name| !name.is_empty() && !name.contains('/'));
     name.is_some()
 }

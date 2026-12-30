@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use codemap_project::{Refusal, paths};
+use codemap_project::{Refusal, VERSION, paths};
 use serde_json::{Map, Value};
 
 use crate::files::{self, Change};
 use crate::parts::{self, Created, Part};
 use crate::receipt::{Receipt, Written};
 use crate::tools::{Format, SHARED_SKILLS, TOOLS, Tool};
-use crate::{VERSION, invocation, old_setup};
+use crate::{invocation, old_setup};
 
 const STARTER: &str = include_str!("../../../../templates/starter-skill.md");
 const SKILL: &str = "SKILL.md";

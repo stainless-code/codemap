@@ -1,0 +1,465 @@
+//! Places that may mean the symbol and that no row changes. People look at
+//! these by hand.
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use codemap_js::{Allocator, Source};
+use codemap_text::{count, js};
+use regex::Regex;
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::Site;
+use super::exports::Exports;
+use super::modules::{Lookup, Module};
+use super::uses::{Question, find_uses};
+use crate::Place;
+use crate::ask::Ask;
+use crate::sources::Sources;
+
+pub(crate) struct Search<'a, 's> {
+    pub(crate) ask: &'a Ask<'a>,
+    pub(crate) sources: &'a Sources<'s>,
+    pub(crate) lookup: &'a Lookup<'a>,
+    pub(crate) exports: &'a Exports<'a>,
+    pub(crate) old_name: &'a str,
+}
+
+impl Search<'_, '_> {
+    /// `unread` are files whose code the index knows only in part, such as Vue.
+    pub(crate) fn find(&self, sites: &[Site], broken: &[String], unread: &[String]) -> Vec<Place> {
+        let mut found = Found::default();
+        let edited: FxHashSet<(&str, u32, u32)> = sites
+            .iter()
+            .map(|site| (site.file, site.line, site.name_column(self.old_name)))
+            .collect();
+        self.find_through_modules(&edited, &mut found);
+        let files: FxHashSet<&str> = sites.iter().map(|site| site.file).collect();
+        let mut files: Vec<&str> = files.into_iter().collect();
+        files.sort_unstable();
+        for file in files {
+            for line in self.lines_in_docs(file) {
+                found.add(file, line);
+            }
+        }
+        for (file, line) in self.global_uses() {
+            found.add(&file, line);
+        }
+        for file in broken {
+            self.add_unchecked(file, &edited, &mut found);
+        }
+        if self.is_seen_outside() {
+            for file in unread {
+                let text = self.sources.text(file).unwrap_or_default();
+                for line in lines_with(&text, |line| has_name(line, self.old_name)) {
+                    found.add(file, line);
+                }
+            }
+        }
+        found.sorted()
+    }
+
+    fn find_through_modules(&self, edited: &FxHashSet<(&str, u32, u32)>, found: &mut Found) {
+        if !self.exports.definitions.iter().any(|file| self.exports.publishes(file)) {
+            return;
+        }
+        let namespaces = namespace_names(self.ask);
+        let question = Question {
+            old_name: self.old_name,
+            exports: self.exports,
+            lookup: self.lookup,
+            namespaces: &namespaces,
+        };
+        let mut candidates: Vec<_> = self.files_with_modules(&namespaces).into_iter().collect();
+        candidates.sort_unstable();
+        for (file, is_certain) in candidates {
+            let Some(text) = self.sources.text(&file) else {
+                self.add_unchecked(&file, edited, found);
+                continue;
+            };
+            let can_use = has_name(&text, self.old_name) && loads_module(&text);
+            let is_passed_on = || is_certain && passes_module_on(&text, &namespaces);
+            if !(can_use || is_passed_on()) {
+                continue;
+            }
+            let arena = Allocator::default();
+            let Some(source) = Source::read(&arena, &file, &text).filter(|it| !it.has_errors)
+            else {
+                self.add_unchecked(&file, edited, found);
+                continue;
+            };
+            for one in find_uses(&question, &arena, &file, &source) {
+                if one.is_key || !edited.contains(&(&*file, one.line, one.column)) {
+                    found.add(&file, one.line);
+                }
+            }
+        }
+    }
+
+    /// Every line with the name, because nobody can say more about the file.
+    fn add_unchecked(&self, file: &str, edited: &FxHashSet<(&str, u32, u32)>, found: &mut Found) {
+        let lines = if let Some(text) = self.sources.text(file) {
+            lines_with(&text, |line| has_name(line, self.old_name))
+        } else {
+            let known: Vec<u32> = self.ask.list(
+                r#"SELECT line_start FROM "references" WHERE file_path = ? AND name = ?"#,
+                [file, self.old_name],
+                |row| row.get(0),
+            );
+            if known.is_empty() { vec![1] } else { known }
+        };
+        let edited: FxHashSet<u32> =
+            edited.iter().filter(|(path, ..)| *path == file).map(|(_, line, _)| *line).collect();
+        for line in lines.into_iter().filter(|line| !edited.contains(line)) {
+            found.add(file, line);
+        }
+    }
+
+    /// `@param {T} name` and the like, in the comments of JSDoc.
+    fn lines_in_docs(&self, file: &str) -> Vec<u32> {
+        let is_parameter = self.ask.has(
+            "SELECT 1 FROM symbols WHERE file_path = ? AND name = ? AND kind = 'param'",
+            [file, self.old_name],
+        );
+        let is_type = |line: &str| names_in_docs(line, self.old_name, is_parameter);
+        let has_one =
+            self.sources.text(file).is_some_and(|text| !lines_with(&text, is_type).is_empty());
+        let Some(tree) = has_one.then(|| self.sources.tree(file)).flatten() else {
+            return Vec::new();
+        };
+        let docs = tree.program.comments.iter().filter(|comment| comment.is_jsdoc());
+        docs.flat_map(|comment| {
+            let first = tree.lines.line(comment.span.start);
+            let lines = lines_with(comment.content_span().source_text(tree.text), is_type);
+            lines.into_iter().map(move |line| first + line - 1)
+        })
+        .collect()
+    }
+
+    /// Uses of a name that a file without imports and exports gives to all.
+    fn global_uses(&self) -> Vec<(String, u32)> {
+        if self.exports.definitions.iter().all(|file| self.ask.is_module(file)) {
+            return Vec::new();
+        }
+        self.ask.list(
+            r#"SELECT r.file_path, r.line_start FROM "references" r
+               JOIN bindings b ON b.reference_id = r.id
+               WHERE r.name = ? AND b.resolution_kind = 'unresolved'
+                 AND r.unindexed_scope_local_id IS NULL"#,
+            [self.old_name],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
+
+    fn is_seen_outside(&self) -> bool {
+        self.exports.definitions.iter().any(|file| {
+            self.exports.publishes(file)
+                || !(self.ask.is_module(file) || self.sources.has_own_names(file))
+        })
+    }
+
+    /// Files that could hold a module with the symbol in it, and whether an
+    /// import says so for certain.
+    fn files_with_modules(&self, namespaces: &FxHashSet<String>) -> FxHashMap<String, bool> {
+        let follow =
+            |load: &Load| self.lookup.follow(&load.file, &load.source, load.path.as_deref());
+        let exposed = self.files_that_expose(&follow);
+        let mut files = FxHashMap::default();
+        let mut add_loads = |loads: Vec<Load>| {
+            for load in loads {
+                if files.get(&load.file) == Some(&true) {
+                    continue;
+                }
+                if let Some(module) = follow(&load).filter(|module| exposed.leads_to(module)) {
+                    files.insert(load.file, !module.is_unknown());
+                }
+            }
+        };
+        add_loads(self.loads(
+            "SELECT i.file_path, i.source, i.resolved_path FROM imports i WHERE i.kind = 'require'
+             UNION SELECT i.file_path, i.source, i.resolved_path
+             FROM import_specifiers s JOIN imports i ON i.id = s.import_id
+             WHERE s.kind = 'namespace'
+             UNION SELECT file_path, source_text, resolved_path
+             FROM dynamic_imports WHERE source_kind = 'literal'",
+            [],
+        ));
+        let mut names: Vec<&str> = namespaces.iter().map(String::as_str).collect();
+        names.sort_unstable();
+        for name in &names {
+            add_loads(self.imports_of(name));
+        }
+        // What the index followed is in the rows already.
+        let linked = self.files_that_expose(&|load| load.path.as_deref().map(Module::file));
+        let mut loads = self.imports_of(self.old_name);
+        loads.extend(self.loads(
+            "SELECT file_path, re_export_source, re_export_resolved_path
+             FROM exports WHERE is_re_export = 1 AND re_export_imported_name = ?",
+            [self.old_name],
+        ));
+        loads.retain(|load| load.path.as_ref().is_none_or(|path| !linked.files.contains(path)));
+        add_loads(loads);
+        // `import("./lib").core.fn` in a type: its first name belongs to another
+        // module.
+        let in_types = |name: &str| {
+            self.ask.texts(
+                r#"SELECT DISTINCT file_path FROM "references"
+                   WHERE name = ? AND unindexed_scope_local_id IS NOT NULL"#,
+                [name],
+            )
+        };
+        let mocks = self.ask.texts(
+            "SELECT DISTINCT file_path FROM calls
+             WHERE callee_name LIKE '%mock%' OR callee_name LIKE '%Actual'
+             UNION
+             SELECT s.file_path FROM symbols s
+             JOIN scopes sc ON sc.file_path = s.file_path AND sc.local_id = s.scope_local_id
+             WHERE s.name = ? AND sc.kind = 'namespace'",
+            [self.old_name],
+        );
+        for file in names.iter().copied().chain([self.old_name]).flat_map(in_types).chain(mocks) {
+            files.entry(file).or_insert(false);
+        }
+        files
+    }
+
+    fn loads(&self, sql: &str, values: impl rusqlite::Params) -> Vec<Load> {
+        self.ask.list(sql, values, |row| {
+            Ok(Load { file: row.get(0)?, source: row.get(1)?, path: row.get(2)? })
+        })
+    }
+
+    fn imports_of(&self, name: &str) -> Vec<Load> {
+        self.loads(
+            "SELECT i.file_path, i.source, i.resolved_path
+             FROM import_specifiers s JOIN imports i ON i.id = s.import_id
+             WHERE s.imported_name = ?",
+            [name],
+        )
+    }
+
+    /// The definitions, and every file that passes one of them on.
+    fn files_that_expose(&self, module_of: &dyn Fn(&Load) -> Option<Module>) -> Exposure {
+        let mut by_file: FxHashMap<String, Vec<String>> = FxHashMap::default();
+        let mut by_package: FxHashMap<String, Vec<String>> = FxHashMap::default();
+        for load in self.loads(
+            "SELECT file_path, re_export_source, re_export_resolved_path FROM exports
+             WHERE is_re_export = 1 AND re_export_source IS NOT NULL
+             UNION
+             SELECT e.file_path, i.source, i.resolved_path FROM exports e
+             JOIN import_specifiers s ON s.file_path = e.file_path AND s.kind = 'namespace'
+               AND s.local_name = COALESCE(e.re_export_imported_name, e.name)
+             JOIN imports i ON i.id = s.import_id
+             WHERE e.is_re_export = 0",
+            [],
+        ) {
+            let Some(Module { file, package }) = module_of(&load) else { continue };
+            if let Some(file) = file {
+                by_file.entry(file.to_string()).or_default().push(load.file.clone());
+            }
+            if let Some(package) = package {
+                by_package.entry(package.to_string()).or_default().push(load.file);
+            }
+        }
+        let mut exposure = Exposure::default();
+        let mut open: Vec<String> = self.exports.definitions.iter().cloned().collect();
+        while let Some(file) = open.pop() {
+            if !exposure.files.insert(file.clone()) {
+                continue;
+            }
+            open.extend(by_file.remove(&file).unwrap_or_default());
+            if let Some(package) = self.lookup.package_of(&file) {
+                open.extend(by_package.remove(&*package).unwrap_or_default());
+                exposure.packages.insert(package.to_string());
+            }
+        }
+        exposure
+    }
+}
+
+/// An import, and where it led to.
+struct Load {
+    file: String,
+    source: String,
+    path: Option<String>,
+}
+
+#[derive(Default)]
+struct Exposure {
+    files: FxHashSet<String>,
+    packages: FxHashSet<String>,
+}
+
+impl Exposure {
+    fn leads_to(&self, module: &Module) -> bool {
+        module.is_unknown()
+            || module.file.as_ref().is_some_and(|file| self.files.contains(&**file))
+            || module.package.as_ref().is_some_and(|package| self.packages.contains(&**package))
+    }
+}
+
+/// Lines, each of them once.
+#[derive(Default)]
+struct Found(BTreeSet<(String, u32)>);
+
+impl Found {
+    fn add(&mut self, file: &str, line: u32) {
+        self.0.insert((file.to_owned(), line));
+    }
+
+    fn sorted(self) -> Vec<Place> {
+        in_order(self.0)
+    }
+}
+
+pub(crate) fn in_order(places: BTreeSet<(String, u32)>) -> Vec<Place> {
+    let mut places: Vec<_> = places
+        .into_iter()
+        .map(|(file_path, line)| Place { file_path, line_start: line.into() })
+        .collect();
+    // The order of JavaScript differs from the one of bytes.
+    places.sort_by(|a, b| js::compare(&a.file_path, &b.file_path));
+    places
+}
+
+/// Names under which some file exports a whole module.
+fn namespace_names(ask: &Ask) -> FxHashSet<String> {
+    let names = ask.texts(
+        "SELECT name FROM exports
+         WHERE is_re_export = 1 AND re_export_imported_name IS NULL AND name != '*'
+         UNION
+         SELECT e.name FROM exports e
+         JOIN import_specifiers s ON s.file_path = e.file_path AND s.kind = 'namespace'
+           AND s.local_name = COALESCE(e.re_export_imported_name, e.name)
+         WHERE e.is_re_export = 0",
+        [],
+    );
+    names.into_iter().collect()
+}
+
+/// Files with a syntax error in which the name stands, or that can't be read.
+pub(crate) fn broken_files(ask: &Ask, sources: &Sources, name: &str) -> Vec<String> {
+    let mut files = ask.texts("SELECT DISTINCT file_path FROM parse_errors ORDER BY file_path", []);
+    files.retain(|file| sources.text(file).is_none_or(|text| has_name(&text, name)));
+    files
+}
+
+fn lines_with(text: &str, is_meant: impl Fn(&str) -> bool) -> Vec<u32> {
+    let lines = text.split('\n').enumerate();
+    lines.filter(|(_, line)| is_meant(line)).map(|(index, _)| count(index) + 1).collect()
+}
+
+const fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
+}
+
+/// The places of a whole name. Letters outside of ASCII end one, as `\w` does.
+fn places_of<'t>(text: &'t str, name: &'t str) -> impl Iterator<Item = usize> + 't {
+    let bytes = text.as_bytes();
+    text.match_indices(name).map(|(at, _)| at).filter(move |&at| {
+        let before = at.checked_sub(1).map(|before| bytes[before]);
+        let after = bytes.get(at + name.len());
+        !before.is_some_and(is_name_byte) && !after.copied().is_some_and(is_name_byte)
+    })
+}
+
+fn has_name(text: &str, name: &str) -> bool {
+    places_of(text, name).next().is_some()
+}
+
+fn regex(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("a valid pattern")
+}
+
+fn loads_module(text: &str) -> bool {
+    static LOADS: LazyLock<Regex> =
+        LazyLock::new(|| regex(r"(?i-u:\bimport\b|\bfrom\b|\brequire|mock|\bmodule\b)"));
+    LOADS.is_match(text)
+}
+
+/// Whether a module, as an object, goes somewhere else than into `L.name`.
+fn passes_module_on(text: &str, namespaces: &FxHashSet<String>) -> bool {
+    static CALLED: LazyLock<Regex> = LazyLock::new(|| regex(r"(?-u:\b)(?:require|import)\s*\("));
+    static WHOLE: LazyLock<Regex> = LazyLock::new(|| regex(r"\*\s*as\s+((?-u:[\w$])+)"));
+    static AS: LazyLock<Regex> = LazyLock::new(|| regex(r"(?-u:\b)as\s+$"));
+    let is_passed_on = |name: &str| {
+        places_of(text, name).any(|at| {
+            let rest = text[at + name.len()..].trim_start_matches(js::is_space);
+            !rest.starts_with(['.', '?', '!']) && !AS.is_match(last_part(&text[..at]))
+        })
+    };
+    CALLED.is_match(text)
+        || WHOLE.captures_iter(text).any(|import| is_passed_on(&import[1]))
+        || namespaces.iter().any(|name| is_passed_on(name))
+}
+
+/// Enough to see the word in front.
+fn last_part(text: &str) -> &str {
+    let word = js::trim_end(text).len();
+    let start = word.saturating_sub(4);
+    &text[(0..=start).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0)..]
+}
+
+/// Whether JSDoc means a type or a parameter with this name.
+fn names_in_docs(line: &str, name: &str, is_parameter: bool) -> bool {
+    static TAG: LazyLock<Regex> =
+        LazyLock::new(|| regex(r"@(?:see|throws|extends|augments|implements)\s+$"));
+    static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| regex(r"@template\s+(?:\{.*\}\s+)?\[?$"));
+    static PARAMETER: LazyLock<Regex> = LazyLock::new(|| regex(r"@param\s+(?:\{.*\}\s+)?\[?$"));
+    places_of(line, name).any(|at| {
+        let before = &line[..at];
+        let is_in_braces = before.rfind('{') > before.rfind('}');
+        is_in_braces
+            || TAG.is_match(before)
+            || TEMPLATE.is_match(before)
+            || (is_parameter && PARAMETER.is_match(before))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_whole() {
+        for text in ["fn", "(fn)", "a.fn;", "éfn", "fnx fn"] {
+            assert!(has_name(text, "fn"), "{text}");
+        }
+        for text in ["$fn", "fn$", "xfn", "fn_", "f n", ""] {
+            assert!(!has_name(text, "fn"), "{text}");
+        }
+    }
+
+    #[test]
+    fn docs_name_types_and_parameters() {
+        for line in [
+            " * @param {T} x",
+            " * @returns {Promise<Map<string, T>>}",
+            " * {@link T}",
+            " * @see  T",
+            " * @template {string} [T=1]",
+        ] {
+            assert!(names_in_docs(line, "T", false), "{line}");
+        }
+        for line in [" * T", " * {x} T", " * @returns T", " * @param {x} T"] {
+            assert!(!names_in_docs(line, "T", false), "{line}");
+        }
+        assert!(names_in_docs(" * @param {x} [T=4]", "T", true));
+        assert!(names_in_docs(" * @param T", "T", true));
+    }
+
+    #[test]
+    fn knows_when_a_module_goes_somewhere() {
+        let none = FxHashSet::default();
+        let start = "import * as L from './l';";
+        for code in
+            ["use(L)", "x = { L }", "L", "const a = require('b')", "a = (await import ('b'))"]
+        {
+            assert!(passes_module_on(&format!("{start} {code}"), &none), "{code}");
+        }
+        for code in ["L.fn()", "L ?.fn()", "L!.fn()", "x.y(L\n  .fn)", "XL", ""] {
+            assert!(!passes_module_on(&format!("{start} {code}"), &none), "{code}");
+        }
+        assert!(passes_module_on("export { core }", &FxHashSet::from_iter(["core".to_owned()])));
+    }
+}

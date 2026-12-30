@@ -1,12 +1,13 @@
 [files]
 extend-exclude = [
   "crates/*/tests/cases/",
-  # Hashes
-  "crates/codemap_js/tests/clone-tokens.json",
+  "crates/*/tests/*.json",
   "Cargo.lock",
 ]
 
 [default.extend-words]
+# A function of SQLite
+IIF = "IIF"
 # An option of `tasklist`
 FO = "FO"
 # A name of Jest.

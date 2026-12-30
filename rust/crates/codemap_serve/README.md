@@ -1,0 +1,52 @@
+# codemap_serve
+
+`codemap mcp` (stdin and stdout) and `codemap serve` (HTTP): the same tools for agents and for scripts. Port of `mcp-server.ts`, `http-server.ts`, `resource-handlers.ts`, `server-indexing.ts`, `session-lifecycle.ts`, `mcp-tool-*.ts` and the schemas of `tool-handlers.ts`.
+
+## How a tool gets its answer
+
+`tools::answer` has one arm for each tool. It reads the arguments into a type of its own, opens the index with `server.index.open`, calls the function of the crate that answers, and gives back an `Answer`: the JSON or text, the notes that belong to it, and the freshness of the index. The two servers only differ in how they send it.
+
+- **The arguments were checked** against `src/tools/tools.json` before, with a message for each thing that is wrong. A tool doesn't check them again.
+- **`call.stop`** is set when the client cancels, leaves, or the server ends. A running query ends by itself. Whatever else takes long asks `is_set()`.
+- **A tool without an arm** says that this version doesn't have it yet.
+
+`tools.json` is the answer to `tools/list`, compiled in and sent as it is. `src/serve-cases.test.ts` writes it, and the cases in `tests/`, from the TypeScript version.
+
+## No MCP library, and no async
+
+The official [`rmcp`](https://crates.io/crates/rmcp) 3.17 brings 63 crates, among them an async runtime, and 99 with HTTP. What we use of MCP is eight methods over lines of JSON, and all work behind them blocks: SQLite, files, Git. So a call has a thread, and the protocol is `mcp.rs`.
+
+HTTP is read with `httparse`, the parser of hyper, which needs nothing else. `tiny_http` was the other choice: it doesn't notice that a client has left, and has no time limit for a slow one.
+
+Until the answer to `initialize`, 8.5 ms pass instead of 99 ms with Node 24, and an idle server takes 6 MB instead of 101 MB (Mac Studio under load, December 2026).
+
+## The index
+
+It is made by a program of its own, which the server starts (`index-for-server`). A parser that crashes ends that run and not the server, its memory goes back to the system, and a server that ends stops it at once. The run reads its input, which the server never writes to: when the server is gone, however it ended, the input is closed and the run ends too.
+
+If another program makes the index, the run waits for it. A call waits up to 20 seconds, then it says how far the index is.
+
+## Who may ask
+
+- A server listens on `127.0.0.1` unless told otherwise, and any other address needs a token.
+- A request with an `Origin`, or that a browser marks as coming from another site, is refused. So is a `Host` that isn't this machine, because a page can give its own name to this address.
+- A body has at most 1 MiB, 16 MiB for `verify`. The headers have at most 16 KiB, and 60 seconds to arrive. There are at most 256 connections.
+- A request that two programs could read in two ways is refused, for example with two lengths.
+
+## Differences
+
+- **A newer index is left alone.** With two versions in use, two servers of the TypeScript version write the index anew in turns, each time somebody asks. Here the older server says that a newer version wrote it, and to restart. `codemap --full` still replaces it.
+- **A cancelled query ends.** `notifications/cancelled`, or an HTTP client that leaves, stops the SQL that is running. In the TypeScript version it runs to its end, and nobody else gets an answer meanwhile.
+- **Calls don't wait for each other,** so answers may come in another order than the questions. MCP allows that.
+- **A script that closes the input** still gets the answers that take less than half a second.
+- **A server that is told to end** gives running calls 10 seconds.
+- **`serve --port 80`** answers. Clients leave this port out of the `Host` header, which the TypeScript version refuses.
+- **A request without `Host`** in HTTP/1.1, or with one twice, gets status 400.
+- **`tools/call` without a name** and `resources/read` without a URI get the error `-32602` with a sentence. The TypeScript version sends `-32603` and the JSON of zod.
+- **A message over stdin** may have 17 MB, not 10, so that `verify` takes the same over both ways.
+- **A port in use** gives a sentence of ours, not that of the runtime.
+- **No `Date` header.** Nobody needs it from a server on the same machine.
+
+## Not here yet
+
+All tools but `query`, and the resources about recipes and files: they wait for the crates that answer. The watcher, and with it `--debounce` and the fields `watch_active`, `pending_sync`, `pending_paths` and `reindex_in_flight`.

@@ -249,7 +249,7 @@ impl<'db> CallerSearch<'db> {
         let db = self.db;
         self.calls_named.read(
             step.names.iter().cloned(),
-            |names| in_rc(find_call_sites(db, By::CalleeName, names)?),
+            |names| Ok(in_rc(find_call_sites(db, By::CalleeName, names)?)),
             |call| call.callee_name.clone(),
         )?;
         let in_objects: Vec<_> =
@@ -268,7 +268,7 @@ impl<'db> CallerSearch<'db> {
                 for call in &mut calls {
                     call.object_function_id = function_of.get(&call.id).copied();
                 }
-                in_rc(calls)
+                Ok(in_rc(calls))
             },
             |call| call.object_function_id.unwrap_or_default(),
         )?;
@@ -290,22 +290,21 @@ impl<'db> CallerSearch<'db> {
 
     /// Whether a call that leads elsewhere, or nowhere, may still mean the step.
     fn is_meant_by_name(&mut self, step: &CallerStep, call: &CallSite) -> rusqlite::Result<bool> {
+        let is_of_library = self.is_defined && call.is_of_library();
+        let leads_elsewhere = call.callee_kind.as_deref().is_some_and(is_callable);
+        if call.creates || is_of_library || leads_elsewhere {
+            return Ok(false);
+        }
         let name = &call.callee_name;
-        let has_name = || {
-            step.anywhere.contains(name)
-                || step.in_file.contains(&(name.clone(), call.file_path.clone()))
-                || call.is_unfollowed_import() && step.importable.contains(name)
-        };
-        Ok(!call.creates
-            && !(self.is_defined && call.is_of_library())
-            && !call.callee_kind.as_deref().is_some_and(is_callable)
-            && has_name()
-            && !self.values.is_unknown(call)?)
+        let has_name = step.anywhere.contains(name)
+            || step.in_file.contains(&(name.clone(), call.file_path.clone()))
+            || call.is_unfollowed_import() && step.importable.contains(name);
+        Ok(has_name && !self.values.is_unknown(call)?)
     }
 }
 
-fn in_rc(calls: Vec<CallSite>) -> rusqlite::Result<Vec<Rc<CallSite>>> {
-    Ok(calls.into_iter().map(Rc::new).collect())
+fn in_rc(calls: Vec<CallSite>) -> Vec<Rc<CallSite>> {
+    calls.into_iter().map(Rc::new).collect()
 }
 
 /// Whether several functions have the name. A bare name rarely means a member,
