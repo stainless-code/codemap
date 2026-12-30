@@ -22,7 +22,7 @@ specifiers AS (
       WHERE other.import_id = isp.import_id
         AND other.kind NOT IN ('named', 'default')
     )
-    AND (p.in_file IS NULL OR isp.file_path LIKE p.in_file || '%')
+    AND (COALESCE(p.in_file, '') = '' OR instr(isp.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 ),
 marked AS (
   SELECT

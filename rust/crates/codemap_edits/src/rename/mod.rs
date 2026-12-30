@@ -26,7 +26,7 @@ use crate::sources::Sources;
 use crate::{Place, Problem};
 use check::{Check, Checked};
 use modules::Lookup;
-use skipped::{Search, broken_files, in_order};
+use skipped::{Search, Unseen, broken_files, in_order};
 use taken_out::TakenOut;
 
 pub(crate) const RECIPE: &str = "rename-preview";
@@ -140,14 +140,14 @@ impl Project<'_> {
         })
     }
 
-    /// `rows` are those of the recipe. `all_rows` gives those without the
-    /// filters, and `unread` lists the files with scripts in them, such as Vue.
+    /// `rows` are those of the recipe, and `all_rows` gives those without the
+    /// filters.
     pub(crate) fn rename(
         &self,
         rename: &Rename,
         rows: &[Row],
         all_rows: impl FnOnce() -> Result<Vec<Row>, Problem>,
-        unread: impl FnOnce() -> Result<Vec<String>, Problem>,
+        unseen: impl FnOnce() -> Result<Unseen, Problem>,
     ) -> Result<Renamed, Problem> {
         self.open(&rename.old_name, |parts| {
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
@@ -171,7 +171,7 @@ impl Project<'_> {
                 .filter_map(|row| taken_out.correct(row, rename))
                 .collect();
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
-            let mut skipped = search.find(&sites, &through_modules, &parts.broken, &unread()?);
+            let mut skipped = search.find(&sites, &through_modules, &parts.broken, &unseen()?);
             if rename.leaves_places_out() {
                 let all = all_rows()?;
                 let all = all.iter().filter_map(Site::of).filter(is_meant);

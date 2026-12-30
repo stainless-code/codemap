@@ -39,7 +39,7 @@ params:
     required: false
     default: ""
     no_limit: ""
-    description: Limit to files under this path prefix (e.g. src/lib/)
+    description: Only files whose path starts with this, for example a folder such as src/lib/ (a literal prefix, not a LIKE pattern)
 ---
 
 Files or functions by Git churn times cyclomatic complexity, highest first; top 20 by default.

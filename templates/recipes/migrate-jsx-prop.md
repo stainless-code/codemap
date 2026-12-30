@@ -13,7 +13,7 @@ params:
   - name: in_file
     type: string
     required: false
-    description: Optional file_path prefix filter.
+    description: Only edits in this file, or in the files of this folder.
   - name: component_name
     type: string
     required: false

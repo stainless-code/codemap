@@ -4,7 +4,7 @@ WITH RECURSIVE params(old_name, new_name, kind_filter, in_file, include_tests, i
   SELECT ?, ?, ?, ?, ?, ?, ?, ?
 ),
 -- matched_symbols intentionally does NOT filter by `in_file`. `in_file` narrows
--- the OUTPUT rows (sites whose own `file_path` is under the prefix), so when a
+-- the OUTPUT rows (sites in this file or folder), so when a
 -- symbol is defined outside the scope but imported inside it the import rows
 -- still surface for review.
 matched_symbols AS (
@@ -319,7 +319,7 @@ SELECT
   t.column_start
 FROM tokens t
 CROSS JOIN params p
-WHERE (p.in_file IS NULL OR t.file_path LIKE p.in_file || '%')
+WHERE (COALESCE(p.in_file, '') = '' OR instr(t.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
   AND (
     p.include_tests
     OR (t.file_path NOT LIKE '%test.%' AND t.file_path NOT LIKE '%spec.%')

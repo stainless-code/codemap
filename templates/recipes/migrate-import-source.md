@@ -13,7 +13,7 @@ params:
   - name: in_file
     type: string
     required: false
-    description: Optional file_path prefix filter.
+    description: Only edits in this file, or in the files of this folder.
 actions:
   - type: migrate-import-source
     auto_fixable: true
@@ -25,7 +25,7 @@ Import source edit rows when moving consumers to a different module path.
 
 Changes the module name of each `import`, `export … from` and `require("…")` that matches exactly, at its exact column: `import react from "react"` keeps the name `react`. Statements over several lines and `@import` in CSS work too.
 
-`import("…")` stays as it is. `codemap apply` lists it in `skipped_uses`.
+`import("…")` stays as it is, in code and in types. `codemap apply` lists it in `skipped_uses`.
 
 ```bash
 codemap apply migrate-import-source --params old_source=~/api/client,new_source=~/api/client-v2 --dry-run

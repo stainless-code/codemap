@@ -95,7 +95,11 @@ impl Run<'_> {
             answer.applied = true;
             answer.summary.files = self.changed.len();
             answer.summary.files_modified = self.changed.len();
-            answer.summary.rows_applied = self.changed.iter().map(|file| file.rows_applied).sum();
+            let rows = self.changed.iter().map(|file| file.rows_applied).sum();
+            // The rows of the last pass are among them, unless it stopped the loop.
+            let left = if stopped == StoppedBy::Cap { 0 } else { answer.summary.rows };
+            answer.summary.rows = rows + left;
+            answer.summary.rows_applied = rows;
             answer.files = self.changed;
         }
         answer

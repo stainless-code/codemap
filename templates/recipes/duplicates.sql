@@ -6,7 +6,7 @@ filtered AS (
   FROM symbols s
   CROSS JOIN params p
   WHERE s.body_hash IS NOT NULL
-    AND (p.path_prefix = '' OR s.file_path LIKE p.path_prefix || '%')
+    AND (p.path_prefix = '' OR substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix)
     AND COALESCE(s.body_line_count, 0) >= p.min_body_lines
     AND (p.include_tests OR s.file_path NOT IN (SELECT path FROM test_files))
 ),
