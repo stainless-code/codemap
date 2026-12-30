@@ -2,6 +2,7 @@
 //! config, a command in a script, a pattern that loads a whole folder.
 
 mod comments;
+mod dotted;
 mod names;
 mod patterns;
 mod scan;
@@ -16,6 +17,7 @@ use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
 use comments::Comments;
+pub use dotted::{NameMention, find_name_mentions};
 use names::Names;
 
 /// A larger file was written by a tool.
@@ -55,19 +57,28 @@ pub fn find_mentions(
     if names.is_empty() {
         return Ok(Vec::new());
     }
+    let mut mentions = read_texts(config, given, |text, path| mentions_in(text, path, &names))?;
+    mentions.extend(names.imports_of_folders(db)?);
+    Ok(mentions)
+}
+
+/// What `find` finds in the text of each file, in the order of the files.
+fn read_texts<T: Send>(
+    config: &Config,
+    given: Option<&[String]>,
+    find: impl Fn(&str, &str) -> Vec<T> + Sync,
+) -> Result<Vec<T>, Refusal> {
     let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
-    let found: Vec<Vec<Mention>> = text_files(config, given)?
+    let found: Vec<Vec<T>> = text_files(config, given)?
         .par_iter()
         .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
         .map_init(Vec::new, |bytes, path| {
             files::read(&config.root, path, BIGGEST, bytes).ok()?;
-            Some(mentions_in(&String::from_utf8_lossy(bytes), path, &names))
+            Some(find(&String::from_utf8_lossy(bytes), path))
         })
         .flatten()
         .collect();
-    let mut mentions: Vec<Mention> = found.into_iter().flatten().collect();
-    mentions.extend(names.imports_of_folders(db)?);
-    Ok(mentions)
+    Ok(found.into_iter().flatten().collect())
 }
 
 /// Also those in folders that only this project excludes.

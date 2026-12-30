@@ -33,6 +33,11 @@ params:
     required: false
     default: ""
     description: Only the exports of this file (default "" for all files)
+  - name: include_uncertain
+    type: boolean
+    required: false
+    default: false
+    description: When true, also list exports that something else may use (`used` = `possibly`) or of which codemap can't know it (`unknown`). For now this is about Python; exports of TypeScript and JavaScript are all listed.
 actions:
   - type: review-uses
     auto_fixable: false

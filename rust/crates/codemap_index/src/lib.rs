@@ -44,7 +44,7 @@ pub use bases::{
 pub use commit::{CommitToIndex, index_commit};
 pub use coverage::{Extent, IndexCoverage};
 pub use database::check_database;
-pub use fingerprint::{modules, settings_of, tsconfig};
+pub use fingerprint::{modules, python_modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;
 pub use imports_only::read_imports;

@@ -62,6 +62,11 @@ pub(crate) fn python_of(config: &Config) -> Option<Arc<PythonProject>> {
     })
 }
 
+/// To ask where a full name of Python leads. Nothing without the setting.
+pub fn python_modules(config: &Config) -> Option<Arc<PythonModules>> {
+    python_of(config).map(|python| Arc::clone(&python.modules))
+}
+
 /// Nothing without the setting. `manifests` are those of Python.
 pub(crate) fn python(config: &Config, manifests: &[String]) -> Option<Arc<PythonProject>> {
     let modules = config.python.then(|| Arc::new(PythonModules::new(&config.root, manifests)))?;

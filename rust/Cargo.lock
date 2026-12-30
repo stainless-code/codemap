@@ -421,6 +421,7 @@ dependencies = [
  "regress",
  "rusqlite",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]

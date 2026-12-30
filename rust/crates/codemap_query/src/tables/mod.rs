@@ -2,6 +2,7 @@
 //! longer than most queries.
 
 mod hits;
+mod uncertain;
 
 use codemap_answers::{errors, sql};
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
@@ -47,6 +48,9 @@ fn add_slow(
 ) -> Result<(), Problem> {
     if sql::reads(sql, "module_object_uses") {
         add_module_object_uses(db)?;
+    }
+    if sql::reads(sql, "uncertain_uses") && config.python && !is_there(db, "uncertain_uses")? {
+        while_writable(db, || uncertain::fill(db, config, files))?;
     }
     if sql::reads(sql, "file_mentions") && !is_there(db, "file_mentions")? {
         while_writable(db, || fill_file_mentions(db, config, files))?;

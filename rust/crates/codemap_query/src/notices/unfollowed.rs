@@ -33,8 +33,10 @@ const COLUMNS: [&str; 9] = [
     "re_export_resolved_path",
 ];
 
-/// So a recipe leaves out what isn't a script.
-const SCRIPTS_ONLY: &str = "NOT IN (SELECT path FROM other_language_files)";
+/// They edit scripts, or are about packages of npm. So does everything that reads
+/// `package_imports`.
+const SCRIPTS_ONLY: [&str; 4] =
+    ["migrate-deprecated", "migrate-import-source", "package-usage", "rename-preview"];
 
 /// Parameters with a file that the question is about.
 const FILES: [&str; 5] = ["target", "file_path", "define_in", "entry", "module"];
@@ -52,7 +54,7 @@ pub(super) fn find(question: &Question, db: &Connection) -> rusqlite::Result<Opt
         })
     };
     let reads = |tables: &[&str]| tables.iter().any(|table| sql::reads(question.sql, table));
-    if question.sql.contains(SCRIPTS_ONLY) || reads(&["package_imports"]) {
+    if SCRIPTS_ONLY.contains(&question.bundled_id()) || reads(&["package_imports"]) {
         return about_scripts(question, db);
     }
     if !reads(&TABLES) && !names(&COLUMNS) {

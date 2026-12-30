@@ -114,6 +114,16 @@ export const FILE_MENTIONS_DDL = `CREATE TEMP TABLE file_mentions (
   is_note INTEGER NOT NULL -- 1 in documentation or a comment, which loads nothing
 ) STRICT`;
 
+export const UNCERTAIN_USES_DDL = `CREATE TEMP TABLE uncertain_uses (
+  -- Only in a query that reads it: things that no code uses, but that something else may use. Never stored.
+  file_path TEXT NOT NULL,
+  name TEXT NOT NULL,
+  used TEXT NOT NULL, -- possibly or unknown
+  why TEXT NOT NULL, -- named_in_text, has_decorator and so on, see the recipe unimported-exports
+  seen_at TEXT, -- the place that says so, as file:line
+  PRIMARY KEY (file_path, name)
+) STRICT`;
+
 export const MODULE_OBJECT_USES_DDL = `CREATE TEMP TABLE module_object_uses (
   -- Only in a query that reads it: what code takes from a module that it has as an object (import * as x, import(), require()). Never stored.
   module TEXT NOT NULL, -- the file that is imported
@@ -497,7 +507,7 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -958,6 +968,27 @@ built_in(path) AS (
   JOIN code_files c
     ON substr(c.dir, 1, length(n.declared_in) - length('package.json')) = substr(n.declared_in, 1, length(n.declared_in) - length('package.json'))
   WHERE n.package = 'nextra' AND c.name GLOB '_meta.*'
+  UNION ALL
+  -- What a person, a build, a server, pytest or Django starts in Python.
+  SELECT path
+  FROM (
+    SELECT path, rtrim(path, replace(path, '/', '')) AS dir
+    FROM other_language_files WHERE language = 'python'
+  ) p
+  WHERE substr(path, length(dir) + 1) IN (
+      'manage.py', 'setup.py', 'conftest.py', '__main__.py', 'wsgi.py', 'asgi.py',
+      'noxfile.py', 'fabfile.py', 'gunicorn.conf.py'
+    )
+    OR substr(path, length(dir) + 1) NOT GLOB '*.py*'
+    OR '/' || path GLOB '*/management/commands/*' OR '/' || path GLOB '*/migrations/*'
+    OR '/' || path GLOB '*/templatetags/*' OR '/' || path GLOB '*/docs/conf.py'
+    OR '/' || path GLOB '*/docs/source/conf.py' OR '/' || path GLOB '*/alembic/*'
+    OR (
+      substr(path, length(dir) + 1) IN ('models.py', 'admin.py', 'apps.py')
+      AND EXISTS (SELECT 1 FROM files f WHERE f.path IN (dir || 'apps.py', dir || 'migrations/__init__.py'))
+    )
+  UNION ALL
+  SELECT file_path FROM runtime_markers WHERE kind = 'main'
 )
     SELECT path, MIN(rule) AS rule
     FROM (
@@ -1003,11 +1034,25 @@ built_in(path) AS (
       SELECT path FROM files WHERE path GLOB '*.d.*ts' OR '/' || path GLOB '*/public/*'
       UNION
       SELECT d.to_path FROM linked l CROSS JOIN dependencies d ON d.from_path = l.path
+      UNION
+      -- Python runs the packages around a module first.
+      SELECT f.path FROM linked l
+      CROSS JOIN files f ON f.path = rtrim(
+          iif(l.path GLOB '*/__init__.py', substr(l.path, 1, length(l.path) - 12), l.path),
+          replace(iif(l.path GLOB '*/__init__.py', substr(l.path, 1, length(l.path) - 12), l.path), '/', '')
+        ) || '__init__.py'
+      WHERE l.path GLOB '*.py'
     )
     SELECT path
     FROM files
-    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs', 'python')
       AND path NOT IN (SELECT path FROM linked WHERE path IS NOT NULL);
+
+    -- Things that no code uses, but that something else may use. Empty here: a
+    -- query that reads it gets a table with this name, because filling it takes
+    -- longer than most queries.
+    CREATE VIEW IF NOT EXISTS uncertain_uses AS
+    SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
 
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,
@@ -1199,6 +1244,7 @@ function dropIndexTables(db: CodemapDatabase) {
     db.run(`DROP TABLE IF EXISTS ${table}`);
   db.run(`
     DROP VIEW IF EXISTS unlinked_files;
+    DROP VIEW IF EXISTS uncertain_uses;
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;

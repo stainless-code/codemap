@@ -285,3 +285,87 @@ fn a_change_also_reaches_tests_that_import_nothing_of_it() {
     let in_web = "tests/web/test_page.py <- tests/web/conftest.py";
     assert_eq!(reached_tests(&root, "tests/web/conftest.py"), [in_web]);
 }
+
+/// `used name why place`, of the names of a module.
+fn unused(root: &Path, recipe: &str, params: &str) -> Vec<String> {
+    let answer = ask(root, &format!("query --json --recipe {recipe} --params {params}"));
+    let text = |value: &Value| value.as_str().unwrap_or("-").to_owned();
+    let shown = |row: &Value| {
+        let name = if row["name"].is_null() { &row["file_path"] } else { &row["name"] };
+        [name, &row["used"], &row["why"], &row["seen_at"]].map(text).join(" ")
+    };
+    let mut rows: Vec<String> = answer.as_array().unwrap().iter().map(shown).collect();
+    rows.sort_unstable();
+    rows
+}
+
+#[test]
+fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
+    let (_folder, root) = project(&[
+        (
+            "app/tools.py",
+            "import os\nfrom functools import cache\nfrom web import route\n\
+             LIMIT = 1\n\
+             def alone(): return LIMIT\n\
+             def imported(): pass\n\
+             def by_module(): pass\n\
+             @route('/')\ndef page(): pass\n\
+             @cache\ndef slow(): pass\n\
+             def in_settings(): pass\n\
+             def started(): pass\n\
+             def in_comment(): pass\n\
+             def lost(): pass\n\
+             def _own(): pass\n\
+             def starred(): pass\n",
+        ),
+        ("app/__init__.py", "from .tools import imported\nfrom .extra import offered\n"),
+        ("app/extra.py", "def offered(): pass\n"),
+        ("app/stars.py", "from app.tools import *\nstarred()\n"),
+        ("app/user.py", "import app.tools\napp.tools.by_module()\nfrom gone.tools import lost\n"),
+        ("app/settings.py", "# 'app.tools.in_comment'\nX = 'app.tools.in_settings'\n"),
+        ("app/management/commands/clean.py", "class Command: pass\nclass Other: pass\n"),
+        ("pyproject.toml", "[project.scripts]\nrun = \"app.tools:started\"\n"),
+        (
+            "conftest.py",
+            "import pytest\ndef pytest_configure(): pass\n\
+             @pytest.fixture(autouse=True)\ndef clean(): pass\n\
+             @pytest.fixture\ndef nobody(): pass\n",
+        ),
+    ]);
+    let all = "path_prefix=app/tools.py,include_uncertain=1";
+    let certain = [
+        "LIMIT no only_in_own_file app/tools.py:5",
+        "alone no no_use_found -",
+        "in_comment no no_use_found -",
+        "slow no no_use_found -",
+    ];
+    let mut expected = certain.to_vec();
+    expected.extend([
+        "in_settings possibly named_in_text app/settings.py:2",
+        "lost possibly import_leads_nowhere app/user.py:3",
+        "page unknown has_decorator app/tools.py:8",
+        "started unknown called_from_outside pyproject.toml:2",
+    ]);
+    expected.sort_unstable();
+    assert_eq!(unused(&root, "unimported-exports", all), expected);
+    assert_eq!(unused(&root, "unimported-exports", "path_prefix=app/tools.py"), certain);
+    let of =
+        |file: &str| unused(&root, "unimported-exports", &format!("{file},include_uncertain=1"));
+    assert_eq!(
+        of("path_prefix=app/__init__.py"),
+        ["imported unknown called_from_outside -", "offered unknown called_from_outside -"]
+    );
+    assert_eq!(of("path_prefix=app/stars.py"), [""; 0]);
+    assert_eq!(
+        of("path_prefix=app/management/"),
+        ["Command unknown called_from_outside -", "Other no no_use_found -"]
+    );
+    assert_eq!(
+        of("path_prefix=conftest.py"),
+        [
+            "clean unknown called_by_test_tool -",
+            "nobody no no_use_found -",
+            "pytest_configure unknown called_by_test_tool -",
+        ]
+    );
+}

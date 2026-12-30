@@ -254,6 +254,9 @@ impl<'a> Walk<'a> {
     fn if_statement(&mut self, statement: &'a StmtIf) {
         self.branch();
         self.visit_expr(&statement.test);
+        if is_main_guard(&statement.test) {
+            self.mark("main", statement.test.range(), None);
+        }
         let was_type_checking = self.is_type_checking;
         self.is_type_checking |= is_type_checking(&statement.test);
         self.nested(|walk| walk.visit_body(&statement.body));
@@ -477,6 +480,16 @@ impl<'a> Visitor<'a> for Walk<'a> {
             _ => walk_expr(self, expression),
         }
     }
+}
+
+/// `__name__ == "__main__"`: the file is a program.
+fn is_main_guard(test: &Expr) -> bool {
+    let Expr::Compare(compare) = test else { return false };
+    let is_main =
+        |one: &Expr| matches!(one, Expr::StringLiteral(text) if text.value.to_str() == "__main__");
+    let is_name = |one: &Expr| matches!(one, Expr::Name(name) if name.id == "__name__");
+    let [left, right] = &*compare.operands else { return false };
+    is_main(left) && is_name(right) || is_name(left) && is_main(right)
 }
 
 /// `TYPE_CHECKING` or `typing.TYPE_CHECKING`
