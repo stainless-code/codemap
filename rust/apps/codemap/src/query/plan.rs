@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use codemap_plan::Plan;
 use codemap_project::TypedPaths;
 use codemap_recipes::{Recipe, Values, read_typed};
+use codemap_text::js;
 
 use crate::Project;
 use crate::output::{fail, print};
@@ -26,7 +27,7 @@ pub(super) fn print_plan(
         Err(reason) => return fail(reason, is_json),
     };
     match Plan::make(&config, recipe, &values) {
-        Ok(plan) if is_json => print(plan.to_json()),
+        Ok(plan) if is_json => print(js::stringify(&plan.answer())),
         Ok(plan) => print(plan),
         Err(problem) => return fail(told(problem.to_string()), is_json),
     }

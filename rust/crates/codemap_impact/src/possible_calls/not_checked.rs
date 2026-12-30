@@ -1,6 +1,7 @@
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::places::name_places;
@@ -13,7 +14,7 @@ use crate::test_files::find_test_files;
 const MAX_NAMES: usize = 3;
 
 /// Where a caller could hide, each list with the names of the target first.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, JsonSchema, Serialize)]
 pub struct NotChecked {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub same_name: Vec<SameName>,
@@ -46,7 +47,7 @@ pub struct NotChecked {
 }
 
 /// `.save` on something whose type nobody knows.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct SameName {
     pub name: String,
     pub uses: usize,
@@ -55,7 +56,7 @@ pub struct SameName {
 }
 
 /// The function itself is handed on.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct PassedOn {
     pub name: String,
     #[serde(skip_serializing_if = "is_false")]
@@ -65,7 +66,7 @@ pub struct PassedOn {
 }
 
 /// The object of its file is handed on, or the object that holds it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct ModulePassedOn {
     pub name: String,
     #[serde(skip_serializing_if = "is_false")]
@@ -77,7 +78,7 @@ pub struct ModulePassedOn {
 }
 
 /// A function that makes the function.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct Creator {
     pub name: String,
     #[serde(flatten)]
@@ -85,7 +86,7 @@ pub struct Creator {
 }
 
 /// What a class below has in place of the member.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct OwnVersion {
     pub name: String,
     #[serde(flatten)]
@@ -94,7 +95,8 @@ pub struct OwnVersion {
     pub first_call: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "UncheckedImports")]
 pub struct Imports {
     pub name: String,
     pub first_import: String,

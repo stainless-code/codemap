@@ -10,6 +10,7 @@ use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
 use rustc_hash::FxHashMap;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -43,7 +44,7 @@ impl CycleRow {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct ImportCycle {
     pub kind: String,
     pub files: i64,
@@ -51,7 +52,7 @@ pub struct ImportCycle {
 }
 
 /// An import cycle of the base that got more files.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct GrownCycle {
     pub files_before: usize,
     pub files: usize,

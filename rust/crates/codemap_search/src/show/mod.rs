@@ -12,7 +12,9 @@ use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, params_from_iter};
 use codemap_project::paths;
 use codemap_text::js;
+use indexmap::IndexMap;
 use rustc_hash::FxHashMap;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 pub use member::{split_member_name, why_no_member};
@@ -61,7 +63,9 @@ impl fmt::Display for Invalid {
 
 impl error::Error for Invalid {}
 
-#[derive(Clone, Debug, Serialize)]
+/// A definition, with its code if it was asked for.
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ShowMatch")]
 pub struct Match {
     pub name: String,
     pub kind: String,
@@ -87,7 +91,8 @@ impl Match {
 }
 
 /// The lines of a symbol, as the file has them now.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "ShowSource")]
 pub struct Source {
     #[serde(rename = "source", skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -96,7 +101,8 @@ pub struct Source {
     pub missing: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ShowAnswer")]
 pub struct Answer {
     pub matches: Vec<Match>,
     /// Why there is no match, if the index knows.
@@ -106,10 +112,10 @@ pub struct Answer {
     pub disambiguation: Option<Disambiguation>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct Disambiguation {
     pub n: usize,
-    pub by_kind: serde_json::Map<String, serde_json::Value>,
+    pub by_kind: IndexMap<String, usize>,
     pub files: Vec<String>,
     pub hint: &'static str,
 }
@@ -309,10 +315,9 @@ impl Disambiguation {
         if matches.len() < 2 {
             return None;
         }
-        let mut by_kind = serde_json::Map::new();
+        let mut by_kind = IndexMap::new();
         for one in matches {
-            let count = by_kind.get(&one.kind).and_then(serde_json::Value::as_u64).unwrap_or(0);
-            by_kind.insert(one.kind.clone(), (count + 1).into());
+            *by_kind.entry(one.kind.clone()).or_default() += 1;
         }
         let mut files: Vec<_> = matches.iter().map(|one| one.file_path.clone()).collect();
         files.sort_unstable_by(|a, b| js::compare(a, b));

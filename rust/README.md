@@ -27,6 +27,7 @@ crates/codemap_query    `query`: asks a question, and what is done with its rows
 crates/codemap_recipes  the recipes of codemap and of a project, with their parameters
 crates/codemap_search   `search` for a text and the function around it, `show`, `file`, `context`
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
+crates/codemap_types    the types of the answers for other languages: npm/codemap/types
 crates/codemap_watch    notices that files may have changed
 tasks/compare.ts        compares two indexes row by row
 tasks/compare-impact.ts compares the answers of impact in both versions
@@ -47,6 +48,7 @@ How it is built for each platform and reaches people: [packaging](../docs/packag
 just ready   # everything that CI checks
 just test    # the Rust tests, and the same cases with the TypeScript version
 just cases   # write the expected rows again, after a fix in TypeScript
+just types   # the types of the npm package again, after a change of an answer
 just fast    # a quick build that is nearly as fast as a release
 just pack <programs> <out>   # npm packages, archives and the formula, from built programs
 just outside src/cli/cmd-show.test.ts   # tests of the TypeScript version, asked of the Rust program

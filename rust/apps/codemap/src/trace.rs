@@ -6,11 +6,12 @@ use codemap_impact::{PathVia, TraceQuestion, trace};
 use codemap_index::Need;
 use codemap_project::Refusal;
 use codemap_project::config::Overrides;
+use codemap_text::js;
 
 use crate::Project;
 use crate::args::whole_number;
 use crate::open::{open_index, remember_run};
-use crate::output::{fail, json, json_lines, print};
+use crate::output::{fail, print};
 
 const USAGE: &str = include_str!("help/trace.txt");
 
@@ -58,7 +59,7 @@ fn answer(project: &Project, request: &Request) -> Result<String, Refusal> {
     // It is the recipe `call-path` with more around it.
     drop(db);
     remember_run(&config, "call-path");
-    Ok(if request.is_compact { json(&found) } else { json_lines(&found) })
+    Ok(if request.is_compact { js::stringify(&found) } else { js::stringify_pretty(&found) })
 }
 
 /// Nothing if someone asks for help.

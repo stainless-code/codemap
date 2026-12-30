@@ -1,12 +1,15 @@
+use codemap_answers::{ANSWER_FORMAT, ErrorAnswer};
 use codemap_db::open_read_only;
 use codemap_index::Freshness;
 use codemap_project::VERSION;
 use codemap_text::{js, removed_message};
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::access::Access;
 use super::request::Request;
-use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, to_json, with_member};
+use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, with_member};
 use crate::resources::{self, unknown};
 use crate::server::Server;
 use crate::stop::Stop;
@@ -36,7 +39,8 @@ impl Response {
     }
 
     pub(super) fn error(status: u16, message: impl Into<String>) -> Self {
-        let mut response = Self::new(status, JSON, json!({ "error": message.into() }).to_string());
+        let mut response =
+            Self::new(status, JSON, js::stringify(&ErrorAnswer { error: message.into() }));
         if status == 503 {
             response.headers.push(("Retry-After", RETRY_AFTER.to_owned()));
         }
@@ -100,14 +104,28 @@ fn freshness_of(server: &Server) -> Option<Freshness> {
     Some(freshness)
 }
 
+/// Whether the server is there, and how its index stands to the files.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct Health {
+    ok: bool,
+    /// Of codemap.
+    version: &'static str,
+    /// Of the JSON that it sends.
+    answer_format: u32,
+    /// Not without an index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index_freshness: Option<Freshness>,
+}
+
 fn health(server: &Server) -> Response {
-    let mut health = json!({ "ok": true, "version": VERSION });
-    let freshness = freshness_of(server);
-    if let Some(freshness) = &freshness {
-        health["index_freshness"] = serde_json::to_value(freshness).expect("plain values");
-    }
-    let mut response = Response::json(&health);
-    response.headers.extend(freshness.iter().flat_map(freshness_headers));
+    let health = Health {
+        ok: true,
+        version: VERSION,
+        answer_format: ANSWER_FORMAT,
+        index_freshness: freshness_of(server),
+    };
+    let mut response = Response::new(200, JSON, js::stringify(&health));
+    response.headers.extend(health.index_freshness.iter().flat_map(freshness_headers));
     response
 }
 
@@ -186,10 +204,9 @@ fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
         Body::Text { text, content_type } => Response::new(200, content_type, text),
         Body::Whole(json) => Response::new(200, JSON, json),
         Body::Json(json) => {
-            let merged = freshness
-                .as_ref()
-                .filter(|_| has_news)
-                .and_then(|freshness| with_member(&json, "index_freshness", &to_json(freshness)));
+            let merged = freshness.as_ref().filter(|_| has_news).and_then(|freshness| {
+                with_member(&json, "index_freshness", &js::stringify(freshness))
+            });
             Response::new(200, JSON, merged.unwrap_or(json))
         }
     };

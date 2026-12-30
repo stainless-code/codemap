@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::Coverage;
 use codemap_project::{Config, Refusal};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::full::write_new;
@@ -52,7 +53,8 @@ impl fmt::Display for Problem {
 
 impl std::error::Error for Problem {}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "IndexMode")]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Full,

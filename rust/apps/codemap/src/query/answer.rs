@@ -12,13 +12,12 @@ use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, git};
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
-    Baseline, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared, Question, Shape,
-    add_row_keys, compare_with_baseline, files_changed_since, format, group_rows, save_baseline,
-    surface, write_surface,
+    Baseline, CountAnswer, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared,
+    Question, Shape, add_row_keys, compare_with_baseline, files_changed_since, format, group_rows,
+    save_baseline, surface, write_surface,
 };
 use codemap_recipes::{Action, Catalog, Resolved, record_run};
 use codemap_text::js;
-use serde_json::{Value, json};
 
 use super::args;
 use super::args::{Format, Run};
@@ -125,7 +124,7 @@ impl Answer<'_> {
             let rows = question.rows()?.into_objects();
             // The index is written to, so nobody may read it here.
             drop(db);
-            answer.save(name, rows)?
+            answer.save(name, &rows)?
         } else {
             answer.print(&question)?
         };
@@ -144,7 +143,7 @@ impl Answer<'_> {
             return if run.row_keys {
                 self.print_with_keys(rows)
             } else {
-                self.print_objects(rows)
+                self.print_objects(&rows)
             };
         }
         if run.row_keys {
@@ -157,7 +156,7 @@ impl Answer<'_> {
             return self.print_groups(question.rows()?.into_objects(), by);
         }
         if !matches!(run.format, Format::Text | Format::Json) {
-            return self.print_objects(question.rows()?.into_objects());
+            return self.print_objects(&question.rows()?.into_objects());
         }
         let rows = question.rows().and_then(|rows| {
             // Counting findings can fail as the query can.
@@ -191,7 +190,7 @@ impl Answer<'_> {
     fn print_count(&self, findings: &Findings) {
         let is_measured = self.not_measured.is_none();
         if self.run.format == Format::Json {
-            print(json!({ "count": is_measured.then_some(findings.count) }));
+            print(js::stringify(&CountAnswer { count: is_measured.then_some(findings.count) }));
         } else {
             print(format!(
                 "count: {}",
@@ -203,10 +202,10 @@ impl Answer<'_> {
     fn print_with_keys(&self, mut rows: Vec<Row>) -> Result<bool, String> {
         let identity = self.run.recipe.as_ref().and_then(|recipe| recipe.identity.as_ref());
         add_row_keys(&mut rows, identity)?;
-        self.print_objects(rows)
+        self.print_objects(&rows)
     }
 
-    fn print_objects(&self, rows: Vec<Row>) -> Result<bool, String> {
+    fn print_objects(&self, rows: &[Row]) -> Result<bool, String> {
         let recipe = self.run.recipe.as_ref();
         let name = self.run.format.name();
         format::unusable_rows(name, &rows, self.run.ci).iter().for_each(note);
@@ -292,7 +291,7 @@ impl Answer<'_> {
         Ok(has_rows)
     }
 
-    fn save(&self, name: &str, rows: Vec<Row>) -> Result<bool, String> {
+    fn save(&self, name: &str, rows: &[Row]) -> Result<bool, String> {
         if let Some(reason) = &self.not_measured {
             return Err(format!("codemap: baseline \"{name}\" not saved. {reason}"));
         }
@@ -309,7 +308,7 @@ impl Answer<'_> {
             .map_err(|error| errors::message(&error))?;
         let Baseline { row_count, git_ref, .. } = &baseline;
         if self.run.format == Format::Json {
-            print(baseline.saved());
+            print(js::stringify(&baseline.saved()));
         } else {
             let commit = git_ref.as_ref().map(|commit| format!(" @ {}", &commit[..8]));
             print(format!(
@@ -358,14 +357,14 @@ impl Answer<'_> {
         let params = recipe.map_or_default(|recipe| params_as_text(recipe.params(), self.values));
         let asked =
             Asked { recipe: recipe.map(|recipe| &*recipe.id), sql: &self.run.sql, params: &params };
-        let content: Value =
-            surface(question.db(), &asked, recipe, &rows, &git::head(&self.config.root))?;
+        let commit = git::head(&self.config.root);
+        let content = surface(question.db(), &asked, recipe, &rows, &commit)?;
         write_surface(path, &content).map_err(|error| format!("{}: {error}", path.display()))?;
         note(format!(
             "Wrote decision surface {} ({} row(s), surface version {}).",
             path.display(),
             rows.len(),
-            content["version"]
+            content.version
         ));
         Ok(rows)
     }

@@ -9,9 +9,10 @@ use codemap_js::{Allocator, ScopeKind};
 use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct EnclosingSymbol {
     pub name: String,
     /// `Store.save` for a function in `save`.
@@ -25,7 +26,7 @@ pub struct EnclosingSymbol {
 }
 
 /// What the index knows instead of a function.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(untagged)]
 pub enum EntryAround {
     /// `null`: nothing but the module.

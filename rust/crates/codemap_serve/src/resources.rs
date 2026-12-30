@@ -169,12 +169,9 @@ fn recipe(server: &Server, id: &str, call: &Call) -> Result<Option<Resource>, Fa
         let problem = catalog.problem(id).map(|problem| Failure::new(404, problem));
         return problem.map_or(Ok(None), Err);
     };
-    let mut entry = recipe.to_json();
     let runs = open_read_only(&call.config.database).and_then(|db| read_recency(&db));
     let recency = runs.ok().and_then(|runs| runs.get(id).copied()).unwrap_or_default();
-    entry["last_run_at"] = recency.last_run_at.into();
-    entry["run_count"] = recency.run_count.into();
-    Ok(Some(Resource { content_type: JSON, text: js::stringify(&entry) }))
+    Ok(Some(Resource { content_type: JSON, text: js::stringify(&recipe.entry(recency)) }))
 }
 
 fn schema(server: &'static Server, call: &Call) -> Result<Resource, Failure> {

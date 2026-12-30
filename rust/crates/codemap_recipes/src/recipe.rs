@@ -3,6 +3,7 @@ use std::path::Path;
 
 use codemap_answers::sql;
 use codemap_text::js;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -11,6 +12,22 @@ use crate::frontmatter;
 /// What to do with the rows, for agents. `type`, and perhaps `description`,
 /// `command` and `auto_fixable`, in the order of the file.
 pub type Action = Map<String, Value>;
+
+/// What to do with the rows, for agents.
+#[derive(JsonSchema)]
+#[schemars(rename = "RecipeAction")]
+#[expect(dead_code, reason = "it only describes an `Action`")]
+pub struct ActionSchema {
+    /// Such as `review` or `delete-file`.
+    r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command: Option<String>,
+    /// Whether the edits may be applied without a person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auto_fixable: Option<bool>,
+}
 
 #[derive(Clone, Debug)]
 pub struct Recipe {
@@ -34,7 +51,8 @@ pub struct Recipe {
     pub shadows: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "RecipeParam")]
 pub struct Param {
     pub name: String,
     #[serde(rename = "type")]
@@ -55,7 +73,8 @@ pub struct Param {
     pub description: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "RecipeParamKind")]
 #[serde(rename_all = "lowercase")]
 pub enum ParamKind {
     String,
@@ -64,7 +83,8 @@ pub enum ParamKind {
 }
 
 /// What a recipe asks about, which decides which files it needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "RecipeAnchor")]
 #[serde(rename_all = "lowercase")]
 pub enum Anchor {
     Symbol,
@@ -73,7 +93,8 @@ pub enum Anchor {
 }
 
 /// Which files around the anchor it needs too.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "RecipePlan")]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     pub scope: Scope,
@@ -82,7 +103,8 @@ pub struct Plan {
     pub prefix_params: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "RecipePlanScope")]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
     Neighbours,
@@ -94,7 +116,8 @@ pub enum Scope {
 
 /// For recipes that measure something: the column with the number, what it is
 /// a number of, and the columns that say which one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "RecipeMeasure")]
 pub struct Measure {
     pub column: String,
     pub things: String,
@@ -104,17 +127,20 @@ pub struct Measure {
 }
 
 /// For recipes with several rows for one finding.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "RecipeGroup")]
 pub struct Group {
     pub column: String,
     pub noun: String,
 }
 
 /// What makes a row the same one in another index.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[serde(untagged)]
+#[schemars(rename = "RowIdentity")]
 pub enum Identity {
     Columns(Vec<String>),
-    AllExcept(String),
+    AllExcept { except: String },
 }
 
 impl Recipe {

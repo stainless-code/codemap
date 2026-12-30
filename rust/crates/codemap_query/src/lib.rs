@@ -19,7 +19,9 @@ mod surface;
 mod tables;
 pub mod verify;
 
-pub use as_json::Shape;
+pub use as_json::{
+    ComparisonAnswer, CountAnswer, DroppedBaseline, GroupedAnswer, SavedBaseline, Shape,
+};
 pub use baselines::{
     Baseline, compare_with_baseline, drop_baseline, list_baselines, save_baseline,
 };
@@ -32,5 +34,5 @@ pub use measure::Measured;
 pub use notices::{Notices, UnsafeLists, why_no_base};
 pub use question::{Found, Prepared, Question};
 pub use row_key::{add_row_keys, row_key};
-pub use schema::read_schema;
-pub use surface::{surface, write_surface};
+pub use schema::{TableDefinition, read_schema};
+pub use surface::{DecisionSurface, surface, write_surface};

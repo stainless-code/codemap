@@ -5,13 +5,14 @@ use codemap_answers::{Row, Rows, errors};
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, params};
 use codemap_recipes::Recipe;
 use codemap_text::js;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::diff::{Difference, diff_rows};
 use crate::row_key::row_key;
 
 /// What is known of a baseline without its rows.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct Baseline {
     pub name: String,
     pub recipe_id: Option<String>,
@@ -27,10 +28,10 @@ pub fn save_baseline(
     db: &Connection,
     baseline: &Baseline,
     sql: &str,
-    rows: Vec<Row>,
+    rows: &[Row],
 ) -> rusqlite::Result<()> {
     let Baseline { name, recipe_id, row_count, git_ref, created_at } = baseline;
-    let rows = js::stringify(&rows);
+    let rows = js::stringify(rows);
     db.execute(
         "INSERT INTO query_baselines
            (name, recipe_id, sql, rows_json, row_count, git_ref, created_at)

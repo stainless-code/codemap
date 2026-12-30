@@ -16,7 +16,7 @@ use codemap_text::js;
 use crate::Project;
 use crate::args::split_flag;
 use crate::open::open_index;
-use crate::output::{explain, json_lines, note, print};
+use crate::output::{explain, note, print};
 
 const USAGE: &str = include_str!("help/verify.txt");
 const NOTHING_CITED: &str = "no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.";
@@ -46,7 +46,7 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     };
     match request.answer(project) {
         Ok(report) => {
-            print(if request.is_json { json_lines(&report) } else { to_text(&report) });
+            print(if request.is_json { js::stringify_pretty(&report) } else { to_text(&report) });
             if report.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
         Err(reason) => {

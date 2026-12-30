@@ -7,6 +7,7 @@ use codemap_text::cut_end;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashMap;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::member_name::why_no_member;
@@ -42,7 +43,8 @@ pub struct ExploreQuestion<'a> {
     pub budget_chars: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ExploreAnswer")]
 pub struct Exploration {
     pub names: Vec<String>,
     pub rows: Vec<Neighbour>,
@@ -55,7 +57,7 @@ pub struct Exploration {
 }
 
 /// A caller, a callee or a neighbouring file.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct Neighbour {
     /// Whose neighbour it is.
     pub symbol: String,
@@ -82,7 +84,8 @@ pub struct Neighbour {
 }
 
 /// Which lists don't show everything.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ExploreTruncation")]
 pub struct Truncation {
     #[serde(skip_serializing_if = "is_false")]
     pub rows: bool,

@@ -5,11 +5,12 @@ use codemap_edits::{
 };
 use codemap_index::Need;
 use codemap_recipes::Values;
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::{read, whole_number};
-use crate::answer::{Answer, Failure, to_json};
+use crate::answer::{Answer, Failure};
 use crate::server::{Call, Server};
 
 const MOST_PASSES: u32 = 10;
@@ -133,7 +134,7 @@ fn run_recipe(
     if let Some(message) = &args.commit_message {
         commit(&config.root, message, &done).map_err(|problem| failure_of(&problem))?;
     }
-    Ok(Answer::json(to_json(&done)))
+    Ok(Answer::json(js::stringify(&done)))
 }
 
 fn run_rows(
@@ -148,5 +149,5 @@ fn run_rows(
     let db = config.database.exists().then(|| open(server, call)).transpose()?;
     let done = apply_rows(db.as_ref(), &config.root, &rows, mode)
         .map_err(|problem| failure_of(&problem))?;
-    Ok(Answer::json(to_json(&done)))
+    Ok(Answer::json(js::stringify(&done)))
 }

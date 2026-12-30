@@ -17,7 +17,7 @@ use codemap_text::js;
 use crate::Project;
 use crate::args::whole_number;
 use crate::open::open_index;
-use crate::output::{fail, json, note, print};
+use crate::output::{fail, note, print};
 
 const USAGE: &str = include_str!("help/affected.txt");
 
@@ -78,12 +78,12 @@ fn show(found: &Affected, request: &Request) {
     }
     found.warning.iter().chain(&found.general_warning).for_each(note);
     match request.output {
-        Output::Everything => return print(json(found)),
+        Output::Everything => return print(js::stringify(found)),
         Output::Rows => {
             if !found.actions.is_empty() {
-                note(format!("@codemap/actions {}", json(&found.actions)));
+                note(format!("@codemap/actions {}", js::stringify(&found.actions)));
             }
-            return print(json(&found.matches));
+            return print(js::stringify(&found.matches));
         }
         Output::Text => {}
     }

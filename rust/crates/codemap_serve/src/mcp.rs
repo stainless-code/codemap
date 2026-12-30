@@ -7,10 +7,12 @@ use std::thread;
 use std::time::Duration;
 
 use codemap_agents::MCP_INSTRUCTIONS;
+use codemap_answers::ErrorAnswer;
 use codemap_project::{Refusal, VERSION};
+use codemap_text::js;
 use serde_json::{Map, Value, json};
 
-use crate::answer::{Answer, Body, Failure, to_json, with_member};
+use crate::answer::{Answer, Body, Failure, with_member};
 use crate::life;
 use crate::resources;
 use crate::server::{Project, Server};
@@ -229,7 +231,7 @@ impl Session {
                     blocks(answer, name == "gate").iter().map(|text| block(text)).collect();
                 json!({ "content": blocks })
             }
-            Err(Failure { message, .. }) => failed(&json!({ "error": message }).to_string()),
+            Err(Failure { message, .. }) => failed(&js::stringify(&ErrorAnswer { error: message })),
         })
     }
 
@@ -269,7 +271,7 @@ fn failed(text: &str) -> Value {
 /// its freshness in, unless it `keeps_shape`.
 fn blocks(answer: Answer, keeps_shape: bool) -> Vec<String> {
     let Answer { body, notes, freshness, has_news } = answer;
-    let freshness = freshness.map(|freshness| to_json(&freshness));
+    let freshness = freshness.map(|freshness| js::stringify(&freshness));
     let mut blocks = Vec::new();
     let mut left = freshness.as_deref();
     match body {

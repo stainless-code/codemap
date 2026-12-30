@@ -30,8 +30,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use args::Args;
+use codemap_answers::{ANSWER_FORMAT, VersionAnswer};
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, TypedPaths, VERSION, choose_root, paths, state};
+use codemap_text::js;
 use output::{note, print};
 
 fn main() -> ExitCode {
@@ -65,6 +67,11 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     let project = Project { args, root: root.path, is_above_here: root.is_above_here };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
+        Some("--version" | "-V" | "version")
+            if args.rest[1..].iter().any(|arg| arg == "--json") =>
+        {
+            print(js::stringify(&VersionAnswer { version: VERSION, answer_format: ANSWER_FORMAT }));
+        }
         Some("--version" | "-V" | "version") => print(VERSION),
         Some("context") => return Ok(context::run(&project)),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),

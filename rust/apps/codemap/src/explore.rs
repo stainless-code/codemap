@@ -6,11 +6,12 @@ use codemap_impact::{ExploreQuestion, explore};
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths, paths};
+use codemap_text::js;
 
 use crate::Project;
 use crate::args::whole_number;
 use crate::open::open_index;
-use crate::output::{fail, json, json_lines, print};
+use crate::output::{fail, print};
 use crate::trace::read_budget;
 
 const USAGE: &str = include_str!("help/explore.txt");
@@ -56,7 +57,7 @@ fn answer(project: &Project, request: &Request) -> Result<String, Refusal> {
         budget_chars: request.budget_chars,
     };
     let found = explore(&db, &config, &question).map_err(|error| Refusal(error.to_string()))?;
-    Ok(if request.is_compact { json(&found) } else { json_lines(&found) })
+    Ok(if request.is_compact { js::stringify(&found) } else { js::stringify_pretty(&found) })
 }
 
 /// Nothing if someone asks for help.

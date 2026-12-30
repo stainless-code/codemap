@@ -11,6 +11,7 @@
     "coverage",
     "bun.lock",
     "rust/crates/*/tests/cases",
+    "npm/codemap/types",
     "rust/target",
     "apps/docs/pages/_home/wall-data.json",
     "scripts/upgrade-packages/.cache",

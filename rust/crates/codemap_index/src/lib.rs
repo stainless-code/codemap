@@ -34,7 +34,7 @@ use std::time::SystemTime;
 use codemap_project::Config;
 
 pub use commit::{CommitToIndex, index_commit};
-pub use coverage::IndexCoverage;
+pub use coverage::{Extent, IndexCoverage};
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;

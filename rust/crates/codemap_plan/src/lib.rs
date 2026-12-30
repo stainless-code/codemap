@@ -13,7 +13,8 @@ use codemap_db::rusqlite;
 use codemap_project::{Config, Refusal};
 use codemap_recipes::{Anchor, Recipe, Resolved, Scope, Values};
 use codemap_text::js;
-use serde_json::{Value, json};
+use schemars::JsonSchema;
+use serde::Serialize;
 
 pub use index::Unusable;
 
@@ -61,6 +62,24 @@ pub enum BadPath {
     StartsNoFile,
 }
 
+/// Which files a recipe needs.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct PlanAnswer<'a> {
+    anchor: Anchor,
+    mode: PlanMode,
+    /// Empty when it needs the whole project.
+    files: &'a [String],
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum PlanMode {
+    /// Only `files`.
+    Scoped,
+    /// The whole project.
+    Full,
+}
+
 #[derive(Debug)]
 pub enum Problem {
     Refusal(Refusal),
@@ -88,12 +107,12 @@ impl<'a> Plan<'a> {
         Ok(plan)
     }
 
-    pub fn to_json(&self) -> Value {
-        json!({
-            "anchor": self.anchor.name(),
-            "mode": if self.files.is_ok() { "scoped" } else { "full" },
-            "files": self.files.as_deref().unwrap_or_default(),
-        })
+    pub fn answer(&self) -> PlanAnswer<'_> {
+        PlanAnswer {
+            anchor: self.anchor,
+            mode: if self.files.is_ok() { PlanMode::Scoped } else { PlanMode::Full },
+            files: self.files.as_deref().unwrap_or_default(),
+        }
     }
 
     fn scope(&self) -> Scope {

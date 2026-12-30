@@ -3,6 +3,7 @@ use std::rc::Rc;
 use indexmap::IndexSet;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Kind;
@@ -15,7 +16,8 @@ use crate::target_kind::PropertyKind;
 const FILES_NAMED: usize = 10;
 
 /// What is asked for: a file, a function, a member, or another symbol.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ImpactTarget")]
 pub struct Target {
     pub kind: Kind,
     pub name: String,

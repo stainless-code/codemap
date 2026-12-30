@@ -15,7 +15,7 @@ mod tools;
 mod watch;
 
 pub use helper::settings_from_server;
-pub use http::{HttpOptions, check_host, run as run_http};
+pub use http::{Health, HttpOptions, check_host, run as run_http};
 pub use index::{BASE_INDEX, INDEX};
 pub use mcp::run as run_mcp;
 pub use server::Project;

@@ -30,6 +30,7 @@ codemap_search.workspace = true
 codemap_text.workspace = true
 codemap_watch.workspace = true
 httparse.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

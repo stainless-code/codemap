@@ -8,12 +8,13 @@ use codemap_answers::{errors, sql};
 use codemap_project::git;
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
-    Baseline, Question, drop_baseline, files_changed_since, list_baselines, save_baseline, surface,
+    Baseline, DroppedBaseline, Question, drop_baseline, files_changed_since, list_baselines,
+    save_baseline, surface,
 };
 use codemap_recipes::{Recipe, Resolved, Values};
 use codemap_text::js;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::query::{joined, open};
 use super::read;
@@ -99,8 +100,8 @@ pub(super) fn save(server: &'static Server, args: Value, call: &Call) -> Result<
         created_at: now(),
     };
     let db = to_write(config)?;
-    save_baseline(&db, &baseline, &sql, rows).map_err(|error| Failure::of_index(&error))?;
-    Ok(Answer::json(baseline.saved().to_string()).with(open))
+    save_baseline(&db, &baseline, &sql, &rows).map_err(|error| Failure::of_index(&error))?;
+    Ok(Answer::json(js::stringify(&baseline.saved())).with(open))
 }
 
 pub(super) fn list(server: &'static Server, call: &Call) -> Result<Answer, Failure> {
@@ -120,7 +121,7 @@ pub(super) fn drop(server: &'static Server, args: Value, call: &Call) -> Result<
     let open = server.index.open_any(config, "drop_baseline", call)?;
     let db = to_write(config)?;
     if drop_baseline(&db, &name).map_err(|error| Failure::of_index(&error))? {
-        return Ok(Answer::json(json!({ "dropped": name }).to_string()).with(open));
+        return Ok(Answer::json(js::stringify(&DroppedBaseline { dropped: &name })).with(open));
     }
     let reason = format!(
         "drop_baseline: no baseline named \"{name}\". Call list_baselines for the catalog."
@@ -174,8 +175,8 @@ pub(super) fn decision_surface(
     let rows = question.rows().map_err(refuse)?.into_objects();
     let params = recipe.map_or_default(|recipe| params_as_text(recipe.params(), &values));
     let asked = Asked { recipe: recipe.map(|recipe| &*recipe.id), sql: &sql, params: &params };
-    let document =
-        surface(&open.db, &asked, recipe, &rows, &git::head(&config.root)).map_err(refuse)?;
+    let commit = git::head(&config.root);
+    let document = surface(&open.db, &asked, recipe, &rows, &commit).map_err(refuse)?;
     if let Some(recipe) = recipe {
         Server::remember_run(&call.config, &recipe.id);
     }

@@ -27,7 +27,7 @@ pub fn row_key(row: &Row, identity: Option<&Identity>) -> Result<String, String>
         Some(Identity::Columns(columns)) => columns,
         other => {
             let except = match other {
-                Some(Identity::AllExcept(column)) => Some(column),
+                Some(Identity::AllExcept { except }) => Some(except),
                 _ => None,
             };
             own = default_columns(row, except.map(String::as_str));
@@ -85,7 +85,7 @@ mod tests {
         });
         let key = |identity| row_key(row.as_object().unwrap(), identity).unwrap();
         assert_eq!(key(None), r#"{"file_path":"a.ts","id":"x","name":"$anon"}"#);
-        let except = Identity::AllExcept("id".to_owned());
+        let except = Identity::AllExcept { except: "id".to_owned() };
         assert_eq!(key(Some(&except)), r#"{"file_path":"a.ts","name":"$anon"}"#);
         let own = Identity::Columns(vec!["name".to_owned(), "line_start".to_owned()]);
         assert_eq!(key(Some(&own)), r#"{"name":"$anon","line_start":3}"#);

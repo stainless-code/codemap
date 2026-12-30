@@ -3,6 +3,7 @@
 use codemap_project::Config;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::coverage::ResolutionCoverage;
@@ -22,7 +23,7 @@ const DEFAULT_MAX_DEPTH: u32 = 10;
 const CALL_PATH: &str = include_str!("../../../../templates/recipes/call-path.sql");
 
 /// What a path goes through.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PathVia {
     #[default]
@@ -44,7 +45,8 @@ pub struct TraceQuestion<'a> {
     pub budget_chars: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "TraceAnswer")]
 pub struct Trace {
     pub from: String,
     pub to: String,
@@ -67,12 +69,13 @@ pub struct Trace {
     pub note: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
 pub struct TraceTruncation {
     pub snippets: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "TraceHop")]
 pub struct Hop {
     pub file_path: String,
     pub caller_name: String,

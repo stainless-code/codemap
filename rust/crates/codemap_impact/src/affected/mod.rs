@@ -12,6 +12,7 @@ use codemap_project::{DiskSpelling, paths};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::coverage::ResolutionCoverage;
@@ -74,7 +75,8 @@ pub struct TestFilter<'a> {
     pub is_glob_only: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "AffectedAnswer")]
 pub struct Affected {
     /// What the list is, in words.
     pub answer: String,
@@ -90,14 +92,14 @@ pub struct Affected {
     pub general_warning: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
 pub struct AffectedAction {
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub description: &'static str,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct AffectedTest {
     pub test_path: String,
     /// `0` for a test that was changed itself.
@@ -107,7 +109,7 @@ pub struct AffectedTest {
     pub package_fallback: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct AffectedSummary {
     pub tests: usize,
     pub max_depth_reached: u32,
@@ -117,7 +119,7 @@ pub struct AffectedSummary {
     pub warnings: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AffectedEnd {
     /// `max_depth` left files out.
@@ -127,9 +129,10 @@ pub enum AffectedEnd {
     Exhausted,
 }
 
-/// The index always holds the whole project.
-#[derive(Clone, Copy, Debug, Serialize)]
+/// How much of the project the index holds.
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
 pub struct AffectedCoverage {
+    /// Always `full`: a part of the project can't answer this.
     pub coverage: &'static str,
     pub indexed_files: usize,
     pub include_set_files: usize,
