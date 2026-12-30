@@ -105,6 +105,25 @@ Each one ends with a comparison against the TypeScript version ([tracer bullets]
 7. **Python, level 1,** in a preview that people can install beside the stable version. It also tests the `Language` trait, because an interface with one user is a guess.
 8. **The switch.** Then Vue, Svelte and Astro in full, Python level 2, Go, and whichever language people ask for.
 
+### Side by side
+
+The index is the border between the parts, so they don't wait for each other. An index of the TypeScript version is the input of one part and the expected output of the one before.
+
+| Lane        | Ports                                                                                                 | Crates                            | Proof                                                                                 |
+| ----------- | ----------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------- |
+| **read**    | `parser.ts`, `parse-script.ts`, `script-parts.ts`, `extractors/`                                      | `codemap_js`                      | The same rows for each file, as `tasks/extract` prints them                           |
+| **modules** | `resolver.ts`, imports and dependencies, packages, barrels, `cycles-engine.ts`, re-export chains      | `codemap_modules`                 | Takes an index without these rows, fills them, `tasks/compare.ts` finds no difference |
+| **names**   | `bindings-engine.ts`, `heritage-resolver.ts`, `call-resolver.ts` and what they use                    | `codemap_names`                   | The same way                                                                          |
+| **run**     | finding files, config, Git, hashes, the lock, one full run from the start to the end, `codemap query` | `codemap_project`, `apps/codemap` | A whole index: first the tables of stylesheets and text files, then all               |
+
+Rules for a lane:
+
+- It works on a branch of its own, `rust/<lane>`, from `feat/any-codebase`, and only in its own crates and tasks. What it needs from a shared crate it asks for, or adds as a small commit of its own that says so.
+- `rust/README.md` says how the code is written. `just ready` passes on every commit that is handed over.
+- The TypeScript version decides. A bug there is reported with an example and copied for the time being, with the list in the crate's `README.md`.
+- One integrator reviews and merges. Finished pieces come early and often, not in one large commit at the end.
+- Answers, servers and the watcher start after "stop or go on", because their work would be lost if we stop.
+
 ---
 
 ## Limits, set before we start

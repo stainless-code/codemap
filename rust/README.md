@@ -5,7 +5,10 @@ The next version of codemap, built beside the TypeScript version in `../src`. Us
 ```text
 apps/codemap          the program
 crates/codemap_css    stylesheets
+crates/codemap_db     the index: schema, opening it, replacing it
 crates/codemap_text   what JavaScript does its own way, TODO notes, suppressions
+tasks/compare.ts      compares two indexes row by row
+tasks/extract         prints what single files hold, for the comparison
 ```
 
 ## Work on it

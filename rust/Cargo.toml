@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "crates/*"]
+members = ["apps/*", "crates/*", "tasks/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 codemap_css = { path = "crates/codemap_css" }
+codemap_db = { path = "crates/codemap_db" }
 codemap_text = { path = "crates/codemap_text" }
 
 cssparser = "0.37"
@@ -21,6 +22,7 @@ lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features
   "visitor",
 ] }
 regex = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }
 rustc-hash = "2"
 ryu-js = "1"
 serde = { version = "1", features = ["derive"] }
