@@ -21,7 +21,7 @@ struct State {
 
 impl State {
     fn of(path: &Path) -> Option<Self> {
-        let found = path.metadata().ok()?;
+        let found = codemap_disk::metadata(path).ok()?;
         Some(Self::read(&found))
     }
 
@@ -75,7 +75,7 @@ pub(crate) fn hash(text: &str) -> String {
 
 /// `None` if it can't be read.
 pub(crate) fn hash_of_file(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = codemap_disk::read(path).ok()?;
     Some(hash(&String::from_utf8_lossy(&bytes)))
 }
 

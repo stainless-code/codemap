@@ -14,7 +14,7 @@ pub(crate) struct Libraries {
 
 impl Libraries {
     pub(crate) fn new(root: &Path) -> Self {
-        let manifest = std::fs::read(root.join("package.json")).ok();
+        let manifest = codemap_disk::read(&root.join("package.json")).ok();
         let manifest =
             manifest.and_then(|bytes| json::parse_object(&String::from_utf8_lossy(&bytes)));
         let name = manifest.and_then(|manifest| Some(manifest.get("name")?.as_str()?.to_owned()));

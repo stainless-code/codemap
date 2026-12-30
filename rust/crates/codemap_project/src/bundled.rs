@@ -1,5 +1,3 @@
-use std::fs::File;
-use std::io::{self, Read};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -20,11 +18,7 @@ const MINIFIED_MEAN_LINE: usize = 500;
 
 /// Code that a tool wrote: bundles, and files with very long lines.
 pub(crate) fn is_bundled(root: &Path, path: &str) -> bool {
-    let head = || {
-        let mut head = Vec::new();
-        File::open(root.join(path))?.take(HEAD as u64).read_to_end(&mut head)?;
-        io::Result::Ok(head)
-    };
+    let head = || codemap_disk::read_start(&root.join(path), HEAD as u64);
     has_bundled_name(path)
         || (MAY_BE_MINIFIED.is_match(path) && head().is_ok_and(|head| has_very_long_lines(&head)))
 }

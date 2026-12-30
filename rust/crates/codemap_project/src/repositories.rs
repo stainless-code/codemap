@@ -63,7 +63,7 @@ fn find(config: &Config, listed: Option<&Files>) -> Vec<String> {
 
 /// Git makes an empty folder for a submodule that nobody has fetched.
 fn is_checked_out(folder: &Path) -> bool {
-    folder.join(".git").exists()
+    codemap_disk::exists(&folder.join(".git"))
 }
 
 fn has_file_for_index(config: &Config, included: &Included, folder: &str) -> bool {

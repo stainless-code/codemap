@@ -6,6 +6,7 @@ mod cycles;
 mod dependents;
 mod disk_spelling;
 mod disk_state;
+mod door;
 mod export_graph;
 mod fingerprint;
 mod gone;

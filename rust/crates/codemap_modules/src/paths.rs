@@ -24,7 +24,7 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 
 /// `None` if there is nothing.
 pub(crate) fn existing_real_path(path: &Path) -> Option<PathBuf> {
-    let real = path.canonicalize().ok()?;
+    let real = codemap_disk::canonicalize(path).ok()?;
     // Windows answers with `\\?\C:\a`, which nobody else writes for `C:\a`.
     let plain = real.to_str().and_then(|real| real.strip_prefix(r"\\?\"));
     Some(match plain {

@@ -1,7 +1,7 @@
 //! Reads one file and what it holds.
 
 use std::env;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -137,7 +137,7 @@ pub(crate) fn read(
 }
 
 pub(crate) fn read_text(path: &Path) -> io::Result<(String, Metadata)> {
-    let mut file = File::open(path)?;
+    let mut file = codemap_disk::open(path)?;
     let found = file.metadata()?;
     if found.is_dir() {
         return Err(ErrorKind::IsADirectory.into());

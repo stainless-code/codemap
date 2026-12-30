@@ -1,7 +1,5 @@
 //! Which files differ from the index.
 
-use std::fs;
-
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::ImportFolders;
@@ -71,7 +69,7 @@ impl Look {
             if paths::is_excluded(path, &config.exclude_tracked_dir_names) {
                 return None;
             }
-            let found = fs::symlink_metadata(config.root.join(path)).ok()?;
+            let found = codemap_disk::symlink_metadata(&config.root.join(path)).ok()?;
             found.is_file().then(|| modified(&found))
         });
         let files = indexed
@@ -201,7 +199,7 @@ pub(crate) fn find_among(
         import_folders: ImportFolders::look(db, &config.root, now())?,
     };
     let modified_at = |path: &str| {
-        fs::symlink_metadata(config.root.join(path)).ok().map(|found| modified(&found))
+        codemap_disk::symlink_metadata(&config.root.join(path)).ok().map(|found| modified(&found))
     };
     changes.compare(db, config, readable, modified_at)?;
     changes.deleted.sort_unstable();
@@ -388,7 +386,7 @@ impl<'a> Folders<'a> {
         if let Some(&known) = self.known.get(folder) {
             return known;
         }
-        let found = fs::symlink_metadata(self.config.root.join(folder));
+        let found = codemap_disk::symlink_metadata(&self.config.root.join(folder));
         let is_unchanged = found.is_ok_and(|found| {
             found.is_dir()
                 && paths::changed_at(&found).is_some_and(|at| at < self.listed_at - TIME_STEP)
