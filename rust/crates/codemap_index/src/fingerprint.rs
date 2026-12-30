@@ -55,8 +55,11 @@ pub(crate) fn modules_with(config: &Config, python: Option<&Arc<PythonProject>>)
         .with_python(python.map(|python| Arc::clone(&python.modules)))
 }
 
-/// For whoever has no list of the manifests.
+/// For whoever has no list of the manifests. Finding them reads all folders.
 pub(crate) fn python_of(config: &Config) -> Option<Arc<PythonProject>> {
+    if !config.python {
+        return None;
+    }
     with_settings(config, |settings| {
         python(config, &codemap_modules::find_python_manifests(&settings.project))
     })

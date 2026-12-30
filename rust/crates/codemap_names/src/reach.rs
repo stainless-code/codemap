@@ -161,14 +161,15 @@ impl Reach {
 fn users_of_fixtures(db: &Connection, changed: &Paths) -> rusqlite::Result<Paths> {
     let sql = "
         WITH source(path) AS MATERIALIZED (
-          SELECT value FROM json_each(?)
-          WHERE value IN (
-            SELECT file_path FROM decorators WHERE name = 'fixture' OR name GLOB '*.fixture'
+          SELECT f.path FROM json_each(?) CROSS JOIN files f ON f.path = value
+          WHERE f.language = 'python' AND (EXISTS (
+            SELECT 1 FROM decorators d
+            WHERE d.file_path = f.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
           ) OR EXISTS (
             SELECT 1 FROM symbols s
             CROSS JOIN calls c ON c.callee_symbol_id = s.id AND c.provenance = 'fixture'
-            WHERE s.file_path = value
-          )
+            WHERE s.file_path = f.path
+          ))
         )
         SELECT user.file_path FROM (
           SELECT c.file_path FROM source

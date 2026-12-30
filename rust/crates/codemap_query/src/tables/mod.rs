@@ -103,7 +103,7 @@ fn fill_file_mentions(
     for mention in mentions {
         insert.execute((mention.path, mention.named_in, mention.line, mention.is_note))?;
     }
-    if let Some(modules) = codemap_index::python_modules(config).filter(|_| has_python) {
+    if has_python && let Some(modules) = codemap_index::python_modules(config) {
         uncertain::add_name_mentions(db, config, &modules, files)?;
         db.execute_batch(
             "INSERT INTO temp.file_mentions
