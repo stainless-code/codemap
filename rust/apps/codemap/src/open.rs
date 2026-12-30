@@ -3,10 +3,8 @@ use std::time::Instant;
 
 use codemap_answers::errors;
 use codemap_db::rusqlite::Connection;
-use codemap_index::{
-    Freshness, Line, Need, Opened, Part, modules, open_current, open_links, open_part,
-};
-use codemap_part::{Choice, Files, Question, choose};
+use codemap_index::{Freshness, Line, Need, Opened, open_current, open_links, open_part};
+use codemap_part::{Question, part_for, part_to_add};
 use codemap_project::{Config, Refusal};
 use codemap_recipes::record_run;
 
@@ -92,24 +90,11 @@ pub(crate) fn open_for(
     need: &Need,
     question: &Question,
 ) -> Result<Connection, Refusal> {
-    // A name can be in no file. But a path that leads to none is perhaps one that
-    // was deleted, and only a whole index knows what it was.
-    let is_enough =
-        |part: &Part| !part.files.is_empty() || matches!(question, Question::Mentions(_));
-    let choose = || Ok(part_for(config, question)?.filter(is_enough));
+    let choose = || part_to_add(config, question);
     let Opened { db, freshness } = open_part(config, need, &choose, &mut note_line)
         .map_err(|problem| Refusal(problem.to_string()))?;
     freshness.iter().flat_map(Freshness::notes).for_each(note);
     Ok(db)
-}
-
-/// Nothing if the question needs the whole project.
-pub(crate) fn part_for(config: &Config, question: &Question) -> Result<Option<Part>, Refusal> {
-    let Choice { files, project, anchors, .. } = choose(config, &modules(config), question)?;
-    Ok(match files {
-        Files::Only(files) => Some(Part { files, anchors, project: project.into_iter().collect() }),
-        Files::All(_) => None,
-    })
 }
 
 pub(crate) fn note_line(line: Line) {

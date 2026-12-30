@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 codemap_css.workspace = true
+codemap_index.workspace = true
 codemap_modules.workspace = true
 codemap_project.workspace = true
 codemap_recipes.workspace = true
@@ -26,7 +27,6 @@ rustc-hash.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-codemap_index.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 tempfile.workspace = true

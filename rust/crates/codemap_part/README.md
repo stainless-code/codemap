@@ -4,12 +4,10 @@ Which files a question needs, for the first question in a project without an ind
 
 ```rust
 let question = Question::of_recipe(&recipe, &values);
-let choice = choose(&config, &codemap_index::modules(&config), &question)?;
-match choice.files {
-    Files::Only(files) => {}
-    Files::All(reason) => {}
-}
+let opened = open_part(&config, &need, &|| part_to_add(&config, &question), &mut report)?;
 ```
+
+`choose` also says why a question needs the whole project, and which paths of it lead to no file.
 
 It reads every file of the project as text, so ask only if there is no complete index.
 

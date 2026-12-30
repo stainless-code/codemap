@@ -9,6 +9,7 @@ mod importers;
 mod mentions;
 mod specifiers;
 
+use codemap_index::{Part, modules};
 use codemap_modules::Modules;
 use codemap_project::{Config, Refusal, find_files};
 use codemap_recipes::{Anchor, Plan, Recipe, SYMBOL_PARAMS, Values};
@@ -138,4 +139,23 @@ pub fn choose(config: &Config, modules: &Modules, question: &Question) -> Result
             Ok(Choice { files, project, anchors, notes })
         }
     }
+}
+
+/// The files for an index that only answers this question. Nothing if it needs
+/// the whole project.
+pub fn part_for(config: &Config, question: &Question) -> Result<Option<Part>, Refusal> {
+    let Choice { files, project, anchors, .. } = choose(config, &modules(config), question)?;
+    Ok(match files {
+        Files::Only(files) => Some(Part { files, anchors, project: project.into_iter().collect() }),
+        Files::All(_) => None,
+    })
+}
+
+/// As [`part_for`], for an index that stays, see `codemap_index::open_part`.
+pub fn part_to_add(config: &Config, question: &Question) -> Result<Option<Part>, Refusal> {
+    // A name can be in no file. But a path that leads to none is perhaps one that
+    // was deleted, and only a whole index knows what it was.
+    let is_enough =
+        |part: &Part| !part.files.is_empty() || matches!(question, Question::Mentions(_));
+    Ok(part_for(config, question)?.filter(is_enough))
 }
