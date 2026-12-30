@@ -1,9 +1,10 @@
 # codemap_types
 
-What codemap answers, described for other languages. The types in Rust are the
-one description: `just types` makes a JSON Schema and TypeScript types of them,
-in [`npm/codemap/types`](../../../npm/codemap/types). Clients for other languages
-start from the schema.
+What codemap answers and which settings it takes, described for other languages.
+There is one description, which the program uses itself: the types of the answers
+in Rust, and the table that checks a config. `just types` makes a JSON Schema and
+TypeScript types of them, in [`npm/codemap/types`](../../../npm/codemap/types).
+Clients for other languages start from the schemas.
 
 ```ts
 import type { Answers } from "@stainless-code/codemap";
@@ -26,6 +27,8 @@ The program doesn't use this crate, so nothing of it is in the download.
 2. Add it to `Answers`, under the command as somebody types it, with only those options that change the form of the answer.
 3. Add an example to [`apps/codemap/tests/answers.rs`](../../apps/codemap/tests/answers.rs). Without one, the test fails.
 4. Run `just types`.
+
+A new setting needs a line in the table in [`config/check.rs`](../codemap_project/src/config/check.rs), with its description, and `just types`.
 
 Only `Answers`, `ErrorAnswer` and `AnswerFormat` can be imported. The other names may change at any time; their fields may not.
 

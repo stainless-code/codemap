@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{Refusal, paths, state};
+pub use check::settings_schema;
 pub use source::{Source, find};
 
 pub const DEFAULT_INCLUDE: [&str; 22] = [

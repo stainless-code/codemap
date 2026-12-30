@@ -1,5 +1,6 @@
-//! What codemap answers, described for other languages: as JSON Schema and as
-//! TypeScript types. All of it comes from the types in Rust.
+//! What codemap answers and which settings it takes, described for other
+//! languages: as JSON Schema and as TypeScript types. All of it comes from what the
+//! program uses itself.
 
 mod answers;
 mod check;
@@ -7,10 +8,11 @@ mod typescript;
 
 pub use check::Checker;
 use codemap_answers::ANSWER_FORMAT;
+use codemap_project::config::settings_schema;
 use schemars::Schema;
 use schemars::generate::SchemaSettings;
 use schemars::transform::RecursiveTransform;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The JSON Schema of an object that has every answer, by its command.
 pub fn answers() -> Value {
@@ -54,13 +56,29 @@ fn leave_out_null(schema: &mut Schema) {
 
 /// The same as types of TypeScript.
 pub fn answers_for_typescript() -> String {
-    let mut schema = answers();
-    let format = schema.as_object_mut().and_then(|schema| schema.shift_remove("x-answer-format"));
-    let format = format.expect("it was just added");
     format!(
-        "{HEAD}\n/** The version of these answers: `codemap version --json` says which one a program has. */\nexport type AnswerFormat = {format};\n{}\nexport {{}};\n",
-        typescript::render(&schema, &["Answers", "ErrorAnswer"])
+        "{HEAD}
+/** The version of these answers: `codemap version --json` says which one a program has. */
+export type AnswerFormat = {ANSWER_FORMAT};
+{}
+export {{}};
+",
+        typescript::render(answers(), &["Answers", "ErrorAnswer"])
     )
 }
 
-const HEAD: &str = "// Written by `just types` from the types in Rust. Don't change it by hand.\n";
+/// The JSON Schema of the config file.
+pub fn settings() -> Value {
+    let mut schema = json!({ "$schema": "https://json-schema.org/draft/2020-12/schema" });
+    if let (Some(all), Value::Object(settings)) = (schema.as_object_mut(), settings_schema()) {
+        all.extend(settings);
+    }
+    schema
+}
+
+/// The same as types of TypeScript.
+pub fn settings_for_typescript() -> String {
+    format!("{HEAD}{}", typescript::render(settings(), &["CodemapUserConfig"]))
+}
+
+const HEAD: &str = "// Written by `just types` from the Rust program. Don't change it by hand.\n";

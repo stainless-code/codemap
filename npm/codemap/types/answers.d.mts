@@ -1,4 +1,4 @@
-// Written by `just types` from the types in Rust. Don't change it by hand.
+// Written by `just types` from the Rust program. Don't change it by hand.
 
 /** The version of these answers: `codemap version --json` says which one a program has. */
 export type AnswerFormat = 1;

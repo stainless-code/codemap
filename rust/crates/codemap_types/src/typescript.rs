@@ -9,15 +9,16 @@ use serde_json::{Map, Value};
 type Schema = Map<String, Value>;
 
 /// They say more than a type of TypeScript can.
-const LEFT_OUT: [&str; 6] = ["format", "minimum", "maximum", "minLength", "minItems", "maxItems"];
+const LEFT_OUT: [&str; 7] =
+    ["format", "minimum", "exclusiveMinimum", "maximum", "minLength", "minItems", "maxItems"];
 
 /// The types of a schema and of all that it uses. Only `exported` can be
 /// imported, so the names of the others may change.
-pub(crate) fn render(schema: &Value, exported: &[&str]) -> String {
+pub(crate) fn render(mut schema: Value, exported: &[&str]) -> String {
     let mut text = String::new();
-    let mut schema = schema.clone();
     let mut take = |name| schema.as_object_mut().and_then(|schema| schema.shift_remove(name));
-    let (_, named, title) = (take("$schema"), take("$defs"), take("title"));
+    let (_, _, named, title) =
+        (take("$schema"), take("x-answer-format"), take("$defs"), take("title"));
     let name = title.as_ref().and_then(Value::as_str).expect("a type has a name");
     let named = named.as_ref().and_then(Value::as_object);
     let others = named.into_iter().flatten().map(|(name, one)| (&**name, one));

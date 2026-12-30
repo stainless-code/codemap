@@ -3,14 +3,19 @@
 use std::path::Path;
 use std::{env, fs};
 
+use codemap_text::js;
+
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../npm/codemap/types");
 
 #[test]
 fn the_npm_package_has_the_types_of_now() {
-    let schema = serde_json::to_string_pretty(&codemap_types::answers()).unwrap() + "\n";
-    for (name, now) in
-        [("answers.schema.json", schema), ("answers.d.ts", codemap_types::answers_for_typescript())]
-    {
+    let json = |schema| js::stringify_pretty(&schema) + "\n";
+    for (name, now) in [
+        ("answers.schema.json", json(codemap_types::answers())),
+        ("answers.d.mts", codemap_types::answers_for_typescript()),
+        ("config.schema.json", json(codemap_types::settings())),
+        ("config.d.mts", codemap_types::settings_for_typescript()),
+    ] {
         let file = Path::new(FOLDER).join(name);
         if env::var_os("UPDATE_TYPES").is_some() {
             fs::write(&file, now).unwrap();

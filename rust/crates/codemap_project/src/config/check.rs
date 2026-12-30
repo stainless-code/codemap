@@ -3,7 +3,7 @@
 use codemap_text::{did_you_mean, js};
 use fancy_regex::Regex;
 use rustc_hash::FxHashMap;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 pub(crate) const REMOVED: [(&str, &str); 2] = [
     (
@@ -52,16 +52,18 @@ struct Limits {
 
 struct Field {
     name: &'static str,
+    /// For the published types.
+    about: &'static str,
     kind: Kind,
     is_required: bool,
 }
 
-const fn required(name: &'static str, kind: Kind) -> Field {
-    Field { name, kind, is_required: true }
+const fn required(name: &'static str, about: &'static str, kind: Kind) -> Field {
+    Field { name, about, kind, is_required: true }
 }
 
-const fn optional(name: &'static str, kind: Kind) -> Field {
-    Field { name, kind, is_required: false }
+const fn optional(name: &'static str, about: &'static str, kind: Kind) -> Field {
+    Field { name, about, kind, is_required: false }
 }
 
 const fn list(of: &'static Kind) -> Kind {
@@ -78,20 +80,42 @@ const ANY_NUMBER: Limits = Limits { is_whole: false, above: None, from: None, to
 const SETTINGS: &[Field] = &[
     optional(
         "gates",
+        "Limits that `codemap gate` checks. Each is a recipe or a query whose rows are counted.",
         Kind::List {
             of: &Kind::Fields {
                 of: &[
-                    required("name", Kind::TrimmedName),
-                    optional("recipe", Kind::TrimmedName),
-                    optional("params", Kind::Params),
-                    optional("sql", Kind::TrimmedName),
-                    optional("scope", Kind::Choice(&["all", "introduced", "changed"])),
+                    required(
+                        "name",
+                        "Its name in the answer. Each gate has another one.",
+                        Kind::TrimmedName,
+                    ),
+                    optional(
+                        "recipe",
+                        "The recipe that it asks. Either this or `sql`.",
+                        Kind::TrimmedName,
+                    ),
+                    optional("params", "Values for the parameters of the recipe.", Kind::Params),
+                    optional(
+                        "sql",
+                        "The query that it asks. Either this or `recipe`.",
+                        Kind::TrimmedName,
+                    ),
+                    optional(
+                        "scope",
+                        "Which rows count: all, those that are not in the base, or those in changed files. Default: `all`.",
+                        Kind::Choice(&["all", "introduced", "changed"]),
+                    ),
                     optional(
                         "max",
+                        "How many rows are fine. Default: 0.",
                         Kind::Number(Limits { is_whole: true, from: Some(0.0), ..ANY_NUMBER }),
                     ),
-                    required("level", Kind::Choice(&["error", "warning", "note"])),
-                    optional("message", Kind::Text),
+                    required(
+                        "level",
+                        "Only an `error` makes the command fail.",
+                        Kind::Choice(&["error", "warning", "note"]),
+                    ),
+                    optional("message", "What to do when it fails.", Kind::Text),
                 ],
                 then: Some(check_gate),
             },
@@ -99,26 +123,49 @@ const SETTINGS: &[Field] = &[
             then: Some(check_gate_names),
         },
     ),
-    optional("root", Kind::Text),
-    optional("databasePath", Kind::Text),
-    optional("include", list(&Kind::Text)),
-    optional("excludeDirNames", list(&Kind::Text)),
-    optional("skipBundledFiles", Kind::Bool),
-    optional("tsconfigPath", Kind::TextOrNull),
+    optional("root", "The project folder. Default: found by codemap.", Kind::Text),
+    optional("databasePath", "Where the index is. Default: `.codemap/index.db`.", Kind::Text),
+    optional(
+        "include",
+        "Patterns of the files to read, from the project folder. They replace the default ones.",
+        list(&Kind::Text),
+    ),
+    optional(
+        "excludeDirNames",
+        "Names of folders to leave out, also when Git tracks their files. They replace the default ones.",
+        list(&Kind::Text),
+    ),
+    optional(
+        "skipBundledFiles",
+        "Leaves out minified code and bundled tools. Default: `true`.",
+        Kind::Bool,
+    ),
+    optional(
+        "tsconfigPath",
+        "One `tsconfig.json` for the imports of all files, or `null` for no aliases. Default: the nearest one of each file.",
+        Kind::TextOrNull,
+    ),
     optional(
         "clones",
+        "Finds copied code.",
         fields(&[
-            optional("enabled", Kind::Bool),
+            optional(
+                "enabled",
+                "Default: `false`, because the index gets larger and each update takes longer.",
+                Kind::Bool,
+            ),
             optional(
                 "minTokens",
+                "The shortest copy, in words and signs of the code. Default: 40.",
                 Kind::Number(Limits { is_whole: true, from: Some(1.0), ..ANY_NUMBER }),
             ),
-            optional("mode", Kind::Exactly("strict")),
+            optional("mode", "There is no other one yet.", Kind::Exactly("strict")),
         ]),
     ),
-    optional("autoIndex", Kind::Bool),
+    optional("autoIndex", "Updates the index before each answer. Default: `true`.", Kind::Bool),
     optional(
         "watchSyncTimeoutMs",
+        "How long an answer waits for an update that is running, in milliseconds. Default: 30000.",
         Kind::Number(Limits {
             is_whole: true,
             above: Some(0.0),
@@ -126,36 +173,75 @@ const SETTINGS: &[Field] = &[
             to: Some(2_147_483_647.0),
         }),
     ),
-    optional("recipeRecency", Kind::Bool),
+    optional(
+        "recipeRecency",
+        "Remembers in the index when each recipe ran. Default: `true`.",
+        Kind::Bool,
+    ),
     optional(
         "testReads",
+        "Tests that read files instead of importing them, for `codemap affected`.",
         list(&Kind::Fields {
             of: &[
-                required("test", Kind::Name),
-                required("globs", Kind::List { of: &Kind::Name, may_be_empty: false, then: None }),
+                required("test", "The test file, from the project folder.", Kind::Name),
+                required(
+                    "globs",
+                    "Patterns of the files that it reads. `*` matches `/` too.",
+                    Kind::List { of: &Kind::Name, may_be_empty: false, then: None },
+                ),
             ],
             then: Some(check_test_reads),
         }),
     ),
-    optional("entryFiles", list(&Kind::Name)),
+    optional(
+        "entryFiles",
+        "Patterns of files that something loads without an import, such as a framework. `*` matches `/` too.",
+        list(&Kind::Name),
+    ),
     optional(
         "churn",
+        "What is counted in the Git history.",
         fields(&[
-            optional("halfLifeDays", Kind::Number(Limits { above: Some(0.0), ..ANY_NUMBER })),
-            optional("since", Kind::Name),
-            optional("lines", Kind::Bool),
-            optional("file", Kind::Name),
+            optional(
+                "halfLifeDays",
+                "After so many days, a commit counts half. Default: 90.",
+                Kind::Number(Limits { above: Some(0.0), ..ANY_NUMBER }),
+            ),
+            optional(
+                "since",
+                "Counts only commits after this one. Default: the whole history.",
+                Kind::Name,
+            ),
+            optional(
+                "lines",
+                "Counts added and removed lines too. Default: `false`, because Git then compares every version of every file.",
+                Kind::Bool,
+            ),
+            optional("file", "A JSON file in place of the Git history.", Kind::Name),
         ]),
     ),
-    optional("apply", fields(&[optional("autoApplyRecipes", list(&Kind::Name))])),
+    optional(
+        "apply",
+        "What `codemap apply` may do.",
+        fields(&[optional(
+            "autoApplyRecipes",
+            "The recipes that it may write with `--yes`. Default: all that are marked as safe.",
+            list(&Kind::Name),
+        )]),
+    ),
     optional(
         "boundaries",
+        "Folders that must not import each other, for the recipe `rule-violations`. `*` matches `/` too.",
         Kind::List {
             of: &fields(&[
-                required("name", Kind::Name),
-                required("from_glob", Kind::Name),
-                required("to_glob", Kind::Name),
-                optional("action", Kind::Choice(&["deny", "allow"])),
+                required("name", "Its name in the answer. Each entry has another one.", Kind::Name),
+                required("from_glob", "Files that import.", Kind::Name),
+                required("to_glob", "Files that they must not import.", Kind::Name),
+                optional(
+                    "action",
+                    "`allow` has no effect yet. Default: `deny`.",
+                    Kind::Choice(&["deny", "allow"]),
+                ),
             ]),
             may_be_empty: true,
             then: Some(check_boundary_names),
@@ -163,33 +249,117 @@ const SETTINGS: &[Field] = &[
     ),
     optional(
         "rules",
+        "Packages and calls that you do not want, for the recipe `rule-violations`. `*` matches `/` too.",
         Kind::List { of: &Kind::Rule, may_be_empty: true, then: Some(check_rule_names) },
     ),
-    optional("$schema", Kind::Text),
+    optional(
+        "$schema",
+        "Address of a JSON schema, for your editor. Codemap ignores it.",
+        Kind::Text,
+    ),
 ];
 
 const RULE_KINDS: [(&str, &[Field]); 2] = [
     (
         "banned-import",
         &[
-            required("kind", Kind::Text),
-            required("name", Kind::Name),
-            optional("from", Kind::Name),
-            required("source", Kind::Name),
-            optional("message", Kind::Text),
+            required("kind", "An import that you do not want.", Kind::Text),
+            required("name", "Its name in the answer.", Kind::Name),
+            optional("from", "Only in these files. Default: everywhere.", Kind::Name),
+            required("source", "The package or file, such as `lodash*`.", Kind::Name),
+            optional("message", "What to say to whoever breaks the rule.", Kind::Text),
         ],
     ),
     (
         "banned-call",
         &[
-            required("kind", Kind::Text),
-            required("name", Kind::Name),
-            optional("from", Kind::Name),
-            required("callee", Kind::Name),
-            optional("message", Kind::Text),
+            required("kind", "A call that you do not want.", Kind::Text),
+            required("name", "Its name in the answer.", Kind::Name),
+            optional("from", "Only in these files. Default: everywhere.", Kind::Name),
+            required("callee", "The function, such as `console.debug`.", Kind::Name),
+            optional("message", "What to say to whoever breaks the rule.", Kind::Text),
         ],
     ),
 ];
+
+/// The settings as a JSON Schema: what a config can say, and what it means.
+/// Some rules aren't in it, such as that each gate has a name of its own.
+pub fn settings_schema() -> Value {
+    let mut schema = schema_of_fields(SETTINGS);
+    schema.insert("title".to_owned(), "CodemapUserConfig".into());
+    schema.insert(
+        "description".to_owned(),
+        "The settings in `.codemap/config.json`, `config.ts` or `config.js`.".into(),
+    );
+    schema.into()
+}
+
+fn schema_of_fields(fields: &[Field]) -> Map<String, Value> {
+    let properties: Map<String, Value> = fields
+        .iter()
+        .map(|field| {
+            let mut schema = schema_of(&field.kind);
+            schema.insert("description".to_owned(), field.about.into());
+            (field.name.to_owned(), schema.into())
+        })
+        .collect();
+    let required = fields.iter().filter(|field| field.is_required).map(|field| field.name);
+    fields_of(json!({
+        "type": "object",
+        "properties": properties,
+        "required": required.collect::<Vec<_>>(),
+        "additionalProperties": false,
+    }))
+}
+
+fn schema_of(kind: &Kind) -> Map<String, Value> {
+    fields_of(match kind {
+        Kind::Text => json!({ "type": "string" }),
+        Kind::Name | Kind::TrimmedName => json!({ "type": "string", "minLength": 1 }),
+        Kind::TextOrNull => json!({ "type": ["string", "null"] }),
+        Kind::Bool => json!({ "type": "boolean" }),
+        Kind::Number(Limits { is_whole, above, from, to }) => {
+            let mut schema = json!({ "type": if *is_whole { "integer" } else { "number" } });
+            let limits = [("exclusiveMinimum", above), ("minimum", from), ("maximum", to)];
+            for (keyword, limit) in limits {
+                if let Some(limit) = limit {
+                    schema[keyword] = json!(limit);
+                }
+            }
+            schema
+        }
+        Kind::Choice(choices) => json!({ "enum": choices }),
+        Kind::Exactly(only) => json!({ "const": only }),
+        Kind::List { of, may_be_empty, .. } => {
+            let mut schema = json!({ "type": "array", "items": schema_of(of) });
+            if !may_be_empty {
+                schema["minItems"] = 1.into();
+            }
+            schema
+        }
+        Kind::Fields { of, .. } => schema_of_fields(of).into(),
+        Kind::Params => json!({
+            "type": "object",
+            "additionalProperties": { "type": ["string", "number", "boolean"] },
+        }),
+        Kind::Rule => {
+            let rules = RULE_KINDS.map(|(kind, fields)| {
+                let mut schema = Value::from(schema_of_fields(fields));
+                let about = schema["properties"]["kind"]["description"].take();
+                schema["properties"]["kind"] = json!({ "const": kind, "description": about });
+                schema
+            });
+            json!({ "anyOf": rules })
+        }
+    })
+}
+
+fn fields_of(schema: Value) -> Map<String, Value> {
+    match schema {
+        Value::Object(fields) => fields,
+        _ => Map::new(),
+    }
+}
 
 pub(crate) fn check(settings: &Value) -> Result<(), String> {
     let mut problems = Problems::default();
@@ -358,7 +528,7 @@ impl Problems {
     }
 
     fn check_fields(&mut self, map: &Map<String, Value>, fields: &[Field]) {
-        for Field { name, kind, is_required } in fields {
+        for Field { name, kind, is_required, .. } in fields {
             let value = map.get(*name);
             if value.is_some() || *is_required {
                 self.at(name, |problems| problems.check(value, kind));
