@@ -77,8 +77,8 @@ pub fn preview_recipe(db: &Connection, request: &Request) -> Result<Answer, Prob
 pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Result<Answer, Problem> {
     check_consent(request, pass.mode)?;
     let Request { config, recipe, values, commits, .. } = *request;
-    // Everything from one state of the index.
-    let db = &*db.unchecked_transaction()?;
+    // Everything from one moment of the index, if the caller didn't see to that.
+    let _moment = db.is_autocommit().then(|| db.unchecked_transaction()).transpose()?;
     let before_write = |files: &[&str]| {
         if commits {
             check_is_clean(&config.root, files, pass.written, request.mode)
