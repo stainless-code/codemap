@@ -210,16 +210,21 @@ fn find_manifests(
         Some(spelling) => spelling.spell(path),
         None => path.to_owned(),
     };
+    // `find_manifests` in `codemap_modules` has to find the same.
+    let is_in_cache = |path: &str| {
+        let folders = path.match_indices('/').map(|(slash, _)| &path[..slash]);
+        folders.into_iter().any(|folder| codemap_disk::is_cache(&root.join(folder)))
+    };
     let mut link_free = paths::LinkFree::default();
     let mut manifests: Vec<String> = Vec::new();
-    for (paths, excluded) in
-        [(files, &with_packages(&config.exclude_tracked_dir_names)), (ignored, &excluded)]
-    {
+    let of_git = with_packages(&config.exclude_tracked_dir_names);
+    for (paths, excluded, is_ignored) in [(files, &of_git, false), (ignored, &excluded, true)] {
         for path in paths.iter().filter(|path| may_be_manifest(path)) {
             let path = spell(path);
             if is_manifest(&path)
                 && !paths::is_excluded(&path, excluded)
                 && link_free.is_file(root, &path)
+                && !(is_ignored && is_in_cache(&path))
             {
                 manifests.push(path);
             }
@@ -231,14 +236,18 @@ fn find_manifests(
             folder.is_empty()
                 || link_free.metadata(root, &folder).is_some_and(|found| found.is_dir())
         };
-        if paths::is_excluded(&folder, &excluded) || !is_folder() {
+        if paths::is_excluded(&folder, &excluded)
+            || !is_folder()
+            || is_in_cache(&format!("{folder}/"))
+        {
             continue;
         }
         let below = globs_of(&["**/{package,tsconfig}.json"], &excluded);
         let mut found = below.find(&root.join(&folder));
         found.sort_unstable_by(|a, b| js::compare(a, b));
         let folder = if folder.is_empty() { folder } else { format!("{folder}/") };
-        manifests.extend(found.iter().map(|path| format!("{folder}{path}")));
+        let found = found.iter().map(|path| format!("{folder}{path}"));
+        manifests.extend(found.filter(|path| !is_in_cache(path)));
     }
     let mut seen = FxHashSet::default();
     manifests.retain(|path| seen.insert(path.clone()));

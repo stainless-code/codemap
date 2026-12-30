@@ -185,6 +185,15 @@ pub fn is_dir(path: &Path) -> bool {
     kind(path).is_ok_and(|kind| kind == Kind::Folder)
 }
 
+/// Whether a program has marked the folder as its cache, as Cargo does with `target`.
+/// Nothing in it says anything about the project.
+/// <https://bford.info/cachedir/>
+pub fn is_cache(folder: &Path) -> bool {
+    const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+    let tag = read_start(&folder.join("CACHEDIR.TAG"), SIGNATURE.len() as u64);
+    tag.is_ok_and(|tag| tag == SIGNATURE)
+}
+
 /// The names in a folder as the disk spells them, in no particular order.
 pub fn names(folder: &Path) -> Vec<String> {
     let entries = read_dir(folder).into_iter().flatten().flatten();

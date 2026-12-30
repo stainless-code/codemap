@@ -395,6 +395,13 @@ impl World {
                 self.write(place, text);
                 format!("{place}: {text}")
             }
+            37 if n.is_multiple_of(2) => {
+                let tag =
+                    dice.pick(&["Signature: 8a477f597d28d172789f06886806bc55\n", "", "other"]);
+                let place = dice.pick(&["generated", "new", "packages/two"]);
+                self.write(&format!("app/{place}/CACHEDIR.TAG"), tag);
+                format!("{place} is a cache: {tag:?}")
+            }
             37 => {
                 self.write(
                     "app/pnpm-workspace.yaml",
