@@ -13,6 +13,7 @@ mod freshness;
 mod full;
 mod imports_only;
 mod inspect;
+mod languages;
 mod lock;
 mod open;
 mod parallel;

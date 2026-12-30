@@ -15,21 +15,10 @@ use oxc_estree::{
     StructSerializer,
 };
 
-use crate::lines::Lines;
 use crate::parse::Parsed;
+use codemap_text::{CloneTokens, Lines};
 use shapes::{Shape, TokenKind, shape_of};
 use text::hashed;
-
-/// The tokens of a file as the index stores them.
-#[derive(Debug)]
-pub struct CloneTokens {
-    pub count: u32,
-    /// A JSON array. What the code says in strings, templates, regular
-    /// expressions and JSX is only in it as a hash.
-    pub tokens: String,
-    /// A JSON array with the line of each token.
-    pub lines: String,
-}
 
 #[derive(Clone, Copy)]
 struct Token {

@@ -57,6 +57,7 @@ const UNRESOLVED_SUBTYPES: &str = "
   SELECT child_name, child_file_path, child_line_start
   FROM type_heritage
   WHERE base_simple_name = ? AND resolution_kind IN ('unresolved', 'qualified-unresolved')
+    AND child_file_path NOT IN (SELECT path FROM structure_only_files)
     AND EXISTS (
       SELECT 1 FROM json_each(?) target CROSS JOIN symbols s ON s.id = target.value
       WHERE s.kind IN ('class', 'interface', 'type'))

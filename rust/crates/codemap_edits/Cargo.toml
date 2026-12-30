@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 codemap_answers.workspace = true
 codemap_css.workspace = true
+codemap_db.workspace = true
 codemap_js.workspace = true
 codemap_modules.workspace = true
 codemap_project.workspace = true

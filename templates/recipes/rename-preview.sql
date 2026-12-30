@@ -12,6 +12,8 @@ matched_symbols AS (
   FROM symbols s, params p
   WHERE s.name = p.old_name
     AND s.name != 'this'
+    -- Without their uses, the rename would be half a rename.
+    AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND (p.define_in IS NULL OR s.file_path = p.define_in)
     AND (p.define_line IS NULL OR s.name_line = p.define_line)
     AND (p.kind_filter IS NULL OR s.kind = p.kind_filter)

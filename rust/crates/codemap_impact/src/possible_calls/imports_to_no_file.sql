@@ -15,6 +15,7 @@ found(name, file_path, line_start, source) AS (
   CROSS JOIN import_specifiers p ON p.imported_name = o.name AND +p.is_type_only = 0
   CROSS JOIN imports i ON i.id = p.import_id AND i.resolved_path IS NULL
     AND i.is_type_only = 0
+  WHERE p.file_path NOT IN (SELECT path FROM structure_only_files)
   UNION
   SELECT e.re_export_imported_name, e.file_path, e.line_start, e.re_export_source
   FROM exports e

@@ -6,7 +6,7 @@ use oxc::span::{GetSpan, Span};
 use codemap_text::count;
 
 use crate::ast::{Unwrapped, dotted_name, identifier, unwrap_chain};
-use crate::context::Context;
+use crate::context::{Context, columns};
 use crate::rows::{CallRow, Provenance};
 use crate::symbols::json_string;
 use crate::value_types::value_type_of;
@@ -40,7 +40,7 @@ impl<'a> Context<'a> {
         let is_optional_call =
             matches!(call.callee, Expression::CallExpression(callee) if callee.optional);
         let is_on_own_class = callee.name.starts_with("this.") || callee.name.starts_with("super.");
-        let (start, column_end) = self.lines.columns(callee.span);
+        let (start, column_end) = columns(&self.lines, callee.span);
         let row = CallRow {
             caller_name: caller.map_or("<module>", |caller| caller.name),
             caller_scope,

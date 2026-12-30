@@ -8,7 +8,7 @@ use oxc::ast::ast::{
 use oxc::span::{GetSpan, Span};
 
 use crate::ast::plain_member;
-use crate::context::Context;
+use crate::context::{Context, columns};
 use crate::rows::{RuntimeMarkerKind, RuntimeMarkerRow};
 
 const LONGEST_THROWN_TEXT: u32 = 200;
@@ -19,7 +19,7 @@ fn is_process_env(node: &Expression<'_>) -> bool {
 
 impl<'a> Context<'a> {
     fn mark(&mut self, kind: RuntimeMarkerKind, span: Span, detail: Option<&'a str>) {
-        let (start, column_end) = self.lines.columns(span);
+        let (start, column_end) = columns(&self.lines, span);
         self.rows.runtime_markers.push(RuntimeMarkerRow {
             kind,
             line_start: start.line,

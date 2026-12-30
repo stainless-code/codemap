@@ -89,6 +89,7 @@ unresolved_specifiers AS MATERIALIZED (
   JOIN import_specifiers s ON s.import_id = i.id
   WHERE i.resolved_path IS NULL
     AND s.kind = 'named'
+    AND i.file_path NOT IN (SELECT path FROM structure_only_files)
 ),
 unimported AS (
   -- File-scope suppressions only — `exports` has no line_number column.
