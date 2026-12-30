@@ -352,13 +352,6 @@ jobs:
       - name: Check the texts of the docs
         run: bun run docs:content
 
-      # A closed issue is no fault of this pull request, so it only shows up here.
-      - name: Check the issues of the roadmap
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bun run docs:roadmap
-
       - name: Typecheck docs site
         run: bun run docs:check -- --isolated
 

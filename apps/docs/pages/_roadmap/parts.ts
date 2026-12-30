@@ -80,10 +80,10 @@ export const parts: Part[] = [
   {
     id: "methods",
     name: "Methods",
-    state: "made",
+    state: "today",
     question: "Who calls api.save()?",
-    text: "Today, a call like this is only a “may call it”. Where nothing is uncertain, it becomes a caller like any other.",
-    issue: 789,
+    text: "Where nothing is uncertain, the call is a direct caller. Otherwise Codemap says that it may be one.",
+    page: "/guides/who-uses-this#when-a-caller-may-be-missing",
   },
   {
     id: "big-projects",
@@ -106,8 +106,8 @@ export const parts: Part[] = [
     name: "Python",
     state: "idea",
     question: "And my Python code?",
-    text: "The same questions for another language, in a package that you add. Python would be the first.",
-    issue: 315,
+    text: "The same questions for another language, with nothing more to install. Python would be the first.",
+    issue: 822,
   },
   {
     id: "routes",
