@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use codemap_db::{beside, remove_index, rusqlite};
+use codemap_db::{beside, delete, rusqlite};
 use codemap_project::{Config, git, paths};
 
 use crate::copy::{Fit, copy, fit};
@@ -40,12 +40,12 @@ pub(crate) fn start(config: &Config, session: &mut Session) -> Result<bool, Prob
 fn put_in_place(from: &Path, config: &Config) -> Result<(), Problem> {
     let unfinished = beside(&config.database, ".new");
     let copied = copy(from, &unfinished).and_then(|()| {
-        remove_index(&config.database)?;
+        delete(&config.database)?;
         Ok(fs::rename(&unfinished, &config.database)?)
     });
     if copied.is_err() {
         // The next run removes what is left.
-        drop(remove_index(&unfinished));
+        drop(delete(&unfinished));
     }
     copied
 }
@@ -112,7 +112,7 @@ fn databases_of_others(config: &Config) -> Vec<PathBuf> {
 fn is_own_index_in(top: &Path, database: &Path) -> bool {
     database.exists()
         && paths::canonical(database).starts_with(top)
-        && codemap_db::files_of(database).iter().all(|file| is_own_plain_file(file))
+        && ["", "-wal", "-shm"].iter().all(|end| is_own_plain_file(&beside(database, end)))
 }
 
 /// Also if there is none.

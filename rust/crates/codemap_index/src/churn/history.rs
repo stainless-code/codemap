@@ -30,7 +30,7 @@ pub(super) struct History {
     /// Of the last commit, counted from 1970.
     pub(super) day: i64,
     files: FxHashMap<String, Commits>,
-    detail: Detail,
+    pub(super) detail: Detail,
 }
 
 #[derive(Default)]

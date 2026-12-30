@@ -262,7 +262,6 @@ version = "0.0.0"
 dependencies = [
  "codemap_text",
  "rusqlite",
- "rustix",
  "serde_json",
  "tempfile",
 ]

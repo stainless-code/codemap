@@ -345,6 +345,9 @@ const MOVING_IMPORTS: &[MovingImport] = &[
 ];
 
 const G: &str = "export const g = 1;";
+const LIB: &str = "own/lib/package.json";
+/// Its `main` is built from a source.
+const BUILT: &str = r#"{"name":"@own/lib","main":"./dist/index.js"}"#;
 
 #[cfg(unix)]
 fn link(project: &Project, folder: &str, at: &str) {
@@ -383,6 +386,41 @@ fn follow(import: &MovingImport, way: Way) {
         assert_eq!(leads_to.as_deref(), *target, "{after}");
         project.assert_is_like_new(&after);
     }
+}
+
+/// All of these files are in the index.
+const OWN_SOURCE: MovingImport = MovingImport {
+    source: "@own/lib",
+    files: &[
+        ("package.json", r#"{"private":true,"workspaces":["own/*"]}"#),
+        ("own/lib/src/index.ts", G),
+    ],
+    steps: &[
+        (|project| project.write(LIB, BUILT), Some("own/lib/src/index.ts")),
+        (|project| project.write(LIB, r#"{"name":"@own/new","main":"./dist/index.js"}"#), None),
+        (|project| project.write(LIB, BUILT), Some("own/lib/src/index.ts")),
+        (|project| project.remove(LIB), None),
+        (|project| project.write(LIB, BUILT), Some("own/lib/src/index.ts")),
+        (|project| project.remove("own/lib/src/index.ts"), None),
+        (|project| project.write("own/lib/src/index.ts", G), Some("own/lib/src/index.ts")),
+        // Two of them leave open which is meant.
+        (|project| project.write("own/lib/src/index.tsx", G), None),
+        (|project| project.remove("own/lib/src/index.tsx"), Some("own/lib/src/index.ts")),
+        (
+            |project| {
+                project.write("own/lib/dist/index.js", G);
+                project.write("own/lib/src/index.tsx", G);
+            },
+            Some("own/lib/dist/index.js"),
+        ),
+        (|project| project.remove("own/lib/src/index.tsx"), Some("own/lib/src/index.ts")),
+        (|project| project.remove("own/lib/dist"), Some("own/lib/src/index.ts")),
+    ],
+};
+
+#[test]
+fn an_import_of_an_own_package_leads_to_its_source() {
+    follow(&OWN_SOURCE, Way::Update);
 }
 
 #[test]
@@ -585,4 +623,62 @@ fn a_question_that_must_not_update_needs_all_its_files() {
         "The index is partial — 1 of 2 files (scoped to a) and does not cover this run's files (b.ts) — and automatic indexing is off, so this run would answer from incomplete data. Run `codemap --full` for a complete index, or drop `--no-auto-index`."
     );
     assert!(open_current(&project.updated, &need, &mut |_| ()).is_err());
+}
+
+/// Both share the tokens of their text. In `a.ts` a parser gives up on it.
+#[test]
+fn a_copy_has_an_ending_that_does_not_fit() {
+    const TEXT: &str = "export const a = () => <div title=\"a\">{[1, 2, 3].map((n) => n)}</div>;";
+    let project = Project::empty();
+    project.write("a.ts", "export const other = 1;");
+    project.write("b.tsx", TEXT);
+    project.write("c.tsx", TEXT);
+    project.run(Way::Update);
+    project.write("a.ts", TEXT);
+    project.run(Way::Update);
+    assert!(project.ask::<i64>("SELECT count(*) FROM clone_instances") > 0);
+    project.assert_is_like_new("the copy with the wrong ending came last");
+    project.write("b.tsx", "export const b = 1;");
+    project.remove("c.tsx");
+    project.run(Way::Update);
+    project.assert_is_like_new("only the wrong ending is left");
+}
+
+/// Code that a tool wrote is left out, although it is still there.
+#[test]
+fn an_imported_file_is_minified_and_comes_back() {
+    let readable = "export const wide = 1;\n".to_owned();
+    let minified = format!("export const wide = [{}];\n", "1,".repeat(3000));
+    let importer = |value: usize| {
+        format!(
+            "import \"./vendor.min.js\";
+             import {{ wide }} from \"./wide.js\";
+             export const later = () => import(\"./vendor.min.js\");
+             export const used = [wide, {value}];"
+        )
+    };
+    let steps: [(&str, &str, Option<String>); 9] = [
+        ("the importer is edited", "app/main.js", Some(importer(2))),
+        ("the target is edited", "app/vendor.min.js", Some("export const vendor = 2;".to_owned())),
+        ("a file is minified", "app/wide.js", Some(minified.clone())),
+        ("the importer is edited again", "app/main.js", Some(importer(3))),
+        ("the file is as it was", "app/wide.js", Some(readable.clone())),
+        ("the target is deleted", "app/vendor.min.js", None),
+        ("the target is back", "app/vendor.min.js", Some("export const vendor = 3;".to_owned())),
+        ("the file is minified again", "app/wide.js", Some(minified)),
+        ("the minified file is deleted", "app/wide.js", None),
+    ];
+    let project = Project::empty();
+    project.write("app/main.js", &importer(1));
+    project.write("app/vendor.min.js", "export const vendor = 1;");
+    project.write("app/wide.js", &readable);
+    project.run(Way::Update);
+    for (after, path, text) in steps {
+        match text {
+            Some(text) => project.write(path, &text),
+            None => project.remove(path),
+        }
+        project.run(Way::Update);
+        project.assert_is_like_new(after);
+    }
 }
