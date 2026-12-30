@@ -205,3 +205,27 @@ fn differences(is: &Value, should: &Value) -> Vec<(Value, Value)> {
         _ => vec![(is.clone(), should.clone())],
     }
 }
+
+/// Otherwise a new column would never be compared.
+#[test]
+fn the_cases_compare_every_column() {
+    const TIMES: [&str; 3] = ["indexed_at", "last_modified", "computed_at"];
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    codemap(root, &["--full"]);
+    let columns = "SELECT 'FROM \"' || t.name || '\"' AS place, t.name, c.name AS column_name
+        FROM sqlite_schema AS t, pragma_table_info(t.name) AS c
+        WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite%'
+          AND t.name NOT IN ('query_baselines', 'coverage', 'recipe_recency')";
+
+    let answer = codemap(root, &["query", "--json", columns]);
+
+    let columns: Vec<Value> = serde_json::from_str(&answer.out).unwrap();
+    assert!(columns.len() > 200, "{}", columns.len());
+    for column in columns {
+        let [place, name] = ["place", "column_name"].map(|key| column[key].as_str().unwrap());
+        let line = ROWS.split('\n').find(|line| line.contains(place));
+        let is_compared = line.is_some_and(|line| line.contains(&format!("\"{name}\"")));
+        assert!(is_compared || TIMES.contains(&name), "{name} {place}");
+    }
+}
