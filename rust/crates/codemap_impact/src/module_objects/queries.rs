@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use crate::sql::{ENTRY_NAME, NOT_CLOSING_TAG, NOT_IMPORT_OR_EXPORT, OFFERS};
+use crate::sql::{ENTRY_NAME, NAMESPACES, NOT_CLOSING_TAG, NOT_IMPORT_OR_EXPORT, OFFERS};
 
 /// How many names a path like `api.users.save` may have.
 const LONGEST_PATH: u32 = 3;
@@ -68,7 +68,15 @@ pub(super) static PATHS: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// Where the modules of a JSON array are imported or loaded as a whole.
-pub(super) static LOCALS: LazyLock<String> = LazyLock::new(|| {
+pub(super) static LOCALS: LazyLock<String> = LazyLock::new(|| locals("1"));
+
+/// Without the originals that a mock takes: `vi.mock("./api", async () => ({
+/// ...(await vi.importActual("./api")) }))` uses nothing by itself.
+pub(super) static LOCALS_OUTSIDE_MOCKS: LazyLock<String> =
+    LazyLock::new(|| locals("d.returned_to IS NOT 'vi.mock'"));
+
+/// `loads_read` picks the rows `d` of `dynamic_imports` that count.
+fn locals(loads_read: &str) -> String {
     let (first, second) = (taken_by_step(1), taken_by_step(2));
     let taken_by_load = format!(
         "CASE
@@ -84,13 +92,18 @@ pub(super) static LOCALS: LazyLock<String> = LazyLock::new(|| {
         entry_name = ENTRY_NAME,
         is_any_imported_whole = is_any_imported_whole("modules"),
         is_mock = IS_MOCK,
-        loads_read = "1",
+        loads_read = loads_read,
         taken_by_load = taken_by_load,
         is_plain = IS_PLAIN,
         test_load_names = TEST_LOAD_NAMES,
         loads_default = LOADS_DEFAULT,
     )
-});
+}
+
+/// All files that something gets as an object, and under which names other files
+/// export them.
+pub(super) static MODULES: LazyLock<String> =
+    LazyLock::new(|| format!(include_str!("modules.sql"), namespaces = NAMESPACES));
 
 pub(super) static LOCAL_REFERENCES: LazyLock<String> = LazyLock::new(|| {
     format!(
