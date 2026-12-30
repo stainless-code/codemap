@@ -220,8 +220,11 @@ fn open_as_it_is(config: &Config, need: &Need, choose: Option<Choose>) -> Result
     }
     if coverage.is_partial() {
         let part = choose.map_or(Ok(None), |choose| choose())?;
-        let missing =
-            part.map(|part| coverage::missing(&db, &part.files)).transpose().map_err(unreadable)?;
+        let compare_with = (!need.no_update).then_some(config);
+        let missing = part
+            .map(|part| coverage::missing(&db, &part.files, compare_with))
+            .transpose()
+            .map_err(unreadable)?;
         if missing.as_ref().is_none_or(|missing| !missing.is_empty()) {
             let missing = missing.unwrap_or_default();
             return refuse(&refuse_partial(&coverage, &missing, config, need));
