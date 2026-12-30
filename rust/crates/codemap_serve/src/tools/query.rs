@@ -27,6 +27,9 @@ use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
 
+/// More than any client takes. One question must not take the memory of all.
+const MOST_MEGABYTES: usize = 32;
+
 /// How the rows of a query are shown.
 #[derive(Clone, Deserialize)]
 pub(super) struct Options {
@@ -185,6 +188,7 @@ impl<'a> Statement<'a> {
             changed_files: changed_files.as_ref(),
             search: self.search,
             search_bounds: Some(&bounds),
+            most_megabytes: Some(MOST_MEGABYTES),
             ..Question::default()
         }
         .prepare(&open.db, config)?;
@@ -332,7 +336,7 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
 pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
     let batch: Batch = read(args)?;
     let open = open(server, batch.reads_churn(), call)?;
-    let Answers { texts, messages } = batch.answer(&open.db, &call.config);
+    let Answers { texts, messages } = batch.answer(&open.db, &call.config, Some(MOST_MEGABYTES));
     let found = Found::json(format!("[{}]", texts.join(",")));
     Ok(send(Found { messages, ..found }, open))
 }

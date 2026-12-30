@@ -94,7 +94,7 @@ pub(crate) fn open_index_for(
     open_part_of_index(config, need, &choose)
 }
 
-fn print_note(line: Line) {
+pub(crate) fn print_note(line: Line) {
     if let Line::Note(line) = line {
         note(line);
     }

@@ -312,3 +312,21 @@ fn nobody_watches_when_it_is_turned_off() {
     let said = String::from_utf8(run.stderr).unwrap();
     assert!(said.contains("codemap mcp: \"--watch\" has no effect any more."), "{said}");
 }
+
+/// Agents put their worktrees there, and only tell Git about it in this clone.
+#[test]
+fn rules_that_only_this_clone_has_count_too() {
+    let mut watching = Watching::new(|root| {
+        repository("")(root);
+        write(root, ".git/info/exclude", "agents/\n");
+        write(root, "agents/one/copy.ts", "export const copy = 1;\n");
+    });
+    assert_eq!(watching.becomes(&START), 0);
+    watching.write("agents/one/copy.ts", "export const copy = 2;\n");
+    watching.write("agents/two/new.ts", "export const fresh = 1;\n");
+    // The first time, only a look can tell that they don't count.
+    watching.settle();
+    watching.write("agents/two/new.ts", "export const fresh = 2;\n");
+    watching.settle();
+    assert_eq!(watching.becomes(&START), 0);
+}

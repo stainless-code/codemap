@@ -35,6 +35,16 @@ pub fn find_top(folder: &Path) -> Option<PathBuf> {
     folder.ancestors().find(|folder| folder.join(".git").exists()).map(Path::to_owned)
 }
 
+/// The checkout that `path` belongs to, if it isn't that of `root`: another
+/// worktree, or a repository in the project.
+pub fn other_checkout(root: &Path, path: &str) -> Option<PathBuf> {
+    let root = paths::canonical(root);
+    let path = paths::canonical(&paths::resolve(&root, path));
+    let folders = path.ancestors().take_while(|folder| *folder != root);
+    let checkout = folders.into_iter().find(|folder| folder.join(".git").exists())?;
+    (find_top(&root).as_deref() != Some(checkout)).then(|| checkout.to_owned())
+}
+
 /// A repository that is only named by variables, for a folder without one.
 fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
     let read = |name| env::var_os(name).filter(|value| !value.is_empty());

@@ -684,9 +684,7 @@ impl<'a> References<'a> {
     }
 
     pub(crate) fn type_reference(&mut self, cx: &mut Context<'a>, node: &TSTypeReference<'a>) {
-        if let TSTypeName::IdentifierReference(name) = &node.type_name
-            && name.name != "const"
-        {
+        if let TSTypeName::IdentifierReference(name) = &node.type_name {
             self.push(cx, Use::of(name.name.as_str(), name.span, ReferenceKind::Type));
         }
     }

@@ -1,0 +1,59 @@
+{
+  "files": {
+    "package.json": "{\"devDependencies\":{\"oxlint\":\"1\",\"vite\":\"7\",\"tsup\":\"8\",\"tsx\":\"4\",\"vitest\":\"3\"}}",
+    ".github/workflows/a.yml": "steps:\r\n  - run: oxlint .\r\n  - run: |\r\n      vite build\r\n\r\n      tsup\r\n  - name: tsx\r\n    run: echo 1\r\n",
+    "compose.yaml": "services:\r\n  a:\r\n    command: vitest run\r\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 0,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a0bf84e709604e6d2ded9cae974b6206930564f42752d5bc50a1c35374d67244"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      [".github/workflows/a.yml","yaml",0],
+      ["compose.yaml","yaml",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","oxlint","devDependencies","1","oxlint",null,null,null],
+      ["package.json","tsup","devDependencies","8","tsup",null,null,null],
+      ["package.json","tsx","devDependencies","4","tsx",null,null,null],
+      ["package.json","vite","devDependencies","7","vite",null,null,null],
+      ["package.json","vitest","devDependencies","3","vitest",null,null,null]
+    ],
+    "package_mentions": [
+      [".github/workflows/a.yml","oxlint",2,"oxlint",1],
+      [".github/workflows/a.yml","tsup",6,"tsup",1],
+      [".github/workflows/a.yml","tsx",7,"tsx",1],
+      [".github/workflows/a.yml","vite",4,"vite",1],
+      ["compose.yaml","vitest",3,"vitest",1]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

@@ -1,9 +1,18 @@
 use codemap_project::Config;
 
-use crate::database::check_database;
+use crate::database::prepare_database;
 use crate::phases::Phases;
 use crate::run::Problem;
 use crate::{Line, Lock};
+
+/// Whether a run may begin with the index of another worktree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Copying {
+    Allowed,
+    Done,
+    /// The copy was damaged, and the next one would be too.
+    GivenUp,
+}
 
 /// One run: it knows where it is, and has somebody to talk to.
 pub(crate) struct Session<'a> {
@@ -13,6 +22,7 @@ pub(crate) struct Session<'a> {
     /// Only an answer needed this run. Then nobody wants to hear more than
     /// what went wrong.
     pub(crate) is_quiet: bool,
+    pub(crate) copying: Copying,
     report: &'a mut dyn FnMut(Line),
 }
 
@@ -24,20 +34,32 @@ impl<'a> Session<'a> {
         report: &'a mut dyn FnMut(Line),
     ) -> Result<Self, Problem> {
         let lock = Lock::acquire(&config.state_dir, report)?;
-        check_database(config)?;
-        Ok(Self { lock: Some(lock), phases: Phases::start(measures)?, is_quiet: false, report })
+        let phases = Phases::start(measures)?;
+        let mut session =
+            Self { lock: Some(lock), phases, is_quiet: false, copying: Copying::Allowed, report };
+        prepare_database(config, &mut session)?;
+        Ok(session)
     }
 
     /// For an answer, which rather waits than fails.
     pub(crate) fn wait(config: &Config, report: &'a mut dyn FnMut(Line)) -> Result<Self, Problem> {
         let lock = Lock::wait(&config.state_dir, report)?;
-        check_database(config)?;
-        Ok(Self { lock: Some(lock), phases: Phases::start(false)?, is_quiet: true, report })
+        let phases = Phases::start(false)?;
+        let mut session =
+            Self { lock: Some(lock), phases, is_quiet: true, copying: Copying::Allowed, report };
+        prepare_database(config, &mut session)?;
+        Ok(session)
     }
 
     /// For an answer from an index in memory, which nobody has to wait for.
     pub(crate) fn alone(report: &'a mut dyn FnMut(Line)) -> Self {
-        Self { lock: None, phases: Phases::none(), is_quiet: true, report }
+        Self {
+            lock: None,
+            phases: Phases::none(),
+            is_quiet: true,
+            copying: Copying::Allowed,
+            report,
+        }
     }
 
     pub(crate) const fn may_write_files(&self) -> bool {

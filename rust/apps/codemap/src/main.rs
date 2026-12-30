@@ -31,7 +31,7 @@ use std::process::ExitCode;
 
 use args::Args;
 use codemap_answers::{ANSWER_FORMAT, VersionAnswer};
-use codemap_index::remove_old_bases;
+use codemap_index::{remove_old_bases, replace_if_damaged};
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, TypedPaths, VERSION, choose_root, paths, state};
 use codemap_text::js;
@@ -40,12 +40,29 @@ use output::{note, print};
 fn main() -> ExitCode {
     let args: Vec<String> =
         env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
-    match run(&args::read(&args)) {
+    let args = args::read(&args);
+    let result = run(&args);
+    let code = match result {
         Ok(code) => code,
         Err(refusal) => {
             note(&refusal);
             ExitCode::FAILURE
         }
+    };
+    if codemap_db::has_met_damage() {
+        replace_damaged_index(&args);
+    }
+    code
+}
+
+/// The answer is lost, but the next one isn't.
+fn replace_damaged_index(args: &Args) {
+    let root = choose_root(args.root.as_deref(), args.state_dir.as_deref()).path;
+    let project = Project { args, root, is_above_here: false };
+    if let Ok(config) = project.config_to_read()
+        && let Err(problem) = replace_if_damaged(&config, &mut open::print_note)
+    {
+        note(problem);
     }
 }
 

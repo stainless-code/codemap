@@ -1,5 +1,6 @@
 //! Runs commands on small projects. What they have to print comes from the
 //! TypeScript version, which gets the same cases in `src/command-cases.test.ts`.
+//! `better` names what differs on purpose; the rest has to be the same.
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
@@ -46,6 +47,24 @@ struct Step {
 struct Run {
     args: Vec<String>,
     is: Answer,
+    /// Parts of the output that are better here on purpose.
+    #[serde(default)]
+    better: Vec<Better>,
+}
+
+#[derive(Deserialize)]
+struct Better {
+    before: String,
+    after: String,
+}
+
+impl Run {
+    fn expected_out(&self) -> String {
+        self.better.iter().fold(self.is.out.clone(), |out, Better { before, after }| {
+            assert!(out.contains(before), "{:?}: nothing says {before}", self.args);
+            out.replace(before, after)
+        })
+    }
 }
 
 #[test]
@@ -101,7 +120,8 @@ fn check(case: &Case, types: &Checker, wrong: &mut Vec<String>) {
         if step.index {
             assert_eq!(codemap(&root, &["--full"]).code, Some(0), "{}", case.name);
         }
-        for Run { args, is: should } in &step.runs {
+        for run in &step.runs {
+            let Run { args, is: should, .. } = run;
             let is = as_shown(codemap(&root, args), &root, &top);
             let command = args.join(" ");
             let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -109,7 +129,7 @@ fn check(case: &Case, types: &Checker, wrong: &mut Vec<String>) {
             wrong.extend(problems.iter().map(|problem| format!("codemap {command}: {problem}")));
             for (part, is, should) in [
                 ("code", &format!("{:?}", is.code), &format!("{:?}", should.code)),
-                ("out", &is.out, &should.out),
+                ("out", &is.out, &run.expected_out()),
                 ("err", &is.err, &should.err),
             ] {
                 if is != should {

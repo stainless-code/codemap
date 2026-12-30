@@ -4,6 +4,7 @@ use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Loaded;
+use super::symbols::Symbol;
 use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
@@ -20,6 +21,13 @@ enum Link {
     Nowhere,
     /// The row doesn't say which import statement it belongs to.
     Unknown,
+}
+
+impl RequiredModule {
+    /// A formatter may put `require("…")` on the line below the name.
+    pub(crate) fn is_held_by(self, variable: &Symbol) -> bool {
+        (variable.line..=variable.line + 1).contains(&self.line)
+    }
 }
 
 impl Import {
@@ -49,7 +57,7 @@ pub(crate) struct Imports {
 #[derive(Clone, Copy)]
 pub(crate) struct RequiredModule {
     pub(crate) line: u32,
-    pub(crate) target: File,
+    pub(crate) target: Option<File>,
 }
 
 const SPECIFIERS: &str = "
@@ -63,8 +71,7 @@ const SOURCES: &str = "
 const REQUIRED: &str = "
     SELECT i.file_path, substr(j.value, 6), i.line_number, i.resolved_path
     FROM imports i, json_each(i.specifiers) j
-    WHERE i.kind = 'require' AND i.resolved_path IS NOT NULL
-      AND j.value LIKE '* as %' AND i.is_type_only = 0";
+    WHERE i.kind = 'require' AND j.value LIKE '* as %'";
 
 const LOADED_MODULES: &str = "
     SELECT file_path, source_text, resolved_path FROM dynamic_imports
@@ -132,7 +139,7 @@ impl Imports {
         let mut rows = statement.query(files.params())?;
         while let Some(row) = rows.next()? {
             let key = (row.file(0, texts)?, row.name(1, texts)?);
-            let module = RequiredModule { line: row.get(2)?, target: row.file(3, texts)? };
+            let module = RequiredModule { line: row.get(2)?, target: row.optional_file(3, texts)? };
             self.required.entry(key).or_default().push(module);
         }
         Ok(())

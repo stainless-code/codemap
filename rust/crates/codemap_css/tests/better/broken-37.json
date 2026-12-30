@@ -1,0 +1,14 @@
+[
+  {
+    "name": "---m",
+    "value": "oklch(0.7 0.1 200) light-dark(red,blue) currentColor rgba(1,2,3,.5):root{--a-b: var(--c, 0.1px) #fff;} hsl(10 20% 30%)",
+    "scope": ":root",
+    "line_number": 7
+  },
+  {
+    "name": "-x",
+    "value": "1",
+    "scope": ":root",
+    "line_number": 4
+  }
+]

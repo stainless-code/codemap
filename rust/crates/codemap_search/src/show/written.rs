@@ -47,15 +47,19 @@ pub fn where_written(name: &str, config: &Config, db: &Connection) -> Option<Str
         hits.iter().map(|hit| format!("{}:{}", hit.file_path, hit.line_start)).collect();
     let has = if lines == 1 { "has" } else { "have" };
     let such_as = if lines > hits.len() { ", such as" } else { ":" };
-    let mut note =
-        format!("{} of code {has} it{such_as} {}.", js::counted(lines, "line"), places.join(", "));
+    let mut sentences = vec![format!(
+        "{} of code {has} it{such_as} {}.",
+        js::counted(lines, "line"),
+        places.join(", ")
+    )];
     if !found.languages_without_functions.is_empty() {
         let languages = found.languages_without_functions.join(", ");
-        note += &format!(" Functions are unknown in {languages} files.");
+        sentences.push(format!("Functions are unknown in {languages} files."));
     }
     let is_shown = |path: &&String| hits.iter().any(|hit| hit.file_path == **path);
     for path in found.unparsed.iter().filter(is_shown) {
-        note += &format!(" {path} has a syntax error, so its symbols are unknown.");
+        sentences.push(format!("{path} has a syntax error, so its symbols are unknown."));
     }
-    Some(note + &format!(" See `codemap search -w '{name}'`."))
+    sentences.push(format!("See `codemap search -w '{name}'`."));
+    Some(sentences.join(" "))
 }

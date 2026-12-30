@@ -97,12 +97,13 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
         project.rename(db, recipe.sql, values, !pass.written.is_empty())?
     } else {
         let rows = read_rows(db, recipe.sql, values)?;
+        let rows = project.fill(db, known, rows, For::Applying)?;
         let modules = || project.modules();
         let unseen = || find_unseen(db, config);
         let skipped =
             Migration { db, root: &config.root, modules: &modules, unseen: &unseen, values };
         let skipped = skipped.check(known, &rows)?;
-        (project.fill(db, known, rows, For::Applying)?, skipped)
+        (rows, skipped)
     };
     let mut answer = apply(Some(db), &config.root, &rows, pass.mode, &before_write)?;
     answer.skipped_uses = skipped;
@@ -199,9 +200,9 @@ impl<'a> LazyProject<'a> {
         let values = with_project_paths(self.config, values)?;
         let rename = Rename::of(&values);
         let rows = read_rows(db, sql, &values)?;
-        let all_rows = || read_rows(db, sql, &rename.values_for_all());
+        let rows_for = |values: &[Value]| read_rows(db, sql, values);
         let unseen = || find_unseen(db, self.config);
-        match self.open(db).rename(&rename, &rows, all_rows, unseen) {
+        match self.open(db).rename(&rename, &rows, rows_for, unseen) {
             Ok(Renamed { rows, skipped }) => Ok((rows, skipped)),
             // Nothing has the old name after the first pass.
             Err(Problem::Refused(_)) if is_repeat && rows.is_empty() => {
