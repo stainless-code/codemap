@@ -8,6 +8,7 @@ use codemap_project::{Config, Refusal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::database::with_repair;
 use crate::draft::Draft;
 use crate::full::write_new;
 use crate::inspect::{Unusable, look};
@@ -54,6 +55,16 @@ impl fmt::Display for Problem {
 
 impl std::error::Error for Problem {}
 
+impl Problem {
+    /// Without a way out: the index of another worktree isn't ours to replace.
+    pub(crate) fn about_a_copy(&self) -> String {
+        match self {
+            Self::Database(error) => codemap_db::words_of(error),
+            problem => problem.to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 #[schemars(rename = "IndexMode")]
 #[serde(rename_all = "lowercase")]
@@ -96,11 +107,15 @@ pub fn run_full(
 ) -> Result<(), Problem> {
     let started = Instant::now();
     let mut session = Session::start(config, measures, report)?;
-    if config.database.exists() && codemap_db::is_outdated(&codemap_db::open(&config.database)?)? {
-        session.detail(Unusable::Outdated.reason());
-    }
-    session.result(REQUESTED);
-    let indexed = write_new(config, &[], &mut session)?;
+    let indexed = with_repair(config, &mut session, |session| {
+        if config.database.exists()
+            && codemap_db::is_outdated(&codemap_db::open(&config.database)?)?
+        {
+            session.detail(Unusable::Outdated.reason());
+        }
+        session.result(REQUESTED);
+        write_new(config, &[], session)
+    })?;
     end(config, &indexed, started, session)
 }
 
@@ -115,11 +130,16 @@ pub fn run_update(
 ) -> Result<(), Problem> {
     let started = Instant::now();
     let mut session = Session::start(config, measures, report)?;
+    let indexed = with_repair(config, &mut session, |session| update(config, session))?;
+    end(config, &indexed, started, session)
+}
+
+fn update(config: &Config, session: &mut Session) -> Result<Indexed, Problem> {
     session.phases.enter(Phase::Look);
-    let copy = if open::has_all(config)? { None } else { worktree::start(config, &mut session) };
+    let copy = if open::has_all(config)? { None } else { worktree::start(config, session) };
     let found = find_changes(copy.as_ref().map_or(config, Draft::config))?;
     session.phases.enter(Phase::Other);
-    let indexed = match found {
+    match found {
         Ok((db, config, plan)) => {
             let changes = &plan.snapshot.changes;
             let (changed, deleted) = (changes.changed.len(), changes.deleted.len());
@@ -128,9 +148,9 @@ pub fn run_update(
                 session.result("  Index is up to date");
                 session.phases.note_idle();
             }
-            let indexed = write_changes(db, &config, plan, &mut session)?;
+            let indexed = write_changes(db, &config, plan, session)?;
             copy.map_or(Ok(()), Draft::finish)?;
-            indexed
+            Ok(indexed)
         }
         Err(reason) => {
             drop(copy);
@@ -140,10 +160,9 @@ pub fn run_update(
             } else {
                 session.result(reason.reason());
             }
-            write_new(config, &[], &mut session)?
+            write_new(config, &[], session)
         }
-    };
-    end(config, &indexed, started, session)
+    }
 }
 
 /// `codemap --files`: only these, which are paths below the project.
@@ -154,7 +173,7 @@ pub fn run_files(
 ) -> Result<(), Problem> {
     let started = Instant::now();
     let mut session = Session::start(config, false, report)?;
-    let indexed = write_files(config, paths, &mut session)?;
+    let indexed = with_repair(config, &mut session, |session| write_files(config, paths, session))?;
     end(config, &indexed, started, session)
 }
 

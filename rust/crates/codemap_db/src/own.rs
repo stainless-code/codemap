@@ -6,6 +6,7 @@ use std::{fmt, fs};
 
 use rusqlite::{Connection, ErrorCode};
 
+use crate::damage::is_damage;
 use crate::{TABLES, beside, open_read_only};
 
 /// Marks a file as an index, whatever tables it has: `cdmp`. Versions up to
@@ -35,13 +36,21 @@ const TYPICAL: [(&str, [&str; 3]); 2] = [
     ("query_baselines", ["name", "rows_json", "row_count"]),
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Link,
+    /// SQLite can't read it. It may have been an index.
+    Unreadable,
+    OfSomebodyElse,
+}
+
 /// A file at the place of the index that isn't one.
 #[derive(Debug)]
 pub struct NotAnIndex {
     path: PathBuf,
     /// Goes on after the path.
     reason: String,
-    pub is_link: bool,
+    pub kind: Kind,
 }
 
 impl Error for NotAnIndex {}
@@ -63,7 +72,7 @@ pub fn find_link(path: &Path) -> Option<NotAnIndex> {
     let is_link = |path: &PathBuf| fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink());
     let path =
         ["", "-wal", "-shm", "-journal"].map(|end| beside(path, end)).into_iter().find(is_link)?;
-    Some(NotAnIndex { path, reason: "is a link".to_owned(), is_link: true })
+    Some(NotAnIndex { path, reason: "is a link".to_owned(), kind: Kind::Link })
 }
 
 /// Before anything is written to `path`. A file that is missing or empty is fine.
@@ -74,17 +83,19 @@ pub fn find_foreign(path: &Path) -> rusqlite::Result<Option<NotAnIndex>> {
     if fs::metadata(path).map_or(true, |found| found.is_file() && found.len() == 0) {
         return Ok(None);
     }
-    let reason = match open_read_only(path).and_then(|db| why_foreign(&db)) {
-        Err(error) if error.sqlite_error_code() == Some(ErrorCode::NotADatabase) => {
-            Some("it is no SQLite database".to_owned())
+    let (kind, reason) = match open_read_only(path).and_then(|db| why_foreign(&db)) {
+        Err(error) if is_damage(&error) => {
+            let is_other = error.sqlite_error_code() == Some(ErrorCode::NotADatabase);
+            let reason = if is_other { "it is no SQLite database" } else { "it is damaged" };
+            (Kind::Unreadable, reason.to_owned())
         }
-        reason => reason?,
+        reason => match reason? {
+            Some(reason) => (Kind::OfSomebodyElse, reason),
+            None => return Ok(None),
+        },
     };
-    Ok(reason.map(|reason| NotAnIndex {
-        path: path.to_owned(),
-        reason: format!("is not an index of codemap: {reason}"),
-        is_link: false,
-    }))
+    let reason = format!("is not an index of codemap: {reason}");
+    Ok(Some(NotAnIndex { path: path.to_owned(), reason, kind }))
 }
 
 pub(crate) fn refuse_foreign(path: &Path) -> rusqlite::Result<()> {

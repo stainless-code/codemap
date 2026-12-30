@@ -43,7 +43,7 @@ pub use bases::{
 };
 pub use commit::{CommitToIndex, index_commit};
 pub use coverage::{Extent, IndexCoverage};
-pub use database::check_database;
+pub use database::{check_database, replace_if_damaged};
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;
