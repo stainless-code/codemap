@@ -12,7 +12,7 @@ use codemap_search::show::{
 use codemap_text::removed_message;
 
 use crate::Project;
-use crate::open::{OpenPart, open_for};
+use crate::open::open_for;
 use crate::output::{fail, note, print};
 
 const USAGE: &str = r#"Usage: codemap show <name> [--kind <kind>] [--in <path>] [--source] [--json]
@@ -175,7 +175,7 @@ fn answer(project: &Project, options: &Options) -> Result<ExitCode, Refusal> {
         }
         Lookup::Query(_) => Question::Names,
     };
-    let OpenPart { db, .. } = open_for(&config, &need, &needed)?;
+    let db = open_for(&config, &need, &needed)?;
     let explain = |error| Refusal(codemap_answers::errors::message(&error));
     let mut answer = lookup.answer(&db).map_err(explain)?;
     if options.has_source {

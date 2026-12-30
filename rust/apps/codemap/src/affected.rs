@@ -4,19 +4,19 @@ use std::io::Read;
 use std::process::ExitCode;
 
 use codemap_commits::{Place, changed_since};
-use codemap_db::rusqlite::{self, Connection};
+use codemap_db::rusqlite::Connection;
 use codemap_impact::{
-    Affected, AffectedCoverage, AffectedPart, AffectedProject, AffectedQuestion, DEFAULT_MAX_DEPTH,
-    TestFilter, affected, changed_paths, nothing_affected,
+    Affected, AffectedProject, AffectedQuestion, TestFilter, affected, changed_paths,
+    nothing_affected,
 };
-use codemap_index::{IndexCoverage, Need};
+use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, TypedPaths};
 use codemap_text::js;
 
 use crate::Project;
 use crate::args::whole_number;
-use crate::open::{OpenPart, open_for};
+use crate::open::open_imports;
 use crate::output::{fail, json, note, print};
 
 const USAGE: &str = include_str!("help/affected.txt");
@@ -120,20 +120,7 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         )));
     }
     let need = Need { reader: "This query", churn: false, no_update: request.no_auto_index };
-    let max_depth = request.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
-    let needed = codemap_part::Question::Affected { changed: changed.clone(), max_depth };
-    let OpenPart { db, project_files } = open_for(&config, &need, &needed)?;
-    let explain = |error: rusqlite::Error| Refusal(error.to_string());
-    let coverage = IndexCoverage::read(&db).map_err(explain)?;
-    let part = project_files.as_ref().map(|project_files| AffectedPart {
-        project_files,
-        coverage: AffectedCoverage {
-            coverage: coverage.coverage,
-            indexed_files: coverage.indexed_files as usize,
-            include_set_files: coverage.include_set_files as usize,
-            anchor_count: coverage.anchors.len(),
-        },
-    });
+    let db = open_imports(&config, &need)?;
     let test_glob = request
         .test_glob
         .as_ref()
@@ -142,7 +129,6 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         root: &config.root,
         modules: &codemap_index::modules(&config),
         test_reads: &config.test_reads,
-        part,
     };
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: request.test_glob_only };
     let question = AffectedQuestion { changed: &changed, filter, max_depth: request.max_depth };

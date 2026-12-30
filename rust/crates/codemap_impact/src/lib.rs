@@ -33,9 +33,9 @@ use codemap_project::Refusal;
 use rusqlite::Connection;
 
 pub use affected::{
-    Affected, AffectedAction, AffectedCoverage, AffectedEnd, AffectedPart, AffectedProject,
-    AffectedQuestion, AffectedSummary, AffectedTest, DEFAULT_MAX_DEPTH, ReachedFile, TestFilter,
-    affected, changed_paths, has_test_name, nothing_affected, walk_with_packages,
+    Affected, AffectedAction, AffectedCoverage, AffectedEnd, AffectedProject, AffectedQuestion,
+    AffectedSummary, AffectedTest, ReachedFile, TestFilter, affected, changed_paths, has_test_name,
+    nothing_affected, walk_with_packages,
 };
 pub use aliases::unfollowed_aliases;
 pub use answer::{

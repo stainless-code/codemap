@@ -43,6 +43,13 @@ impl<'db> FileStore<'db> {
         self.add_all_but(rows, &[])
     }
 
+    /// As [`FileStore::add`], without the rows of the other tables.
+    pub fn add_only(&mut self, rows: &Rows, tables: &[Table]) -> rusqlite::Result<()> {
+        let others: Vec<_> =
+            Table::ALL.iter().filter(|table| !tables.contains(table)).copied().collect();
+        self.add_all_but(rows, &others)
+    }
+
     /// Puts the rows in the place of those that the file has. `kept` has an id
     /// for each symbol that is still the same for other files, so that what
     /// leads to it stays.

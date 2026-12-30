@@ -90,7 +90,7 @@ impl Answer<'_> {
             own_folder = Folder::new().map_err(|error| error.to_string())?;
             own_folder.index(config, &need, &needed)
         } else {
-            open_for(config, &need, &needed).map(|open| open.db)
+            open_for(config, &need, &needed)
         };
         let db = db.map_err(|refusal| refusal.0)?;
         let search = run.search.request();

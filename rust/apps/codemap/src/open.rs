@@ -1,12 +1,11 @@
-use std::cell::OnceCell;
-
 use codemap_answers::errors;
 use codemap_db::rusqlite::Connection;
-use codemap_index::{Freshness, Line, Need, Opened, Part, modules, open_current, open_part};
+use codemap_index::{
+    Freshness, Line, Need, Opened, Part, modules, open_current, open_links, open_part,
+};
 use codemap_part::{Choice, Files, Question, choose};
 use codemap_project::{Config, Refusal};
 use codemap_recipes::record_run;
-use rustc_hash::FxHashSet;
 
 use crate::output::note;
 
@@ -23,11 +22,13 @@ pub(crate) fn find_index(config: &Config, need: &Need) -> Result<Opened, Refusal
     open_current(config, need, &mut note_line).map_err(|problem| Refusal(problem.to_string()))
 }
 
-/// An index that may hold only what one question needs.
-pub(crate) struct OpenPart {
-    pub(crate) db: Connection,
-    /// All files of the project, if the index doesn't hold them.
-    pub(crate) project_files: Option<FxHashSet<String>>,
+/// Like [`open_index`], for a question about nothing but imports. Without a
+/// complete index it doesn't make one, but reads the imports of all files.
+pub(crate) fn open_imports(config: &Config, need: &Need) -> Result<Connection, Refusal> {
+    let opened = open_links(config, need, &mut note_line);
+    let Opened { db, freshness } = opened.map_err(|problem| Refusal(problem.to_string()))?;
+    freshness.iter().flat_map(Freshness::notes).for_each(note);
+    Ok(db)
 }
 
 /// Like [`open_index`], for a question that perhaps needs only some files. Without
@@ -36,23 +37,16 @@ pub(crate) fn open_for(
     config: &Config,
     need: &Need,
     question: &Question,
-) -> Result<OpenPart, Refusal> {
-    let project_files = OnceCell::new();
-    let choose = || {
-        // A name can be in no file. But a path that leads to none is perhaps one
-        // that was deleted, and only a whole index knows what it was.
-        let is_enough =
-            |part: &Part| !part.files.is_empty() || matches!(question, Question::Mentions(_));
-        let part = part_for(config, question)?.filter(is_enough);
-        if let Some(part) = &part {
-            project_files.get_or_init(|| part.project.clone());
-        }
-        Ok(part)
-    };
+) -> Result<Connection, Refusal> {
+    // A name can be in no file. But a path that leads to none is perhaps one that
+    // was deleted, and only a whole index knows what it was.
+    let is_enough =
+        |part: &Part| !part.files.is_empty() || matches!(question, Question::Mentions(_));
+    let choose = || Ok(part_for(config, question)?.filter(is_enough));
     let Opened { db, freshness } = open_part(config, need, &choose, &mut note_line)
         .map_err(|problem| Refusal(problem.to_string()))?;
     freshness.iter().flat_map(Freshness::notes).for_each(note);
-    Ok(OpenPart { db, project_files: project_files.into_inner() })
+    Ok(db)
 }
 
 /// Nothing if the question needs the whole project.

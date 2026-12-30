@@ -169,7 +169,6 @@ pub(super) fn answer_affected(
         root: &config.root,
         modules: &codemap_index::modules(config),
         test_reads: &config.test_reads,
-        part: None,
     };
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: test_glob_only };
     let question = AffectedQuestion { changed: &changed, filter, max_depth };

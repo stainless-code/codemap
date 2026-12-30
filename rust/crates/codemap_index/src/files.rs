@@ -93,13 +93,13 @@ fn log_error(config: &Config, path: &str, reason: &str) {
     drop(opened.and_then(|mut log| log.write_all(line.as_bytes())));
 }
 
-fn threads() -> usize {
+pub(crate) fn threads() -> usize {
     let wanted = positive_number("CODEMAP_PARSE_WORKERS").and_then(|count| count.try_into().ok());
     let available = thread::available_parallelism().map_or(4, usize::from);
     wanted.map_or_else(|| available.clamp(2, MAX_THREADS), |count: usize| count.min(32))
 }
 
-fn content_of(
+pub(crate) fn content_of(
     root: &Path,
     path: &str,
     finished: Finished<Result<Content, Unreadable>>,

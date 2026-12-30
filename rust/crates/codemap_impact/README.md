@@ -42,6 +42,8 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 ## Differences
 
+- **`affected` without an index reads the imports of all files** and makes no index. The TypeScript version makes one of some files, and misses tests: `apps/web/playwright/trial.e2e.ts` of cal.com for a change of `packages/lib/perf.ts`. `summary.coverage` says `full`, because every file was looked at. In n8n it takes 36 s instead of 600 s.
+
 - **A function that code replaces (#816).** `api.run()` may reach another function if a file writes to `api.run` or gives `api` to `Object.assign` as the target:
 
   ```ts

@@ -4,12 +4,10 @@ use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use codemap_impact::has_test_name;
-use codemap_modules::paths::folder_of;
-use codemap_modules::{ImportKind, Loads, Modules, NamedImport, PackageDependents, package_name};
+use codemap_modules::{ImportKind, Loads, Modules};
 use codemap_recipes::{Plan, Scope, Values};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::anchors::{Anchors, Note, NoteKind, starts_with};
@@ -20,8 +18,6 @@ pub(crate) struct Around<'a> {
     pub(crate) root: &'a Path,
     pub(crate) modules: &'a Modules,
     pub(crate) project: &'a [String],
-    /// Also to those who import a package without leading to its source.
-    pub(crate) through_packages: bool,
 }
 
 impl Around<'_> {
@@ -74,12 +70,8 @@ impl Around<'_> {
                 let mut frontier = seeds.clone();
                 let mut seen = seeds;
                 let mut gone = &anchors.gone[..];
-                let packages = self.through_packages.then(|| imports.packages());
                 for _ in 0..depth(values, plan) {
-                    let mut found = imports.importers_of(&frontier, gone)?;
-                    if let Some(packages) = &packages {
-                        found.extend(users_of(&frontier, packages));
-                    }
+                    let found = imports.importers_of(&frontier, gone)?;
                     frontier = found.into_iter().filter(|file| seen.insert(file.clone())).collect();
                     if frontier.is_empty() {
                         break;
@@ -194,35 +186,10 @@ impl<'a> Imports<'a> {
         Ok(found)
     }
 
-    /// Who imports the packages of the project by their name.
-    fn packages(&self) -> PackageDependents<'a> {
-        let Around { modules, project, .. } = *self.around;
-        let folders: BTreeSet<&str> = project.iter().map(|path| folder_of(path)).collect();
-        let packages = folders.iter().flat_map(|folder| modules.packages_around(folder));
-        let names: FxHashSet<String> = packages.map(|package| package.name().to_owned()).collect();
-        let named = project.iter().zip(&self.of_files).flat_map(|(file, imports)| {
-            let of_packages =
-                imports.iter().filter(|import| names.contains(package_name(&import.specifier)));
-            of_packages.map(|import| {
-                let specifier = import.specifier.clone();
-                let named = NamedImport { file: file.clone(), specifier, is_type_only: false };
-                (named, self.target(file, import).cloned())
-            })
-        });
-        PackageDependents::new(modules, project.iter().cloned().collect(), named)
-    }
-
     fn target<'i>(&self, file: &str, import: &'i Import) -> Option<&'i String> {
         let Import { specifier, kind, target } = import;
         target.get_or_init(|| self.around.modules.resolve(file, specifier, *kind)).as_ref()
     }
-}
-
-/// Nobody is concerned by a change of a test, except who imports the test itself.
-fn users_of(files: &BTreeSet<String>, packages: &PackageDependents) -> Vec<String> {
-    let sources = files.iter().filter(|file| !has_test_name(file));
-    let groups = sources.flat_map(|file| packages.of_file(file));
-    groups.flat_map(|group| group.importers.keys().cloned().collect::<Vec<_>>()).collect()
 }
 
 /// The names of files and of the folders around them. `./a/b` leads to none

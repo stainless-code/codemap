@@ -77,16 +77,7 @@ impl<'a> PackageDependents<'a> {
             .prepare("SELECT path FROM files")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        Self::read_part(modules, db, project_files)
-    }
-
-    /// For an index of a part of the project. `project_files` are all of them.
-    pub fn read_part(
-        modules: &'a Modules,
-        db: &Connection,
-        project_files: FxHashSet<String>,
-    ) -> rusqlite::Result<Self> {
-        let mut imports = Vec::new();
+        let mut imports: FxHashMap<String, Vec<ReadImport>> = FxHashMap::default();
         let mut statement = db.prepare(IMPORTS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
@@ -100,37 +91,12 @@ impl<'a> PackageDependents<'a> {
                 None if row.get(3)? => LeadsTo::NotLookedUp,
                 None => LeadsTo::Nothing,
             };
+            let of_package = imports.entry(package_name(specifier).to_owned()).or_default();
             let import =
                 NamedImport { file, specifier: specifier.to_owned(), is_type_only: row.get(4)? };
-            imports.push(ReadImport { import, leads_to });
+            of_package.push(ReadImport { import, leads_to });
         }
-        Ok(Self::of(modules, project_files, imports))
-    }
-
-    /// Without an index: each import with the file that it leads to.
-    pub fn new(
-        modules: &'a Modules,
-        project_files: FxHashSet<String>,
-        imports: impl IntoIterator<Item = (NamedImport, Option<String>)>,
-    ) -> Self {
-        let read = |(import, path): (NamedImport, Option<String>)| ReadImport {
-            import,
-            leads_to: path.map_or(LeadsTo::Nothing, LeadsTo::File),
-        };
-        Self::of(modules, project_files, imports.into_iter().map(read))
-    }
-
-    fn of(
-        modules: &'a Modules,
-        project_files: FxHashSet<String>,
-        read: impl IntoIterator<Item = ReadImport>,
-    ) -> Self {
-        let mut imports: FxHashMap<String, Vec<ReadImport>> = FxHashMap::default();
-        for read in read {
-            let package = package_name(&read.import.specifier).to_owned();
-            imports.entry(package).or_default().push(read);
-        }
-        Self { modules, project_files, imports, known: Memo::default() }
+        Ok(Self { modules, project_files, imports, known: Memo::default() })
     }
 
     /// Those that a change of `file` can concern.

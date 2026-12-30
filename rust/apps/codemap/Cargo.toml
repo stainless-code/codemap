@@ -27,7 +27,6 @@ codemap_query.workspace = true
 codemap_recipes.workspace = true
 codemap_search.workspace = true
 codemap_text.workspace = true
-rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

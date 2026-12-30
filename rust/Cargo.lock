@@ -143,7 +143,6 @@ dependencies = [
  "codemap_serve",
  "codemap_text",
  "dunce",
- "rustc-hash",
  "serde",
  "serde_json",
  "tempfile",
@@ -411,7 +410,6 @@ name = "codemap_part"
 version = "0.0.0"
 dependencies = [
  "codemap_css",
- "codemap_impact",
  "codemap_index",
  "codemap_modules",
  "codemap_project",

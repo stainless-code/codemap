@@ -11,7 +11,7 @@ mod specifiers;
 
 use codemap_modules::Modules;
 use codemap_project::{Config, Refusal, find_files};
-use codemap_recipes::{Anchor, Plan, Recipe, SYMBOL_PARAMS, Scope, Values};
+use codemap_recipes::{Anchor, Plan, Recipe, SYMBOL_PARAMS, Values};
 use codemap_text::js;
 use importers::Around;
 use serde_json::Value;
@@ -26,9 +26,6 @@ pub enum Question {
     /// Something about the files that `values` name, and about those that `plan`
     /// adds to them.
     Files { values: Values, plan: Option<Plan> },
-    /// Which tests a change of these files concerns. That also leads through
-    /// packages which are imported by their name.
-    Affected { changed: Vec<String>, max_depth: u32 },
     /// Something about names, which also leads to other files.
     Names,
     /// Something about the whole project.
@@ -117,12 +114,6 @@ pub fn choose(config: &Config, modules: &Modules, question: &Question) -> Result
         let files = Files::All(reason);
         Ok(Choice { files, project: Vec::new(), anchors: Vec::new(), notes: Vec::new() })
     };
-    let around = |values, plan, through_packages| {
-        let project = find_files(config)?.paths;
-        let around = Around { root: &config.root, modules, project: &project, through_packages };
-        let (files, anchors, notes) = around.find(values, plan);
-        Ok(Choice { files, project, anchors, notes })
-    };
     match question {
         Question::All => all(Reason::Global),
         Question::Names => all(Reason::NeedsIndex),
@@ -140,20 +131,11 @@ pub fn choose(config: &Config, modules: &Modules, question: &Question) -> Result
             };
             Ok(Choice { files, project, anchors: names.clone(), notes: Vec::new() })
         }
-        Question::Files { values, plan } => around(values, plan.as_ref(), false),
-        Question::Affected { changed, max_depth } => {
-            // With the first step that is too many, which the answer mentions.
-            let steps = max_depth.saturating_add(1);
-            let values = Values::from_iter([
-                ("changed_files".to_owned(), changed.join("\n").into()),
-                ("max_depth".to_owned(), steps.into()),
-            ]);
-            let plan = Plan {
-                scope: Scope::Importers,
-                depth_param: Some("max_depth".to_owned()),
-                prefix_params: Vec::new(),
-            };
-            around(&values, Some(&plan), true)
+        Question::Files { values, plan } => {
+            let project = find_files(config)?.paths;
+            let around = Around { root: &config.root, modules, project: &project };
+            let (files, anchors, notes) = around.find(values, plan.as_ref());
+            Ok(Choice { files, project, anchors, notes })
         }
     }
 }

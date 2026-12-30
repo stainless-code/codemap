@@ -60,6 +60,8 @@ pub enum Mode {
     Incremental,
     /// Only what an answer needs, in an index that doesn't hold the whole project.
     Scoped,
+    /// Only what leads from file to file, in memory.
+    Links,
 }
 
 impl fmt::Display for Mode {
@@ -68,6 +70,7 @@ impl fmt::Display for Mode {
             Self::Full => "full",
             Self::Incremental => "incremental",
             Self::Scoped => "scoped",
+            Self::Links => "links",
         })
     }
 }
