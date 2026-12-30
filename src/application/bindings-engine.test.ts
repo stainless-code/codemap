@@ -230,6 +230,33 @@ describe("resolveBindings declaration spaces", () => {
     }
   });
 
+  it("never takes a member for the value with its name", () => {
+    const db = freshDb();
+    try {
+      file(db, "src/a.ts");
+      insertSymbols(db, [
+        sym("Model", "namespace"),
+        sym("Model", "method", { line_start: 2 }),
+      ]);
+      insertScopes(db, [scope(0, "module", null)]);
+      insertReferences(db, [
+        {
+          file_path: "src/a.ts",
+          name: "Model",
+          line_start: 5,
+          column_start: 0,
+          column_end: 5,
+          kind: "value",
+          scope_local_id: 0,
+          is_write: 0,
+        },
+      ]);
+      expect(resolveBindings(db)[0]?.resolved_symbol_id).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
   it("reads member references in the same statement as the reference rows", () => {
     const inner = freshDb();
     try {
