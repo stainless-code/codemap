@@ -587,14 +587,6 @@ CREATE TABLE IF NOT EXISTS files (
       glob TEXT PRIMARY KEY
     ) STRICT, WITHOUT ROWID;
 
-    CREATE TABLE IF NOT EXISTS nitro_folders (
-      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      app       TEXT NOT NULL,
-      origin    TEXT NOT NULL CHECK (origin IN ('serverDir','srcDir','scanDirs','server','root')),
-      folder    TEXT NOT NULL,
-      PRIMARY KEY (file_path, origin, folder)
-    ) STRICT, WITHOUT ROWID;
-
     CREATE VIEW IF NOT EXISTS framework_entry_files AS
     WITH
 framework_folders(config, folder, stems) AS (
@@ -606,18 +598,15 @@ framework_folders(config, folder, stems) AS (
     ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
     ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
     ('astro.config.*', 'src/pages/', NULL),
+    ('nuxt.config.*', 'server/api/', NULL),
+    ('nuxt.config.*', 'server/routes/', NULL),
+    ('nuxt.config.*', 'server/middleware/', NULL),
+    ('nuxt.config.*', 'server/plugins/', NULL),
+    ('nuxt.config.*', 'server/tasks/', NULL),
+    ('nuxt.config.*', 'server/modules/', NULL),
+    ('nuxt.config.*', 'server/utils/', NULL),
     ('react-router.config.*', 'app/routes/', NULL),
     ('remix.config.*', 'app/routes/', NULL)
-),
-nitro_scanned(folder, is_version_2_only) AS (
-  VALUES
-    ('api/', 0),
-    ('routes/', 0),
-    ('middleware/', 0),
-    ('plugins/', 0),
-    ('tasks/', 0),
-    ('modules/', 0),
-    ('utils/', 1)
 ),
 code_files AS MATERIALIZED (
   SELECT
@@ -658,28 +647,12 @@ kit_apps AS MATERIALIZED (
   FROM declared_packages
   WHERE package = '@sveltejs/kit'
 ),
-nitro_declared(dir, is_version_2) AS MATERIALIZED (
-  SELECT substr(declared_in, 1, length(declared_in) - length('package.json')),
-    MIN(package = 'nitropack')
+nitro_apps AS MATERIALIZED (
+  SELECT dir FROM code_files WHERE name GLOB 'nitro.config.*'
+  UNION
+  SELECT substr(declared_in, 1, length(declared_in) - length('package.json'))
   FROM declared_packages
   WHERE package IN ('nitro', 'nitropack')
-  GROUP BY declared_in
-),
--- Without a named folder, version 2 scans the root and version 3 nothing. Both use server/ by habit.
-nitro_server_folders(folder, is_version_2) AS (
-  SELECT n.folder, COALESCE(d.is_version_2, n.file_path GLOB '*nitro.config.*') AS is_version_2
-  FROM nitro_folders n LEFT JOIN nitro_declared d ON d.dir = n.app
-  WHERE n.origin IN ('serverDir', 'srcDir', 'scanDirs')
-    OR (n.origin = 'server' OR is_version_2)
-      AND n.app NOT IN (SELECT app FROM nitro_folders WHERE origin IN ('serverDir', 'srcDir'))
-  UNION
-  SELECT d.dir || usual.folder, d.is_version_2
-  FROM nitro_declared d
-  JOIN (SELECT 'server/' AS folder UNION ALL SELECT '') usual
-    ON usual.folder <> '' OR d.is_version_2
-  WHERE d.dir NOT IN (SELECT app FROM nitro_folders)
-  UNION
-  SELECT dir || 'server/', 1 FROM code_files WHERE name GLOB 'nuxt.config.*'
 ),
 framework_roots AS MATERIALIZED (
   SELECT c.dir || ff.folder AS folder, ff.stems
@@ -690,11 +663,12 @@ framework_roots AS MATERIALIZED (
   FROM next_apps a
   JOIN framework_folders ff ON ff.config = 'next.config.*'
   UNION
-  SELECT dir || 'src/params/', NULL FROM kit_apps
+  -- Nuxt hands its server/ folder to Nitro.
+  SELECT a.dir || ff.folder, ff.stems
+  FROM nitro_apps a
+  JOIN framework_folders ff ON ff.config = 'nuxt.config.*'
   UNION
-  SELECT s.folder || n.folder, NULL
-  FROM nitro_server_folders s
-  JOIN nitro_scanned n ON s.is_version_2 >= n.is_version_2_only
+  SELECT dir || 'src/params/', NULL FROM kit_apps
 ),
 built_in(path) AS (
   SELECT path
