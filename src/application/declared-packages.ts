@@ -252,20 +252,14 @@ function namesIn(
     const manifest = read(path);
     return manifest ? namesInManifest(manifest, sought) : new Map();
   }
-  const text = readIndexedText(root, path);
-  return text === undefined ? new Map() : namesInConfigFile(path, text, sought);
-}
-
-export function readIndexedText(
-  root: string,
-  path: string,
-): string | undefined {
+  let text: string;
   try {
-    return readFileSync(join(root, path), "utf8");
+    text = readFileSync(join(root, path), "utf8");
   } catch {
     // External: an editor or Git can delete the file after it was indexed.
-    return undefined;
+    return new Map();
   }
+  return namesInConfigFile(path, text, sought);
 }
 
 function insertDeclaredPackages(

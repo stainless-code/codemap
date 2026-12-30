@@ -126,7 +126,9 @@ A change of a `tsconfig.json`, or of the parts of a `package.json` that decide w
 
 ## Files that something loads without an import
 
-A framework or tool loads some files by their name or folder. Codemap knows those of Next.js, SvelteKit, Astro, Nuxt, Nitro, React Router, Remix, Docusaurus, Storybook and Nextra, and files such as `*.config.*` next to a `package.json`, `gulpfile.*`, `Gruntfile.*`, `*.bench.*` and those that start with a dot. Name yours:
+A framework or tool loads some files by their name or folder. Codemap knows those of Next.js, SvelteKit, Astro, Nuxt, Nitro, React Router, Remix, Docusaurus, Storybook and Nextra, and files such as `*.config.*` next to a `package.json`, `gulpfile.*`, `Gruntfile.*`, `*.bench.*` and those that start with a dot.
+
+Codemap knows a framework by itself when three things are true: it loads files by their folder, without an import; it is widely used, or a real project reported it; and a few folder names are enough. Codemap doesn't read the settings of a framework. For everything else there is `entryFiles`, which works for any framework:
 
 ```json
 { "entryFiles": ["db/migrations/**", "**/*.credentials.ts"] }
@@ -134,7 +136,13 @@ A framework or tool loads some files by their name or folder. Codemap knows thos
 
 [`unimported-exports`](/recipes#unimported-exports) and [`exported-functions-without-callers`](/recipes#exported-functions-without-callers) then list them last, and [`unreached-files`](/recipes#unreached-files) lists neither them nor what they import. What such a file passes on from others counts too. For a database schema behind `db/index.ts`, name only that file.
 
-`*` matches `/` too, and `**/*.credentials.ts` doesn't match a file in the project folder itself. A pattern that matches nothing is named in a message.
+When the settings of your framework give a folder another name, name that folder. For Nitro with `serverDir: "backend"`:
+
+```json
+{ "entryFiles": ["backend/api/**", "backend/routes/**", "backend/plugins/**"] }
+```
+
+Write one pattern for each folder: `{api,routes}` doesn't work. `*` matches `/` too, and `**/*.credentials.ts` doesn't match a file in the project folder itself. A pattern that matches nothing is named in a message.
 
 ## Tests that read files
 

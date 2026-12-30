@@ -67,3 +67,8 @@ it.each([
   const nested = `${open.repeat(count)}1${close.repeat(count)}`;
   expect(read(`export default ${nested};`)).toBeUndefined();
 });
+
+it("doesn't throw on code that nests very deep", () => {
+  const text = `export default { gates: ${"- ".repeat(14_000)}1 };`;
+  expect(() => read(text)).not.toThrow();
+});
