@@ -99,19 +99,25 @@ pub fn check_folder(folder: &Path) -> Result<(), Refusal> {
 /// a link there, a file takes its place, and what the link leads to stays as it
 /// is.
 pub fn write_own(file: &Path, content: &str) -> io::Result<()> {
-    let mut next = file.as_os_str().to_owned();
-    next.push(format!(".{}.next", process::id()));
-    let next = Path::new(&next);
+    let next = unfinished(file, process::id());
     // From a run with this number that was killed.
-    drop(fs::remove_file(next));
-    let written = File::create_new(next)
+    drop(fs::remove_file(&next));
+    let written = File::create_new(&next)
         .and_then(|mut next| next.write_all(content.as_bytes()))
-        .and_then(|()| fs::rename(next, file));
+        .and_then(|()| fs::rename(&next, file));
     if written.is_err() {
         // Windows refuses to replace a file that somebody is reading.
-        drop(fs::remove_file(next));
+        drop(fs::remove_file(&next));
     }
     written
+}
+
+/// Where the program with this number writes before the file takes its place. It
+/// is left over if the program is killed in between.
+pub fn unfinished(file: &Path, pid: u32) -> PathBuf {
+    let mut next = file.as_os_str().to_owned();
+    next.push(format!(".{pid}.next"));
+    next.into()
 }
 
 /// As [`write_own`], for a file that grows.

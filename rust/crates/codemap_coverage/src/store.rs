@@ -111,15 +111,13 @@ impl<'a> Matched<'a> {
 
 /// Some reports have URLs, and some those of Windows on another system.
 fn as_path(written: &str) -> Cow<'_, str> {
-    if let Some((_, path)) = written.split_once("file:/")
-        && let Some(path) = url::to_path(&format!("file:///{}", path.trim_start_matches('/')))
-    {
-        path.to_string_lossy().into_owned().into()
-    } else if written.contains('/') {
-        written.into()
-    } else {
-        written.replace('\\', "/").into()
-    }
+    let written: Cow<'_, str> =
+        if written.contains('/') { written.into() } else { written.replace('\\', "/").into() };
+    // Tools that take a URL for a path put a folder before it: `src\file:\C:\a.ts`.
+    let path = written
+        .split_once("file:/")
+        .and_then(|(_, path)| url::to_path(&format!("file:///{}", path.trim_start_matches('/'))));
+    path.map_or(written, |path| path.to_string_lossy().into_owned().into())
 }
 
 /// A function of the index.

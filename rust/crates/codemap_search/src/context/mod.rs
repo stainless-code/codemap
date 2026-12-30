@@ -4,7 +4,7 @@ mod intent;
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{SCHEMA_VERSION, meta};
-use codemap_index::Freshness;
+use codemap_index::{Freshness, Indexed, Place, SymbolReader};
 use codemap_modules::ResolutionCoverage;
 use codemap_project::Config;
 use codemap_recipes::{ALIASES, Recipe};
@@ -12,7 +12,6 @@ use codemap_text::js;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::show::Sources;
 use intent::{EXPLORE, Intent};
 
 #[derive(Clone, Debug, Default)]
@@ -146,6 +145,10 @@ struct HubSymbol {
     missing: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     stale: bool,
+    /// Why there is no snippet: the file has changed, and nobody can say where
+    /// this is now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
@@ -340,10 +343,10 @@ fn hubs(
         .prepare(sql)?
         .query_map([budget.hubs], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let mut sources = has_snippets.then(|| Sources::new(db, &config.root));
+    let mut reader = has_snippets.then(|| SymbolReader::new(db, &config.root));
     let mut hubs = Vec::new();
     for (file_path, fan_in) in found {
-        let signatures = signatures(db, &file_path, budget, sources.as_mut())?;
+        let signatures = signatures(db, &file_path, budget, reader.as_mut())?;
         hubs.push(Hub { file_path, fan_in, signatures });
     }
     Ok(hubs)
@@ -353,15 +356,17 @@ fn signatures(
     db: &Connection,
     path: &str,
     budget: &Budget,
-    mut sources: Option<&mut Sources<'_>>,
+    mut reader: Option<&mut SymbolReader<'_>>,
 ) -> rusqlite::Result<Vec<HubSymbol>> {
-    let sql = "SELECT name, kind, signature, line_start FROM symbols
+    let sql = "SELECT name, kind, signature, parent_name, line_start, line_end, name_line,
+                name_column_start, name_column_end
+         FROM symbols
          WHERE file_path = ? AND is_exported = 1
          ORDER BY CASE kind WHEN 'function' THEN 0 WHEN 'class' THEN 1 WHEN 'interface' THEN 2
                             WHEN 'type' THEN 3 ELSE 4 END,
                   line_start
          LIMIT ?";
-    let found: Vec<(HubSymbol, u32)> = db
+    let found: Vec<(HubSymbol, Option<String>, Place)> = db
         .prepare_cached(sql)?
         .query_map((path, budget.signatures), |row| {
             let signature: String = row.get(2)?;
@@ -372,17 +377,33 @@ fn signatures(
                 snippet: None,
                 missing: false,
                 stale: false,
+                note: None,
             };
-            Ok((signature, row.get(3)?))
+            let place = Place {
+                line_start: row.get(4)?,
+                line_end: row.get(5)?,
+                name_line: row.get(6)?,
+                name_column_start: row.get(7)?,
+                name_column_end: row.get(8)?,
+            };
+            Ok((signature, row.get(3)?, place))
         })?
         .collect::<Result<_, _>>()?;
     let mut signatures = Vec::new();
-    for (mut signature, line) in found {
-        if let Some(sources) = &mut sources {
-            let source = sources.read(path, line, line)?;
-            signature.snippet = source.text.map(|text| cut(&text, budget.signature_units));
-            signature.missing = source.missing;
-            signature.stale = source.stale && !source.missing;
+    for (mut signature, parent, place) in found {
+        if let Some(reader) = &mut reader {
+            let code = reader.read(&Indexed {
+                file: path,
+                name: &signature.name,
+                kind: &signature.kind,
+                parent: parent.as_deref(),
+                place,
+            })?;
+            let line = code.text.as_ref().and_then(|text| text.split('\n').next());
+            signature.snippet = line.map(|line| cut(line, budget.signature_units));
+            signature.missing = code.is_missing;
+            signature.stale = code.is_stale && !code.is_missing;
+            signature.note = code.note;
         }
         signatures.push(signature);
     }

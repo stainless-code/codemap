@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 codemap_db.workspace = true
+codemap_index.workspace = true
 codemap_modules.workspace = true
 codemap_names.workspace = true
 codemap_project.workspace = true
@@ -31,6 +32,5 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
-codemap_index.workspace = true
 dunce.workspace = true
 tempfile.workspace = true

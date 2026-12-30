@@ -354,6 +354,29 @@ fn git(root: &Path, args: &[&str]) {
     assert!(done.status.success(), "{}", text(&done));
 }
 
+#[test]
+fn a_whole_run_and_the_summary_name_repositories_that_are_left_out() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    for repository in ["", "tools/one"] {
+        let place = root.join(repository);
+        fs::create_dir_all(&place).unwrap();
+        fs::write(place.join("a.ts"), "export const a = 1;\n").unwrap();
+        git(&place, &["init", "-q"]);
+    }
+    let note = "tools/one is a repository of its own";
+    let says = |args: &[&str]| {
+        let output = codemap(root, args).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        text(&output).matches(note).count()
+    };
+    assert_eq!(says(&["show", "a"]), 0);
+    assert_eq!(says(&["--full"]), 1);
+    assert_eq!(says(&["query", "--json", "-r", "index-summary"]), 1);
+    assert_eq!(says(&["query", "--json", "-r", "fan-in"]), 0);
+    assert_eq!(says(&[]), 0);
+}
+
 /// The other worktree has names that nobody has committed.
 #[test]
 fn a_first_run_in_a_worktree_that_is_killed_leaves_no_index() {

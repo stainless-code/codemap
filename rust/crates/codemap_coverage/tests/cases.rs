@@ -104,6 +104,7 @@ impl Project {
             text.replace("file://<top>", &format!("file:///{top}"))
                 .replace("file://localhost<top>", &format!("file://localhost/{top}"))
                 .replace("file://server/", "http://server/")
+                .replace("file:<top>", &format!("file:/{top}"))
                 .replace("<top>", &top)
         } else {
             text.replace("<top>", &top)
@@ -351,6 +352,11 @@ fn knows_a_file_however_the_report_writes_its_path() {
         project.write("project/lcov.info", &format!("SF:{path}\nDA:1,1\nend_of_record\n"));
         assert_eq!(project.ingest("lcov.info").unwrap().ingested.files, 1, "{path}");
     }
+
+    let mut project = Project::new(&["src/a b.ts".to_owned()], &[]);
+    let path = project.with_top("src/file:<top>/project/src/a b.ts").replace('/', r"\");
+    project.write("project/lcov.info", &format!("SF:{path}\nDA:1,1\nend_of_record\n"));
+    assert_eq!(project.ingest("lcov.info").unwrap().ingested.files, 1, "{path}");
 }
 
 #[test]

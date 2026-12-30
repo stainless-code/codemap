@@ -760,6 +760,135 @@ fn a_path_of_another_checkout_is_no_calm_answer() {
     assert!(mcp.receive()["result"].get("isError").is_none());
 }
 
+/// `affected` on the command line, and what it says.
+fn affected(folder: &Path, paths: &[&str]) -> (bool, String) {
+    let done = codemap(folder, &["affected"]).args(paths).output().unwrap();
+    (done.status.success(), String::from_utf8(done.stderr).unwrap())
+}
+
+/// `git diff --name-only` names the folder of a submodule that has moved on.
+#[test]
+fn files_of_a_submodule_have_importers() {
+    let folder = project();
+    let root = folder.path();
+    let library = root.join("library");
+    fs::create_dir(&library).unwrap();
+    fs::write(library.join("x.ts"), "export const x = 1;\n").unwrap();
+    fs::write(library.join("old.ts"), "").unwrap();
+    fs::write(root.join("a.test.ts"), "import { x } from './library/x';\nx;\n").unwrap();
+    for place in [&library, root] {
+        git(place, &["init", "-q"]);
+        git(place, &["add", "-A"]);
+        git(place, &["commit", "-qm", "one"]);
+    }
+    fs::remove_file(library.join("old.ts")).unwrap();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    for path in ["library", "library/x.ts"] {
+        let (is_right, said) = affected(root, &[path]);
+        assert!(is_right && said.contains("1 test file imports"), "{path}: {said}");
+        assert!(!said.contains("there is no file"), "{path}: {said}");
+        mcp.ask_tool(1, "affected", &json!({ "paths": [path] }));
+        let text = mcp.receive().to_string();
+        assert!(text.contains("a.test.ts"), "{path}: {text}");
+    }
+    let (is_right, said) = affected(root, &["library/old.ts"]);
+    assert!(is_right && said.contains("nobody can tell"), "{said}");
+}
+
+#[test]
+fn a_deleted_file_is_never_refused() {
+    let folder = project();
+    let root = folder.path();
+    fs::write(root.join("used.ts"), "export const a = 1;\n").unwrap();
+    fs::write(root.join("a.test.ts"), "import { a } from './used';\na;\n").unwrap();
+    fs::write(root.join("alone.ts"), "").unwrap();
+    for has_repository in [false, true] {
+        if has_repository {
+            git(root, &["init", "-q"]);
+        }
+        assert!(codemap(root, &["--full"]).output().unwrap().status.success());
+        for (path, doubts) in [("used.ts", false), ("alone.ts", true)] {
+            let file = root.join(path);
+            let text = fs::read(&file).unwrap();
+            fs::remove_file(&file).unwrap();
+            let (is_right, said) = affected(root, &[path]);
+            assert!(is_right, "{path}: {said}");
+            assert_eq!(said.contains("nobody can tell"), doubts, "{path}: {said}");
+            fs::write(&file, text).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_path_that_was_never_there_is_no_calm_answer() {
+    let folder = project();
+    let root = folder.path();
+    let commit = |message| {
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", message]);
+    };
+    fs::create_dir_all(root.join("packages/one/src")).unwrap();
+    fs::write(root.join("packages/one/package.json"), "{}").unwrap();
+    fs::write(root.join("packages/one/src/save.ts"), "export const a = 1;\n").unwrap();
+    fs::write(root.join("gone.ts"), "").unwrap();
+    git(root, &["init", "-q", "-b", "main"]);
+    commit("one");
+    fs::remove_file(root.join("gone.ts")).unwrap();
+    commit("two");
+    git(root, &["checkout", "-qb", "side"]);
+    fs::write(root.join("short-lived.ts"), "").unwrap();
+    commit("three");
+    fs::remove_file(root.join("short-lived.ts")).unwrap();
+    commit("four");
+    git(root, &["checkout", "-q", "main"]);
+    git(root, &["merge", "-q", "--no-ff", "side"]);
+    git(root, &["branch", "-qD", "side"]);
+
+    for known in ["a.css", "packages", "gone.ts", "short-lived.ts"] {
+        let (is_right, said) = affected(root, &[known]);
+        assert!(is_right, "{known}: {said}");
+    }
+    // As `git diff --name-only` writes them, which counts from the top.
+    let package = root.join("packages/one");
+    fs::create_dir(package.join(".codemap")).unwrap();
+    fs::write(package.join(".codemap/config.json"), "{}").unwrap();
+    for known in ["src/save.ts", "packages/one/src/save.ts", "a.css", "gone.ts"] {
+        let (is_right, said) = affected(&package, &[known]);
+        assert!(is_right, "{known}: {said}");
+    }
+
+    let unknown = "codemap affected: there is no file";
+    let why = "It isn't on the disk or in the index, and Git doesn't know it.";
+    for (paths, hint) in [
+        (vec!["src/save.ts"], " Did you mean `packages/one/src/save.ts`?"),
+        (vec!["a.css", "a.cs"], " Did you mean `a.css`?"),
+        (vec!["nothing/like/this.py"], ""),
+    ] {
+        let path = paths.last().unwrap();
+        let expected = format!("{unknown} `{path}`. {why}{hint}");
+        let (is_right, said) = affected(root, &paths);
+        assert!(!is_right && said.ends_with(&format!("{expected}\n")), "{said}");
+        let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+        mcp.ask_tool(1, "affected", &json!({ "paths": paths }));
+        let reply = mcp.receive();
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains(&expected));
+    }
+
+    git(root, &["worktree", "add", "-q", "-b", "other", ".codemap/other"]);
+    let (is_right, said) = affected(root, &[".codemap/other/a.css"]);
+    assert!(!is_right && said.contains("belongs to another checkout"), "{said}");
+
+    // A clone without its history can't know.
+    let clone = root.join(".codemap/clone");
+    let from = format!("file://{}", root.display());
+    git(root, &["clone", "-q", "--depth", "1", &from, clone.to_str().unwrap()]);
+    let (is_right, said) = affected(&clone, &["nope.ts"]);
+    assert!(is_right && said.contains("nobody can tell whether there was one"), "{said}");
+    let (_, said) = affected(&clone, &["a.css"]);
+    assert!(!said.contains("nobody can tell"), "{said}");
+}
+
 #[test]
 fn an_answer_without_end_does_not_fill_the_memory() {
     const ROWS: &str = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i, 'the same text in every row' AS a FROM n";
@@ -772,4 +901,54 @@ fn an_answer_without_end_does_not_fill_the_memory() {
     let text = mcp.receive_text(2);
     assert!(text.contains("This answer has more than 32 MB"), "{}", &text[..200]);
     assert!(text.contains(r#"[{"n":1}]"#), "{text}");
+}
+
+/// An index that isn't updated knows old lines, and now they can belong to
+/// something else.
+#[test]
+fn a_changed_file_gives_the_code_of_the_right_symbol() {
+    let folder = project();
+    let root = folder.path();
+    let wanted = "export function wanted() {\n  return 1;\n}\n";
+    let other = "export function other() {\n  return 2;\n}\n";
+    let caller = "import { wanted } from \"./a\";\nexport const call = () => wanted();\n";
+    let file = root.join("a.ts");
+    fs::write(&file, format!("{wanted}{other}")).unwrap();
+    fs::write(root.join("b.ts"), caller).unwrap();
+    assert!(codemap(root, &["--full"]).output().unwrap().status.success());
+    fs::write(root.join(".codemap/config.json"), r#"{ "autoIndex": false }"#).unwrap();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    let mut check = |line: u32, source: Value, note: Value| {
+        for (tool, arguments, list) in [
+            ("show", json!({ "name": "wanted", "source": true }), "/matches/0"),
+            ("explore", json!({ "names": ["wanted"] }), "/snippets/0"),
+            ("trace", json!({ "from": "call", "to": "wanted" }), "/snippets/1"),
+        ] {
+            mcp.ask_tool(1, tool, &arguments);
+            let answer: Value = serde_json::from_str(&mcp.receive_text(1)).unwrap();
+            let found = answer.pointer(list).unwrap();
+            assert_eq!(found["name"], "wanted", "{tool}: {answer}");
+            assert_eq!(found["line_start"], line, "{tool}: {found}");
+            assert_eq!(found["source"], source, "{tool}: {found}");
+            assert_eq!(found["note"], note, "{tool}: {found}");
+            assert_eq!(found["stale"], true, "{tool}: {found}");
+        }
+        mcp.ask_tool(1, "context", &json!({ "include_snippets": true }));
+        let answer: Value = serde_json::from_str(&mcp.receive_text(1)).unwrap();
+        let hub = answer.pointer("/start_here/hub_leaders/0").unwrap_or_else(|| panic!("{answer}"));
+        let found = hub["signatures"].as_array().unwrap();
+        let found = found.iter().find(|one| one["name"] == "wanted").unwrap();
+        let first_line = source.as_str().and_then(|source| source.split('\n').next());
+        assert_eq!(found["snippet"].as_str(), first_line, "{found}");
+        assert_eq!(found["note"], note, "{found}");
+        assert_eq!(found["stale"], true, "{found}");
+    };
+    fs::write(&file, format!("{other}{wanted}")).unwrap();
+    check(4, wanted.trim_ascii_end().into(), Value::Null);
+    fs::write(&file, format!("{other}{other}")).unwrap();
+    let why = "a.ts has changed since the last index, and has no function `wanted` any more.";
+    check(1, Value::Null, why.into());
+    let printed = codemap(root, &["show", "wanted", "--source"]).output().unwrap();
+    let printed = String::from_utf8(printed.stdout).unwrap();
+    assert_eq!(printed, format!("a.ts:1-3 [STALE]\n  wanted()\n{why}\n"));
 }

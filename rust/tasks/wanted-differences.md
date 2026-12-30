@@ -8,6 +8,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
+### src/application/gate-fresh.test.ts
+
+- gate transports refresh like query > MCP gate returns an error and no verdict when the refresh fails: A damaged index in codemap's own place is replaced by a new one, and the gate answers. With `databasePath`, or with automatic indexing off, it is still refused.
+
 ### src/application/http-server.test.ts
 
 - http-server — POST /tool/{other tools} > affected on an unindexed repo answers from a scoped index: `affected` on a server makes a whole index, so the summary says `full`.
@@ -17,7 +21,6 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/index-guard.test.ts
 
-- MCP transports > extends the partial index for MCP affected when automatic indexing is on: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers MCP affected from a scoped index on an unindexed repo: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers two concurrent MCP affected calls with the same rows and partial coverage: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers MCP affected from a covering partial index when automatic indexing is off: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
@@ -28,6 +31,11 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - MCP transports > refuses MCP affected on a damaged index, also with an empty path list: A damaged index in codemap's own place is replaced by a new one, and the question is answered. With `databasePath`, or with automatic indexing off, it is still refused.
 - CLI transports > refuses `codemap show` on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
 - CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` makes no index, so the refusal says that there is no index, not that it is partial.
+
+### src/application/mcp-server.test.ts
+
+- MCP server — show > show with query and source returns the source of the matches: The file has changed since the index and has no such symbol. Rust says so, and TypeScript shows what stands in its old lines.
+- MCP server — show > show with source flags stale: true when on-disk content drifts from indexed hash: The test puts `A` into the index as a function, and the file has a constant `A`. So Rust finds no function `A`, and says so instead of showing the line.
 
 ### src/application/object-function-calls.test.ts
 
@@ -58,6 +66,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - codemap affected — testReads > selects it without any index, and for an unindexed changed file: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — partial index coverage > extends the partial index for a second anchor: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — partial index coverage > refuses a second anchor the partial index does not cover: `affected` makes no index, so it reports none, or full coverage.
+
+### src/cli/cmd-ambient-functions.test.ts
+
+- module-level declare function > keeps a declare global function apart from a file-local namespace: The file has a `namespace f` of its own, so `f.m()` leads to its `m`. TypeScript finds two things named `f` and gives no answer.
 
 ### src/cli/cmd-cli-parity-e2e.test.ts
 
@@ -99,6 +111,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - a regular expression that takes too long for a file is stopped there and says so: The expression doesn't take too long here. The answer is there in a few milliseconds.
 - a regular expression that takes too long for three files is an error: The expression doesn't take too long here. The answer is there in a few milliseconds.
+
+### src/cli/cmd-show.test.ts
+
+- show --source > says that the code may be wrong when automatic indexing is off: The file has changed since the index and has no such function any more. Rust says so, and TypeScript shows what stands in its old lines.
 
 ### src/cli/version-pin.test.ts
 

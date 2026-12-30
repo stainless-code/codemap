@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_project::{PINNED, Refusal};
+use codemap_project::{PINNED, Refusal, program};
 
 use crate::archive::first_line;
 use crate::cache::way_out;
@@ -38,11 +38,11 @@ impl Program {
         program.is_file().then_some(Self::Own(program))
     }
 
-    fn command(&self) -> Command {
+    fn command(&self, start: impl Fn(&Path) -> Command) -> Command {
         let mut command = match self {
-            Self::Own(program) => Command::new(program),
+            Self::Own(program) => start(program),
             Self::WithNode { node, entry } => {
-                let mut command = Command::new(node);
+                let mut command = start(node);
                 command.arg(entry);
                 command
             }
@@ -54,7 +54,7 @@ impl Program {
 
     /// Whether it starts here, and is what it should be.
     pub(crate) fn try_version(&self, version: &str) -> Result<(), String> {
-        let mut command = self.command();
+        let mut command = self.command(|path| program::command(path));
         command.arg("--version").stdin(Stdio::null());
         let started = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
         let mut child = started.map_err(|error| self.explain(&error))?;
@@ -97,7 +97,7 @@ impl Program {
 
     /// Only comes back if it can't be started.
     pub(crate) fn replace_this(&self, args: &[OsString], root: &Path, pin: &Pin) -> Refusal {
-        let mut command = self.command();
+        let mut command = self.command(|path| program::command_in_our_place(path));
         command.args(args).env("CODEMAP_ROOT", root);
         let error = replace_with(command);
         let reason = self.explain(&error);

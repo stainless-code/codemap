@@ -207,9 +207,7 @@ impl Index {
     fn declaration_in(&self, scope: u32, site: Site) -> Option<&Symbol> {
         let candidates = self.symbols.named_in(site.file, site.name, scope);
         let find = |matches: &dyn Fn(&Symbol) -> bool| {
-            let here = |symbol: &&Symbol| symbol.scope == scope && matches(symbol);
-            let mut found = candidates.iter().filter(here);
-            found.clone().find(|symbol| !symbol.is_global()).or_else(|| found.next())
+            candidates.iter().find(|symbol| symbol.scope == scope && matches(symbol))
         };
         let first = site.spaces().iter().find_map(|&space| {
             let is_type = space == Space::Type;
@@ -303,7 +301,9 @@ fn best_for<'a>(need: Need, candidates: &'a [Symbol], first: &'a Symbol) -> &'a 
         return first;
     }
     let mut best = first;
-    for other in candidates.iter().filter(|symbol| symbol.scope == 0) {
+    let is_like_first =
+        |other: &&Symbol| other.scope == 0 && other.is_global() == first.is_global();
+    for other in candidates.iter().filter(is_like_first) {
         if need.rank(other.kind) < need.rank(best.kind) {
             best = other;
         }

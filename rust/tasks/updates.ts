@@ -304,8 +304,18 @@ const STEPS: Record<string, () => string> = {
     const isSource = sources.length > 0 && next(3) > 0;
     const path = pick(isSource ? sources : codeFiles());
     const ending = pick([
-      ...[".ts", ".tsx", ".js", ".mts", "/index.ts", ".css", ".json"],
-      ...[".ios.ts", ".native.tsx", ".web.js", "/index.ios.ts", ".gen.ts"],
+      ".ts",
+      ".tsx",
+      ".js",
+      ".mts",
+      "/index.ts",
+      ".css",
+      ".json",
+      ".ios.ts",
+      ".native.tsx",
+      ".web.js",
+      "/index.ios.ts",
+      ".gen.ts",
     ]);
     const twin = path.replace(
       /(\.d|\.ios|\.native|\.web|\.gen)?\.[^./]+$/,
