@@ -1,0 +1,23 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line","scope_local_id"], "rows": [
+[1,"src/a.ts","Outer","namespace",1,1,"Outer",1,1,0],
+[2,"src/a.ts","Dup","namespace",1,1,"Dup",1,1,1],
+[3,"src/a.ts","Inner","class",1,1,"Inner",1,1,2],
+[4,"src/a.ts","Dup","namespace",1,1,"Dup",1,1,0],
+[5,"src/a.ts","Other","class",1,1,"Other",1,1,3],
+[6,"src/a.ts","Child","class",1,1,"Child",1,1,0]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/a.ts",0,"module",null,1,null],
+["src/a.ts",1,"namespace",0,1,"Outer"],
+["src/a.ts",2,"namespace",1,1,"Dup"],
+["src/a.ts",3,"namespace",0,1,"Dup"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"src/a.ts","Child","class",1,"extends","Inner","Outer.Dup.Inner","qualified-unresolved"]]}
+},
+"answers": [
+"class Child extends Outer.Dup.Inner at src/a.ts:1 is same-file, from src/a.ts, #3 class Inner at src/a.ts:1:0"]
+}

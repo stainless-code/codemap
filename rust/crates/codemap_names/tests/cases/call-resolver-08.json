@@ -1,0 +1,14 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/a.ts",0,"module",null,1,null],
+["src/a.ts",1,"function",0,2,"main"]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end"], "rows": [
+[1,"src/a.ts","missingFn",5,4,13]]}
+},
+"answers": [
+"missingFn() at src/a.ts:5:4 is unresolved"]
+}

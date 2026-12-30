@@ -1,0 +1,58 @@
+{
+"files": {
+  "colors.ts": "export const RED = 1;\nexport const BLUE = 2;\nexport enum Kind { RED, BLUE }",
+  "main.ts": "import { BLUE, Kind, RED } from \"./colors\";\nuse(Kind.RED, Kind.BLUE, { BLUE });"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["colors.ts",0],
+["main.ts",1]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","members","value","name_line","name_column_start","name_column_end"], "rows": [
+[1,"colors.ts","RED","const",1,1,"const RED",1,null,"1",1,13,16],
+[2,"colors.ts","BLUE","const",2,2,"const BLUE",1,null,"2",2,13,17],
+[3,"colors.ts","Kind","enum",3,3,"enum Kind",1,"[{\"name\":\"RED\"},{\"name\":\"BLUE\"}]",null,3,12,16]]},
+"scopes": {"columns": ["file_path","local_id","kind","line_start"], "rows": [
+["colors.ts",0,"module",1],
+["main.ts",0,"module",1]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"main.ts","./colors","import","colors.ts","[\"BLUE\",\"Kind\",\"RED\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"main.ts",1,"./colors","BLUE","BLUE","named"],
+[2,"main.ts",1,"./colors","Kind","Kind","named"],
+[3,"main.ts",1,"./colors","RED","RED","named"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"colors.ts","RED",1,13],
+[2,"colors.ts","BLUE",2,13],
+[3,"colors.ts","Kind",3,12]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write","unindexed_scope_local_id"], "rows": [
+[1,"colors.ts","RED",1,13,"value",1,null],
+[2,"colors.ts","BLUE",2,13,"value",1,null],
+[3,"colors.ts","RED",3,19,"value",0,0],
+[4,"colors.ts","BLUE",3,24,"value",0,0],
+[5,"main.ts","BLUE",1,9,"value",0,null],
+[6,"main.ts","Kind",1,15,"value",0,null],
+[7,"main.ts","RED",1,21,"value",0,null],
+[8,"main.ts","use",2,0,"value",0,null],
+[9,"main.ts","RED",2,9,"member",0,null],
+[10,"main.ts","Kind",2,4,"value",0,null],
+[11,"main.ts","BLUE",2,19,"member",0,null],
+[12,"main.ts","Kind",2,14,"value",0,null],
+[13,"main.ts","BLUE",2,27,"value",0,null]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","provenance","scope_local_id"], "rows": [
+[1,"main.ts","use",2,0,3,"ast",0]]}
+},
+"answers": [
+"value RED at colors.ts:1:13 is same-file, #1 const RED at colors.ts:1:13",
+"value BLUE at colors.ts:2:13 is same-file, #2 const BLUE at colors.ts:2:13",
+"value RED at colors.ts:3:19 is unresolved",
+"value BLUE at colors.ts:3:24 is unresolved",
+"value BLUE at main.ts:1:9 is imported, #2 const BLUE at colors.ts:2:13",
+"value Kind at main.ts:1:15 is imported, #3 enum Kind at colors.ts:3:12",
+"value RED at main.ts:1:21 is imported, #1 const RED at colors.ts:1:13",
+"value use at main.ts:2:0 is unresolved",
+"value Kind at main.ts:2:4 is imported, #3 enum Kind at colors.ts:3:12",
+"value Kind at main.ts:2:14 is imported, #3 enum Kind at colors.ts:3:12",
+"value BLUE at main.ts:2:27 is imported, #2 const BLUE at colors.ts:2:13",
+"use() at main.ts:2:0 is unresolved"]
+}

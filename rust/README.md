@@ -6,8 +6,10 @@ The next version of codemap, built beside the TypeScript version in `../src`. Us
 apps/codemap          the program
 crates/codemap_css    stylesheets
 crates/codemap_db     the index: schema, opening it, replacing it
+crates/codemap_names  which name means what, and who calls whom
 crates/codemap_text   what JavaScript does its own way, TODO notes, suppressions
 tasks/compare.ts      compares two indexes row by row
+tasks/names           runs codemap_names on an index, and on shaken ones
 tasks/extract         prints what single files hold, for the comparison
 ```
 

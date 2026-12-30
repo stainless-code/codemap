@@ -84,6 +84,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_names"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_text",
+ "rusqlite",
+ "rustc-hash",
+ "serde_json",
+]
+
+[[package]]
 name = "codemap_text"
 version = "0.0.0"
 dependencies = [
@@ -367,6 +378,16 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "names"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_names",
+ "rustc-hash",
+ "serde_json",
+]
 
 [[package]]
 name = "once_cell"

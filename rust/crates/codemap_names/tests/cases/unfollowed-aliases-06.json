@@ -1,0 +1,39 @@
+{
+"files": {
+  "tsconfig.json": "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } } }",
+  "src/shop.ts": "import { price } from \"@/lib/price\";\nregister(price());\n",
+  "src/lib/price.ts": "export function price() {}\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["src/lib/price.ts",0],
+["src/shop.ts",1],
+["tsconfig.json",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line","name_column_start","name_column_end","body_line_count"], "rows": [
+[1,"src/lib/price.ts","price","function",1,1,"price()",1,1,16,21,1]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/lib/price.ts",0,"module",null,1,null],
+["src/lib/price.ts",1,"function",0,1,"price"],
+["src/shop.ts",0,"module",null,1,null]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"src/shop.ts","@/lib/price","import","src/lib/price.ts","[\"price\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"src/shop.ts",1,"@/lib/price","price","price","named"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"src/lib/price.ts","price",1,16]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind"], "rows": [
+[1,"src/shop.ts","price",1,9,"value"],
+[2,"src/shop.ts","register",2,0,"value"],
+[3,"src/shop.ts","price",2,9,"value"]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","provenance","scope_local_id"], "rows": [
+[1,"src/shop.ts","register",2,0,8,"ast",0],
+[2,"src/shop.ts","price",2,9,14,"ast",0]]}
+},
+"answers": [
+"value price at src/shop.ts:1:9 is imported, #1 function price at src/lib/price.ts:1:16",
+"value register at src/shop.ts:2:0 is unresolved",
+"value price at src/shop.ts:2:9 is imported, #1 function price at src/lib/price.ts:1:16",
+"register() at src/shop.ts:2:0 is unresolved",
+"price() at src/shop.ts:2:9 is imported, #1 function price at src/lib/price.ts:1:16"]
+}

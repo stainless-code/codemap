@@ -1,0 +1,55 @@
+{
+"files": {
+  "app/i18n.ts": "export const own = 1;\n",
+  "app/utils/price.ts": "export function price() {}\n",
+  "app/pages/index.vue": "<script setup lang=\"ts\">\nimport { price } from \"~/utils/price\";\nregister(price());\n\nimport type { Price } from \"#shared/types\";\nimport { ref } from \"#imports\";\nimport { NuxtLink } from \"#components\";\nimport { useI18n } from \"#i18n\";\nimport icons from \"~icons/utils/price\";\nimport pwa from \"virtual:utils/price\";\n</script>",
+  "shared/types/index.ts": "export type Price = number;\n",
+  "tsconfig.json": "{\"files\":[],\"references\":[{\"path\":\"./.nuxt/tsconfig.app.json\"},{\"path\":\"./.nuxt/tsconfig.server.json\"}]}"
+},
+"libraries": [
+["app/pages/index.vue","virtual:utils/price"],
+["app/pages/index.vue","~/utils/price"],
+["app/pages/index.vue","~icons/utils/price"]],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["app/i18n.ts"],
+["app/pages/index.vue"],
+["app/utils/price.ts"],
+["shared/types/index.ts"],
+["tsconfig.json"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","value","name_line","name_column_start","name_column_end","body_line_count"], "rows": [
+[1,"app/i18n.ts","own","const",1,1,"const own",1,"1",1,13,16,null],
+[2,"app/utils/price.ts","price","function",1,1,"price()",1,null,1,16,21,1],
+[3,"shared/types/index.ts","Price","type",1,1,"type Price",1,null,1,12,17,null]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["app/i18n.ts",0,"module",null,1,null],
+["app/utils/price.ts",0,"module",null,1,null],
+["app/utils/price.ts",1,"function",0,1,"price"],
+["shared/types/index.ts",0,"module",null,1,null],
+["shared/types/index.ts",1,"type-alias",0,1,"Price"]]},
+"imports": {"columns": ["id","file_path","source","kind","specifiers","is_type_only","line_number"], "rows": [
+[1,"app/pages/index.vue","~/utils/price","import","[\"price\"]",0,2],
+[2,"app/pages/index.vue","#shared/types","import","[\"Price\"]",1,5],
+[3,"app/pages/index.vue","#imports","import","[\"ref\"]",0,6],
+[4,"app/pages/index.vue","#components","import","[\"NuxtLink\"]",0,7],
+[5,"app/pages/index.vue","#i18n","import","[\"useI18n\"]",0,8],
+[6,"app/pages/index.vue","~icons/utils/price","import","[\"icons\"]",0,9],
+[7,"app/pages/index.vue","virtual:utils/price","import","[\"pwa\"]",0,10]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"app/pages/index.vue",1,"~/utils/price","price","price","named",0],
+[2,"app/pages/index.vue",2,"#shared/types","Price","Price","named",1],
+[3,"app/pages/index.vue",3,"#imports","ref","ref","named",0],
+[4,"app/pages/index.vue",4,"#components","NuxtLink","NuxtLink","named",0],
+[5,"app/pages/index.vue",5,"#i18n","useI18n","useI18n","named",0],
+[6,"app/pages/index.vue",6,"~icons/utils/price","default","icons","default",0],
+[7,"app/pages/index.vue",7,"virtual:utils/price","default","pwa","default",0]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"app/i18n.ts","own",1,13],
+[2,"app/utils/price.ts","price",1,16],
+[3,"shared/types/index.ts","Price",1,12]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
+[1,"app/i18n.ts","own",1,13,"value",1]]}
+},
+"answers": [
+"value own at app/i18n.ts:1:13 is same-file, #1 const own at app/i18n.ts:1:13"]
+}

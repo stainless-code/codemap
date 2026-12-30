@@ -1,0 +1,23 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/types/hierarchy.ts"],
+["src/types/barrel.ts"],
+["src/child.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/types/hierarchy.ts","Animal","interface",1,1,"Animal",1,1],
+[2,"src/child.ts","Child","interface",1,1,"Child",1,1]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","is_type_only","line_number"], "rows": [
+[1,"src/child.ts","./types/barrel","import","src/types/barrel.ts","Animal",1,1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"src/child.ts",1,"./types/barrel","Animal","Animal","named",1]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","is_re_export"], "rows": [
+[1,"src/types/hierarchy.ts","Animal",null,null,null,0],
+[2,"src/types/barrel.ts","Animal","./hierarchy","src/types/hierarchy.ts","Animal",1]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","resolution_kind"], "rows": [
+[1,"src/child.ts","Child","interface",3,"extends","Animal","unresolved"]]}
+},
+"answers": [
+"interface Child extends Animal at src/child.ts:3 is imported, from src/types/hierarchy.ts, #1 interface Animal at src/types/hierarchy.ts:1:0"]
+}
