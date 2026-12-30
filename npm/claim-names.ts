@@ -6,7 +6,10 @@
  * commands. The first release has to follow within two days, or the trust is gone:
  * <https://docs.npmjs.com/trusted-publishers>
  *
- *   bun npm/claim-names.ts [--every-platform] [--for-real]
+ *   bun npm/claim-names.ts [--others] [--for-real]
+ *
+ * First the platforms that every release has, and the main package. With `--others`,
+ * the optional ones.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,17 +78,17 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       "for-real": { type: "boolean", default: false },
-      "every-platform": { type: "boolean", default: false },
+      others: { type: "boolean", default: false },
     },
   });
   const isReal = values["for-real"];
-  const platforms = PLATFORMS.filter(
-    ({ required }) => required || values["every-platform"],
-  );
-  const names = [...platforms.map(packageName), PACKAGE];
+  const names = PLATFORMS.filter(
+    ({ required = false }) => required !== values.others,
+  ).map(packageName);
+  if (!values.others) names.push(PACKAGE);
   const looks = await Promise.all(names.map(isKnown));
   const known = new Set(names.filter((_, at) => looks[at]));
-  if (!known.has(PACKAGE)) {
+  if (!(await isKnown(PACKAGE))) {
     throw new Error(`npm doesn't answer, or doesn't know ${PACKAGE}`);
   }
   if (isReal && !(await run(["npm", "whoami"]))) {

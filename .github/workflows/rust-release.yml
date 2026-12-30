@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       every-platform:
-        description: Also those that are optional. Each needs a package on npm first (npm/claim-names.ts).
+        description: Also those that are optional. Each needs a package on npm first (npm/claim-names.ts --others).
         type: boolean
         default: false
   # Only a trial: a workflow can be started by hand once it is on `main`.

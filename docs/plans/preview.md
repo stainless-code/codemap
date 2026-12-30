@@ -74,4 +74,4 @@ Then use it in your own projects for a while. The next preview is step 4 again w
 
 **Recommended: the eight that pass all tests on GitHub.** macOS, Linux and Windows, each on x64 and ARM, and Linux also for Alpine. Whoever uses another system reads "there is no program for … yet" and where to ask for one. Nothing is lost by waiting: each can be added to any later version.
 
-The other eleven are built and started in every run anyway. Each one more costs a name that is taken for good, and two more questions of npm in step 3.
+**With the release after it, the other eleven follow.** That costs step 3 once more, with `--others`: eleven names that are then taken for good, and up to 22 questions of npm. Until then, every run builds and starts them anyway, so we see early if one breaks.
