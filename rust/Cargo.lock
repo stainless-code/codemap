@@ -210,15 +210,18 @@ name = "codemap_edits"
 version = "0.0.0"
 dependencies = [
  "codemap_answers",
+ "codemap_css",
  "codemap_js",
  "codemap_modules",
  "codemap_project",
  "codemap_text",
  "dunce",
  "indexmap",
+ "rayon",
  "regex",
  "rusqlite",
  "rustc-hash",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

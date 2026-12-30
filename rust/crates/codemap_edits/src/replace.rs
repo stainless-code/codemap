@@ -1,8 +1,11 @@
 //! Replaces the text of files: all of them or none.
 //!
 //! Each new text is written beside its file and then takes its name, so nobody
-//! ever sees half of one, also not after a run that was killed.
+//! ever sees half of one, also not after a run that was killed. It is on the
+//! disk before it gets the name, so a power cut leaves the old or the new text.
 
+#[cfg(unix)]
+use std::fs::File;
 use std::fs::{self, Metadata};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -10,6 +13,11 @@ use std::thread;
 use std::time::Duration;
 
 use codemap_project::paths;
+use rayon::prelude::*;
+#[cfg(unix)]
+use rustc_hash::FxHashSet;
+#[cfg(unix)]
+use rustix::io::Errno;
 use tempfile::TempPath;
 
 use crate::Problem;
@@ -45,7 +53,9 @@ enum Stop<'a> {
 
 /// Gives the files that changed in the meantime. Then nothing was written.
 pub(crate) fn replace_all<'a>(texts: &'a [NewText<'a>]) -> Result<Vec<Late<'a>>, Problem> {
-    let written: Vec<_> = texts.iter().map(|text| write_beside(&text.path, &text.after)).collect();
+    // At once, because the disk takes milliseconds to confirm each file.
+    let written: Vec<_> =
+        texts.par_iter().map(|text| write_beside(&text.path, &text.after)).collect();
     let late: Vec<_> = texts.iter().filter_map(find_change).collect();
     if !late.is_empty() {
         return Ok(late);
@@ -55,11 +65,20 @@ pub(crate) fn replace_all<'a>(texts: &'a [NewText<'a>]) -> Result<Vec<Late<'a>>,
         .zip(written)
         .map(|(text, written)| written.map_err(|error| not_written(text.name, &error)))
         .collect::<Result<Vec<_>, _>>()?;
+    let done = rename_all(texts, &written);
+    sync_folders(texts);
+    done
+}
+
+fn rename_all<'a>(
+    texts: &'a [NewText<'a>],
+    written: &[TempPath],
+) -> Result<Vec<Late<'a>>, Problem> {
     for (index, (text, written)) in texts.iter().zip(written).enumerate() {
         // Again, because the files before this one took their time.
         let done = match find_change(text) {
             Some(late) => Err(Stop::Late(late)),
-            None => rename(&written, &text.path).map_err(Stop::Failed),
+            None => rename(written, &text.path).map_err(Stop::Failed),
         };
         let Err(stop) = done else { continue };
         let kept = undo(&texts[..index]);
@@ -123,11 +142,37 @@ fn write_beside(path: &Path, text: &str) -> io::Result<TempPath> {
     let folder = path.parent().unwrap_or(path);
     let mut new = tempfile::Builder::new().prefix(&name).suffix(".tmp").tempfile_in(folder)?;
     new.write_all(text.as_bytes())?;
-    let new = new.into_temp_path();
-    keep_owner(&new, &old);
-    fs::set_permissions(&new, old.permissions())?;
-    Ok(new)
+    keep_owner(new.path(), &old);
+    fs::set_permissions(new.path(), old.permissions())?;
+    new.as_file().sync_all().or_else(only_if_it_can)?;
+    Ok(new.into_temp_path())
 }
+
+/// Some disks, for example in a network, can't say when a file is safe.
+fn only_if_it_can(error: io::Error) -> io::Result<()> {
+    #[cfg(unix)]
+    let can_not = Errno::from_io_error(&error).is_some_and(|error| {
+        // Two of them are the same number on Linux, but not on macOS.
+        [Errno::INVAL, Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOTTY, Errno::NOSYS].contains(&error)
+    });
+    #[cfg(not(unix))]
+    let can_not = error.kind() == io::ErrorKind::Unsupported;
+    if can_not { Ok(()) } else { Err(error) }
+}
+
+/// The new names are in the folders. If that fails, the files are still whole,
+/// with the old or the new text.
+#[cfg(unix)]
+fn sync_folders(texts: &[NewText]) {
+    let folders: FxHashSet<&Path> = texts.iter().filter_map(|text| text.path.parent()).collect();
+    folders.par_iter().for_each(|folder| {
+        drop(File::open(folder).and_then(|folder| folder.sync_all()));
+    });
+}
+
+/// Windows has no such call. NTFS writes names to its own log.
+#[cfg(not(unix))]
+fn sync_folders(_: &[NewText]) {}
 
 /// Before the permissions, because a new owner takes some of them away. Only
 /// root may give a file to somebody else, everybody else keeps it.
