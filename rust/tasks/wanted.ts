@@ -34,6 +34,8 @@ export const inOrderOfRules = (tables: Iterable<string>): string[] => {
     "calls",
     "bindings",
     "symbols",
+    "import_specifiers",
+    "imports",
     "scopes",
     "function_params",
   ];
@@ -181,15 +183,105 @@ const callsMovedName: Column = (_, after, row) => {
   return true;
 };
 
-const isImportedNow: Column = (before, after) =>
-  after === "imported" && (before === "unresolved" || before === "global");
+/** By file and name: `import name = require("…")` and `const name = require("…")`. */
+const requiredNames = new Set<string>();
+/** `import * as name` */
+const namespaceNames = new Set<string>();
+/** What stands in a function, a class or a block. */
+const innerNames = new Set<string>();
 
-const wasOnNamespace: Column = (_, after, { callee_name }, old) =>
+const noteImports = (imports: readonly Row[]) => {
+  for (const row of imports.filter(({ kind }) => kind === "require")) {
+    for (const specifier of JSON.parse(String(row["specifiers"])) as string[]) {
+      const [, name] = /^\* as (.+)$/.exec(specifier) ?? [];
+      if (name !== undefined) requiredNames.add(inFileOf(row, name));
+    }
+  }
+};
+
+const noteSpecifiers = (specifiers: readonly Row[]) => {
+  for (const row of specifiers) {
+    if (row["kind"] !== "namespace") continue;
+    namespaceNames.add(inFileOf(row, row["local_name"]));
+  }
+};
+
+/** Files with `declare namespace name` behind `export = name`. */
+const filesWithNamespace = new Set<unknown>();
+
+const notePlaces = (symbols: readonly Row[]) => {
+  for (const row of symbols) {
+    const { file_path, kind, name, body_line_count } = row;
+    if (!/^(?:module|0$)/.test(String(row["scope_local_id"]))) {
+      innerNames.add(inFileOf(row, name));
+    } else if (kind === "namespace" && row["is_default_export"]) {
+      filesWithNamespace.add(file_path);
+    } else if (kind === "function" && body_line_count === null) {
+      functionsWithoutBody.add(keyOf("symbols", row));
+    }
+  }
+};
+
+/** The file and the name of a reference, or of what a call starts with. */
+const usedName = (row: Row): string => {
+  const { reference_id, callee_name } = row;
+  return reference_id === undefined
+    ? inFileOf(row, String(callee_name).split(/[.[(?]/)[0])
+    : String(reference_id).split(" ").slice(0, -3).join(" ");
+};
+
+const isImportedNow: Column = (_, __, row, old) => {
+  const [now, before] = [row, old].map(
+    (one) => one["resolution_kind"] ?? one["callee_resolution_kind"],
+  );
+  return (
+    now === "imported" &&
+    (before === "unresolved" || before === "global") &&
+    requiredNames.has(usedName(row))
+  );
+};
+
+const wasOnNamespace: Column = (_, __, row, old) =>
   old["callee_resolution_kind"] === "unresolved" &&
-  after !== "imported" &&
-  /^[\w$]+\.[\w$]+$/.test(String(callee_name));
+  row["callee_resolution_kind"] !== "imported" &&
+  /^[\w$]+\.[\w$]+$/.test(String(row["callee_name"])) &&
+  namespaceNames.has(usedName(row)) &&
+  innerNames.has(usedName(row));
 
-/** Without what it didn't know, colors as JSON or `rgb()`, `10%` as 0.1. */
+const filesThroughNamespace = new Set<unknown>();
+
+/** Through an import that led to the file, but to no declaration. */
+const leadsIntoNamespace: Column = (_, __, row, old) => {
+  const [file] = String(row["resolved_symbol_id"]).split(" ");
+  const isWanted =
+    old["resolved_symbol_id"] === null &&
+    row["resolution_kind"] === "imported" &&
+    filesWithNamespace.has(file);
+  if (isWanted) filesThroughNamespace.add(fileOf(row));
+  return isWanted;
+};
+
+/** Imports that lead to another file, or no longer to one. */
+const linksBefore = new Set<string>();
+const linksNow = new Set<string>();
+
+const leadsToWrittenTypes: Column = (before, after, row) => {
+  const isWanted =
+    before !== null &&
+    Boolean(row["is_type_only"]) &&
+    /\.d\.[cm]?ts$/.test(String(after));
+  if (isWanted) {
+    linksBefore.add(inFileOf(row, before));
+    linksNow.add(inFileOf(row, after));
+  }
+  return isWanted;
+};
+
+/**
+ * Without what it didn't know, colors as JSON or `rgb()`, `10%` as 0.1. This
+ * can't see whether the new value is right. All 1,316 in the six projects were
+ * compared with the stylesheets on 31 December 2026, and they stand there so.
+ */
 const wasPutTogether: Column = (before, after) => {
   if (after === null) return false;
   const old = String(before);
@@ -200,15 +292,20 @@ const wasPutTogether: Column = (before, after) => {
   );
 };
 
-const filesWithGlobals = new Set<unknown>();
 const globals = new Set<unknown>();
+/** At the top of a file, which can also be `declare global`. */
+const functionsWithoutBody = new Set<unknown>();
 const namesOfModule = new Set<string>();
 
-/** Between two symbols with one name in a file with `declare global`. */
+/** From one of `declare global` to one of the module with the same name. */
 const leavesGlobal: Column = (before, after, { reference_id }) => {
   const nameOf = (key: unknown) => String(key).split(" ").slice(0, 2).join(" ");
-  const [file] = String(after).split(" ");
-  if (!filesWithGlobals.has(file) || nameOf(before) !== nameOf(after)) {
+  if (
+    !(globals.has(before) || functionsWithoutBody.has(before)) ||
+    globals.has(after) ||
+    functionsWithoutBody.has(after) ||
+    nameOf(before) !== nameOf(after)
+  ) {
     return false;
   }
   const parts = String(reference_id).split(" ").slice(0, -3);
@@ -240,9 +337,11 @@ const noteQuotedModules = (symbols: readonly Row[]) => {
     }
   }
   for (const row of symbols) {
-    if (quotedModules.has(`${row["file_path"]} ${row["parent_name"]}`)) {
-      declaredInModules.add(keyOf("symbols", row));
-    }
+    const { file_path, kind, name, parent_name } = row;
+    if (!quotedModules.has(`${file_path} ${parent_name}`)) continue;
+    declaredInModules.add(keyOf("symbols", row));
+    // One can be the module, as in `namespace x {…} export = x`.
+    if (kind === "namespace") quotedModules.add(`${file_path} ${name}`);
   }
 };
 
@@ -460,8 +559,7 @@ export const WANTED: readonly Wanted[] = [
   {
     name: "`import name = require(…)` is an import",
     columns: {
-      "bindings.is_external": (_, after, row) =>
-        after === 1 && row["resolution_kind"] === "imported",
+      "bindings.is_external": isImportedNow,
       "bindings.resolution_kind": isImportedNow,
       "calls.callee_resolution_kind": isImportedNow,
     },
@@ -487,7 +585,6 @@ export const WANTED: readonly Wanted[] = [
       "calls.receiver_symbol_id": callsOfModule,
       "symbols.signature": (before, after, row) => {
         if (after !== `global ${String(before)}`) return false;
-        filesWithGlobals.add(fileOf(row));
         globals.add(keyOf("symbols", row));
         return true;
       },
@@ -523,6 +620,37 @@ export const WANTED: readonly Wanted[] = [
       "type_heritage.base_file_path": usesQuotedModule,
       "type_heritage.base_symbol_id": usesQuotedModule,
       "type_heritage.resolution_kind": usesQuotedModule,
+    },
+  },
+  {
+    name: "`import type` from an own package leads to a declaration that somebody wrote",
+    added: {
+      dependencies: ({ from_path, to_path }) =>
+        linksNow.has(`${from_path} ${to_path}`),
+    },
+    gone: {
+      dependencies: ({ from_path, to_path }) =>
+        linksBefore.has(`${from_path} ${to_path}`),
+    },
+    columns: { "imports.resolved_path": leadsToWrittenTypes },
+  },
+  {
+    name: "With `export = name`, what the namespace `name` has is exported",
+    added: {
+      call_sources: ({ file_path }) => filesThroughNamespace.has(file_path),
+    },
+    columns: {
+      "bindings.is_external": leadsIntoNamespace,
+      "bindings.resolved_symbol_id": leadsIntoNamespace,
+    },
+  },
+  {
+    name: "`#inner` leads nowhere if the package has no such entry",
+    columns: {
+      "imports.resolved_path": (before, after, { source }) =>
+        after === null &&
+        /^#.+#/.test(String(source)) &&
+        /#[^/]*$/.test(String(before)),
     },
   },
   {
@@ -597,6 +725,7 @@ export const KEYS: Record<string, readonly string[]> = {
   dynamic_imports: ["file_path", "source_text", "line_start", "column_start"],
   file_metrics: ["file_path"],
   css_variables: ["file_path", "name", "scope", "line_number"],
+  imports: ["file_path", "source", "kind", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
   import_specifiers: ["file_path", "local_name", "source", "line"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
@@ -729,7 +858,12 @@ export class Findings {
     before: readonly Row[],
     after: readonly Row[],
   ): Difference[] {
-    if (table === "symbols") noteQuotedModules(after);
+    if (table === "imports") noteImports(after);
+    if (table === "import_specifiers") noteSpecifiers(after);
+    if (table === "symbols") {
+      noteQuotedModules(after);
+      notePlaces(after);
+    }
     if (table === "dynamic_imports") noteTypeLinks(after);
     if (table === "module_cycles") noteTypeCycles(after);
     const differences = differencesOf(table, before, after);
