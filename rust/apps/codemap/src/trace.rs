@@ -6,6 +6,7 @@ use codemap_impact::{PathVia, TraceQuestion, trace};
 use codemap_index::Need;
 use codemap_project::Refusal;
 use codemap_project::config::Overrides;
+use codemap_recipes::Catalog;
 use codemap_text::js;
 
 use crate::Project;
@@ -55,7 +56,8 @@ fn answer(project: &Project, request: &Request) -> Result<String, Refusal> {
     let db = open_index(&config, &need)?;
     let Request { max_depth, via, budget_chars, .. } = *request;
     let question = TraceQuestion { from, to, max_depth, via, budget_chars };
-    let found = trace(&db, &config, &question).map_err(|error| Refusal(error.to_string()))?;
+    let found = trace(&db, &config, &Catalog::load(&project.state_dir()), &question)
+        .map_err(|error| Refusal(error.to_string()))?;
     // It is the recipe `call-path` with more around it.
     drop(db);
     remember_run(&config, "call-path");

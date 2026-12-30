@@ -97,7 +97,7 @@ pub(super) fn answer_trace(
     let TraceArgs { from, to, max_depth, via, budget_chars } = read(args)?;
     let open = open(server, "codemap trace", call)?;
     let question = TraceQuestion { from: &from, to: &to, max_depth, via, budget_chars };
-    let found = trace(&open.db, &call.config, &question).map_err(failure)?;
+    let found = trace(&open.db, &call.config, &server.catalog(), &question).map_err(failure)?;
     // It is the recipe `call-path` with more around it.
     Server::remember_run(&call.config, "call-path");
     Ok(Answer::json(js::stringify(&found)).with(open))
