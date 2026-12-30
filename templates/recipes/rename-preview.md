@@ -99,6 +99,7 @@ These stop the run with an error and change nothing. The same holds for `codemap
 - `declare module "./lib" { interface T {} }` when `T` is renamed.
 - Uses of a name that a file without imports and exports declares for the whole project (`interface Env` in a `.d.ts` file).
 - Types and parameter names in JSDoc comments (`@param {T} name`) of edited files, and `import("./lib").T` in the JSDoc of any JavaScript file.
+- With `define_in`, the other half of a declaration file: for `lib.d.ts` the places that belong to `lib.js`, and the other way round.
 - Places that `in_file`, `include_tests` or `include_re_exports` left out.
 - Lines with the name in a file that has a syntax error.
 - Files that can't be read, on line 1 and with a `reason`, when other files can see the symbol.
