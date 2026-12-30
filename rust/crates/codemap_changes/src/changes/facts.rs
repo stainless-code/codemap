@@ -2,7 +2,7 @@ use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::rc::Rc;
 
-use codemap_commits::{BaseIndex, ChangedFile, Place as ProjectPlace, changed_to_working_tree};
+use codemap_commits::{BaseIndex, Changed, ChangedFile};
 use codemap_db::rusqlite::{self, Connection};
 use codemap_impact::Place;
 use codemap_modules::Modules;
@@ -164,13 +164,12 @@ pub(super) fn describe_change(
     now: &Connection,
     base: &BaseIndex,
     commit: BaseCommit,
+    changed: &Changed,
     settings: SettingsOfChange,
     limit: Option<usize>,
 ) -> Result<ChangeFacts, Problem> {
     let now = Side::read(now, config.root.clone())?;
     let before = Side::read(&base.db, base.config.root.clone())?;
-    let place = ProjectPlace { root: &config.root, state_dir: &config.state_dir };
-    let changed = changed_to_working_tree(place, &commit.commit)?;
     let files = &changed.files;
     let paths: IndexSet<String> =
         files.iter().flat_map(|file| [&file.before, &file.after]).flatten().cloned().collect();
