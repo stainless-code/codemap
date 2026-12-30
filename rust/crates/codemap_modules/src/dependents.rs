@@ -2,6 +2,7 @@
 //! its source: the import ends at a build, or nowhere. A change in the package
 //! can concern all of them.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -34,7 +35,16 @@ pub struct Dependents {
 struct NamedImport {
     file: String,
     specifier: String,
-    resolved: Option<String>,
+    leads_to: LeadsTo,
+}
+
+enum LeadsTo {
+    File(String),
+    /// Certainly to no file.
+    Nothing,
+    /// The index doesn't say where a re-export leads outside of it. Looking on
+    /// the disk takes time, and few of them name a package that has changed.
+    NotLookedUp,
 }
 
 pub struct PackageDependents<'a> {
@@ -69,13 +79,13 @@ impl<'a> PackageDependents<'a> {
                 continue;
             }
             let file: String = row.get(0)?;
-            let mut resolved: Option<String> = row.get(2)?;
+            let leads_to = match row.get(2)? {
+                Some(path) => LeadsTo::File(path),
+                None if row.get(3)? => LeadsTo::NotLookedUp,
+                None => LeadsTo::Nothing,
+            };
             let of_package = imports.entry(package_name(specifier).to_owned()).or_default();
-            if resolved.is_none() && row.get(3)? {
-                // The index doesn't say where a re-export leads outside of it.
-                resolved = modules.resolve(&file, specifier, ImportKind::Import);
-            }
-            of_package.push(NamedImport { file, specifier: specifier.to_owned(), resolved });
+            of_package.push(NamedImport { file, specifier: specifier.to_owned(), leads_to });
         }
         Ok(Self { modules, project_files, imports, known: Memo::default() })
     }
@@ -131,17 +141,24 @@ impl<'a> PackageDependents<'a> {
 
     /// Whether the import doesn't lead to source of the package.
     fn is_open(&self, package: &OwnPackage, import: &NamedImport, build: &Build) -> bool {
-        let NamedImport { file, specifier, resolved } = import;
+        let NamedImport { file, specifier, leads_to } = import;
+        let resolved = match leads_to {
+            LeadsTo::File(path) => Some(Cow::Borrowed(&**path)),
+            LeadsTo::Nothing => None,
+            LeadsTo::NotLookedUp => {
+                self.modules.resolve(file, specifier, ImportKind::Import).map(Cow::Owned)
+            }
+        };
         let is_project_file = |path: &str| self.project_files.contains(path);
         let meant =
             self.modules.packages_meant_by(file, specifier, resolved.as_deref(), is_project_file);
         if meant.is_some_and(|meant| meant.iter().all(|one| one.folder() != package.folder())) {
             return false;
         }
-        resolved.as_ref().is_none_or(|resolved| {
-            !is_project_file(resolved)
-                || package.is_not_source(resolved)
-                || build.is_from_source(self, resolved)
+        resolved.is_none_or(|resolved| {
+            !is_project_file(&resolved)
+                || package.is_not_source(&resolved)
+                || build.is_from_source(self, &resolved)
         })
     }
 
