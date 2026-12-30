@@ -176,6 +176,28 @@ fn questions_are_answered_while_a_run_writes() {
     });
 }
 
+/// It knows nothing of the lock of codemap, as a tool that looks into the index.
+#[test]
+fn a_run_waits_while_another_program_writes_for_a_moment() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join("a.css"), ".old {}\n").unwrap();
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    fs::write(root.join("a.css"), ".new {}\n").unwrap();
+
+    let other = codemap_db::open(&root.join(".codemap/index.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let run = codemap(root, &["--files", "a.css"]).spawn().unwrap();
+    while !root.join(".codemap/index.lock").exists() {
+        thread::sleep(Duration::from_millis(1));
+    }
+    thread::sleep(Duration::from_millis(150));
+    other.execute_batch("ROLLBACK").unwrap();
+    let run = run.wait_with_output().unwrap();
+    assert!(run.status.success(), "{}", text(&run));
+    assert!(classes(root).contains("new"));
+}
+
 #[test]
 fn a_query_says_when_there_is_no_usable_index() {
     let folder = tempfile::tempdir().unwrap();
