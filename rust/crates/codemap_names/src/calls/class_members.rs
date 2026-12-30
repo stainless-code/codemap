@@ -1,3 +1,4 @@
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 use rusqlite::{Connection, Statement};
@@ -48,8 +49,11 @@ struct OwnerSymbol {
 
 #[derive(Default)]
 struct FileMembers {
-    /// In the order of the file.
+    /// In the order of the file. The three maps have their places in it.
     owners: Vec<OwnerSymbol>,
+    by_owner: FxHashMap<Owner, usize>,
+    by_id: FxHashMap<i64, usize>,
+    by_name: FxHashMap<(Name, u32), Vec<usize>>,
     members: FxHashMap<(u32, MemberName), Member>,
     typed: FxHashMap<i64, Typed>,
 }
@@ -71,9 +75,9 @@ const SYMBOLS: &str = "
 
 const HERITAGE: &str = "
     SELECT h.relation = 'extends', COALESCE(h.base_qualified_name, h.base_simple_name),
-           base.file_path, base.class_scope_id
+           base.file_path, base.class_scope_id, h.child_class_scope_id
     FROM type_heritage h LEFT JOIN symbols base ON base.id = h.base_symbol_id
-    WHERE h.child_file_path = ? AND h.child_class_scope_id = ?
+    WHERE h.child_file_path = ? AND h.child_class_scope_id IS NOT NULL
     ORDER BY h.id";
 
 pub(super) struct ClassMembers<'a> {
@@ -82,7 +86,8 @@ pub(super) struct ClassMembers<'a> {
     symbols: Statement<'a>,
     heritage_rows: Statement<'a>,
     files: FxHashMap<File, Rc<FileMembers>>,
-    heritage: FxHashMap<Owner, Rc<[Heritage]>>,
+    /// Of all classes in a file.
+    heritage: FxHashMap<File, FxHashMap<u32, Rc<[Heritage]>>>,
     pub(super) value_types: ValueTypes,
     pub(super) reads: Reads,
 }
@@ -164,7 +169,7 @@ impl<'a> ClassMembers<'a> {
 
     pub(super) fn owner_of(&mut self, file: File, id: i64) -> rusqlite::Result<Option<Owner>> {
         let members = self.load(file)?;
-        Ok(members.owners.iter().find(|symbol| symbol.id == id).map(|symbol| symbol.owner))
+        Ok(members.by_id.get(&id).map(|&place| members.owners[place].owner))
     }
 
     pub(super) fn owner_named(
@@ -174,10 +179,7 @@ impl<'a> ClassMembers<'a> {
         scope: u32,
     ) -> rusqlite::Result<Option<(Owner, i64)>> {
         let members = self.load(file)?;
-        let mut owners = members.owners.iter();
-        Ok(owners
-            .find(|symbol| symbol.name == name && symbol.scope == scope)
-            .map(|symbol| (symbol.owner, symbol.id)))
+        Ok(members.owners_named(name, scope).next().map(|symbol| (symbol.owner, symbol.id)))
     }
 
     pub(super) fn symbol_of(&mut self, owner: Owner) -> rusqlite::Result<Option<i64>> {
@@ -246,25 +248,23 @@ impl<'a> ClassMembers<'a> {
     }
 
     fn heritage_of(&mut self, owner: Owner) -> rusqlite::Result<Rc<[Heritage]>> {
-        let heritage = if let Some(known) = self.heritage.get(&owner) {
-            Rc::clone(known)
-        } else {
-            let mut rows = self.heritage_rows.query((self.texts.path(owner.file), owner.scope))?;
-            let mut heritage = Vec::new();
+        if !self.heritage.contains_key(&owner.file) {
+            let mut of_file: FxHashMap<u32, Vec<Heritage>> = FxHashMap::default();
+            let mut rows = self.heritage_rows.query([self.texts.path(owner.file)])?;
             while let Some(row) = rows.next()? {
                 let written = row.text(1)?.split('.').next().unwrap_or_default();
                 let file = row.optional_file(2, self.texts)?;
                 let scope: Option<u32> = row.get(3)?;
-                heritage.push(Heritage {
+                of_file.entry(row.get(4)?).or_default().push(Heritage {
                     written: self.texts.name(written),
                     is_extends: row.get(0)?,
                     base: file.zip(scope).map(|(file, scope)| Owner { file, scope }),
                 });
             }
-            let heritage: Rc<[Heritage]> = heritage.into();
-            self.heritage.insert(owner, Rc::clone(&heritage));
-            heritage
-        };
+            let of_file = of_file.into_iter().map(|(scope, rows)| (scope, rows.into())).collect();
+            self.heritage.insert(owner.file, of_file);
+        }
+        let heritage = self.heritage[&owner.file].get(&owner.scope).cloned().unwrap_or_default();
         for row in &*heritage {
             self.reads.add_name(self.index, owner.file, row.written);
         }
@@ -309,6 +309,7 @@ impl<'a> ClassMembers<'a> {
             };
             members.add_member((class_scope, member_name), kind, typed);
         }
+        members.index_owners();
         let members = Rc::new(members);
         self.files.insert(file, Rc::clone(&members));
         Ok(members)
@@ -317,10 +318,25 @@ impl<'a> ClassMembers<'a> {
 
 impl FileMembers {
     fn add_owner(&mut self, symbol: OwnerSymbol) {
-        match self.owners.iter_mut().find(|known| known.owner == symbol.owner) {
-            Some(known) => *known = symbol,
-            None => self.owners.push(symbol),
+        match self.by_owner.entry(symbol.owner) {
+            Entry::Occupied(known) => self.owners[*known.get()] = symbol,
+            Entry::Vacant(free) => {
+                free.insert(self.owners.len());
+                self.owners.push(symbol);
+            }
         }
+    }
+
+    fn index_owners(&mut self) {
+        for (place, symbol) in self.owners.iter().enumerate() {
+            self.by_id.insert(symbol.id, place);
+            self.by_name.entry((symbol.name, symbol.scope)).or_default().push(place);
+        }
+    }
+
+    fn owners_named(&self, name: Name, scope: u32) -> impl Iterator<Item = &OwnerSymbol> {
+        let places = self.by_name.get(&(name, scope)).into_iter().flatten();
+        places.map(|&place| &self.owners[place])
     }
 
     /// The last overload has the body. A setter is never what is called.
@@ -337,19 +353,16 @@ impl FileMembers {
     }
 
     fn symbol_of(&self, owner: Owner) -> Option<&OwnerSymbol> {
-        self.owners.iter().find(|symbol| symbol.owner == owner)
+        self.by_owner.get(&owner).map(|&place| &self.owners[place])
     }
 
     /// Interfaces with one name in one scope are one type, also with a class.
     fn declarations(&self, owner: Owner) -> Vec<Owner> {
         let mut declarations = vec![owner];
         if let Some(own) = self.symbol_of(owner) {
-            let others = self.owners.iter().filter(|other| {
-                other.owner != owner
-                    && other.name == own.name
-                    && other.scope == own.scope
-                    && (other.is_interface || own.is_interface)
-            });
+            let others = self
+                .owners_named(own.name, own.scope)
+                .filter(|other| other.owner != owner && (other.is_interface || own.is_interface));
             declarations.extend(others.map(|other| other.owner));
         }
         declarations
