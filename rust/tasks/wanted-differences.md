@@ -17,7 +17,6 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/index-guard.test.ts
 
-- MCP transports > extends the partial index for MCP affected when automatic indexing is on: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers MCP affected from a scoped index on an unindexed repo: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers two concurrent MCP affected calls with the same rows and partial coverage: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers MCP affected from a covering partial index when automatic indexing is off: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
@@ -32,6 +31,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 ### src/application/mcp-server.test.ts
 
 - MCP server — show > show with query and source returns the source of the matches: The file has changed since the index and has no such symbol. Rust says so, and TypeScript shows what stands in its old lines.
+- MCP server — show > show with source flags stale: true when on-disk content drifts from indexed hash: The test puts `A` into the index as a function, and the file has a constant `A`. So Rust finds no function `A`, and says so instead of showing the line.
 
 ### src/application/text-search-servers.test.ts
 

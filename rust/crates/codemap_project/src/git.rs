@@ -114,24 +114,34 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     }
 }
 
+/// What Git can say about a file that isn't there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Past {
+    Known,
+    Unknown,
+    /// Without a repository, a commit or the whole history, nobody can tell.
+    Unclear,
+}
+
 /// Whether there is or was a file with this path, from here or from the top of
-/// the repository, as far as anybody can say. A clone without its whole history
-/// can't rule it out.
-pub fn may_know(folder: &Path, path: &str) -> bool {
-    if !may_have_repository(folder) {
-        return false;
-    }
+/// the repository.
+pub fn past_of(folder: &Path, path: &str) -> Past {
     if find_top(folder).is_some_and(|top| top.join(path).exists()) {
-        return true;
+        return Past::Known;
     }
     // Asking for a commit that isn't here would download it.
-    let has_all = local_history(folder) != LocalHistory::Commits
+    let has_all = !head(folder).is_empty()
+        && local_history(folder) != LocalHistory::Commits
         && ask(folder, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("false");
+    if !has_all {
+        return Past::Unclear;
+    }
     let (here, from_top) = (format!(":(literal){path}"), format!(":(top,literal){path}"));
     // Without the full history, Git leaves out a side branch that made a file and
     // deleted it.
     let last = ["log", "--all", "--full-history", "--max-count=1", "--format=%H", "--"];
-    !has_all || ask(folder, &[&last[..], &[&here, &from_top]].concat()).is_some()
+    let found = ask(folder, &[&last[..], &[&here, &from_top]].concat());
+    if found.is_some() { Past::Known } else { Past::Unknown }
 }
 
 /// Changes whenever Git adds, commits or switches. Nothing without a repository.

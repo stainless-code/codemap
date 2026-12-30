@@ -184,21 +184,19 @@ impl Symbols {
 
     /// Where the symbol is now, or why nobody can say.
     fn find(&self, wanted: &Indexed) -> Result<Place, String> {
-        let parent = |name: Option<&str>| name.unwrap_or_default().to_owned();
+        let parent = wanted.parent.unwrap_or_default();
         let same: Vec<_> = self
             .found
             .iter()
             .filter(|symbol| symbol.name == wanted.name && symbol.kind == wanted.kind)
-            .filter(|symbol| parent(symbol.parent.as_deref()) == parent(wanted.parent))
+            .filter(|symbol| symbol.parent.as_deref().unwrap_or_default() == parent)
             .collect();
         if let [only] = same[..] {
             return Ok(only.place);
         }
         let Indexed { file, name, kind, .. } = wanted;
-        let name = wanted
-            .parent
-            .filter(|parent| !parent.is_empty())
-            .map_or_else(|| format!("`{name}`"), |parent| format!("`{name}` in `{parent}`"));
+        let name =
+            if parent.is_empty() { format!("`{name}`") } else { format!("`{name}` in `{parent}`") };
         let changed = format!("{file} has changed since the last index");
         Err(match (&*same, &self.failure) {
             ([], Some(failure)) => {

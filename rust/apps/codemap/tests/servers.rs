@@ -767,6 +767,30 @@ fn affected(folder: &Path, paths: &[&str]) -> (bool, String) {
 }
 
 #[test]
+fn a_deleted_file_is_never_refused() {
+    let folder = project();
+    let root = folder.path();
+    fs::write(root.join("used.ts"), "export const a = 1;\n").unwrap();
+    fs::write(root.join("a.test.ts"), "import { a } from './used';\na;\n").unwrap();
+    fs::write(root.join("alone.ts"), "").unwrap();
+    for has_repository in [false, true] {
+        if has_repository {
+            git(root, &["init", "-q"]);
+        }
+        assert!(codemap(root, &["--full"]).output().unwrap().status.success());
+        for (path, doubts) in [("used.ts", false), ("alone.ts", true)] {
+            let file = root.join(path);
+            let text = fs::read(&file).unwrap();
+            fs::remove_file(&file).unwrap();
+            let (is_right, said) = affected(root, &[path]);
+            assert!(is_right, "{path}: {said}");
+            assert_eq!(said.contains("nobody can tell"), doubts, "{path}: {said}");
+            fs::write(&file, text).unwrap();
+        }
+    }
+}
+
+#[test]
 fn a_path_that_was_never_there_is_no_calm_answer() {
     let folder = project();
     let root = folder.path();
@@ -831,7 +855,9 @@ fn a_path_that_was_never_there_is_no_calm_answer() {
     let from = format!("file://{}", root.display());
     git(root, &["clone", "-q", "--depth", "1", &from, clone.to_str().unwrap()]);
     let (is_right, said) = affected(&clone, &["nope.ts"]);
-    assert!(is_right, "{said}");
+    assert!(is_right && said.contains("nobody can tell whether there was one"), "{said}");
+    let (_, said) = affected(&clone, &["a.css"]);
+    assert!(!said.contains("nobody can tell"), "{said}");
 }
 
 #[test]

@@ -67,7 +67,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   codemap affected: there is no file `src/nope.ts`. It isn't on the disk or in the index, and Git doesn't know it. Did you mean `src/node.ts`?
   ```
 
-  The TypeScript version says `No test file imports src/nope.ts`, which looks like an answer. A deleted file is known: to Git, to who still imports it, or to `testReads`. In a clone without its whole history nobody can know, so nothing is refused there. The search in the history takes 0.1 s with 41,000 commits, and only a path that nothing else knows needs it. A path of another worktree is refused too, with the command that asks there.
+  The TypeScript version says `No test file imports src/nope.ts`, which looks like an answer. A deleted file is known: to Git, to who still imports it, or to `testReads`. Without Git, or in a clone without its whole history, nobody can tell. There the answer comes with a warning. The search in the history takes 0.1 s with 41,000 commits, and only a path that nothing else knows needs it. A path of another worktree is refused too, with the command that asks there.
 
 - **`affected` says when the index is behind.** With `"autoIndex": false` nothing updates it before the answer. After an edit of `a.ts`, the TypeScript version answers from the old index and doesn't mention it. Here a line on stderr comes first:
 
