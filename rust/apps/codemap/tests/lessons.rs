@@ -24,6 +24,9 @@ struct Case {
     /// The project, if it isn't the whole repository.
     #[serde(default)]
     root: String,
+    /// Windows has no files with such a name.
+    #[serde(default)]
+    not_on_windows: bool,
     asks: Vec<Ask>,
 }
 
@@ -49,6 +52,7 @@ fn reports_to_other_tools_are_no_news_here() {
         .flat_map(|file| {
             serde_json::from_str::<Vec<Case>>(&fs::read_to_string(file).unwrap()).unwrap()
         })
+        .filter(|case| !(cfg!(windows) && case.not_on_windows))
         .collect();
     let wrong: Vec<String> = cases.par_iter().flat_map_iter(check).collect();
     assert!(!cases.is_empty() && wrong.is_empty(), "{}", wrong.join("\n"));
