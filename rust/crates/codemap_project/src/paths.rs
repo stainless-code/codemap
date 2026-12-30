@@ -6,6 +6,10 @@ use rustc_hash::FxHashSet;
 
 use crate::git;
 
+#[cfg(test)]
+#[path = "../../../tasks/link.rs"]
+mod link;
+
 /// Without `.` and `..`, and without a look at the disk.
 pub fn resolve(base: &Path, path: impl AsRef<Path>) -> PathBuf {
     let mut resolved = PathBuf::new();
@@ -62,20 +66,27 @@ pub fn below(root: &Path, path: &Path) -> Option<String> {
     Some(with_slashes(&path))
 }
 
+/// `/` instead of the `\` of Windows, also for `\\?\C:\a`, which is `C:\a`.
 pub fn with_slashes(path: &str) -> String {
-    if MAIN_SEPARATOR == '\\' { path.replace('\\', "/") } else { path.to_owned() }
+    if MAIN_SEPARATOR != '\\' {
+        return path.to_owned();
+    }
+    let plain = path.strip_prefix(r"\\?\").filter(|plain| !plain.starts_with("UNC"));
+    plain.unwrap_or(path).replace('\\', "/")
 }
 
 /// A path that someone wrote, as a path below `root`. It may also count from
 /// the top of the repository. A path outside starts with `../`.
 pub fn in_project(root: &Path, path: &str) -> String {
-    let written = Path::new(path);
-    if written.is_absolute() {
+    let typed = with_slashes(path);
+    let written = Path::new(&typed);
+    // Node takes `/a` for a full path on Windows too, `is_absolute` doesn't.
+    if written.has_root() {
         let found = below(root, &resolve(root, written))
             .or_else(|| below(&canonical(root), &canonical(written)));
         return found.unwrap_or_else(|| format!("../{path}"));
     }
-    let candidate = normal(&with_slashes(path));
+    let candidate = normal(&typed);
     let prefix = git::find_top(root).and_then(|top| below(&top, root)).unwrap_or_default();
     match candidate.strip_prefix(&prefix) {
         Some(rest) if !prefix.is_empty() && !root.join(&candidate).exists() => {
@@ -99,9 +110,10 @@ pub(crate) fn in_folder(folder: &str) -> String {
 /// outside, stays as it is written.
 pub fn in_project_or_as_written(root: &Path, path: &str) -> String {
     let found = in_project(root, path);
-    let is_moved = Path::new(path).is_absolute() || found != normal(&with_slashes(path));
+    let path = with_slashes(path);
+    let is_moved = Path::new(&path).has_root() || found != normal(&path);
     if !is_moved || found == ".." || found.starts_with("../") {
-        return path.to_owned();
+        return path;
     }
     let is_folder = path.ends_with('/') && !found.is_empty();
     if is_folder { found + "/" } else { found }
@@ -130,10 +142,12 @@ pub fn is_below(folder: &str, path: &str) -> bool {
 
 /// The way from a folder to a path, with `../` if it leads out.
 pub fn way(folder: &Path, path: &Path) -> String {
-    let (from, to): (Vec<_>, Vec<_>) = (folder.iter().collect(), path.iter().collect());
+    // As parts of a path, `C:` and `c:` are the same.
+    let (from, to): (Vec<_>, Vec<_>) = (folder.components().collect(), path.components().collect());
     let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
     let up = from[same..].iter().map(|_| "..".into());
-    up.chain(to[same..].iter().map(|part| part.to_string_lossy())).collect::<Vec<_>>().join("/")
+    let down = to[same..].iter().map(|part| part.as_os_str().to_string_lossy());
+    up.chain(down).collect::<Vec<_>>().join("/")
 }
 
 /// Whether a folder or the file itself has one of these names.
@@ -209,20 +223,44 @@ impl LinkFree {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
-
     use super::*;
+
+    #[test]
+    fn a_full_path_leads_into_the_project_however_it_is_typed() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonical(folder.path());
+        fs::create_dir(root.join("src")).unwrap();
+        let full = root.to_str().unwrap();
+        let mut ways = vec![format!("{full}/src/new.ts"), format!("{full}/lib/../src/new.ts")];
+        if cfg!(windows) {
+            let (drive, rest) = full.split_at(1);
+            let small = format!("{}{rest}", drive.to_lowercase());
+            ways.push(format!(r"{full}\src\new.ts"));
+            ways.push(format!(r"{small}\src\new.ts"));
+            ways.push(format!("{}/src/new.ts", small.replace('\\', "/")));
+            ways.push(format!(r"\\?\{full}\src\new.ts"));
+            ways.push(format!(r"{}\src\new.ts", full.to_uppercase()));
+            ways.push(format!("{}/src/new.ts", rest.trim_start_matches(':').replace('\\', "/")));
+        }
+        for typed in ways {
+            assert_eq!(in_project(&root, &typed), "src/new.ts", "{typed}");
+            assert_eq!(in_project_or_as_written(&root, &typed), "src/new.ts", "{typed}");
+        }
+        if cfg!(windows) {
+            assert_eq!(in_project_or_as_written(&root, r"src\new.ts"), "src/new.ts");
+        }
+    }
 
     #[test]
     fn follows_links_on_the_way() {
         let (inside, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let root = inside.path();
         fs::create_dir(root.join("real")).unwrap();
-        symlink("real", root.join("near")).unwrap();
-        symlink(outside.path(), root.join("far")).unwrap();
-        symlink("nowhere", root.join("broken")).unwrap();
+        link::link("real", &root.join("near")).unwrap();
+        link::link(outside.path(), &root.join("far")).unwrap();
+        link::link("nowhere", &root.join("broken")).unwrap();
         for path in ["", "real/a", "near/a", "new/a", "real/../a"] {
             assert!(!leads_out(root, &root.join(path)), "{path}");
         }

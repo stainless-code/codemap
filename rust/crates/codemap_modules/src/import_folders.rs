@@ -236,7 +236,7 @@ impl<'a> Finder<'a> {
         if source.starts_with('.') {
             return vec![join(folder, source)];
         }
-        if Path::new(source).is_absolute() {
+        if Path::new(source).has_root() {
             return vec![self.relative(Path::new(source))];
         }
         let path = self.resolver.root().join(file);

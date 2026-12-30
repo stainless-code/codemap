@@ -1,6 +1,8 @@
 //! Tables that exist only while a query reads them, because filling them takes
 //! longer than most queries.
 
+mod hits;
+
 use codemap_answers::{errors, sql};
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
 use codemap_db::{FILE_MENTIONS, MODULE_OBJECT_USES};
@@ -8,30 +10,60 @@ use codemap_impact::all_module_object_uses;
 use codemap_mentions::{Problem, find_mentions};
 use codemap_project::{Config, Refusal};
 
-type Fill = fn(&Connection, &Config) -> Result<(), Problem>;
+use crate::Question;
 
-const TABLES: [(&str, Fill); 2] =
-    [("file_mentions", fill_file_mentions), ("module_object_uses", fill_module_object_uses)];
-
-/// Makes those that `sql` reads, unless this connection has them already.
-pub(crate) fn add_tables(db: &Connection, config: &Config, sql: &str) -> Result<(), String> {
-    try_add_tables(db, config, sql).map_err(|problem| match problem {
-        Problem::Index(error) => errors::message(&error),
-        Problem::Project(Refusal(reason)) => reason,
-    })
+/// Gives what a search left out.
+pub(crate) fn add_all(
+    question: &Question,
+    db: &Connection,
+    config: &Config,
+) -> Result<Vec<String>, String> {
+    add_slow(db, config, question.sql, question.files)
+        .and_then(|()| hits::add(question, db, config))
+        .map_err(message)
 }
 
-fn try_add_tables(db: &Connection, config: &Config, sql: &str) -> Result<(), Problem> {
-    for (table, fill) in TABLES {
-        if sql::reads(sql, table) && !is_there(db, table)? {
-            let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
-            db.pragma_update(None, "query_only", false)?;
-            let filled = fill(db, config);
-            db.pragma_update(None, "query_only", before)?;
-            filled?;
-        }
+fn message(problem: Problem) -> String {
+    match problem {
+        Problem::Index(error) => errors::message(&error),
+        Problem::Project(Refusal(reason)) => reason,
+    }
+}
+
+/// Makes `module_object_uses`, unless this connection has it already.
+pub(crate) fn add_module_object_uses(db: &Connection) -> rusqlite::Result<()> {
+    if is_there(db, "module_object_uses")? {
+        return Ok(());
+    }
+    while_writable(db, || fill_module_object_uses(db))
+}
+
+/// Those that say the same for every query to this index.
+fn add_slow(
+    db: &Connection,
+    config: &Config,
+    sql: &str,
+    files: Option<&[String]>,
+) -> Result<(), Problem> {
+    if sql::reads(sql, "module_object_uses") {
+        add_module_object_uses(db)?;
+    }
+    if sql::reads(sql, "file_mentions") && !is_there(db, "file_mentions")? {
+        while_writable(db, || fill_file_mentions(db, config, files))?;
     }
     Ok(())
+}
+
+/// Also for tables that only this connection sees.
+fn while_writable<T, E: From<rusqlite::Error>>(
+    db: &Connection,
+    change: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
+    db.pragma_update(None, "query_only", false)?;
+    let changed = change();
+    db.pragma_update(None, "query_only", before)?;
+    changed
 }
 
 fn is_there(db: &Connection, table: &str) -> rusqlite::Result<bool> {
@@ -41,7 +73,11 @@ fn is_there(db: &Connection, table: &str) -> rusqlite::Result<bool> {
     Ok(found.is_some())
 }
 
-fn fill_file_mentions(db: &Connection, config: &Config) -> Result<(), Problem> {
+fn fill_file_mentions(
+    db: &Connection,
+    config: &Config,
+    files: Option<&[String]>,
+) -> Result<(), Problem> {
     // SQLite looks for a name in `temp` first, so the query reads this copy of
     // the slow view.
     db.execute_batch(
@@ -52,7 +88,7 @@ fn fill_file_mentions(db: &Connection, config: &Config) -> Result<(), Problem> {
         .prepare("SELECT path FROM temp.unlinked_files")?
         .query_map([], |row| row.get(0))?
         .collect();
-    let mentions = find_mentions(db, config, unlinked?)?;
+    let mentions = find_mentions(db, config, unlinked?, files)?;
     db.execute_batch(FILE_MENTIONS)?;
     let mut insert = db.prepare("INSERT INTO temp.file_mentions VALUES (?, ?, ?, ?)")?;
     for mention in mentions {
@@ -61,7 +97,7 @@ fn fill_file_mentions(db: &Connection, config: &Config) -> Result<(), Problem> {
     Ok(())
 }
 
-fn fill_module_object_uses(db: &Connection, _: &Config) -> Result<(), Problem> {
+fn fill_module_object_uses(db: &Connection) -> rusqlite::Result<()> {
     let uses = all_module_object_uses(db)?;
     db.execute_batch(MODULE_OBJECT_USES)?;
     let mut insert = db.prepare("INSERT INTO temp.module_object_uses VALUES (?, ?, ?, ?)")?;

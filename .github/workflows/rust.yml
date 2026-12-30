@@ -123,11 +123,11 @@ jobs:
       - run: cargo test --workspace --locked --no-fail-fast --target "$TARGET"
 
       - name: Setup
-        if: matrix.launcher
+        if: ${{ !cancelled() && matrix.launcher }}
         uses: ./.github/actions/setup
 
       - name: Test how npm starts it
-        if: matrix.launcher
+        if: ${{ !cancelled() && matrix.launcher }}
         working-directory: .
         run: bun test npm
 

@@ -245,6 +245,10 @@ fn is_in_use(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../tasks/link.rs"]
+mod link;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -303,7 +307,6 @@ mod tests {
         assert_eq!(texts(folder.path()), pairs(&[("a", "old"), ("b", "mine")]));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_folder_that_became_a_link_is_not_followed() {
         let folder = tempfile::tempdir().unwrap();
@@ -315,7 +318,7 @@ mod tests {
         }
         let new = [new_text(folder.path(), "sub/a")];
         fs::remove_dir_all(&sub).unwrap();
-        std::os::unix::fs::symlink(outside.path(), &sub).unwrap();
+        link::link(outside.path(), &sub).unwrap();
 
         let late = replace_all(&new).unwrap();
 
@@ -343,6 +346,24 @@ mod tests {
             assert!(problem.to_string().contains("sub/b can't be written: "), "{problem}");
             assert_eq!(texts(folder.path()), pairs(&[("a", "old")]));
         }
+    }
+
+    #[test]
+    fn a_file_that_is_only_for_reading_stays_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a");
+        fs::write(&path, "old").unwrap();
+        let mut permissions = path.metadata().unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        let replaced = replace_all(&[new_text(folder.path(), "a")]).map(|late| late.len());
+
+        // Windows refuses, as in the TypeScript version, and nothing is left behind.
+        assert_eq!(replaced.ok(), (!cfg!(windows)).then_some(0));
+        let text = if cfg!(windows) { "old" } else { "new" };
+        assert_eq!(texts(folder.path()), pairs(&[("a", text)]));
+        assert!(path.metadata().unwrap().permissions().readonly());
     }
 
     #[cfg(unix)]

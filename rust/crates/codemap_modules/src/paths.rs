@@ -42,11 +42,21 @@ pub(crate) fn inside(root: &Path, path: &Path) -> Option<String> {
 
 /// The way from a folder to a path, with `..` if it leads out. `.` for itself.
 pub(crate) fn relative(folder: &Path, path: &Path) -> String {
-    let (from, to): (Vec<_>, Vec<_>) = (folder.iter().collect(), path.iter().collect());
+    // As parts of a path, `C:` and `c:` are the same.
+    let (from, to): (Vec<_>, Vec<_>) = (folder.components().collect(), path.components().collect());
     let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
     let up = from[same..].iter().map(|_| "..".into());
-    let parts: Vec<_> = up.chain(to[same..].iter().map(|part| part.to_string_lossy())).collect();
+    let down = to[same..].iter().map(|part| part.as_os_str().to_string_lossy());
+    let parts: Vec<_> = up.chain(down).collect();
     if parts.is_empty() { ".".to_owned() } else { parts.join("/") }
+}
+
+/// The way from the project to a file that somebody named, the same for every
+/// way to write it. A link in the project stays a link.
+pub(crate) fn way_to_named(root: &Path, file: &Path) -> String {
+    let real_root = real_path(root);
+    let as_written = inside(root, file).or_else(|| inside(&real_root, file));
+    as_written.unwrap_or_else(|| relative(&real_root, &real_path(file)))
 }
 
 pub(crate) fn text(path: &Path) -> String {
@@ -144,6 +154,30 @@ mod tests {
     fn a_way_can_lead_out_of_a_folder() {
         for (path, way) in [("/a/b/c", "c"), ("/a/b", "."), ("/a/c", "../c"), ("/", "../..")] {
             assert_eq!(relative(Path::new("/a/b"), Path::new(path)), way);
+        }
+    }
+
+    #[test]
+    fn a_named_file_is_the_same_however_it_is_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("tsconfig.json"), "{}").unwrap();
+        std::fs::write(folder.path().join("base.json"), "{}").unwrap();
+        for real_root in [root.clone(), real_path(&root), root.canonicalize().unwrap()] {
+            for named in [root.clone(), real_path(&root), root.canonicalize().unwrap()] {
+                let own = way_to_named(&real_root, &named.join("tsconfig.json"));
+                assert_eq!(own, "tsconfig.json", "{named:?}");
+                let shared = way_to_named(&real_root, &named.with_file_name("base.json"));
+                assert_eq!(shared, "../base.json", "{named:?}");
+            }
+        }
+        if cfg!(windows) {
+            let written = real_path(&root).to_str().unwrap().to_owned();
+            for written in [written.to_lowercase(), written.replace('\\', "/")] {
+                let own = way_to_named(&root, Path::new(&format!("{written}/tsconfig.json")));
+                assert_eq!(own, "tsconfig.json", "{written}");
+            }
         }
     }
 

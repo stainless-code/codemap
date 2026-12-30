@@ -268,12 +268,19 @@ fn failed(text: &str) -> Value {
 /// The answer, and what belongs to it, in blocks of their own. An object takes
 /// its freshness in, unless it `keeps_shape`.
 fn blocks(answer: Answer, keeps_shape: bool) -> Vec<String> {
-    let Answer { body, notes, freshness, .. } = answer;
+    let Answer { body, notes, freshness, has_news } = answer;
     let freshness = freshness.map(|freshness| to_json(&freshness));
     let mut blocks = Vec::new();
     let mut left = freshness.as_deref();
     match body {
-        Body::Text { text, .. } => blocks.push(text),
+        Body::Text { text, .. } => {
+            left = left.filter(|_| has_news);
+            blocks.push(text);
+        }
+        Body::Whole(json) => {
+            left = None;
+            blocks.push(json);
+        }
         Body::Json(json) => {
             blocks.extend(notes.intro.clone());
             let merged = left

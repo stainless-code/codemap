@@ -47,7 +47,7 @@ impl TypedPaths {
     }
 
     fn moved(&self, typed: &str) -> Option<String> {
-        if self.is_here_root || typed.is_empty() || Path::new(typed).is_absolute() {
+        if self.is_here_root || typed.is_empty() || Path::new(typed).has_root() {
             return None;
         }
         let place = paths::resolve(&self.here, typed);
@@ -83,7 +83,7 @@ impl TypedPaths {
 }
 
 fn is_inside(path: &str) -> bool {
-    path != ".." && !path.starts_with("../") && !Path::new(path).is_absolute()
+    path != ".." && !path.starts_with("../") && !Path::new(path).has_root()
 }
 
 #[cfg(test)]

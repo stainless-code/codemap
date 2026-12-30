@@ -1,17 +1,20 @@
 # codemap_impact
 
-How things hang together: who calls a function and what it calls, the way from one function to another, and what is around a symbol. It ports `impact-*.ts`, `possible-calls.ts`, `trace-engine.ts`, `module-object-uses.ts` and what they use from `src/application/`.
+How things hang together: who calls a function and what it calls, the way from one function to another, what is around a symbol, and which tests a change concerns. It ports `impact-*.ts`, `possible-calls.ts`, `trace-engine.ts`, `affected-*.ts`, `module-object-uses.ts`, `untied-uses.ts` and what they use from `src/application/`.
 
 ```rust
 let question = ImpactQuestion { target: "Store.save", ..ImpactQuestion::default() };
 let impact = find_impact(&db, Some(&config), &question)?; // `impact`
 let way = trace(&db, &config, &TraceQuestion { from: "start", to: "save", ..Default::default() })?;
 let around = explore(&db, &config, &ExploreQuestion { names: &names, ..Default::default() })?;
+let project = AffectedProject { root: &config.root, modules: &modules, test_reads: &config.test_reads };
+let changed = changed_paths(&config.root, paths);
+let tests = affected(&db, &project, &AffectedQuestion { changed: &changed, ..Default::default() })?;
 ```
 
 One function for each question. It takes the open index and gives data for `serde`. As JSON, the data is what `--json` and the servers give today; `Impact` also has a `Display`, the text of the command. `Problem::Refused` is a question that can't be answered as it is asked.
 
-Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `ClassMembers`, `find_symbols`, `SourceReader` and the shared conditions in `sql`.
+Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `ClassMembers`, `find_symbols`, `SourceReader`, `untied_uses` (what the list of `find-symbol-references` can miss), `walk_with_packages` and the shared conditions in `sql`.
 
 ## How it works
 
@@ -20,18 +23,48 @@ Other crates also use `find_module_object_uses`, `all_module_object_uses` (the r
 3. **`properties`** and **`target_kind`** answer for targets that nobody calls.
 4. **`answer`** puts it together, sorts the near rows first and says in words how many, how sure and where.
 
+**`affected`** follows the imports from the changed files up to the tests. Two ways don't go through the index: a deleted file, whose importers are found by where their imports could have led (`GonePaths` in `codemap_modules`), and a package of the project that is only imported as a whole, because the import ends at its build (`PackageDependents`, also there).
+
 The longer queries are `.sql` files beside the code that asks them, with shared conditions in `{braces}`. Rows without an `ORDER BY` come in the order of the joins, which `CROSS JOIN` fixes.
 
 ## Checks
 
 ```bash
 just outside src/cli/cmd-impact*.test.ts
-bun tasks/compare-impact.ts <folder with index.db> <project> [questions] [seed]
+bun tasks/compare-impact.ts <folder with index.db> <project> [questions] [seed] [impact|trace|explore|affected]
+TIME=1 bun tasks/compare-impact.ts …  # the times of both instead of the answers
 cargo run --profile fast -p codemap_impact --example module_object_uses <index.db>
 ```
 
 `compare-impact.ts` asks both versions the same random questions about a real project, with random options, and compares the answers as text and as JSON.
 
+`TIME=1` needs `cargo build --profile fast -p codemap_impact --example time` first. It measures the answers without the start of the program.
+
 ## Differences
 
+- **A function that code replaces (#816).** `api.run()` may reach another function if a file writes to `api.run` or gives `api` to `Object.assign` as the target:
+
+  ```ts
+  function run() {}
+  export const api = { run };
+  api.run = other;
+  export function go() {
+    api.run();
+  } // "1 more place may call it", not a direct caller
+  ```
+
+  If `api` is only handed on, as in `register(api)`, the caller stays certain. Else every `console.log(api)` would cast doubt on all of them.
+
+- **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 - **The order of the fields in JSON.** Rows of `matches` have one order here; in the TypeScript version it depends on the kind of the row.
+
+## Not better yet
+
+The rare shapes of #779 and #817 get the same answers as from the TypeScript version. They don't name the place that may call the function:
+
+- `const s = hooks.save; s()`, and a local `let save` that `hooks.save` replaces later.
+- `(x as any)[Keys.Run]()` with a key from an object, on an object of unknown class.
+- A default export or a part of an object that is handed on: `register(handlers.part)`.
+- `const { save } = require(path)` with a path of the run time.
+
+`(Dialog as any).Root = 1` gets a hint that nobody needs, because the index doesn't know the cast.

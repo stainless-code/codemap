@@ -2,8 +2,10 @@
 //! commit where the change starts, so that it can't move its own limits.
 
 use codemap_answers::sql;
-use codemap_commits::{Location, OldSettings, find_tracked_index, merge_base, unusable_config};
-use codemap_project::config::{Gate, Overrides, UserConfig, find};
+use codemap_commits::{
+    Base, Location, OldSettings, find_tracked_index, merge_base, unusable_config,
+};
+use codemap_project::config::{Gate, GateScope, Overrides, UserConfig, find};
 use codemap_project::{Config, Refusal};
 use codemap_recipes::{Catalog, new_name};
 use rustc_hash::FxHashSet;
@@ -98,6 +100,18 @@ impl Limits {
             "this index is built with other settings than the merge base has ({}). Run `codemap gate --base {name}` on the command line; it uses the settings of the merge base.",
             changed.join(", ")
         )))
+    }
+
+    /// The commit whose index a gate compares with, if there is one.
+    pub fn base_index<'a>(&'a self, config: &'a Config) -> Option<Base<'a>> {
+        let base = self.base.as_ref()?;
+        let compares = self.all().any(|gate| gate.scope == Some(GateScope::Introduced));
+        compares.then_some(Base {
+            config,
+            commit: &base.commit,
+            user: &base.user,
+            with_all_files: false,
+        })
     }
 
     /// Whether the index needs the history of the files.

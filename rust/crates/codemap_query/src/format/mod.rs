@@ -3,6 +3,7 @@
 mod annotations;
 mod badge;
 mod codeclimate;
+mod diff;
 mod mermaid;
 mod message;
 mod sarif;
@@ -13,6 +14,7 @@ use serde_json::Value;
 pub use annotations::{annotations, gate_annotations};
 pub use badge::{badge, badge_json};
 pub use codeclimate::codeclimate;
+pub use diff::{diff, diff_json};
 pub use mermaid::mermaid;
 pub use sarif::{gate_sarif, sarif};
 
