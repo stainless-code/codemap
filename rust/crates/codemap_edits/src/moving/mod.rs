@@ -1,4 +1,5 @@
-//! `codemap move`: gives a file a new place, and corrects every import.
+//! `codemap move`: gives a file or a folder a new place, and corrects
+//! every import.
 
 mod answer;
 mod mentions;
@@ -44,13 +45,22 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
     let mentions =
         Mentions { ask: &ask, config, root: &root, plan: &plan, before: &before, known: &known };
     left_alone.extend(mentions.find()?);
+    left_alone.extend(plan.stays.iter().cloned());
     ask.finish()?;
     changed.sort_unstable();
     left_alone.sort_unstable();
     left_alone.dedup();
 
-    let places = NewPlaces { files: &plan.files, emptied: &plan.emptied };
-    let done = apply(Some(db), &config.root, &rows, places, mode, &|_| Ok(()))?;
+    let places = NewPlaces {
+        files: &plan.files,
+        emptied: &plan.emptied,
+        folder: plan.is_new_spelling.then_some((&plan.from, &plan.to)),
+    };
+    let done = apply(Some(db), &config.root, &rows, places, mode, &|_| Ok(()));
+    let done = done.map_err(|problem| match problem {
+        Problem::Refused(why) => Problem::Refused(why.replacen("codemap apply", "codemap move", 1)),
+        Problem::Index(error) => Problem::Index(error),
+    })?;
     let files: FxHashSet<&str> = changed.iter().map(|name| name.file_path.as_str()).collect();
     let summary = MoveSummary {
         files_moved: plan.files.len(),

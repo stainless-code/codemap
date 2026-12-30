@@ -114,6 +114,11 @@ impl Project {
 
     fn check_move(self, from: &str, to: &str) -> Moved {
         assert_eq!(self.compile(), "", "before the move");
+        self.check_move_unchecked(from, to)
+    }
+
+    /// For a project that the compiler can't read.
+    fn check_move_unchecked(self, from: &str, to: &str) -> Moved {
         let before = self.files();
         let mut dry = self.json(&["move", from, to, "--json"]);
         assert_eq!(self.files(), before, "a dry run writes nothing");
@@ -738,4 +743,175 @@ fn a_link_to_the_file_is_named() {
     std::os::unix::fs::symlink("src/b.ts", project.root.join("other.ts")).unwrap();
     let moved = project.check_move("src/a.ts", "src/c.ts");
     assert_eq!(moved.left_alone(), ["link.ts:1 src/a.ts"]);
+}
+
+fn git(project: &Project, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(["-c", "user.name=a", "-c", "user.email=a@b.c", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(&project.root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{args:?}: {}", text(&output));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn paths(project: &Project) -> Vec<String> {
+    project.files().into_iter().map(|(path, _)| path).collect()
+}
+
+#[test]
+fn a_folder_moves_with_everything_in_it() {
+    let config =
+        tsconfig(r#""module": "esnext", "moduleResolution": "bundler", "jsx": "preserve""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        (".gitignore", "*.log\nbuilt/\n"),
+        ("src/old/index.ts", "export * from './a';\nexport { deep } from './in/deep';\n"),
+        ("src/old/a.ts", "import { far } from '../far';\nexport const a = far;\n"),
+        (
+            "src/old/in/deep.ts",
+            "import { a } from '../a';\nimport { a as same } from '..';\nexport const deep = a + same;\n",
+        ),
+        ("src/old/logo.svg", "<svg />\n"),
+        ("src/old/.hidden", "x\n"),
+        ("src/far.ts", "export const far = 1;\n"),
+        (
+            "src/main.ts",
+            "import { a } from './old';\nimport { deep } from './old/in/deep';\na + deep;\n",
+        ),
+        ("docs.md", "See src/old/a.ts, src/older and `src/old`.\n"),
+    ];
+    let project = Project::new(&files);
+    git(&project, &["init", "-q"]);
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "all"]);
+    let moved = project.check_move("src/old", "lib/new");
+    assert_eq!(moved.project.compile(), "");
+    assert_eq!(
+        moved.changed(),
+        [
+            "lib/new/a.ts: ../../src/far",
+            "src/main.ts: ../lib/new",
+            "src/main.ts: ../lib/new/in/deep"
+        ]
+    );
+    assert_eq!(moved.left_alone(), ["docs.md:1 src/old", "docs.md:1 src/old/a.ts"]);
+    let project = moved.project;
+    let expected = [
+        ".gitignore",
+        "docs.md",
+        "lib/new/.hidden",
+        "lib/new/a.ts",
+        "lib/new/in/deep.ts",
+        "lib/new/index.ts",
+        "lib/new/logo.svg",
+        "src/far.ts",
+        "src/main.ts",
+        "tsconfig.json",
+    ];
+    assert_eq!(paths(&project), expected);
+    assert!(!project.has("src/old"));
+    git(&project, &["add", "-A"]);
+    let status = git(&project, &["status", "--porcelain"]);
+    let renamed = status.split('\n').filter(|line| line.starts_with('R')).count();
+    // More than half of `a.ts` is another text.
+    assert_eq!(renamed, 4, "{status}");
+
+    // What Git ignores stays, and is named.
+    project.write("lib/new/run.log", "x\n");
+    project.write("lib/new/in/built/x.js", "export {};\n");
+    let back = project.check_move("lib/new", "src/old");
+    assert_eq!(back.left_alone(), ["lib/new/in/built:1 built", "lib/new/run.log:1 run.log"]);
+    for (path, text) in files {
+        assert_eq!(back.project.read(path), text, "{path}");
+    }
+    assert!(back.project.has("lib/new/in/built/x.js") && !back.project.has("lib/new/index.ts"));
+}
+
+#[test]
+fn a_folder_that_has_no_place_does_not_move() {
+    let files = [
+        ("src/old/a.ts", "export const a = 1;\n"),
+        ("src/old/b.ts", "export const b = 1;\n"),
+        ("src/new/b.ts", "export const mine = 1;\n"),
+        ("src/new/c.ts", "export {};\n"),
+        ("built/x.ts", "export {};\n"),
+        ("data/x.svg", "<svg />\n"),
+        (".gitignore", "built\n"),
+    ];
+    let project = Project::new(&files);
+    git(&project, &["init", "-q"]);
+    let before = project.files();
+    for (from, to, why) in [
+        ("src/old", "src/new", "src/new/b.ts is there already."),
+        ("src/old", "src/new/b.ts", "src/new/b.ts is there already."),
+        ("src/old/a.ts", "src/new/b.ts/a.ts", "src/new/b.ts is a file, not a folder."),
+        ("src/old", "built/old", "Git ignores built/old/a.ts, so the file would be lost there."),
+        ("src/old/a.ts", "built/a.ts", "Git ignores built/a.ts, so the file would be lost there."),
+        ("data", "src/data", "data has no file that codemap knows."),
+        (".", "src/all", "the project itself can't be moved."),
+    ] {
+        let output = project.run(&["move", from, to, "--yes"]);
+        let said = text(&output);
+        assert!(!output.status.success() && said.contains(why), "{from} to {to}: {said}");
+        assert_eq!(project.files(), before, "{from} to {to}");
+    }
+    // Every file has a free place beside those that are there.
+    let merged = project.check_move("src/new/c.ts", "src/old/c.ts").project;
+    let merged = merged.check_move("src/old", "src/new/old").project;
+    assert!(merged.has("src/new/b.ts") && merged.has("src/new/old/b.ts") && !merged.has("src/old"));
+    let inside = merged.check_move("src/new/old", "src/new/old/deep").project;
+    assert!(inside.has("src/new/old/deep/a.ts") && !inside.has("src/new/old/a.ts"));
+}
+
+#[test]
+fn a_name_can_change_only_its_case() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/Button.ts", "export const button = 1;\n"),
+        (
+            "src/Forms/Input.ts",
+            "import { button } from '../Button';\nexport const input = button;\n",
+        ),
+        (
+            "src/main.ts",
+            "import { button } from './Button';\nimport { input } from './Forms/Input';\nbutton + input;\n",
+        ),
+    ];
+    let file = moved(&files, "src/Button.ts", "src/button.ts");
+    assert_eq!(file.changed(), ["src/Forms/Input.ts: ../button", "src/main.ts: ./button"]);
+    assert!(paths(&file.project).contains(&"src/button.ts".to_owned()));
+    let folder = moved(&files, "src/Forms", "src/forms");
+    assert_eq!(folder.changed(), ["src/main.ts: ./forms/Input"]);
+    assert!(paths(&folder.project).contains(&"src/forms/Input.ts".to_owned()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_package_moves_with_its_name() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("package.json", "{ \"workspaces\": [\"packages/*\", \"tools\"] }\n"),
+        (
+            "packages/core/package.json",
+            "{ \"name\": \"@app/core\", \"main\": \"./src/index.ts\" }\n",
+        ),
+        (
+            "packages/core/tsconfig.json",
+            "{ \"extends\": \"../../tsconfig.json\", \"compilerOptions\": { \"paths\": { \"~/*\": [\"./src/*\"] } } }\n",
+        ),
+        ("packages/core/src/index.ts", "import { a } from '~/a';\nexport const core = a;\n"),
+        ("packages/core/src/a.ts", "export const a = 1;\n"),
+        (
+            "packages/app/src/main.ts",
+            "import { core } from '@app/core';\nimport { a } from '../../core/src/a';\ncore + a;\n",
+        ),
+    ];
+    let project = Project::new(&files);
+    let moved = project.check_move_unchecked("packages/core", "packages/base");
+    assert_eq!(moved.changed(), ["packages/app/src/main.ts: ../../base/src/a"]);
+    assert_eq!(moved.left_alone(), [""; 0]);
 }

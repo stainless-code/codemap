@@ -4,10 +4,12 @@ use std::fs;
 use std::path::Path;
 
 use codemap_modules::Planned;
-use codemap_project::{Config, paths};
-use rustc_hash::FxHashMap;
+use codemap_project::{Config, git, paths};
+use codemap_search::files;
+use codemap_text::js;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::answer::MovedFile;
+use super::answer::{LeftAlone, MovedFile};
 use crate::Problem;
 use crate::ask::Ask;
 use crate::replace::is_free;
@@ -15,13 +17,18 @@ use crate::target::Root;
 
 /// All paths are below the real folder of the project.
 pub(super) struct Plan {
-    /// What was asked for.
+    /// What was asked for: a file or a folder.
     pub(super) from: String,
     pub(super) to: String,
     pub(super) is_folder: bool,
     pub(super) files: Vec<MovedFile>,
     /// Folders that go with their last file, the deepest one first.
     pub(super) emptied: Vec<String>,
+    /// The folder only changes its case, on a disk that has it under the new name
+    /// already. Then it is renamed itself.
+    pub(super) is_new_spelling: bool,
+    /// What Git ignores in the folder.
+    pub(super) stays: Vec<LeftAlone>,
     new_places: FxHashMap<String, String>,
 }
 
@@ -40,8 +47,13 @@ impl Plan {
             Err((path, reason)) => return refuse(format!("{path}: {}.", reason.text())),
         };
         let from = target.path;
+        if from.is_empty() {
+            return refuse("the project itself can't be moved.");
+        }
+        let is_folder = real.join(&from).is_dir();
         let new = written(to);
-        let to = if to.ends_with(['/', '\\']) {
+        // `src/lib/` is the folder for a file.
+        let to = if to.ends_with(['/', '\\']) && !is_folder {
             paths::in_project(named, &format!("{new}/{}", name_of(&from)))
         } else {
             new
@@ -50,16 +62,100 @@ impl Plan {
             Ok(to) => to,
             Err((path, reason)) => return refuse(format!("{path}: {}.", reason.text())),
         };
-        if !ask.has_file(&from) {
-            return refuse(format!("{from} isn't in the index, so codemap can't say who uses it."));
-        }
         if from == to {
             return refuse(format!("{from} is there already."));
         }
-        check_is_free(&real, &from, &to)?;
-        let new_places = std::iter::once((from.clone(), to.clone())).collect();
-        let files = vec![MovedFile { from: from.clone(), to: to.clone() }];
-        Ok(Self { from, to, is_folder: false, files, emptied: Vec::new(), new_places })
+        let mut above = to.match_indices('/').map(|(slash, _)| &to[..slash]);
+        let is_there = |path: &str| real.join(path).exists() && !real.join(path).is_dir();
+        if let Some(file) = above.find(|path| is_there(path)) {
+            return refuse(format!("{file} is a file, not a folder."));
+        }
+        if is_folder && is_there(&to) {
+            return refuse(format!("{to} is there already."));
+        }
+        let mut plan = Self {
+            files: vec![MovedFile { from: from.clone(), to: to.clone() }],
+            from,
+            to,
+            is_folder,
+            emptied: Vec::new(),
+            is_new_spelling: false,
+            stays: Vec::new(),
+            new_places: FxHashMap::default(),
+        };
+        if is_folder {
+            plan.take_folder(ask, config, &real)?;
+        } else if !ask.has_file(&plan.from) {
+            return refuse(format!(
+                "{} isn't in the index, so codemap can't say who uses it.",
+                plan.from
+            ));
+        } else {
+            plan.check_is_free(&real)?;
+        }
+        check_ignored(&real, &plan.files)?;
+        let places = plan.files.iter().map(|file| (file.from.clone(), file.to.clone()));
+        plan.new_places = places.collect();
+        Ok(plan)
+    }
+
+    /// Every file that Git doesn't ignore moves, also one that isn't in the index.
+    fn take_folder(&mut self, ask: &Ask, config: &Config, real: &Path) -> Result<(), Problem> {
+        let (from, to) = (&self.from, &self.to);
+        let start = format!("{from}/");
+        let mut listed = files::list(config, None)?;
+        listed.retain(|path| path.starts_with(&start));
+        if listed.is_empty() || !listed.iter().any(|path| ask.has_file(path)) {
+            return refuse(format!("{from} has no file that codemap knows."));
+        }
+        if let Some(inner) = listed.iter().find(|path| is_repository(&real.join(path))) {
+            return refuse(format!("{inner} is a Git repository of its own."));
+        }
+        let new_place =
+            |path: String| MovedFile { to: format!("{to}{}", &path[from.len()..]), from: path };
+        self.files = listed.into_iter().map(new_place).collect();
+        self.is_new_spelling = is_free(&real.join(from), &real.join(to)) && real.join(to).exists();
+        if self.is_new_spelling {
+            self.emptied.push(self.from.clone());
+            return Ok(());
+        }
+        if let Some(file) =
+            self.files.iter().find(|file| !is_free(&real.join(&file.from), &real.join(&file.to)))
+        {
+            return refuse(format!("{} is there already.", file.to));
+        }
+        let mut walk = Walk::of(real, &self.files);
+        walk.empties(from);
+        let Walk { mut stays, mut emptied, .. } = walk;
+        // `src/old` can move to `src/old/deep`.
+        emptied.retain(|folder| !paths::is_below(folder, to));
+        stays.sort_by(|a, b| js::compare(a, b));
+        self.emptied = emptied;
+        self.stays = stays
+            .into_iter()
+            .map(|path| LeftAlone {
+                text: name_of(&path).to_owned(),
+                file_path: path,
+                line_start: 1,
+                reason: "Git doesn't know it, so it stays".to_owned(),
+            })
+            .collect();
+        Ok(())
+    }
+
+    /// A disk that ignores case has the file at the new place too, if only its
+    /// case changes.
+    fn check_is_free(&self, root: &Path) -> Result<(), Problem> {
+        let (from, to) = (&self.from, &self.to);
+        let new = root.join(to);
+        if is_free(&root.join(from), &new) {
+            return Ok(());
+        }
+        if new.is_dir() {
+            let name = name_of(from);
+            return refuse(format!("{to} is a folder. Did you mean {to}/{name}?"));
+        }
+        refuse(format!("{to} is there already."))
     }
 
     /// Where a file is after the move.
@@ -69,7 +165,13 @@ impl Plan {
 
     /// The same for a folder too.
     pub(super) fn place_of_any(&self, path: &str) -> String {
-        self.place_of(path).to_owned()
+        if let Some(place) = self.new_places.get(path) {
+            return place.clone();
+        }
+        let is_whole = self.is_folder && self.emptied.contains(&self.from);
+        let below = path.strip_prefix(&*self.from).filter(|_| is_whole);
+        let below = below.filter(|rest| rest.starts_with('/') || rest.is_empty());
+        below.map_or_else(|| path.to_owned(), |rest| format!("{}{rest}", self.to))
     }
 
     pub(super) fn moves(&self, path: &str) -> bool {
@@ -78,7 +180,6 @@ impl Plan {
 
     /// For the resolver, which asks the disk.
     pub(super) fn planned(&self, root: &Path) -> Planned {
-        let root = paths::canonical(root);
         let files: Vec<_> =
             self.files.iter().map(|file| (root.join(&file.from), root.join(&file.to))).collect();
         let emptied: Vec<_> = self.emptied.iter().map(|folder| root.join(folder)).collect();
@@ -86,21 +187,59 @@ impl Plan {
     }
 }
 
+/// Looks for what is left in a folder.
+struct Walk<'a> {
+    real: &'a Path,
+    moved: FxHashSet<&'a str>,
+    /// Those with a moved file somewhere in them.
+    folders: FxHashSet<&'a str>,
+    stays: Vec<String>,
+    emptied: Vec<String>,
+}
+
+impl<'a> Walk<'a> {
+    fn of(real: &'a Path, files: &'a [MovedFile]) -> Self {
+        let moved: FxHashSet<&str> = files.iter().map(|file| &*file.from).collect();
+        let above = |path: &'a str| path.match_indices('/').map(|(slash, _)| &path[..slash]);
+        let folders = files.iter().flat_map(|file| above(&file.from)).collect();
+        Self { real, moved, folders, stays: Vec::new(), emptied: Vec::new() }
+    }
+
+    /// Whether nothing is left.
+    fn empties(&mut self, folder: &str) -> bool {
+        let Ok(entries) = fs::read_dir(self.real.join(folder)) else { return false };
+        let mut is_empty = true;
+        for entry in entries.flatten() {
+            let path = format!("{folder}/{}", entry.file_name().to_string_lossy());
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_folder && self.folders.contains(&*path) {
+                is_empty &= self.empties(&path);
+            } else if !self.moved.contains(&*path) {
+                is_empty = false;
+                self.stays.push(path);
+            }
+        }
+        if is_empty {
+            self.emptied.push(folder.to_owned());
+        }
+        is_empty
+    }
+}
+
 fn name_of(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// A disk that ignores case has the file at the new place too, if only its case
-/// changes.
-fn check_is_free(root: &Path, from: &str, to: &str) -> Result<(), Problem> {
-    let new = root.join(to);
-    let Ok(found) = fs::symlink_metadata(&new) else { return Ok(()) };
-    if is_free(&root.join(from), &new) {
-        return Ok(());
+/// Git lists the folder of one, and nothing in it.
+fn is_repository(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
+}
+
+/// Nobody would find a file there again.
+fn check_ignored(root: &Path, files: &[MovedFile]) -> Result<(), Problem> {
+    let new: Vec<&str> = files.iter().map(|file| &*file.to).collect();
+    match git::first_ignored(root, &new) {
+        Some(path) => refuse(format!("Git ignores {path}, so the file would be lost there.")),
+        None => Ok(()),
     }
-    if found.is_dir() {
-        let name = name_of(from);
-        return refuse(format!("{to} is a folder. Did you mean {to}/{name}?"));
-    }
-    refuse(format!("{to} is there already."))
 }

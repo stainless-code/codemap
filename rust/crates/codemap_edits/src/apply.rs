@@ -39,6 +39,24 @@ pub(crate) struct NewPlaces<'a> {
     pub(crate) files: &'a [MovedFile],
     /// Folders that go with their last file, the deepest one first.
     pub(crate) emptied: &'a [String],
+    /// A folder that gets a new name as a whole, instead of its files.
+    pub(crate) folder: Option<(&'a str, &'a str)>,
+}
+
+impl<'a> NewPlaces<'a> {
+    fn on_disk(self, root: &Path, index: &Index) -> rusqlite::Result<Vec<NewPlace<'a>>> {
+        let place = |from: &'a str, to: &str, hash| NewPlace {
+            name: from,
+            from: root.join(from),
+            to: root.join(to),
+            hash,
+        };
+        if let Some((from, to)) = self.folder {
+            return Ok(vec![place(from, to, None)]);
+        }
+        let files = self.files.iter();
+        files.map(|file| Ok(place(&file.from, &file.to, index.hash_of(&file.from)?))).collect()
+    }
 }
 
 struct SourceFile {
@@ -119,19 +137,10 @@ pub(crate) fn apply(
             NewText { name: file.path, path: real.join(file.path), before, after }
         })
         .collect();
-    let hashes = places.files.iter().map(|file| index.hash_of(&file.from));
-    let hashes = hashes.collect::<rusqlite::Result<Vec<_>>>()?;
     let changes = Changes {
-        places: std::iter::zip(places.files, hashes)
-            .map(|(MovedFile { from, to }, hash)| NewPlace {
-                name: from,
-                from: real.join(from),
-                to: real.join(to),
-                hash,
-            })
-            .collect(),
-        texts,
+        places: places.on_disk(&real, &index)?,
         emptied: places.emptied.iter().map(|folder| real.join(folder)).collect(),
+        texts,
     };
     let late = make_all(&changes)?;
     if !late.is_empty() {

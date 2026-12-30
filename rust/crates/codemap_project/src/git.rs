@@ -7,6 +7,7 @@ use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
+use std::thread;
 
 use codemap_text::js;
 use regex::Regex;
@@ -335,6 +336,27 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
     let paths = output.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty());
     let paths = paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect();
     output.status.success().then_some(paths)
+}
+
+/// The first of these paths, which may not be there yet, that Git ignores.
+pub fn first_ignored(root: &Path, paths: &[&str]) -> Option<String> {
+    if !may_have_repository(root) {
+        return None;
+    }
+    let mut git = command(root);
+    let git = git.args(["check-ignore", "-z", "--stdin"]);
+    let git = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut started = git.spawn().ok()?;
+    let mut stdin = started.stdin.take()?;
+    let paths = paths.join("\0");
+    // Git answers while it still reads.
+    let output = thread::scope(|scope| {
+        scope.spawn(move || drop(stdin.write_all(paths.as_bytes())));
+        started.wait_with_output()
+    });
+    let output = output.ok()?.stdout;
+    let first = output.split(|byte| *byte == 0).next().filter(|path| !path.is_empty())?;
+    Some(String::from_utf8_lossy(first).into_owned())
 }
 
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those
