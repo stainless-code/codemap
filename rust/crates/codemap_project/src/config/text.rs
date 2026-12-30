@@ -13,23 +13,12 @@ use oxc::span::SourceType;
 use oxc::syntax::operator::AssignmentOperator;
 use serde_json::{Map, Number, Value};
 
-use crate::Refusal;
-
 /// The parser needs stack for each level.
 const MAX_BRACKETS: usize = 500;
 const MAX_LENGTH: usize = 30_000;
 
-pub(crate) fn read(file: &Path, source: &str) -> Result<Value, Refusal> {
-    if let Some(value) = plain_values(file, source) {
-        return Ok(value);
-    }
-    Err(Refusal(format!(
-        "Codemap config {} would have to be run, which this version can't do yet. Write plain values into it, or use a config.json.",
-        file.display()
-    )))
-}
-
-fn plain_values(file: &Path, source: &str) -> Option<Value> {
+/// Nothing if the file would have to be run.
+pub(crate) fn plain_values(file: &Path, source: &str) -> Option<Value> {
     let brackets = source.matches(['[', '(', '{', '<']).count() + source.matches("=>").count();
     // `- - - 1` needs stack too, but no brackets.
     let signs = source.matches('-').count();

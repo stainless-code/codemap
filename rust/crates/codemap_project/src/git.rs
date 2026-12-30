@@ -82,7 +82,7 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     static FILTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?im)^\s*partialclonefilter\s*=\s*"?([^\s"]+)"#).expect("a valid pattern")
     });
-    let config = git_dir(folder).and_then(|git_dir| {
+    let config = folder_of_repository(folder).and_then(|git_dir| {
         let common = fs::read_to_string(git_dir.join("commondir"))
             .map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii()));
         fs::read(common.join("config")).ok()
@@ -102,11 +102,12 @@ pub fn local_history(folder: &Path) -> LocalHistory {
 
 /// Changes whenever Git adds, commits or switches. Nothing without a repository.
 pub(crate) fn state(folder: &Path) -> Option<[Option<FileState>; 3]> {
-    let git_dir = git_dir(folder)?;
+    let git_dir = folder_of_repository(folder)?;
     Some(["index", "HEAD", "logs/HEAD"].map(|name| paths::state_of(&git_dir.join(name))))
 }
 
-fn git_dir(folder: &Path) -> Option<PathBuf> {
+/// Where Git keeps the index and `HEAD` of a working tree.
+pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     if let Some([(_, git_dir), _]) = named_repository(folder) {
         return Some(git_dir);
     }
@@ -184,7 +185,7 @@ pub fn list_new_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal>
 
 /// Those that a sparse checkout leaves out.
 pub fn files_not_checked_out(root: &Path) -> Vec<String> {
-    let is_sparse = git_dir(root).is_some_and(|dir| dir.join("info/sparse-checkout").exists());
+    let is_sparse = folder_of_repository(root).is_some_and(|dir| dir.join("info/sparse-checkout").exists());
     if !is_sparse {
         return Vec::new();
     }
