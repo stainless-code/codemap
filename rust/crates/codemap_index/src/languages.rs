@@ -180,9 +180,8 @@ impl Language for Python {
         }
     }
 
-    /// Nobody follows the imports, so they are left out.
     fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
-        codemap_python::add_tests(source, path, rows, place);
+        codemap_python::add_imports_and_tests(source, path, rows, place);
     }
 }
 

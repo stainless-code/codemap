@@ -171,5 +171,21 @@
   "packages/ui/setup.ts": [
     "import \"typescript\";\nexport const plugins = [\"eslint-plugin-react\"];",
     "export const plugins = [\n  \"eslint\",\n];"
+  ],
+  "tools/build.py": [
+    "from .steps import run, LIMIT\n\ndef build(x):\n    # TODO: more\n    return run(x)\n\ndef test_build():\n    assert build(1)\n",
+    "from .steps import run\n\ndef build(x, y=1):\n    return run(x)\n",
+    "class Build(Step):\n    def run(self):\n        return self.start()\n",
+    "def build(:\n    pass\n",
+    ""
+  ],
+  "tools/steps.py": [
+    "LIMIT = 3\n\ndef run(x):\n    return x\n",
+    "class Step:\n    def start(self):\n        return run(1)\n\nasync def run(x):\n    return x\n"
+  ],
+  "tools/run": [
+    "#!/usr/bin/env python3\nfrom steps import run\n\nrun(1)\n",
+    "#!/bin/sh\nexec python3 steps.py\n",
+    "#!/usr/bin/env python3\ndef main():\n    pass\n"
   ]
 }

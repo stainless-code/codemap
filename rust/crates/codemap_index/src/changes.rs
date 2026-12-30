@@ -101,13 +101,15 @@ pub(crate) fn find(
     };
     let Listed { files, mut candidates, unwatched } = listed;
 
+    let former_scripts = former_scripts(db, config, &included)?;
     let mut deleted = Vec::new();
     let mut touched_at = FxHashMap::default();
     for Seen { path, modified, modified_now } in &look.files {
         let may_be_behind_link =
             unwatched.as_ref().is_none_or(|unwatched| unwatched.contains(path));
         let Some(modified_now) = modified_now
-            .filter(|_| files.contains(path) && (!may_be_behind_link || included.is_there(path)))
+            .filter(|_| files.contains(path) && !former_scripts.contains(path))
+            .filter(|_| !may_be_behind_link || included.is_there(path))
         else {
             deleted.push(path.clone());
             candidates.remove(path);
@@ -145,6 +147,25 @@ pub(crate) fn find(
     Ok(Some(changes))
 }
 
+/// Scripts without an ending that lost the first line, which says that they are
+/// Python.
+fn former_scripts(
+    db: &Connection,
+    config: &Config,
+    included: &Included,
+) -> rusqlite::Result<FxHashSet<String>> {
+    if !config.python {
+        return Ok(FxHashSet::default());
+    }
+    let mut scripts = db.prepare("SELECT path FROM files WHERE language = ?")?;
+    let scripts = scripts.query_map([codemap_python::LANGUAGE], |row| row.get(0))?;
+    scripts
+        .filter(|path: &rusqlite::Result<String>| {
+            path.as_ref().map_or(true, |path| included.is_former_script(path))
+        })
+        .collect()
+}
+
 /// Of the files that somebody named, those that differ.
 pub(crate) fn find_among(
     db: &Connection,
@@ -157,8 +178,11 @@ pub(crate) fn find_among(
         .collect::<rusqlite::Result<FxHashSet<String>>>()?;
     let indexed: FxHashSet<&str> = indexed.iter().map(String::as_str).collect();
     let mut included = Included::new(config);
-    let (readable, gone): (Vec<String>, Vec<String>) =
-        paths.iter().cloned().partition(|path| included.is_readable(path));
+    let former_scripts = former_scripts(db, config, &included)?;
+    let (readable, gone): (Vec<String>, Vec<String>) = paths
+        .iter()
+        .cloned()
+        .partition(|path| !former_scripts.contains(path) && included.is_readable(path));
     let mut deleted: Vec<String> =
         gone.into_iter().filter(|path| indexed.contains(path.as_str())).collect();
     if DiskSpelling::of(&config.root).is_some() {

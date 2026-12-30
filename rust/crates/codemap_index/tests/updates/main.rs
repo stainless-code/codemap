@@ -58,7 +58,7 @@ impl Project {
             let state_dir = top.join(name);
             fs::create_dir(&state_dir).unwrap();
             // So few that there are copies in files this small.
-            let copies = r#"{"clones":{"enabled":true,"minTokens":4}}"#;
+            let copies = r#"{"python":true,"clones":{"enabled":true,"minTokens":4}}"#;
             fs::write(state_dir.join("config.json"), copies).unwrap();
             Config::load(&root, &state_dir, None, &Overrides::default(), &mut |_| ()).unwrap()
         };

@@ -5,6 +5,7 @@ mod locale;
 mod markers;
 mod near;
 mod removed;
+mod scripts;
 
 use sha2::{Digest, Sha256};
 
@@ -14,6 +15,7 @@ pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, markers, suppressions};
 pub use near::did_you_mean;
 pub use removed::{removed_message, renamed_message};
+pub use scripts::runs_python;
 
 /// The tokens of a file as the index stores them, for finding copied code.
 #[derive(Debug)]
