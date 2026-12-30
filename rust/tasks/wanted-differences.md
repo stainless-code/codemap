@@ -28,6 +28,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - CLI transports > refuses `codemap show` on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
 - CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` makes no index, so the refusal says that there is no index, not that it is partial.
 
+### src/application/mcp-server.test.ts
+
+- MCP server — show > show with query and source returns the source of the matches: The file has changed since the index and has no such symbol. Rust says so, and TypeScript shows what stands in its old lines.
+
 ### src/application/text-search-servers.test.ts
 
 - startMcp > runs at most two searches at a time: A search needs no program of its own, so there may be more than two at a time.
@@ -85,6 +89,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - a regular expression that takes too long for a file is stopped there and says so: The expression doesn't take too long here. The answer is there in a few milliseconds.
 - a regular expression that takes too long for three files is an error: The expression doesn't take too long here. The answer is there in a few milliseconds.
+
+### src/cli/cmd-show.test.ts
+
+- show --source > says that the code may be wrong when automatic indexing is off: The file has changed since the index and has no such function any more. Rust says so, and TypeScript shows what stands in its old lines.
 
 ### src/cli/version-pin.test.ts
 

@@ -13,7 +13,7 @@ use codemap_names::Names;
 use codemap_project::config::is_default_include;
 use codemap_project::{
     Config, Files as ProjectFiles, Included, Refusal, find_files, find_files_of_commit, git,
-    no_match_message, state,
+    no_match_message, repositories_left_out, state,
 };
 use codemap_text::js;
 
@@ -119,6 +119,11 @@ fn collect(config: &Config, session: &mut Session) -> Result<ProjectFiles, Refus
             "  Left out {} bundled or minified files. To index them, set skipBundledFiles to false.",
             files.bundled
         ));
+    }
+    if !session.is_quiet
+        && let Some(note) = repositories_left_out(config, Some(&files.known_to_git))
+    {
+        session.result(format!("  {note}"));
     }
     Ok(files)
 }

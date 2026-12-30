@@ -100,11 +100,7 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     static FILTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?im)^\s*partialclonefilter\s*=\s*"?([^\s"]+)"#).expect("a valid pattern")
     });
-    let config = folder_of_repository(folder).and_then(|git_dir| {
-        let common = fs::read_to_string(git_dir.join("commondir"))
-            .map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii()));
-        fs::read(common.join("config")).ok()
-    });
+    let config = common_folder(folder).and_then(|common| fs::read(common.join("config")).ok());
     // Git works without this file, and reports one that it can't read.
     let config = config.unwrap_or_default();
     let config = String::from_utf8_lossy(&config);
@@ -156,6 +152,23 @@ pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     }
     let link = fs::read_to_string(path).ok()?;
     Some(top.join(link.strip_prefix("gitdir: ")?.trim_ascii_end()))
+}
+
+/// Where all worktrees of a repository keep what they share.
+pub(crate) fn common_folder(folder: &Path) -> Option<PathBuf> {
+    let git_dir = folder_of_repository(folder)?;
+    let common = fs::read_to_string(git_dir.join("commondir"));
+    Some(common.map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii())))
+}
+
+/// The folders of repositories that the one of `folder` only refers to.
+pub(crate) fn list_submodules(folder: &Path) -> Vec<String> {
+    let listed = command(folder).args(["ls-files", "--stage", "-z"]).output();
+    let listed = listed.map_or_else(|_| Vec::new(), |output| output.stdout);
+    // `160000 <hash> <stage>\t<path>`
+    let submodules = listed.split(|byte| *byte == 0).filter(|record| record.starts_with(b"160000"));
+    let paths = submodules.filter_map(|record| record.splitn(2, |byte| *byte == b'\t').nth(1));
+    paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect()
 }
 
 pub(crate) fn tracks_files_in(folder: &Path) -> bool {
