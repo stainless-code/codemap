@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use super::AGAIN;
 use crate::signals::SURFACE_VERSION;
 
-/// What [`crate::surface`] wrote, as far as it takes to ask again.
+/// What [`crate::surface()`] wrote, as far as it takes to ask again.
 #[derive(Debug)]
 pub struct Surface {
     /// Nothing for SQL that somebody wrote.
