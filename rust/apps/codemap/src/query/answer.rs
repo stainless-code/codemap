@@ -9,7 +9,7 @@ use codemap_changes::base_values;
 use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, git};
+use codemap_project::{Config, Refusal, git, state};
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
     Baseline, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared, Question, Shape,
@@ -29,7 +29,7 @@ use crate::{Location, Project};
 pub(super) fn give(project: &Project, run: &Run, catalog: &Catalog) -> ExitCode {
     let is_json = run.format != Format::Text;
     let ask = || {
-        let place = if run.ephemeral { project.find_location() } else { project.location() }?;
+        let place = project.find_location()?;
         let config = place.config(&Overrides::default())?;
         Answer::ask(run, &config, &place, catalog).map_err(Refusal)
     };
@@ -90,14 +90,17 @@ impl Answer<'_> {
                     config_file: place.config_file.as_deref(),
                 };
                 let warn = &mut |line: &str| note(line);
-                let nothing = |_: &codemap_commits::Base| Ok(());
-                Some(base_values(question, measured, config, location, base, nothing, warn)?)
+                let prepare = |_: &codemap_commits::Base| prepare_state(config);
+                Some(base_values(question, measured, config, location, base, prepare, warn)?)
             }
             _ => None,
         };
         let base_values: Vec<Cell> = base_values.into_iter().map(Cell::Text).collect();
         let measured_sql =
             measured.as_ref().map(|measured| measured.sql(run.position, run.base.is_some()));
+        if !run.ephemeral {
+            prepare_state(config)?;
+        }
         let need = Need {
             reader: "This query",
             churn: sql::reads_churn(&run.sql),
@@ -378,6 +381,11 @@ impl Answer<'_> {
             note(format!("@codemap/actions {}", js::stringify(&actions)));
         }
     }
+}
+
+/// Only when nothing is left to refuse: a query that is refused leaves no folder.
+fn prepare_state(config: &Config) -> Result<(), String> {
+    state::prepare(&config.state_dir).map_err(|Refusal(reason)| reason)
 }
 
 /// Remembers that the recipe ran. Nobody misses it if that fails.

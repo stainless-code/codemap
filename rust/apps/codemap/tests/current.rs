@@ -291,6 +291,28 @@ fn a_named_file_has_to_be_one() {
     }
 }
 
+#[test]
+fn a_command_that_refuses_leaves_no_state_folder() {
+    let project = Project::new();
+    project.write("broken.json", "{");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = elsewhere.path().join("state");
+    let outside = outside.to_str().unwrap();
+    let query = ["query", "--recipe", "large-functions"];
+    for (state, command, reason) in [
+        (outside, &["gate", "--base", "HEAD"][..], "must be inside the repository"),
+        (outside, &[&query[..], &["--base", "HEAD"]].concat(), "must be inside the repository"),
+        ("new", &["gate", "--base", "nope"], "cannot resolve \"nope\""),
+        ("new", &["--config", "broken.json", "gate"], "broken.json"),
+        ("new", &["changes", "--base", "nope"], "cannot resolve \"nope\""),
+        ("new", &[&query[..], &["--base", "nope"]].concat(), "cannot resolve \"nope\""),
+    ] {
+        let answer = project.codemap(&[&["--state-dir", state], command].concat());
+        assert!(answer.notes.contains(reason), "{command:?}: {}", answer.notes);
+        assert!(!project.root.join(state).exists(), "{command:?} left {state}");
+    }
+}
+
 /// They hold old texts of files, which may have a password in them.
 #[test]
 fn the_first_run_removes_the_commits_of_another_version() {

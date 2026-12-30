@@ -132,9 +132,11 @@ impl Location {
 }
 
 impl Project<'_> {
-    /// Reads the config.
+    /// Reads the config, and creates the state folder if nothing is wrong with it.
     fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
-        self.location()?.config(overrides)
+        let config = self.find_location()?.config(overrides)?;
+        state::prepare(&config.state_dir)?;
+        Ok(config)
     }
 
     /// For a command that writes nothing.
@@ -142,7 +144,7 @@ impl Project<'_> {
         self.find_location()?.config(&Overrides::default())
     }
 
-    /// The state folder is created with it, because every command writes to it.
+    /// The state folder is created with it, because a server writes to it.
     fn location(&self) -> Result<Location, Refusal> {
         let location = self.find_location()?;
         state::prepare(&paths::canonical(&location.state_dir))?;
