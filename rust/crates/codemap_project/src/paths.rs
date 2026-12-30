@@ -33,6 +33,28 @@ pub fn canonical(path: &Path) -> PathBuf {
     absolute
 }
 
+/// Whether a link on the way to `path` leads out of `root`, or nobody knows
+/// where. Without a link, the text of the path decides.
+pub fn leads_out(root: &Path, path: &Path) -> bool {
+    let root = resolve(root, "");
+    let Ok(below) = resolve(&root, path).strip_prefix(&root).map(Path::to_owned) else {
+        return true;
+    };
+    let real_root = dunce::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    let mut current = root;
+    for part in below.components() {
+        current.push(part);
+        let Ok(found) = fs::symlink_metadata(&current) else { return false };
+        if found.is_symlink() {
+            match dunce::canonicalize(&current) {
+                Ok(real) if real.starts_with(&real_root) => current = real,
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
 /// The path below `root`, with `/` on every platform.
 pub fn below(root: &Path, path: &Path) -> Option<String> {
     let path = path.strip_prefix(root).ok()?.to_string_lossy();
@@ -114,5 +136,28 @@ impl LinkFree {
     /// Not a pipe either: it would be read forever.
     pub fn is_file(&mut self, root: &Path, path: &str) -> bool {
         self.metadata(root, path).is_some_and(|found| found.is_file())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn follows_links_on_the_way() {
+        let (inside, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = inside.path();
+        fs::create_dir(root.join("real")).unwrap();
+        symlink("real", root.join("near")).unwrap();
+        symlink(outside.path(), root.join("far")).unwrap();
+        symlink("nowhere", root.join("broken")).unwrap();
+        for path in ["", "real/a", "near/a", "new/a", "real/../a"] {
+            assert!(!leads_out(root, &root.join(path)), "{path}");
+        }
+        for path in ["far", "far/a", "near/../far/a", "broken", "../a"] {
+            assert!(leads_out(root, &root.join(path)), "{path}");
+        }
     }
 }
