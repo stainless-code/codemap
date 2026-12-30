@@ -2,6 +2,11 @@
 //! written with it, so the same text has to give the same rows here.
 
 use std::cmp::Ordering;
+use std::io::{self, Write};
+
+use serde::Serialize;
+use serde_json::Serializer;
+use serde_json::ser::{CompactFormatter, Formatter, PrettyFormatter};
 
 use crate::count;
 
@@ -104,26 +109,61 @@ pub fn counted(amount: usize, one: &str) -> String {
     format!("{} {one}{ending}", number_with_commas(amount))
 }
 
-/// Reads JSON the way `JSON.stringify` writes it: numbers are the point.
-pub fn stringify(value: &serde_json::Value) -> String {
-    use serde_json::Value;
-    match value {
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if f.is_finite() => number(f),
-            _ => "null".to_owned(),
-        },
-        Value::Array(items) => {
-            let items: Vec<_> = items.iter().map(stringify).collect();
-            format!("[{}]", items.join(","))
-        }
-        Value::Object(fields) => {
-            let fields: Vec<_> = fields
-                .iter()
-                .map(|(key, value)| format!("{}:{}", Value::from(key.as_str()), stringify(value)))
-                .collect();
-            format!("{{{}}}", fields.join(","))
-        }
-        other => other.to_string(),
+/// `JSON.stringify(value)`: other than from `serde_json`, numbers are those of
+/// JavaScript.
+pub fn stringify(value: &(impl Serialize + ?Sized)) -> String {
+    write(value, CompactFormatter)
+}
+
+/// `JSON.stringify(value, null, 2)`
+pub fn stringify_pretty(value: &(impl Serialize + ?Sized)) -> String {
+    write(value, PrettyFormatter::new())
+}
+
+fn write(value: &(impl Serialize + ?Sized), layout: impl Formatter) -> String {
+    let mut text = Vec::new();
+    value
+        .serialize(&mut Serializer::with_formatter(&mut text, JavaScript(layout)))
+        .expect("the keys are texts, and a buffer takes everything");
+    String::from_utf8(text).expect("JSON of texts is a text")
+}
+
+/// The layout of another one, with its own numbers.
+struct JavaScript<F>(F);
+
+macro_rules! like_the_other {
+    ($($method:ident($($arg:ident: $kind:ty),*);)*) => {
+        $(fn $method<W: Write + ?Sized>(&mut self, out: &mut W $(, $arg: $kind)*) -> io::Result<()> {
+            self.0.$method(out $(, $arg)*)
+        })*
+    };
+}
+
+impl<F: Formatter> Formatter for JavaScript<F> {
+    #[expect(clippy::cast_precision_loss, reason = "as in JavaScript")]
+    fn write_i64<W: Write + ?Sized>(&mut self, out: &mut W, value: i64) -> io::Result<()> {
+        self.write_f64(out, value as f64)
+    }
+
+    #[expect(clippy::cast_precision_loss, reason = "as in JavaScript")]
+    fn write_u64<W: Write + ?Sized>(&mut self, out: &mut W, value: u64) -> io::Result<()> {
+        self.write_f64(out, value as f64)
+    }
+
+    fn write_f64<W: Write + ?Sized>(&mut self, out: &mut W, value: f64) -> io::Result<()> {
+        out.write_all(number(value).as_bytes())
+    }
+
+    like_the_other! {
+        begin_array();
+        end_array();
+        begin_array_value(is_first: bool);
+        end_array_value();
+        begin_object();
+        end_object();
+        begin_object_key(is_first: bool);
+        begin_object_value();
+        end_object_value();
     }
 }
 
@@ -139,44 +179,6 @@ pub fn encode_uri_component(text: &str) -> String {
         }
     }
     encoded
-}
-
-/// `JSON.stringify(value, null, 2)`
-pub fn stringify_pretty(value: &serde_json::Value) -> String {
-    let mut text = String::new();
-    write_pretty(value, 1, &mut text);
-    text
-}
-
-fn write_pretty(value: &serde_json::Value, depth: usize, text: &mut String) {
-    use serde_json::Value;
-    let line = |depth: usize, text: &mut String| {
-        text.push('\n');
-        text.extend(std::iter::repeat_n("  ", depth));
-    };
-    match value {
-        Value::Array(items) if !items.is_empty() => {
-            for (index, item) in items.iter().enumerate() {
-                text.push(if index == 0 { '[' } else { ',' });
-                line(depth, text);
-                write_pretty(item, depth + 1, text);
-            }
-            line(depth - 1, text);
-            text.push(']');
-        }
-        Value::Object(fields) if !fields.is_empty() => {
-            for (index, (key, value)) in fields.iter().enumerate() {
-                text.push(if index == 0 { '{' } else { ',' });
-                line(depth, text);
-                text.push_str(&Value::from(key.as_str()).to_string());
-                text.push_str(": ");
-                write_pretty(value, depth + 1, text);
-            }
-            line(depth - 1, text);
-            text.push('}');
-        }
-        value => text.push_str(&stringify(value)),
-    }
 }
 
 /// `text.slice(0, units)`. Half of a surrogate pair becomes U+FFFD, as in the index.

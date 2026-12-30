@@ -1,0 +1,95 @@
+[
+  {
+    "name": "trace with the recipe of the project",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export function first() {\n  second();\n}\nexport function second() {\n  third();\n}\nexport function third() {}\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["trace", "--from", "first", "--to", "third"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"from\": \"first\",\n  \"to\": \"third\",\n  \"path\": [\n    {\n      \"file_path\": \"src/a.ts\",\n      \"caller_name\": \"first\",\n      \"callee_name\": \"second\",\n      \"line_start\": 2,\n      \"hop\": 1,\n      \"via\": \"calls\"\n    },\n    {\n      \"file_path\": \"src/a.ts\",\n      \"caller_name\": \"second\",\n      \"callee_name\": \"third\",\n      \"line_start\": 5,\n      \"hop\": 2,\n      \"via\": \"calls\"\n    }\n  ],\n  \"snippets\": [\n    {\n      \"name\": \"first\",\n      \"kind\": \"function\",\n      \"file_path\": \"src/a.ts\",\n      \"line_start\": 1,\n      \"line_end\": 3,\n      \"signature\": \"first()\",\n      \"name_line\": 1,\n      \"name_column_start\": 16,\n      \"name_column_end\": 21,\n      \"is_exported\": 1,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"source\": \"export function first() {\\n  second();\\n}\",\n      \"stale\": false,\n      \"missing\": false\n    },\n    {\n      \"name\": \"second\",\n      \"kind\": \"function\",\n      \"file_path\": \"src/a.ts\",\n      \"line_start\": 4,\n      \"line_end\": 6,\n      \"signature\": \"second()\",\n      \"name_line\": 4,\n      \"name_column_start\": 16,\n      \"name_column_end\": 22,\n      \"is_exported\": 1,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"source\": \"export function second() {\\n  third();\\n}\",\n      \"stale\": false,\n      \"missing\": false\n    },\n    {\n      \"name\": \"third\",\n      \"kind\": \"function\",\n      \"file_path\": \"src/a.ts\",\n      \"line_start\": 7,\n      \"line_end\": 7,\n      \"signature\": \"third()\",\n      \"name_line\": 7,\n      \"name_column_start\": 16,\n      \"name_column_end\": 21,\n      \"is_exported\": 1,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"source\": \"export function third() {}\",\n      \"stale\": false,\n      \"missing\": false\n    }\n  ],\n  \"truncated\": false\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["trace", "--from", "third", "--to", "first", "--compact"],
+            "is": {
+              "code": 0,
+              "out": "{\"from\":\"third\",\"to\":\"first\",\"path\":[],\"snippets\":[],\"truncated\":false,\"note\":\"Codemap found no path from `third` to `first` through calls with `max_depth` 10. It can't see every call or import, so this doesn't prove that there is none. `via` `all` looks through file imports too.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["trace", "--from", "nope", "--to", "third"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"No indexed file defines \\\"nope\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/call-path.sql": "-- later\n"
+        },
+        "runs": [
+          {
+            "args": ["trace", "--from", "first", "--to", "third"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Recipe \\\"call-path\\\" at <root>/.codemap/recipes/call-path.sql is empty (no SQL after stripping -- comments and whitespace).\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/call-path.sql": "SELECT 'src/a.ts' AS file_path, 'own' AS caller_name, 'recipe' AS callee_name, NULL AS line_start, 1 AS hop, 'calls' AS via"
+        },
+        "runs": [
+          {
+            "args": ["trace", "--from", "first", "--to", "third", "--compact"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe call-path: unknown param \\\"from\\\". This recipe declares no params.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/call-path.sql": "SELECT 'src/a.ts' AS file_path, ?2 AS caller_name, ?1 AS callee_name, NULL AS line_start, ?4 AS hop, ?3 AS via",
+          ".codemap/recipes/call-path.md": "---\nparams:\n  - name: to\n    type: string\n    required: false\n  - name: from\n    type: string\n    required: false\n  - name: via\n    type: string\n    required: false\n  - name: max_depth\n    type: number\n    required: false\n---\nOwn.\n"
+        },
+        "runs": [
+          {
+            "args": [
+              "trace",
+              "--from",
+              "first",
+              "--to",
+              "third",
+              "--max-depth",
+              "3",
+              "--compact"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"from\":\"first\",\"to\":\"third\",\"path\":[{\"file_path\":\"src/a.ts\",\"caller_name\":\"first\",\"callee_name\":\"third\",\"line_start\":null,\"hop\":3,\"via\":\"calls\"}],\"snippets\":[{\"name\":\"first\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"first()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":21,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"source\":\"export function first() {\\n  second();\\n}\",\"stale\":false,\"missing\":false},{\"name\":\"third\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":7,\"line_end\":7,\"signature\":\"third()\",\"name_line\":7,\"name_column_start\":16,\"name_column_end\":21,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"source\":\"export function third() {}\",\"stale\":false,\"missing\":false}],\"truncated\":false}\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

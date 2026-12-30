@@ -6,7 +6,7 @@ use codemap_answers::errors;
 use codemap_index::Need;
 use codemap_project::Refusal;
 use codemap_project::config::Overrides;
-use codemap_query::read_schema;
+use codemap_query::{TableDefinition, read_schema};
 use codemap_text::js;
 
 use crate::Project;
@@ -52,7 +52,7 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn answer(project: &Project) -> Result<serde_json::Value, Refusal> {
+fn answer(project: &Project) -> Result<Vec<TableDefinition>, Refusal> {
     let config = project.config(&Overrides::default())?;
     let need = Need { reader: "codemap schema", churn: false, no_update: false };
     let db = open_index(&config, &need)?;

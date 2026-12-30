@@ -67,6 +67,22 @@ The next index is written beside the old one, with the ending `.codemap-new`, be
 
 **codemap follows no link in its state folder,** because a repository can bring one. `index.db` and the files that SQLite puts beside it are refused if one of them is a link. `errors.log`, `index.lock`, `.gitignore` and `audit-cache` take the place of a link. Whoever adds a file writes it with `state::write_own` or `state::append_own` from `codemap_project`.
 
+## The lock
+
+`index.lock` holds the number of the program that writes. A small model (TLA+) of two runs, a server that stops its run, and a lock left by a dead program was checked against these rules. They have to hold after every change of `lock.rs`:
+
+- Only one run writes at a time.
+- An index under its real name is whole.
+- When a run has finished, there is an index.
+- Nobody waits forever.
+
+The first three broke when a run looked at a dead lock and deleted it in two steps:
+
+- **Two runs write.** A and B see the same dead lock. A deletes it and takes the lock. B deletes the lock of A and takes it too. Both write to `index.db.new`, and when A gives that file its real name, B is still writing it.
+- **No index is left.** The same, but B finishes too. It deletes the index to make room for its own file, which A has already renamed.
+
+So whoever deletes the lock of another program does it in `remove_if`, which only one program at a time can enter, and which looks again inside. The model leaves out `unlock --force`, a run that lives for more than 4 hours, network drives that can't lock, and the TypeScript version, which doesn't know about `remove_if`.
+
 ## A worktree
 
 Without a complete index, a run first looks at the other worktrees of the repository. It copies the index whose commit differs in the fewest files, and then updates the copy. So the first question in a new worktree doesn't wait for a whole run. `Started from a copy of …` says so, or why the nearest one can't be copied.

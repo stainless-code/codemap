@@ -8,6 +8,7 @@ use codemap_coverage::{Request, Summary, ingest};
 use codemap_index::check_database;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths};
+use codemap_text::js;
 
 use crate::Project;
 use crate::output::{fail, print};
@@ -70,7 +71,7 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
     let Asked { path, as_json, is_runtime } = read(args)?;
     Ok(match answer(project, path, is_runtime) {
         Ok(summary) if as_json => {
-            print(serde_json::to_string(&summary).expect("numbers and words"));
+            print(js::stringify(&summary));
             ExitCode::SUCCESS
         }
         Ok(summary) => {

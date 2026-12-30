@@ -28,11 +28,13 @@ codemap_query.workspace = true
 codemap_recipes.workspace = true
 codemap_search.workspace = true
 codemap_text.workspace = true
-serde.workspace = true
+rustc-hash.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 codemap_db.workspace = true
+codemap_types.workspace = true
 dunce.workspace = true
 regex.workspace = true
+serde.workspace = true
 tempfile.workspace = true

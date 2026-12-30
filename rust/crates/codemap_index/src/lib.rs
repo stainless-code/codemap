@@ -41,7 +41,7 @@ pub use bases::{
     UNFINISHED, base_folder, create_base_folder, remove_base, remove_old_bases, start_of_base_names,
 };
 pub use commit::{CommitToIndex, index_commit};
-pub use coverage::IndexCoverage;
+pub use coverage::{Extent, IndexCoverage};
 pub use database::check_database;
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};

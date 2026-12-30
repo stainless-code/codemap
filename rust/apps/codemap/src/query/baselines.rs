@@ -7,7 +7,8 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_index::check_database;
 use codemap_project::Refusal;
 use codemap_project::config::Overrides;
-use codemap_query::{drop_baseline, list_baselines};
+use codemap_query::{DroppedBaseline, drop_baseline, list_baselines};
+use codemap_text::js;
 
 use crate::Project;
 use crate::output::{fail, has_colors, print};
@@ -34,7 +35,7 @@ pub(super) fn drop(project: &Project, name: &str, is_json: bool) -> ExitCode {
             );
             return fail(reason, is_json);
         }
-        Ok(true) if is_json => print(serde_json::json!({ "dropped": name })),
+        Ok(true) if is_json => print(js::stringify(&DroppedBaseline { dropped: name })),
         Ok(true) => print(format!("Dropped baseline: {name}")),
     }
     ExitCode::SUCCESS

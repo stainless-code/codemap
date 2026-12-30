@@ -1,0 +1,5646 @@
+{
+  "type": "object",
+  "properties": {
+    "affected": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AffectedTest"
+      },
+      "description": "The test files that import what changed."
+    },
+    "affected --with-summary": {
+      "$ref": "#/$defs/AffectedAnswer",
+      "description": "The same list, and what it doesn't know."
+    },
+    "apply": {
+      "$ref": "#/$defs/ApplyAnswer",
+      "description": "The edits that were made, or that `--dry-run` would make."
+    },
+    "changes": {
+      "$ref": "#/$defs/ChangesAnswer",
+      "description": "Facts about a change."
+    },
+    "context": {
+      "$ref": "#/$defs/ContextAnswer",
+      "description": "An overview of the project."
+    },
+    "explore": {
+      "$ref": "#/$defs/ExploreAnswer",
+      "description": "Symbols with their code, callers and callees."
+    },
+    "file": {
+      "$ref": "#/$defs/FileAnswer",
+      "description": "What the index knows about one file."
+    },
+    "gate": {
+      "$ref": "#/$defs/GateAnswer",
+      "description": "Which gates of the config passed."
+    },
+    "gate --init": {
+      "$ref": "#/$defs/GateInitAnswer",
+      "description": "Gates to start with."
+    },
+    "gate --list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ListedGate"
+      },
+      "description": "The gates of the config."
+    },
+    "impact": {
+      "$ref": "#/$defs/ImpactAnswer",
+      "description": "Who uses a function or a file, and what it uses."
+    },
+    "ingest-coverage": {
+      "$ref": "#/$defs/IngestCoverageAnswer",
+      "description": "How much of a coverage report went into the index."
+    },
+    "pr-comment": {
+      "$ref": "#/$defs/PrCommentAnswer",
+      "description": "The comment for a pull request."
+    },
+    "query": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Row"
+      },
+      "description": "The rows of your SQL or of a recipe."
+    },
+    "query --baseline": {
+      "$ref": "#/$defs/ComparisonAnswer",
+      "description": "The difference to the rows of a baseline."
+    },
+    "query --baselines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Baseline"
+      },
+      "description": "The baselines in the index."
+    },
+    "query --drop-baseline": {
+      "$ref": "#/$defs/DroppedBaseline",
+      "description": "The baseline that was deleted."
+    },
+    "query --format badge --badge-style json": {
+      "$ref": "#/$defs/BadgeAnswer",
+      "description": "The number of rows for a badge of shields.io."
+    },
+    "query --format codeclimate": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CodeQualityIssue"
+      },
+      "description": "The rows as a Code Quality report for GitLab."
+    },
+    "query --format diff-json": {
+      "$ref": "#/$defs/DiffAnswer",
+      "description": "The edits in the rows, line by line."
+    },
+    "query --group-by": {
+      "$ref": "#/$defs/GroupedAnswer",
+      "description": "The rows by owner, folder or package."
+    },
+    "query --print-plan": {
+      "$ref": "#/$defs/PlanAnswer",
+      "description": "The files that a recipe needs."
+    },
+    "query --save-baseline": {
+      "$ref": "#/$defs/SavedBaseline",
+      "description": "The baseline that was saved."
+    },
+    "query --summary": {
+      "$ref": "#/$defs/CountAnswer",
+      "description": "How many rows there are."
+    },
+    "query --surface <file>": {
+      "$ref": "#/$defs/DecisionSurface",
+      "description": "The content of the file, and what the tool `decision_surface` answers."
+    },
+    "query batch": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BatchedAnswer"
+      },
+      "description": "One answer for each statement."
+    },
+    "recipes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RecipeEntry"
+      },
+      "description": "Recipes with their SQL and parameters."
+    },
+    "rename": {
+      "$ref": "#/$defs/ApplyAnswer",
+      "description": "The edits that were made, or that `--dry-run` would make."
+    },
+    "schema": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TableDefinition"
+      },
+      "description": "The tables and views of the index."
+    },
+    "search": {
+      "$ref": "#/$defs/SearchAnswer",
+      "description": "Every place of a text, with the function around it."
+    },
+    "show": {
+      "$ref": "#/$defs/ShowAnswer",
+      "description": "Where a name is defined."
+    },
+    "trace": {
+      "$ref": "#/$defs/TraceAnswer",
+      "description": "The calls that lead from one function to another."
+    },
+    "verify": {
+      "$ref": "#/$defs/VerifyAnswer",
+      "description": "Whether cited rows are still true."
+    },
+    "version": {
+      "$ref": "#/$defs/VersionAnswer",
+      "description": "The versions of codemap and of these answers."
+    },
+    "GET /health": {
+      "$ref": "#/$defs/Health",
+      "description": "Of `codemap serve`."
+    }
+  },
+  "required": [
+    "affected",
+    "affected --with-summary",
+    "apply",
+    "changes",
+    "context",
+    "explore",
+    "file",
+    "gate",
+    "gate --init",
+    "gate --list",
+    "impact",
+    "ingest-coverage",
+    "pr-comment",
+    "query",
+    "query --baseline",
+    "query --baselines",
+    "query --drop-baseline",
+    "query --format badge --badge-style json",
+    "query --format codeclimate",
+    "query --format diff-json",
+    "query --group-by",
+    "query --print-plan",
+    "query --save-baseline",
+    "query --summary",
+    "query --surface <file>",
+    "query batch",
+    "recipes",
+    "rename",
+    "schema",
+    "search",
+    "show",
+    "trace",
+    "verify",
+    "version",
+    "GET /health"
+  ],
+  "description": "What each command prints as JSON. The key is the command with the options\nthat change the form of the answer, without `--json`. A command that fails\nprints an `ErrorAnswer` instead. The short names of recipes, such as\n`no-callers`, answer as `query`. SARIF has a schema of its own.\n\nThe MCP and HTTP tools give the same answers. An object from them can have\n`index_freshness` too, as in `GET /health`.",
+  "title": "Answers",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AffectedTest": {
+      "type": "object",
+      "properties": {
+        "test_path": {
+          "type": "string"
+        },
+        "impact_depth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "`0` for a test that was changed itself."
+        },
+        "package_fallback": {
+          "type": "string",
+          "description": "The import that only says which package the test needs."
+        }
+      },
+      "required": [
+        "test_path",
+        "impact_depth"
+      ]
+    },
+    "AffectedAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "description": "What the list is, in words."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AffectedAction"
+          }
+        },
+        "matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AffectedTest"
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/AffectedSummary"
+        }
+      },
+      "required": [
+        "answer",
+        "matches",
+        "summary"
+      ]
+    },
+    "AffectedAction": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "description"
+      ]
+    },
+    "AffectedSummary": {
+      "type": "object",
+      "properties": {
+        "tests": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "max_depth_reached": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "terminated_by": {
+          "$ref": "#/$defs/AffectedEnd"
+        },
+        "coverage": {
+          "$ref": "#/$defs/AffectedCoverage"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tests",
+        "max_depth_reached",
+        "terminated_by",
+        "coverage"
+      ]
+    },
+    "AffectedEnd": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "exhausted"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "depth",
+          "description": "`max_depth` left files out."
+        },
+        {
+          "type": "string",
+          "const": "unresolved",
+          "description": "An import or a `package.json` couldn't be read."
+        }
+      ]
+    },
+    "AffectedCoverage": {
+      "type": "object",
+      "properties": {
+        "coverage": {
+          "type": "string",
+          "description": "Always `full`: a part of the project can't answer this."
+        },
+        "indexed_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "include_set_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "anchor_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "coverage",
+        "indexed_files",
+        "include_set_files",
+        "anchor_count"
+      ],
+      "description": "How much of the project the index holds."
+    },
+    "ApplyAnswer": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ApplyMode"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AppliedFile"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApplyConflict"
+          }
+        },
+        "hint": {
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/ApplySummary"
+        },
+        "skipped_uses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkippedUse"
+          },
+          "description": "Places that may mean the same thing and were left alone."
+        },
+        "passes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "terminated_by": {
+          "$ref": "#/$defs/ApplyEnd"
+        }
+      },
+      "required": [
+        "mode",
+        "applied",
+        "files",
+        "conflicts",
+        "summary"
+      ]
+    },
+    "ApplyMode": {
+      "type": "string",
+      "enum": [
+        "dry-run",
+        "apply"
+      ]
+    },
+    "AppliedFile": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "rows_applied": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file_path",
+        "rows_applied"
+      ]
+    },
+    "ApplyConflict": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "before_pattern": {
+          "type": "string"
+        },
+        "actual_at_line": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/ConflictReason"
+        },
+        "signal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start",
+        "before_pattern",
+        "actual_at_line",
+        "reason"
+      ]
+    },
+    "ConflictReason": {
+      "type": "string",
+      "enum": [
+        "file missing",
+        "line out of range",
+        "line content drifted",
+        "path escapes project root",
+        "path is a symlink",
+        "path targets Git metadata",
+        "file content changed since rows were computed",
+        "file is not valid UTF-8",
+        "invalid if_hash",
+        "invalid column_start",
+        "duplicate edit on same line",
+        "evidence stale",
+        "evidence unverifiable",
+        "invalid evidence_hash"
+      ],
+      "description": "Why a row can't be applied."
+    },
+    "ApplySummary": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files_modified": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rows_applied": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "conflicts": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files_with_conflicts": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "files_modified",
+        "rows",
+        "rows_applied",
+        "conflicts",
+        "files_with_conflicts"
+      ]
+    },
+    "SkippedUse": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start"
+      ]
+    },
+    "ApplyEnd": {
+      "type": "string",
+      "enum": [
+        "empty",
+        "cap",
+        "conflicts",
+        "complete"
+      ],
+      "description": "Why `--until-empty` ended."
+    },
+    "ChangesAnswer": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "$ref": "#/$defs/BaseCommit"
+        },
+        "files": {
+          "$ref": "#/$defs/ChangedFiles"
+        },
+        "declarations": {
+          "$ref": "#/$defs/DeclarationCounts"
+        },
+        "changed_settings": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "package_names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageNames"
+          }
+        },
+        "removed_exports_in_use": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RemovedExport"
+          }
+        },
+        "import_cycles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportCycle"
+          }
+        },
+        "grown_cycles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GrownCycle"
+          }
+        },
+        "declared_packages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangedPackage"
+          }
+        },
+        "lost_last_use": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LostUse"
+          }
+        },
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeclarationFacts"
+          }
+        },
+        "left_out": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "removed_without_use_outside": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RemovedDeclaration"
+          }
+        },
+        "unknown": {
+          "$ref": "#/$defs/UnknownFacts"
+        }
+      },
+      "required": [
+        "base",
+        "files",
+        "declarations",
+        "changed_settings",
+        "package_names",
+        "removed_exports_in_use",
+        "import_cycles",
+        "grown_cycles",
+        "declared_packages",
+        "lost_last_use",
+        "list",
+        "left_out",
+        "removed_without_use_outside",
+        "unknown"
+      ],
+      "description": "Everything about a change."
+    },
+    "BaseCommit": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "As it was asked for."
+        },
+        "commit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "commit"
+      ]
+    },
+    "ChangedFiles": {
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "compared": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tests": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "without_changed_declarations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "changed",
+        "compared",
+        "tests",
+        "without_changed_declarations"
+      ]
+    },
+    "DeclarationCounts": {
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "added": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "moved": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "only_comments": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "changed",
+        "added",
+        "removed",
+        "moved",
+        "only_comments"
+      ]
+    },
+    "PackageNames": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "entry",
+        "added",
+        "removed"
+      ],
+      "description": "The names that an entry of a package gained or lost."
+    },
+    "RemovedExport": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "files_outside_change": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "files_outside_change"
+      ],
+      "description": "An export that is gone, although files that didn't change import it."
+    },
+    "ImportCycle": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "files",
+        "path"
+      ]
+    },
+    "GrownCycle": {
+      "type": "object",
+      "properties": {
+        "files_before": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "joined": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files that were in no cycle at the base."
+        }
+      },
+      "required": [
+        "files_before",
+        "files",
+        "joined"
+      ],
+      "description": "An import cycle of the base that got more files."
+    },
+    "ChangedPackage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "package_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageFileChange"
+          }
+        },
+        "other_package_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "How many others declare it too."
+        },
+        "import_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "undeclared_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "possible_uses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Place"
+          }
+        },
+        "named_in": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/MentionPlace"
+          },
+          "description": "Nothing for a package that no manifest declares any more."
+        }
+      },
+      "required": [
+        "name",
+        "package_files",
+        "other_package_files",
+        "import_files",
+        "undeclared_in",
+        "possible_uses",
+        "named_in"
+      ]
+    },
+    "PackageFileChange": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "kinds_before": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Such as `dependencies`. Empty if it isn't there."
+        },
+        "kinds_now": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "file_path",
+        "kinds_before",
+        "kinds_now"
+      ]
+    },
+    "Place": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start"
+      ],
+      "description": "A line of a file, written `src/save.ts:3`."
+    },
+    "MentionPlace": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start"
+      ]
+    },
+    "LostUse": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Nothing for a whole file."
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "used_before": {
+          "$ref": "#/$defs/Users"
+        },
+        "test_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tests that still use it."
+        },
+        "possible_uses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Place"
+          }
+        },
+        "package_entries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "is_framework_entry": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "file_path",
+        "line_start",
+        "used_before",
+        "test_files",
+        "possible_uses",
+        "package_entries",
+        "is_framework_entry"
+      ]
+    },
+    "Users": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "test_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "files",
+        "test_files"
+      ]
+    },
+    "DeclarationFacts": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/DeclarationChange"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "kind_before": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moved_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "renamed_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signature_changed": {
+          "type": "boolean"
+        },
+        "export": {
+          "$ref": "#/$defs/ExportChange"
+        },
+        "package_entries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lines": {
+          "$ref": "#/$defs/MeasuredChange"
+        },
+        "cognitive_complexity": {
+          "$ref": "#/$defs/ComplexityChange"
+        },
+        "used_in": {
+          "$ref": "#/$defs/Uses"
+        },
+        "possible_uses": {
+          "$ref": "#/$defs/PossibleUses"
+        },
+        "nearest_test": {
+          "$ref": "#/$defs/Nearest"
+        },
+        "coverage_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeclarationFacts"
+          }
+        }
+      },
+      "required": [
+        "change",
+        "name",
+        "kind",
+        "file_path",
+        "line_start",
+        "kind_before",
+        "moved_from",
+        "renamed_from",
+        "signature_changed",
+        "export",
+        "package_entries",
+        "lines",
+        "cognitive_complexity",
+        "used_in",
+        "possible_uses",
+        "coverage_pct"
+      ]
+    },
+    "DeclarationChange": {
+      "type": "string",
+      "enum": [
+        "added",
+        "changed",
+        "moved",
+        "removed"
+      ]
+    },
+    "ExportChange": {
+      "type": "string",
+      "enum": [
+        "added",
+        "kept",
+        "none",
+        "removed"
+      ]
+    },
+    "MeasuredChange": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "now": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "position_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "How many of the project's functions have a smaller value, in percent."
+        }
+      },
+      "required": [
+        "base",
+        "now",
+        "position_pct"
+      ]
+    },
+    "ComplexityChange": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "now": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "position_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "How many of the project's functions have a smaller value, in percent."
+        },
+        "base_function": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The most complex function, which can be one inside."
+        },
+        "now_function": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "base",
+        "now",
+        "position_pct",
+        "base_function",
+        "now_function"
+      ]
+    },
+    "Uses": {
+      "type": "object",
+      "properties": {
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Place"
+          },
+          "description": "The first in each file, those outside of the change first. Without tests."
+        },
+        "test_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "files_outside_change": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "through": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Members above it whose calls count too."
+        }
+      },
+      "required": [
+        "places",
+        "test_files",
+        "files_outside_change",
+        "through"
+      ]
+    },
+    "PossibleUses": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "first": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Place"
+          }
+        }
+      },
+      "required": [
+        "count",
+        "first"
+      ]
+    },
+    "Nearest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NearestTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Which test comes next to code that no test uses."
+    },
+    "NearestTest": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "imports": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "in_change": {
+          "type": "boolean",
+          "description": "The change touches this test, so it goes before a nearer one."
+        }
+      },
+      "required": [
+        "file_path",
+        "imports",
+        "in_change"
+      ]
+    },
+    "RemovedDeclaration": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "file_path"
+      ]
+    },
+    "UnknownFacts": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "not_indexed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "without_code": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WithoutCode"
+          }
+        },
+        "not_parsed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "not_in_base_index": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "outside_project": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unresolved_imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnresolvedImport"
+          }
+        },
+        "is_coverage_measured": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "settings",
+        "not_indexed",
+        "without_code",
+        "not_parsed",
+        "not_in_base_index",
+        "outside_project",
+        "unresolved_imports",
+        "is_coverage_measured"
+      ]
+    },
+    "WithoutCode": {
+      "type": "object",
+      "properties": {
+        "extension": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "extension",
+        "files"
+      ]
+    },
+    "UnresolvedImport": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "source"
+      ]
+    },
+    "ContextAnswer": {
+      "type": "object",
+      "properties": {
+        "codemap": {
+          "$ref": "#/$defs/CodemapVersion"
+        },
+        "project": {
+          "$ref": "#/$defs/ProjectFacts"
+        },
+        "recipes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeTitle"
+          }
+        },
+        "resolution_coverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResolutionCoverage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index_freshness": {
+          "$ref": "#/$defs/IndexFreshness"
+        },
+        "sample_markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SampleMarker"
+          }
+        },
+        "start_here": {
+          "$ref": "#/$defs/StartHere"
+        },
+        "codebase_map": {
+          "$ref": "#/$defs/CodebaseMap"
+        },
+        "map_id": {
+          "type": "string"
+        },
+        "intent": {
+          "$ref": "#/$defs/Intent"
+        }
+      },
+      "required": [
+        "codemap",
+        "project",
+        "recipes",
+        "resolution_coverage",
+        "index_freshness"
+      ]
+    },
+    "CodemapVersion": {
+      "type": "object",
+      "properties": {
+        "cli_version": {
+          "type": "string"
+        },
+        "schema_version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "cli_version",
+        "schema_version"
+      ]
+    },
+    "ProjectFacts": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "type": "string"
+        },
+        "file_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "last_indexed_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Language"
+          }
+        }
+      },
+      "required": [
+        "root",
+        "file_count",
+        "last_indexed_commit",
+        "languages"
+      ]
+    },
+    "Language": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "language",
+        "files"
+      ]
+    },
+    "RecipeTitle": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "description"
+      ]
+    },
+    "ResolutionCoverage": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "resolved": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "They lead to a file of the index."
+        },
+        "external": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "They lead to a package."
+        },
+        "not_indexed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "They lead to a file that isn't in the index."
+        },
+        "unresolved": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "They lead nowhere."
+        },
+        "unresolved_ratio": {
+          "type": "number",
+          "format": "double",
+          "description": "The share of the imports within the project that lead to no file of the\nindex."
+        },
+        "top_unresolved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecifierCount"
+          },
+          "description": "The most frequent ones."
+        },
+        "top_not_indexed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecifierCount"
+          }
+        }
+      },
+      "required": [
+        "total",
+        "resolved",
+        "external",
+        "not_indexed",
+        "unresolved",
+        "unresolved_ratio",
+        "top_unresolved",
+        "top_not_indexed"
+      ],
+      "description": "How many imports lead somewhere."
+    },
+    "SpecifierCount": {
+      "type": "object",
+      "properties": {
+        "specifier": {
+          "type": "string",
+          "description": "As the import names it."
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "specifier",
+        "count"
+      ]
+    },
+    "IndexFreshness": {
+      "type": "object",
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/IndexCoverage"
+        },
+        "parse_error_files": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "head_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_indexed_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit_drift": {
+          "type": "boolean",
+          "description": "Another commit is checked out than the one of the index."
+        },
+        "watch_active": {
+          "type": "boolean"
+        },
+        "pending_sync": {
+          "type": "boolean",
+          "description": "The watcher knows of changes that aren't in the index yet."
+        },
+        "pending_paths": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "reindex_in_flight": {
+          "type": "boolean"
+        },
+        "warning": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disk_ahead_of_index": {
+          "type": "boolean",
+          "description": "Only if somebody has looked at the files."
+        },
+        "unindexed_change_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "history_incompatible": {
+          "type": "boolean"
+        },
+        "resolution_coverage": {
+          "$ref": "#/$defs/ResolutionCoverage"
+        },
+        "auto_indexed": {
+          "description": "The index was updated for this answer.",
+          "$ref": "#/$defs/AutoIndexed"
+        }
+      },
+      "required": [
+        "coverage",
+        "parse_error_files",
+        "head_commit",
+        "last_indexed_commit",
+        "commit_drift",
+        "watch_active",
+        "pending_sync",
+        "pending_paths",
+        "reindex_in_flight",
+        "warning"
+      ],
+      "description": "`index_freshness` in the answers."
+    },
+    "IndexCoverage": {
+      "type": "object",
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/IndexExtent"
+        },
+        "indexed_files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "include_set_files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files the project has."
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names that somebody asked for, if only the files with them were read."
+        }
+      },
+      "required": [
+        "coverage",
+        "indexed_files",
+        "include_set_files",
+        "anchors"
+      ],
+      "description": "How much of the project the index holds."
+    },
+    "IndexExtent": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "full",
+          "description": "The whole project."
+        },
+        {
+          "type": "string",
+          "const": "partial",
+          "description": "Only the files that somebody asked for."
+        }
+      ]
+    },
+    "AutoIndexed": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/IndexMode"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "mode",
+        "files",
+        "elapsed_ms"
+      ]
+    },
+    "IndexMode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "full"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "incremental",
+          "description": "Only what has changed."
+        },
+        {
+          "type": "string",
+          "const": "scoped",
+          "description": "Only what an answer needs, in an index that doesn't hold the whole project."
+        },
+        {
+          "type": "string",
+          "const": "imports",
+          "description": "Only who imports whom, in memory."
+        }
+      ]
+    },
+    "SampleMarker": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_number",
+        "kind",
+        "content"
+      ]
+    },
+    "StartHere": {
+      "type": "object",
+      "properties": {
+        "classified_as": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "index_summary": {
+          "$ref": "#/$defs/IndexSummary"
+        },
+        "recipes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StarterRecipe"
+          }
+        },
+        "hub_leaders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Hub"
+          }
+        },
+        "churn_hint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "classified_as",
+        "hint",
+        "index_summary",
+        "recipes",
+        "hub_leaders"
+      ]
+    },
+    "IndexSummary": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "symbols": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "imports": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "components": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "dependencies": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "file_churn": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "symbols",
+        "imports",
+        "components",
+        "dependencies",
+        "file_churn"
+      ]
+    },
+    "StarterRecipe": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string",
+          "description": "The MCP tool that runs it."
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "tool"
+      ]
+    },
+    "Hub": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "fan_in": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "signatures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HubSymbol"
+          }
+        }
+      },
+      "required": [
+        "file_path",
+        "fan_in",
+        "signatures"
+      ],
+      "description": "A file that many others import."
+    },
+    "HubSymbol": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "missing": {
+          "type": "boolean"
+        },
+        "stale": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "signature"
+      ]
+    },
+    "CodebaseMap": {
+      "type": "object",
+      "properties": {
+        "hub_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cli_entry_hints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EntryHint"
+          }
+        }
+      },
+      "required": [
+        "hub_paths",
+        "cli_entry_hints"
+      ]
+    },
+    "EntryHint": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maps_to": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "id",
+        "maps_to"
+      ]
+    },
+    "Intent": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "string"
+        },
+        "classified_as": {
+          "type": "string"
+        },
+        "matched_recipes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "input",
+        "classified_as",
+        "matched_recipes",
+        "hint"
+      ]
+    },
+    "ExploreAnswer": {
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Neighbour"
+          }
+        },
+        "snippets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Snippet"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation": {
+          "$ref": "#/$defs/ExploreTruncation"
+        },
+        "warning": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "names",
+        "rows",
+        "snippets",
+        "truncated"
+      ]
+    },
+    "Neighbour": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "description": "Whose neighbour it is."
+        },
+        "name": {
+          "type": "string"
+        },
+        "edge": {
+          "$ref": "#/$defs/Edge"
+        },
+        "depth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "via_base": {
+          "type": "boolean"
+        },
+        "by_name": {
+          "type": "boolean"
+        },
+        "not_followed": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Without one, only the file of the call is known."
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "signature": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "symbol",
+        "edge",
+        "depth",
+        "file_path"
+      ],
+      "description": "A caller, a callee or a neighbouring file."
+    },
+    "Edge": {
+      "type": "string",
+      "enum": [
+        "called_by",
+        "called_by_name",
+        "called_via_base",
+        "calls",
+        "created_by",
+        "creates",
+        "depends_on",
+        "depended_on_by",
+        "extended_by",
+        "implemented_by",
+        "imports",
+        "imported_by",
+        "used_by"
+      ]
+    },
+    "Snippet": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "signature": {
+          "type": "string"
+        },
+        "name_line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The line of the name, which can be below `line_start`."
+        },
+        "name_column_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name_column_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The first column behind it."
+        },
+        "is_exported": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "parent_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visibility": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "The file changed after the last index."
+        },
+        "missing": {
+          "type": "boolean"
+        },
+        "source_truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "file_path",
+        "line_start",
+        "line_end",
+        "signature",
+        "name_line",
+        "name_column_start",
+        "name_column_end",
+        "is_exported",
+        "parent_name",
+        "visibility",
+        "stale",
+        "missing"
+      ],
+      "description": "A definition with its code."
+    },
+    "ExploreTruncation": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "boolean"
+        },
+        "files": {
+          "type": "boolean"
+        },
+        "snippets": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "description": "Which lists don't show everything."
+    },
+    "FileAnswer": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "line_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileSymbol"
+          }
+        },
+        "imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileImport"
+          }
+        },
+        "exports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileExport"
+          }
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileCoverage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null` if nobody measured the file."
+        },
+        "note": {
+          "type": "string",
+          "description": "For a file of a language that codemap doesn't follow yet: what is missing."
+        }
+      },
+      "required": [
+        "path",
+        "language",
+        "line_count",
+        "symbols",
+        "imports",
+        "exports",
+        "coverage"
+      ],
+      "description": "What the index knows about one file."
+    },
+    "FileSymbol": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "signature": {
+          "type": "string"
+        },
+        "is_exported": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "is_default_export": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "parent_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visibility": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "doc_comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "line_start",
+        "line_end",
+        "signature",
+        "is_exported",
+        "is_default_export",
+        "parent_name",
+        "visibility",
+        "doc_comment"
+      ]
+    },
+    "FileImport": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "resolved_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`null` if it leads to no file of the project."
+        },
+        "specifiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names in the import."
+        },
+        "is_type_only": {
+          "type": "boolean"
+        },
+        "line_number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "source",
+        "resolved_path",
+        "specifiers",
+        "is_type_only",
+        "line_number"
+      ]
+    },
+    "FileExport": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "is_default": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "re_export_source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For `export { a } from \"./b\"`."
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "is_default",
+        "re_export_source"
+      ]
+    },
+    "FileCoverage": {
+      "type": "object",
+      "properties": {
+        "measured_symbols": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Without the code outside of functions."
+        },
+        "avg_coverage_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "per_symbol": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolCoverage"
+          }
+        }
+      },
+      "required": [
+        "measured_symbols",
+        "avg_coverage_pct",
+        "per_symbol"
+      ]
+    },
+    "SymbolCoverage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "`<module>` for the code outside of functions."
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "coverage_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "hit_statements": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "total_statements": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "line_start",
+        "coverage_pct",
+        "hit_statements",
+        "total_statements"
+      ]
+    },
+    "GateAnswer": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/GateStatus"
+        },
+        "generalWarning": {
+          "type": "string"
+        },
+        "changes": {
+          "description": "With `--base`: what this change does to the gates.",
+          "$ref": "#/$defs/GateChanges"
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GateOutcome"
+          }
+        }
+      },
+      "required": [
+        "status",
+        "gates"
+      ]
+    },
+    "GateStatus": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "warn",
+          "description": "Only gates failed that are warnings or notes."
+        }
+      ]
+    },
+    "GateChanges": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "unread": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "unread"
+          ],
+          "description": "Why nobody can tell."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gates": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GateChange"
+              }
+            },
+            "settings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "gates",
+            "settings"
+          ]
+        }
+      ]
+    },
+    "GateChange": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "change": {
+          "$ref": "#/$defs/GateChangeKind"
+        },
+        "settings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GateSettingChange"
+          },
+          "description": "Only for a changed gate."
+        },
+        "after_merge": {
+          "description": "The new version, tried on the code of this change. It doesn't count yet.",
+          "$ref": "#/$defs/GateTrial"
+        }
+      },
+      "required": [
+        "name",
+        "change"
+      ]
+    },
+    "GateChangeKind": {
+      "type": "string",
+      "enum": [
+        "added",
+        "changed",
+        "removed"
+      ]
+    },
+    "GateSettingChange": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "type": "string"
+        },
+        "from": true,
+        "to": true
+      },
+      "required": [
+        "setting"
+      ],
+      "description": "Without `from` and `to` for a text or SQL: the diff shows these better.\n`null` is a setting that isn't there."
+    },
+    "GateTrial": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "counted": {
+              "type": "string"
+            },
+            "max": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "max"
+          ]
+        }
+      ]
+    },
+    "GateOutcome": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BrokenGate"
+        },
+        {
+          "$ref": "#/$defs/CountedGate"
+        }
+      ]
+    },
+    "BrokenGate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/GateLevel"
+        },
+        "status": {
+          "$ref": "#/$defs/GateStatus"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "level",
+        "status",
+        "error"
+      ],
+      "description": "A gate that can't run, such as one with a broken query. The result is\n`fail`, whatever its level."
+    },
+    "GateLevel": {
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "note"
+      ]
+    },
+    "CountedGate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/GateLevel"
+        },
+        "message": {
+          "type": "string",
+          "description": "From the config: what to do when it fails."
+        },
+        "status": {
+          "$ref": "#/$defs/GateStatus"
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "counted": {
+          "type": "string",
+          "description": "`count` in words when several rows are one finding, such as\n`2 cycles, 7 rows`."
+        },
+        "max": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "grown_cycles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GrownCycle"
+          },
+          "description": "Import cycles of the base that got more files. They don't count."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the rows can't say, as `query` does."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeAction"
+          },
+          "description": "What to do with a row, from the recipe."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Row"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "level",
+        "status",
+        "count",
+        "max",
+        "rows"
+      ]
+    },
+    "RecipeAction": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "What it is for, such as `review-uses`."
+        },
+        "description": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether the edits may be applied without a person."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "description": "What to do with the rows, for agents."
+    },
+    "Row": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Cell"
+      },
+      "description": "The names are the columns of the SQL, so no type can know them."
+    },
+    "Cell": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/Bytes"
+        }
+      ]
+    },
+    "Bytes": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "minimum": 0,
+            "maximum": 255
+          }
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ],
+      "description": "A `BLOB`, as `Buffer` in Node.js writes it."
+    },
+    "GateInitAnswer": {
+      "type": "object",
+      "properties": {
+        "config_file": {
+          "type": "string"
+        },
+        "can_write": {
+          "type": "boolean",
+          "description": "A `config.ts` is code, which nobody but a person changes."
+        },
+        "written": {
+          "type": "boolean"
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StarterGate"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkippedGate"
+          }
+        }
+      },
+      "required": [
+        "config_file",
+        "can_write",
+        "written",
+        "add",
+        "skipped"
+      ]
+    },
+    "StarterGate": {
+      "type": "object",
+      "properties": {
+        "asks": {
+          "type": "string",
+          "description": "The question behind it."
+        },
+        "gate": {
+          "$ref": "#/$defs/Gate"
+        }
+      },
+      "required": [
+        "asks",
+        "gate"
+      ]
+    },
+    "Gate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "recipe": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "sql": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/GateScope"
+        },
+        "max": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "level": {
+          "$ref": "#/$defs/GateLevel"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "level"
+      ],
+      "description": "A question whose rows are counted against a limit."
+    },
+    "GateScope": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "all"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "introduced",
+          "description": "Only what wasn't there at the base."
+        },
+        {
+          "type": "string",
+          "const": "changed",
+          "description": "Only what is in a file that was changed since the base."
+        }
+      ]
+    },
+    "SkippedGate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "reason"
+      ]
+    },
+    "ListedGate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "recipe": {
+          "type": "string",
+          "description": "Its id, unless the gate has its own SQL."
+        },
+        "sql": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "A gate of the config."
+    },
+    "ImpactAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string"
+        },
+        "warning": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CallerFolder"
+          }
+        },
+        "more_folders": {
+          "$ref": "#/$defs/MoreCallerFolders"
+        },
+        "target": {
+          "$ref": "#/$defs/ImpactTarget"
+        },
+        "direction": {
+          "$ref": "#/$defs/Directions"
+        },
+        "via": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImpactBackend"
+          }
+        },
+        "depth_limit": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "skipped_backends": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkippedBackend"
+          }
+        },
+        "base_members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BaseMember"
+          },
+          "description": "Members of interfaces and base classes that the target stands in for."
+        },
+        "matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImpactMatch"
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/ImpactSummary"
+        },
+        "possible_calls": {
+          "$ref": "#/$defs/PossibleCalls"
+        },
+        "not_checked": {
+          "$ref": "#/$defs/NotChecked"
+        }
+      },
+      "required": [
+        "answer",
+        "target",
+        "direction",
+        "via",
+        "depth_limit",
+        "matches",
+        "summary"
+      ]
+    },
+    "CallerFolder": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "direct": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "uncertain": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "folder",
+        "direct"
+      ],
+      "description": "A folder with direct callers."
+    },
+    "MoreCallerFolders": {
+      "type": "object",
+      "properties": {
+        "folders": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "direct": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "uncertain": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "folders",
+        "direct"
+      ],
+      "description": "The folders that `folders` leaves out."
+    },
+    "ImpactTarget": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/NodeKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "member_of": {
+          "type": "string"
+        },
+        "matched_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files that define it, or the file itself."
+        },
+        "property_kind": {
+          "$ref": "#/$defs/PropertyKind"
+        },
+        "is_private": {
+          "type": "boolean"
+        },
+        "also_private_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files with a private property of this name, which isn't meant."
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "matched_in"
+      ],
+      "description": "What is asked for: a file, a function, a member, or another symbol."
+    },
+    "NodeKind": {
+      "type": "string",
+      "enum": [
+        "symbol",
+        "file"
+      ]
+    },
+    "PropertyKind": {
+      "type": "string",
+      "enum": [
+        "property",
+        "getter",
+        "setter",
+        "getter and setter"
+      ]
+    },
+    "Directions": {
+      "type": "string",
+      "enum": [
+        "up",
+        "down",
+        "both"
+      ]
+    },
+    "ImpactBackend": {
+      "type": "string",
+      "enum": [
+        "dependencies",
+        "calls",
+        "imports"
+      ]
+    },
+    "SkippedBackend": {
+      "type": "object",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/ImpactBackend"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend",
+        "reason"
+      ]
+    },
+    "BaseMember": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "member",
+        "file_path",
+        "line_start"
+      ],
+      "description": "A member of an interface or a base class that the target stands in for."
+    },
+    "ImpactMatch": {
+      "type": "object",
+      "properties": {
+        "depth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "direction": {
+          "$ref": "#/$defs/Direction"
+        },
+        "edge": {
+          "$ref": "#/$defs/Edge"
+        },
+        "kind": {
+          "$ref": "#/$defs/NodeKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Where it is defined. For a use, where that is."
+        },
+        "via_base": {
+          "type": "boolean"
+        },
+        "by_name": {
+          "type": "boolean"
+        },
+        "not_followed": {
+          "type": "boolean"
+        },
+        "call_lines": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "calls": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "If there is more than one."
+        },
+        "call": {
+          "type": "string",
+          "description": "The code of the first call."
+        },
+        "code": {
+          "type": "string",
+          "description": "The code of a use."
+        }
+      },
+      "required": [
+        "depth",
+        "direction",
+        "edge",
+        "kind",
+        "file_path"
+      ]
+    },
+    "Direction": {
+      "type": "string",
+      "enum": [
+        "up",
+        "down"
+      ]
+    },
+    "ImpactSummary": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "max_depth_reached": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "symbol": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          }
+        },
+        "terminated_by": {
+          "$ref": "#/$defs/ImpactEnd"
+        },
+        "uses": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Uses of a property."
+        },
+        "uses_by_name": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "uses_without_call": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "nodes",
+        "max_depth_reached",
+        "by_kind",
+        "terminated_by"
+      ]
+    },
+    "ImpactEnd": {
+      "type": "string",
+      "enum": [
+        "depth",
+        "limit",
+        "callers_may_be_missing",
+        "not_everything_checked",
+        "exhausted"
+      ],
+      "description": "Why the walk ended."
+    },
+    "PossibleCalls": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "direct": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Those that may call the target itself."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PossibleCallPlace"
+          }
+        },
+        "more_places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "total",
+        "direct",
+        "places"
+      ]
+    },
+    "PossibleCallPlace": {
+      "type": "object",
+      "properties": {
+        "caller_name": {
+          "type": "string"
+        },
+        "callee_name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "calls": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "may_call": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "caller_name",
+        "callee_name",
+        "file_path",
+        "line_start",
+        "calls",
+        "may_call"
+      ],
+      "description": "A function whose calls may be calls of the target."
+    },
+    "NotChecked": {
+      "type": "object",
+      "properties": {
+        "same_name": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SameName"
+          }
+        },
+        "more_same_name": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "passed_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PassedOn"
+          }
+        },
+        "more_passed_on": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "module_passed_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          }
+        },
+        "more_module_passed_on": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "creators": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Creator"
+          }
+        },
+        "more_creators": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "own_versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OwnVersion"
+          }
+        },
+        "more_own_versions": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "in_components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UncheckedImports"
+          }
+        },
+        "more_in_components": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "imports_to_no_file": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UncheckedImports"
+          }
+        },
+        "more_imports_to_no_file": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "description": "Where a caller could hide, each list with the names of the target first."
+    },
+    "SameName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "uses": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "more_uses": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "uses"
+      ],
+      "description": "`.save` on something whose type nobody knows."
+    },
+    "PassedOn": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "only_tests": {
+          "type": "boolean"
+        },
+        "first_use": {
+          "type": "string"
+        },
+        "uses": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "first_use",
+        "uses"
+      ],
+      "description": "The function itself is handed on."
+    },
+    "ModulePassedOn": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "only_tests": {
+          "type": "boolean"
+        },
+        "uses": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "more_uses": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "uses",
+        "places"
+      ],
+      "description": "The object of its file is handed on, or the object that holds it."
+    },
+    "Creator": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "line_start"
+      ],
+      "description": "A function that makes the function."
+    },
+    "OwnVersion": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "calls": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "first_call": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "line_start",
+        "calls",
+        "first_call"
+      ],
+      "description": "What a class below has in place of the member."
+    },
+    "UncheckedImports": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "first_import": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "first_import",
+        "files"
+      ]
+    },
+    "IngestCoverageAnswer": {
+      "type": "object",
+      "properties": {
+        "ingested": {
+          "$ref": "#/$defs/IngestedCoverage"
+        },
+        "skipped": {
+          "$ref": "#/$defs/SkippedCoverage"
+        },
+        "pruned_orphans": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Rows of files that aren't in the index any more."
+        },
+        "format": {
+          "$ref": "#/$defs/CoverageFormat"
+        }
+      },
+      "required": [
+        "ingested",
+        "skipped",
+        "pruned_orphans",
+        "format"
+      ]
+    },
+    "IngestedCoverage": {
+      "type": "object",
+      "properties": {
+        "symbols": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "symbols",
+        "files"
+      ]
+    },
+    "SkippedCoverage": {
+      "type": "object",
+      "properties": {
+        "unmatched_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Files that aren't in the index, also those outside of the project."
+        },
+        "outside_root": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "unmatched_files",
+        "outside_root"
+      ]
+    },
+    "CoverageFormat": {
+      "type": "string",
+      "enum": [
+        "istanbul",
+        "lcov",
+        "v8"
+      ]
+    },
+    "PrCommentAnswer": {
+      "type": "object",
+      "properties": {
+        "markdown": {
+          "type": "string"
+        },
+        "is_empty": {
+          "type": "boolean",
+          "description": "The reports say nothing about the change."
+        }
+      },
+      "required": [
+        "markdown",
+        "is_empty"
+      ]
+    },
+    "ComparisonAnswer": {
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "$ref": "#/$defs/Baseline"
+        },
+        "current_row_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "`null` if the data for it is missing, such as coverage."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeAction"
+          },
+          "description": "What to do with the added rows, from the recipe."
+        },
+        "added": {
+          "$ref": "#/$defs/RowsOrCount"
+        },
+        "removed": {
+          "$ref": "#/$defs/RowsOrCount"
+        }
+      },
+      "required": [
+        "baseline",
+        "current_row_count",
+        "added",
+        "removed"
+      ],
+      "description": "What changed since a baseline."
+    },
+    "Baseline": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "recipe_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "row_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "git_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit that was checked out."
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Milliseconds since 1970."
+        }
+      },
+      "required": [
+        "name",
+        "recipe_id",
+        "row_count",
+        "git_ref",
+        "created_at"
+      ],
+      "description": "What is known of a baseline without its rows."
+    },
+    "RowsOrCount": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Row"
+          }
+        },
+        {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        }
+      ],
+      "description": "A summary has only the number: `null` if the data for it is missing."
+    },
+    "DroppedBaseline": {
+      "type": "object",
+      "properties": {
+        "dropped": {
+          "type": "string",
+          "description": "Its name."
+        }
+      },
+      "required": [
+        "dropped"
+      ],
+      "description": "A baseline that was deleted."
+    },
+    "BadgeAnswer": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "`null` if the data for it is missing, such as coverage."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "label",
+        "message",
+        "color",
+        "count"
+      ],
+      "description": "An endpoint of shields.io, and the count."
+    },
+    "CodeQualityIssue": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "check_name": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/CodeQualityPlace"
+        }
+      },
+      "required": [
+        "description",
+        "check_name",
+        "fingerprint",
+        "severity",
+        "location"
+      ],
+      "description": "One finding in the report that GitLab reads."
+    },
+    "CodeQualityPlace": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "lines": {
+          "$ref": "#/$defs/CodeQualityLines"
+        }
+      },
+      "required": [
+        "path",
+        "lines"
+      ]
+    },
+    "CodeQualityLines": {
+      "type": "object",
+      "properties": {
+        "begin": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "begin"
+      ]
+    },
+    "DiffAnswer": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffFile"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/DiffSummary"
+        }
+      },
+      "required": [
+        "files",
+        "warnings",
+        "summary"
+      ]
+    },
+    "DiffFile": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "hunks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffHunk"
+          }
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "The text isn't there any more."
+        },
+        "missing": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "file_path",
+        "hunks"
+      ]
+    },
+    "DiffHunk": {
+      "type": "object",
+      "properties": {
+        "old_start": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "old_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "new_start": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "new_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffLine"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "ambiguity_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "The same text in the line that no edit means."
+        }
+      },
+      "required": [
+        "old_start",
+        "old_count",
+        "new_start",
+        "new_count",
+        "lines",
+        "ambiguity_count"
+      ],
+      "description": "One line that changes."
+    },
+    "DiffLine": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/DiffSign"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ]
+    },
+    "DiffSign": {
+      "type": "string",
+      "enum": [
+        "remove",
+        "add"
+      ]
+    },
+    "DiffSummary": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "hunks": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "insertions": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "deletions": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "hunks",
+        "insertions",
+        "deletions",
+        "skipped"
+      ]
+    },
+    "GroupedAnswer": {
+      "type": "object",
+      "properties": {
+        "group_by": {
+          "$ref": "#/$defs/GroupBy"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeAction"
+          },
+          "description": "What to do with the rows, from the recipe."
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowGroup"
+          }
+        }
+      },
+      "required": [
+        "group_by",
+        "groups"
+      ],
+      "description": "The rows in groups, the largest first."
+    },
+    "GroupBy": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "owner",
+          "description": "The first owner in `CODEOWNERS`."
+        },
+        {
+          "type": "string",
+          "const": "directory",
+          "description": "The first folder of the path."
+        },
+        {
+          "type": "string",
+          "const": "package",
+          "description": "The folder of the workspace."
+        }
+      ]
+    },
+    "RowGroup": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "`null` if the data for it is missing, such as coverage."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Row"
+          },
+          "description": "Not in a summary."
+        }
+      },
+      "required": [
+        "key",
+        "count"
+      ]
+    },
+    "PlanAnswer": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/RecipeAnchor"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlanMode"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Empty when it needs the whole project."
+        }
+      },
+      "required": [
+        "anchor",
+        "mode",
+        "files"
+      ],
+      "description": "Which files a recipe needs."
+    },
+    "RecipeAnchor": {
+      "type": "string",
+      "enum": [
+        "symbol",
+        "file",
+        "global"
+      ],
+      "description": "What a recipe asks about, which decides which files it needs."
+    },
+    "PlanMode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "scoped",
+          "description": "Only `files`."
+        },
+        {
+          "type": "string",
+          "const": "full",
+          "description": "The whole project."
+        }
+      ]
+    },
+    "SavedBaseline": {
+      "type": "object",
+      "properties": {
+        "saved": {
+          "type": "string",
+          "description": "Its name."
+        },
+        "recipe_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "row_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "git_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit that was checked out."
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Milliseconds since 1970."
+        }
+      },
+      "required": [
+        "saved",
+        "recipe_id",
+        "row_count",
+        "git_ref",
+        "created_at"
+      ],
+      "description": "A baseline that was saved."
+    },
+    "CountAnswer": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "`null` if the data for it is missing, such as coverage."
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "description": "How many rows there are."
+    },
+    "DecisionSurface": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Of this format."
+        },
+        "recipe": {
+          "$ref": "#/$defs/SurfaceSource"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "All as texts."
+        },
+        "param_order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "index": {
+          "$ref": "#/$defs/SurfaceIndex"
+        },
+        "row_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Signal"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "recipe",
+        "params",
+        "param_order",
+        "index",
+        "row_count",
+        "rows"
+      ],
+      "description": "Rows that somebody can cite, and `codemap verify` can check later."
+    },
+    "SurfaceSource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`null` for SQL that somebody wrote."
+        },
+        "sql": {
+          "type": "string"
+        },
+        "identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sql",
+        "identity"
+      ]
+    },
+    "RowIdentity": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "except": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "except"
+          ]
+        }
+      ],
+      "description": "What makes a row the same one in another index."
+    },
+    "SurfaceIndex": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string",
+          "description": "The one that is checked out."
+        },
+        "last_indexed_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema_version": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "commit",
+        "last_indexed_commit",
+        "schema_version",
+        "fingerprint"
+      ],
+      "description": "The index that the rows come from."
+    },
+    "Signal": {
+      "type": "object",
+      "properties": {
+        "signal_id": {
+          "type": "string",
+          "description": "To cite the row."
+        },
+        "evidence_hash": {
+          "type": "string",
+          "description": "Changes when the row or its files say something else."
+        },
+        "row_key": {
+          "type": "string"
+        },
+        "row": {
+          "$ref": "#/$defs/Row"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CitedFile"
+          }
+        }
+      },
+      "required": [
+        "signal_id",
+        "evidence_hash",
+        "row_key",
+        "row",
+        "files"
+      ]
+    },
+    "CitedFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "content_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`null` if the index doesn't have it."
+        }
+      },
+      "required": [
+        "path",
+        "content_hash"
+      ],
+      "description": "A file that a row names."
+    },
+    "BatchedAnswer": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Row"
+          }
+        },
+        {
+          "$ref": "#/$defs/CountAnswer"
+        },
+        {
+          "$ref": "#/$defs/GroupedAnswer"
+        },
+        {
+          "$ref": "#/$defs/ErrorAnswer",
+          "description": "This statement failed, the others didn't."
+        }
+      ]
+    },
+    "ErrorAnswer": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "description": "Why there is no answer."
+    },
+    "RecipeEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "description": "The first line of its text."
+        },
+        "category": {
+          "type": "string"
+        },
+        "example": {
+          "type": "string",
+          "description": "A command that runs it."
+        },
+        "sql": {
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/RecipeAnchor"
+        },
+        "source": {
+          "$ref": "#/$defs/RecipeSource"
+        },
+        "body": {
+          "type": "string",
+          "description": "Its text, as Markdown."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeAction"
+          }
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeParam"
+          }
+        },
+        "plan": {
+          "$ref": "#/$defs/RecipePlan"
+        },
+        "measure": {
+          "$ref": "#/$defs/RecipeMeasure"
+        },
+        "group": {
+          "$ref": "#/$defs/RecipeGroup"
+        },
+        "shadows": {
+          "type": "boolean",
+          "description": "It takes the place of a recipe of codemap."
+        },
+        "last_run_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Milliseconds since 1970."
+        },
+        "run_count": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "category",
+        "example",
+        "sql",
+        "anchor",
+        "source",
+        "last_run_at",
+        "run_count"
+      ],
+      "description": "A recipe in the list that `codemap recipes --json` prints."
+    },
+    "RecipeSource": {
+      "type": "string",
+      "enum": [
+        "bundled",
+        "project"
+      ],
+      "description": "Who brings a recipe."
+    },
+    "RecipeParam": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/RecipeParamKind"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": true,
+        "no_limit": {
+          "description": "The value with which it leaves out no row."
+        },
+        "changes_value": {
+          "type": "boolean",
+          "description": "It changes what is measured, not which rows there are."
+        },
+        "things": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "RecipeParamKind": {
+      "type": "string",
+      "enum": [
+        "string",
+        "number",
+        "boolean"
+      ]
+    },
+    "RecipePlan": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/RecipePlanScope"
+        },
+        "depthParam": {
+          "type": "string"
+        },
+        "prefixParams": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "scope",
+        "prefixParams"
+      ],
+      "description": "Which files around the anchor it needs too."
+    },
+    "RecipePlanScope": {
+      "type": "string",
+      "enum": [
+        "neighbours",
+        "importers",
+        "calls",
+        "ancestors",
+        "descendants"
+      ]
+    },
+    "RecipeMeasure": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string"
+        },
+        "things": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "column",
+        "things",
+        "path"
+      ],
+      "description": "For recipes that measure something: the column with the number, what it is\na number of, and the columns that say which one."
+    },
+    "RecipeGroup": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string"
+        },
+        "noun": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "column",
+        "noun"
+      ],
+      "description": "For recipes with several rows for one finding."
+    },
+    "TableDefinition": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "ddl": {
+          "type": "string",
+          "description": "The SQL that creates it."
+        }
+      },
+      "required": [
+        "name",
+        "ddl"
+      ]
+    },
+    "SearchAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "shown": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchSection"
+          }
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchHit"
+          }
+        },
+        "unparsed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files with a syntax error."
+        },
+        "languages_without_functions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "searched_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "any_case": {
+          "description": "If there is no hit, but there would be one in another case.",
+          "$ref": "#/$defs/SearchCount"
+        },
+        "left_out": {
+          "$ref": "#/$defs/SearchLeftOut"
+        }
+      },
+      "required": [
+        "lines",
+        "files",
+        "shown",
+        "sections",
+        "hits",
+        "unparsed",
+        "languages_without_functions",
+        "searched_files",
+        "left_out"
+      ]
+    },
+    "SearchSection": {
+      "type": "object",
+      "properties": {
+        "section": {
+          "$ref": "#/$defs/Section"
+        },
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "not_shown": {
+          "$ref": "#/$defs/SearchNotShown"
+        }
+      },
+      "required": [
+        "section",
+        "lines",
+        "files",
+        "not_shown"
+      ]
+    },
+    "Section": {
+      "type": "string",
+      "enum": [
+        "code",
+        "tests",
+        "other"
+      ]
+    },
+    "SearchNotShown": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchFolder"
+          }
+        }
+      },
+      "required": [
+        "lines",
+        "files",
+        "folders"
+      ]
+    },
+    "SearchFolder": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "folder",
+        "lines",
+        "files"
+      ]
+    },
+    "SearchHit": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "column_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "column_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "cut": {
+          "$ref": "#/$defs/SearchCut"
+        },
+        "section": {
+          "$ref": "#/$defs/Section"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnclosingSymbol"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "before": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "more_in_symbol": {
+          "$ref": "#/$defs/MoreInSymbol"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start",
+        "column_start",
+        "column_end",
+        "text",
+        "section",
+        "symbol"
+      ]
+    },
+    "SearchCut": {
+      "type": "object",
+      "properties": {
+        "column_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line_length": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "column_start",
+        "line_length"
+      ],
+      "description": "Which part of a long line `text` is."
+    },
+    "EnclosingSymbol": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "inside": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`Store.save` for a function in `save`."
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "indexed_as": {
+          "description": "Only for a function that has no entry in the index.",
+          "$ref": "#/$defs/EntryAround"
+        }
+      },
+      "required": [
+        "name",
+        "inside",
+        "kind",
+        "line_start",
+        "line_end"
+      ]
+    },
+    "EntryAround": {
+      "anyOf": [
+        {
+          "type": "null",
+          "description": "`null`: nothing but the module."
+        },
+        {
+          "$ref": "#/$defs/EnclosingSymbol"
+        }
+      ],
+      "description": "What the index knows instead of a function."
+    },
+    "MoreInSymbol": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "first_lines": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "lines",
+        "first_lines"
+      ]
+    },
+    "SearchCount": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "lines",
+        "files"
+      ]
+    },
+    "SearchLeftOut": {
+      "type": "object",
+      "properties": {
+        "binary": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Out of the project."
+        },
+        "pipes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "generated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "These were searched, and have the text."
+        },
+        "too_big": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unreadable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "not_utf8": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only if the text has more than ASCII."
+        },
+        "too_slow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Where the regular expression took too long."
+        }
+      },
+      "required": [
+        "binary",
+        "repositories",
+        "links",
+        "pipes",
+        "generated",
+        "too_big",
+        "unreadable",
+        "not_utf8",
+        "too_slow"
+      ],
+      "description": "What wasn't searched, and why."
+    },
+    "ShowAnswer": {
+      "type": "object",
+      "properties": {
+        "matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShowMatch"
+          }
+        },
+        "note": {
+          "type": "string",
+          "description": "Why there is no match, if the index knows."
+        },
+        "disambiguation": {
+          "$ref": "#/$defs/Disambiguation"
+        }
+      },
+      "required": [
+        "matches"
+      ]
+    },
+    "ShowMatch": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "signature": {
+          "type": "string"
+        },
+        "name_line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Can be below `line_start`."
+        },
+        "name_column_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name_column_end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "is_exported": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "parent_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visibility": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "The file changed since it was indexed."
+        },
+        "missing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "file_path",
+        "line_start",
+        "line_end",
+        "signature",
+        "name_line",
+        "name_column_start",
+        "name_column_end",
+        "is_exported",
+        "parent_name",
+        "visibility"
+      ],
+      "description": "A definition, with its code if it was asked for."
+    },
+    "Disambiguation": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "by_kind",
+        "files",
+        "hint"
+      ]
+    },
+    "TraceAnswer": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "via": {
+          "$ref": "#/$defs/PathVia"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceHop"
+          },
+          "description": "Empty if there is none."
+        },
+        "snippets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Snippet"
+          },
+          "description": "The functions on the way."
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation": {
+          "$ref": "#/$defs/TraceTruncation"
+        },
+        "snippets_skipped_reason": {
+          "type": "string"
+        },
+        "warning": {
+          "type": "string",
+          "description": "Many imports lead nowhere, so a path may be missing."
+        },
+        "note": {
+          "type": "string",
+          "description": "What was looked for, if there is no path."
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "path",
+        "snippets",
+        "truncated"
+      ]
+    },
+    "PathVia": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "calls"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "dependencies",
+          "description": "Imports between files."
+        },
+        {
+          "type": "string",
+          "const": "all",
+          "description": "Imports only if there is no path of calls."
+        }
+      ],
+      "description": "What a path goes through."
+    },
+    "TraceHop": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "caller_name": {
+          "type": "string"
+        },
+        "callee_name": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hop": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "via": {
+          "type": "string",
+          "description": "`calls`, `creates` or `dependencies`"
+        }
+      },
+      "required": [
+        "file_path",
+        "caller_name",
+        "callee_name",
+        "line_start",
+        "hop",
+        "via"
+      ]
+    },
+    "TraceTruncation": {
+      "type": "object",
+      "properties": {
+        "snippets": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snippets"
+      ]
+    },
+    "VerifyAnswer": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "type": "string",
+          "description": "How the surface is called."
+        },
+        "surface_version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether all citations are valid."
+        },
+        "counts": {
+          "$ref": "#/$defs/CitationCounts"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          }
+        }
+      },
+      "required": [
+        "surface",
+        "surface_version",
+        "ok",
+        "counts",
+        "citations"
+      ]
+    },
+    "CitationCounts": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "valid": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "stale": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total",
+        "valid",
+        "stale",
+        "unknown"
+      ]
+    },
+    "Citation": {
+      "type": "object",
+      "properties": {
+        "signal_id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CitationStatus"
+        },
+        "reason": {
+          "$ref": "#/$defs/WhyUnknown"
+        },
+        "recipe_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`null` for SQL that somebody wrote."
+        },
+        "row_key": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Where it is cited."
+        }
+      },
+      "required": [
+        "signal_id",
+        "status",
+        "sources"
+      ]
+    },
+    "CitationStatus": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "valid",
+            "unknown"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "stale",
+          "description": "The row is still there, but it or its files say something else."
+        }
+      ]
+    },
+    "WhyUnknown": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "malformed",
+            "not-in-surface"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "missing",
+          "description": "The query doesn't return the row any more."
+        }
+      ]
+    },
+    "VersionAnswer": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "Of codemap."
+        },
+        "answer_format": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Of the JSON that it prints."
+        }
+      },
+      "required": [
+        "version",
+        "answer_format"
+      ]
+    },
+    "Health": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string",
+          "description": "Of codemap."
+        },
+        "answer_format": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Of the JSON that it sends."
+        },
+        "index_freshness": {
+          "description": "Not without an index.",
+          "$ref": "#/$defs/IndexFreshness"
+        }
+      },
+      "required": [
+        "ok",
+        "version",
+        "answer_format"
+      ],
+      "description": "Whether the server is there, and how its index stands to the files."
+    }
+  },
+  "x-answer-format": 1
+}
