@@ -766,6 +766,68 @@ fn affected(folder: &Path, paths: &[&str]) -> (bool, String) {
     (done.status.success(), String::from_utf8(done.stderr).unwrap())
 }
 
+/// `git diff --name-only main | codemap affected --stdin`, after a change that
+/// deletes many files. Some have names that Git writes in quotes.
+#[cfg(unix)]
+#[test]
+fn many_deleted_files_start_git_as_often_as_one() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = project();
+    let root = folder.path();
+    let tools = tempfile::tempdir().unwrap();
+    let (program, starts) = (tools.path().join("git"), tools.path().join("starts"));
+    let path = std::env::var("PATH").unwrap();
+    let script =
+        format!("#!/bin/sh\necho >> '{}'\nPATH='{path}' exec git \"$@\"\n", starts.display());
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let many: Vec<String> = (0..250).map(|index| format!("many/{index}.ts")).collect();
+    let quoted = ["año.ts", "a\tb.ts", "say \"hi\".ts"];
+    fs::create_dir(root.join("many")).unwrap();
+    for name in many.iter().map(String::as_str).chain(quoted).chain(["one.ts"]) {
+        fs::write(root.join(name), "").unwrap();
+    }
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "one"]);
+    let count = |deleted: &[&str], more: &str| {
+        git(root, &["checkout", "-q", "--detach", "main"]);
+        for name in deleted {
+            fs::remove_file(root.join(name)).unwrap();
+        }
+        git(root, &["commit", "-qam", "deleted", "--allow-empty"]);
+        assert!(codemap(root, &[]).output().unwrap().status.success());
+        let mut diff = Command::new("git");
+        let diff = diff.current_dir(root).args(["diff", "--name-only", "main"]).output();
+        let mut listed = diff.unwrap().stdout;
+        listed.extend(more.as_bytes());
+        fs::write(&starts, "").unwrap();
+        let mut asked = codemap(root, &["affected", "--stdin"]);
+        asked.env("PATH", format!("{}:{path}", tools.path().display()));
+        let asked = asked.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut asked = asked.spawn().unwrap();
+        asked.stdin.take().unwrap().write_all(&listed).unwrap();
+        let done = asked.wait_with_output().unwrap();
+        let said = String::from_utf8(done.stderr).unwrap();
+        (done.status.success(), said, fs::read(&starts).unwrap().len())
+    };
+    let (is_right, said, for_one) = count(&["one.ts"], "");
+    assert!(is_right && for_one > 0, "{for_one} {said}");
+    let mut all: Vec<&str> = many.iter().map(String::as_str).collect();
+    all.extend(quoted);
+    let (is_right, said, for_all) = count(&all, "");
+    assert!(is_right && !said.contains("there is no file"), "{said}");
+    assert_eq!(for_all, for_one, "Git starts as often for {} files", all.len());
+    let (is_right, said, for_wrong) = count(&all, "many/250.ts\n");
+    assert!(!is_right && said.contains("there is no file `many/250.ts`"), "{said}");
+    let (is_right, _, for_one_wrong) = count(&[], "many/250.ts\n");
+    assert!(!is_right);
+    // Once for the latest commits, and once for all.
+    assert_eq!(for_wrong, for_one_wrong + 1);
+}
+
 /// `git diff --name-only` names the folder of a submodule that has moved on.
 #[test]
 fn files_of_a_submodule_have_importers() {

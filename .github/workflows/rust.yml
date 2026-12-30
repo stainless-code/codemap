@@ -122,7 +122,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
 
       - run: rustup target add "$TARGET"
-      - run: cargo test --workspace --locked --no-fail-fast --target "$TARGET"
+      - name: Build the tests
+        run: cargo test --workspace --locked --no-run --target "$TARGET"
+
+      # First and with a limit: what goes wrong with a console can hang.
+      - name: Test Ctrl+C and windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        run: cargo test --workspace --locked --target "$TARGET" --test console -- --ignored --nocapture --test-threads 1
+
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast --target "$TARGET"
 
       - name: Setup
         if: ${{ !cancelled() && matrix.launcher }}

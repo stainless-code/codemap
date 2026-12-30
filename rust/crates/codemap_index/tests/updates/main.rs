@@ -248,6 +248,27 @@ fn edit_at_random(seed: u32, way: Way) {
     }
 }
 
+/// `declare module "png"` and what decides which file sees it.
+#[test]
+fn declared_modules_come_and_go() {
+    let paths = [
+        "app/typings/png.d.ts",
+        "app/package.json",
+        "app/hooks/package.json",
+        "app/hooks/events.ts",
+        "app/hooks/augment.ts",
+    ];
+    each_at_once(paths, |path| {
+        let project = Project::new();
+        project.remove(path);
+        project.run(Way::Update);
+        project.assert_is_like_new(&format!("{path} is deleted"));
+        project.write(path, &variants()[path][0]);
+        project.run(Way::Update);
+        project.assert_is_like_new(&format!("{path} is back"));
+    });
+}
+
 type Step = (fn(&Project), Option<&'static str>);
 
 /// An import, the files that decide where it leads, and steps after which it

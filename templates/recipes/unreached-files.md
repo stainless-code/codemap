@@ -46,6 +46,7 @@ codemap query --recipe unreached-files --params path_prefix=apps/web/,row_limit=
 - Tests and everything in a test folder, so a helper there is never listed. A test counts like any other file: code that only its test imports is reached.
 - Files that a `package.json` names in `exports`, `main`, `module` or `types`.
 - `.vue`, `.svelte`, `.astro` and `.mdx` files, type declarations (`.d.ts`) and files in a folder `public`. They aren't listed themselves.
+- `.ts` files that only declare something for everybody: `declare global`, `declare module "x"`, `declare const`, or types without an `import` or `export`. TypeScript reads them through `include`.
 
 ## Names in other files
 

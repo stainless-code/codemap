@@ -71,6 +71,8 @@ A test runs on every platform unless Windows has nothing that it could test. Lin
 | `codemap_commits`: a state folder that nobody can write to                                              | The same                                                                                      |
 | `codemap_commits`: a line break in the name of a file, there `src/-b.ts`                                | Windows doesn't allow it. `nul.ts` and `a:b.ts` neither, so no case may have a file like that |
 
+The other way round, `console.rs` is only for Windows. Three of its tests are ignored, because a window can open: `cargo test -p codemap --test console -- --ignored`.
+
 ## How it is written
 
 The settings follow [oxc](https://github.com/oxc-project/oxc), [Vite+](https://github.com/voidzero-dev/vite-plus) and [rolldown](https://github.com/rolldown/rolldown), the style [BeautifulRust](https://github.com/morganlinton/BeautifulRust). What isn't obvious from `Cargo.toml` and `.clippy.toml`:
