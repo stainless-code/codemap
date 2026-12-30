@@ -66,6 +66,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 
 - **Types are complete** in signatures, return types, members and the types behind a base. There, `x: "a" | string` is `string`, `x: A | (() => void)` is `A`, `Promise<"x">` is `Promise`, `[start: number]` is `[]`, and `(A | B)[]` is `A | B[]`. What has no short form stands as it is written, on one line and without comments.
 - **The hash of a body sees the values of objects and elements,** and what a class in it holds. There, `{ x: 1 }` and `{ x: save(all) }` give the same `body_hash`, and so do `<Shop at={1} />` and `<Shop at={load(all)} />`. Names still don't count.
+- **The hash of a body sees operators.** There, `a && b` and `a || b` give the same `body_hash`, and so do `a += 1` and `a -= 1`.
 
 ## Bugs in the TypeScript version
 

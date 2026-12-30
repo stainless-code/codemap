@@ -93,6 +93,15 @@ impl CanonicalText {
         self.out.push_str(key);
     }
 
+    /// As [`Self::plain_text`], for a value that counts.
+    fn keep_plain_text(&mut self, value: &(impl ESTree + ?Sized)) -> &str {
+        let before = self.plain.len();
+        value.serialize(&mut *self);
+        let text = &self.plain.as_str()[before..];
+        self.out.push_str(text);
+        text
+    }
+
     /// Writes a value and gives back its text, if it is a plain one.
     fn plain_text(&mut self, value: &(impl ESTree + ?Sized)) -> &str {
         let before = self.plain.len();
@@ -284,18 +293,25 @@ impl StructSerializer for Fields<'_> {
             Node::Return => self.returned_field(value),
             Node::Template => value.serialize(&mut *self.text),
             Node::Plain if is_skipped(key) => {}
+            Node::Plain if key == "operator" => {
+                self.text.begin_field(key);
+                self.text.keep_plain_text(value);
+            }
             Node::Plain => {
                 self.text.begin_field(key);
                 value.serialize(&mut *self.text);
             }
-            Node::Unary { is_void, is_zero } => {
+            Node::Unary { is_zero, .. } if key == "operator" => {
                 self.text.begin_field(key);
-                let text = self.text.plain_text(value);
-                self.node = match key {
-                    "operator" => Node::Unary { is_void: text == "\"void\"", is_zero },
-                    "argument" => Node::Unary { is_void, is_zero: self.text.is_zero },
-                    _ => self.node,
-                };
+                let is_void = self.text.keep_plain_text(value) == "\"void\"";
+                self.node = Node::Unary { is_void, is_zero };
+            }
+            Node::Unary { is_void, .. } => {
+                self.text.begin_field(key);
+                value.serialize(&mut *self.text);
+                if key == "argument" {
+                    self.node = Node::Unary { is_void, is_zero: self.text.is_zero };
+                }
             }
         }
     }

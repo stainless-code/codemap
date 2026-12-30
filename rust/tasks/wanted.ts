@@ -76,7 +76,7 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
-    name: "The hash of a body sees the values of objects and elements",
+    name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
 ];

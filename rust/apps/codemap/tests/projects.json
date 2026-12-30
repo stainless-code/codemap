@@ -4470,6 +4470,16 @@
           "table": "symbols",
           "row": "[13,\"packages/app/src/tools.ts\",\"work\",\"param\",2,2,\"work: () => T\",0,0,null,null,null,\"run\",null,null,null,2,23,27,1,null,null,null,null,0,0,null,null,null,null]"
         }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[15,\"packages/core/src/area.ts\",\"area\",\"function\",2,5,\"area(shape): number\",1,0,null,null,null,null,null,2.0,1,2,16,20,0,4,1,1,\"number\",0,0,\"dc8a0b4b9d1d402c3abd2fe94d16278e6079a38a184bc043397239c593b74440\",null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[15,\"packages/core/src/area.ts\",\"area\",\"function\",2,5,\"area(shape): number\",1,0,null,null,null,null,null,2.0,1,2,16,20,0,4,1,1,\"number\",0,0,\"5325bfd9dc91c12d9ae627d75f645d1895285fd0f764cf91b1511ee999aeef29\",null,null,null]"
+        }
       }
     ]
   },
@@ -5812,7 +5822,7 @@
         },
         "after": {
           "table": "symbols",
-          "row": "[4,\"button.tsx\",\"Button\",\"function\",4,7,\"Button(...)\",1,0,null,null,null,null,null,1.0,0,4,13,19,0,4,1,0,null,0,0,\"b20e7f1d6a6a3a6792a600282d89a88d49162146321c39b5606da18a6522cd9f\",null,null,null]"
+          "row": "[4,\"button.tsx\",\"Button\",\"function\",4,7,\"Button(...)\",1,0,null,null,null,null,null,1.0,0,4,13,19,0,4,1,0,null,0,0,\"ee84882f925e8898dd8874388abcdf144fc51ae22b3b6f75b8513191b3038c88\",null,null,null]"
         }
       },
       {
@@ -9141,7 +9151,7 @@
         },
         "after": {
           "table": "symbols",
-          "row": "[1,\"src/a.ts\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"7c25faf07d12d3d45c8f1770bd2d6621a48fb3a6c427fce85eae72d87c6f6477\",null,null,null]"
+          "row": "[1,\"src/a.ts\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"12e1f6839ed357e0d1f332c1024acc0fcc9671de8b17ade91d65adec421a4766\",null,null,null]"
         }
       },
       {
@@ -9151,7 +9161,7 @@
         },
         "after": {
           "table": "symbols",
-          "row": "[13,\"src/same.js\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"4a9cd3b69c29dfc756a7583d73ca920dc60ff1fe2e28bc20f82d28e5e698de8c\",null,null,null]"
+          "row": "[13,\"src/same.js\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"fefb99e11138a6d73bc143059d67f1d15c266498f037412f555b46b63b3ba452\",null,null,null]"
         }
       },
       {
@@ -9161,7 +9171,7 @@
         },
         "after": {
           "table": "symbols",
-          "row": "[7,\"src/b.tsx\",\"b\",\"function\",1,8,\"b(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,8,1,0,null,0,0,\"682cdc1b7664e99c91f5ab2c71ac520dffa133f0f342b14d9f04adf3c666b7a2\",null,null,null]"
+          "row": "[7,\"src/b.tsx\",\"b\",\"function\",1,8,\"b(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,8,1,0,null,0,0,\"cad200a02dbdf14488b4d74d93077ff8a19fffc28382def835311f9149973517\",null,null,null]"
         }
       }
     ]
