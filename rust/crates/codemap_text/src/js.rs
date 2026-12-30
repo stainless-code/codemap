@@ -65,3 +65,21 @@ pub fn stringify(value: &serde_json::Value) -> String {
         other => other.to_string(),
     }
 }
+
+/// `text.slice(0, units)`. Half of a surrogate pair becomes U+FFFD, as in the index.
+pub fn first_units(text: &str, units: u32) -> String {
+    let mut kept = String::new();
+    let mut left = units;
+    for c in text.chars() {
+        let width = count(c.len_utf16());
+        if width > left {
+            if left > 0 {
+                kept.push(char::REPLACEMENT_CHARACTER);
+            }
+            break;
+        }
+        kept.push(c);
+        left -= width;
+    }
+    kept
+}
