@@ -53,6 +53,8 @@ fn a_file_that_cannot_be_read_stops_nobody() {
 
     codemap(root, &["--full"]);
     assert_eq!(query(root, ERRORS), TOLD);
+    let log = fs::read_to_string(root.join(".codemap/errors.log")).unwrap();
+    assert!(log.contains("Z\tdeep.ts\tsyntax error: nested too deeply to parse\n"), "{log}");
     let good = "SELECT (SELECT count(*) FROM css_classes) + (SELECT count(*) FROM symbols) AS n";
     assert_eq!(query(root, good), "[{\"n\":2}]");
 
