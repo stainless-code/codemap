@@ -1996,6 +1996,10 @@
         },
         "stale": {
           "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "description": "Why there is no snippet: the file has changed, and nobody can say where\nthis is now."
         }
       },
       "required": [
@@ -2250,10 +2254,14 @@
         },
         "stale": {
           "type": "boolean",
-          "description": "The file changed after the last index."
+          "description": "The file changed after the last index. The code and its lines are those of\nnow, and everything else is as it was."
         },
         "missing": {
           "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "description": "Why there is no code: the file has changed, and nobody can say where this\nis now."
         },
         "source_truncated": {
           "type": "boolean"
@@ -5288,10 +5296,14 @@
         },
         "stale": {
           "type": "boolean",
-          "description": "The file changed since it was indexed."
+          "description": "The file changed since it was indexed. The code and its lines are those of\nnow, and everything else is as it was."
         },
         "missing": {
           "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "description": "Why there is no code: the file has changed, and nobody can say where this\nis now."
         }
       },
       "required": [

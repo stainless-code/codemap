@@ -17,6 +17,7 @@ const AT_THE_SAME_TIME = 8;
 interface Run {
   args: string[];
   is?: Answer;
+  whyRustDiffers?: string;
 }
 
 interface CommandStep extends Step {
@@ -66,9 +67,13 @@ async function run(one: CommandCase): Promise<CommandCase> {
     const runs: Run[] = [];
     for (let at = 0; at < step.runs.length; at += AT_THE_SAME_TIME) {
       const some = step.runs.slice(at, at + AT_THE_SAME_TIME);
-      const answers = some.map(async ({ args }) => {
+      const answers = some.map(async ({ args, ...rest }) => {
         const { code, out, err } = await askUntilNotLocked(root, args);
-        return { args, is: { code, out: shown(out), err: shown(err) } };
+        return {
+          args,
+          ...rest,
+          is: { code, out: shown(out), err: shown(err) },
+        };
       });
       runs.push(...(await Promise.all(answers)));
     }

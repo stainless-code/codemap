@@ -43,9 +43,12 @@ struct Step {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Run {
     args: Vec<String>,
     is: Answer,
+    /// Then other tests hold what Rust prints.
+    why_rust_differs: Option<String>,
 }
 
 #[test]
@@ -101,12 +104,15 @@ fn check(case: &Case, types: &Checker, wrong: &mut Vec<String>) {
         if step.index {
             assert_eq!(codemap(&root, &["--full"]).code, Some(0), "{}", case.name);
         }
-        for Run { args, is: should } in &step.runs {
+        for Run { args, is: should, why_rust_differs } in &step.runs {
             let is = as_shown(codemap(&root, args), &root, &top);
             let command = args.join(" ");
             let words: Vec<&str> = args.iter().map(String::as_str).collect();
             let problems = problems_with_the_types(types, &words, &is.out);
             wrong.extend(problems.iter().map(|problem| format!("codemap {command}: {problem}")));
+            if why_rust_differs.is_some() {
+                continue;
+            }
             for (part, is, should) in [
                 ("code", &format!("{:?}", is.code), &format!("{:?}", should.code)),
                 ("out", &is.out, &should.out),

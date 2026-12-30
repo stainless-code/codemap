@@ -542,6 +542,11 @@ interface HubSymbol {
   snippet?: string;
   missing?: boolean;
   stale?: boolean;
+  /**
+   * Why there is no snippet: the file has changed, and nobody can say where
+   * this is now.
+   */
+  note?: string;
 }
 
 interface CodebaseMap {
@@ -609,9 +614,17 @@ interface Snippet {
   parent_name: string | null;
   visibility: string | null;
   source?: string;
-  /** The file changed after the last index. */
+  /**
+   * The file changed after the last index. The code and its lines are those of
+   * now, and everything else is as it was.
+   */
   stale: boolean;
   missing: boolean;
+  /**
+   * Why there is no code: the file has changed, and nobody can say where this
+   * is now.
+   */
+  note?: string;
   source_truncated?: boolean;
 }
 
@@ -1448,9 +1461,17 @@ interface ShowMatch {
   parent_name: string | null;
   visibility: string | null;
   source?: string;
-  /** The file changed since it was indexed. */
+  /**
+   * The file changed since it was indexed. The code and its lines are those of
+   * now, and everything else is as it was.
+   */
   stale?: boolean;
   missing?: boolean;
+  /**
+   * Why there is no code: the file has changed, and nobody can say where this
+   * is now.
+   */
+  note?: string;
 }
 
 interface Disambiguation {

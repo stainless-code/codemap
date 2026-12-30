@@ -3,7 +3,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::Path;
-use std::string::FromUtf8Error;
 
 use codemap_glob::Globs;
 use codemap_project::{Config, Refusal, git, paths, state};
@@ -129,16 +128,6 @@ pub fn read(root: &Path, path: &str, most: u64, bytes: &mut Vec<u8>) -> Result<(
         return Err(Problem::Binary);
     }
     if found.len() > most { Err(Problem::TooBig) } else { Ok(()) }
-}
-
-/// The text of a file of the project. Nothing if it isn't there, or if its path
-/// leads out of the project.
-pub fn read_text(root: &Path, path: &str) -> Option<String> {
-    let path = paths::canonical(&root.join(path));
-    let is_inside = path.starts_with(paths::canonical(root)) && path.is_file();
-    let bytes = is_inside.then(|| fs::read(path).ok()).flatten()?;
-    let as_known = |error: FromUtf8Error| String::from_utf8_lossy(error.as_bytes()).into_owned();
-    Some(String::from_utf8(bytes).unwrap_or_else(as_known))
 }
 
 /// Doesn't follow a link, and doesn't wait for somebody to write to a pipe.

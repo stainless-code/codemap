@@ -1,7 +1,8 @@
 //! An agent can move into another worktree while its server stays where it was.
 //! About files there, "no test" or "no match" would be wrong and look right.
 
-use codemap_project::{Config, git, paths};
+use codemap_index::other_checkout;
+use codemap_project::Config;
 use serde_json::Value;
 
 use crate::answer::Failure;
@@ -16,9 +17,7 @@ pub(super) fn refuse(config: &Config, args: &Value) -> Result<(), Failure> {
         value => value.as_str().into_iter().collect::<Vec<_>>(),
     });
     for path in named.filter(|name| name.contains(['/', '\\'])) {
-        let Some(checkout) = git::other_checkout(&config.root, path) else { continue };
-        let folder = paths::in_project(&config.root, &checkout.to_string_lossy());
-        if !knows(config, &folder) {
+        if let Some(checkout) = other_checkout(config, path) {
             let (checkout, root) = (checkout.display(), config.root.display());
             return Err(Failure::new(
                 400,
@@ -29,17 +28,4 @@ pub(super) fn refuse(config: &Config, args: &Value) -> Result<(), Failure> {
         }
     }
     Ok(())
-}
-
-/// Without a repository around them, the files of several are in one index.
-fn knows(config: &Config, folder: &str) -> bool {
-    let start = format!("{folder}/");
-    let look = || {
-        codemap_db::open_read_only(&config.database)?.query_row(
-            "SELECT EXISTS (SELECT 1 FROM files WHERE substr(path, 1, length(?1)) = ?1)",
-            [start],
-            |row| row.get(0),
-        )
-    };
-    look().unwrap_or(false)
 }

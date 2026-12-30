@@ -1,6 +1,7 @@
 //! Which test files a change concerns, by what they import.
 
 mod gone;
+mod known;
 mod test_reads;
 mod walk;
 
@@ -64,6 +65,9 @@ pub struct AffectedQuestion<'a> {
     /// As [`changed_paths`] gives them.
     pub changed: &'a [String],
     pub filter: TestFilter<'a>,
+    /// Whether somebody wrote the paths, who can mistype one. Those from Git are
+    /// right.
+    pub are_typed: bool,
     /// How many imports to follow. The default is 50.
     pub max_depth: Option<u32>,
 }
@@ -254,6 +258,9 @@ fn answer(
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
     let unfollowed = Unfollowed::among(db, changed.iter().map(String::as_str))?;
     let gone = find_gone_files(db, root, modules, changed)?;
+    if question.are_typed {
+        known::refuse_unknown(db, project, changed, &gone)?;
+    }
     let mut tests = Tests::default();
     tests.add_importing(db, changed, &filter, max_depth, 0)?;
     let importers = gone.all_importers();

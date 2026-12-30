@@ -118,6 +118,26 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     }
 }
 
+/// Whether there is or was a file with this path, from here or from the top of
+/// the repository, as far as anybody can say. A clone without its whole history
+/// can't rule it out.
+pub fn may_know(folder: &Path, path: &str) -> bool {
+    if !may_have_repository(folder) {
+        return false;
+    }
+    if find_top(folder).is_some_and(|top| top.join(path).exists()) {
+        return true;
+    }
+    // Asking for a commit that isn't here would download it.
+    let has_all = local_history(folder) != LocalHistory::Commits
+        && ask(folder, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("false");
+    let (here, from_top) = (format!(":(literal){path}"), format!(":(top,literal){path}"));
+    // Without the full history, Git leaves out a side branch that made a file and
+    // deleted it.
+    let last = ["log", "--all", "--full-history", "--max-count=1", "--format=%H", "--"];
+    !has_all || ask(folder, &[&last[..], &[&here, &from_top]].concat()).is_some()
+}
+
 /// Changes whenever Git adds, commits or switches. Nothing without a repository.
 pub(crate) fn state(folder: &Path) -> Option<[Option<FileState>; 3]> {
     let git_dir = folder_of_repository(folder)?;
