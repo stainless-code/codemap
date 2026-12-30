@@ -34,10 +34,15 @@ pub struct Catalog {
 impl Catalog {
     /// `state_dir` is the folder that has the `recipes` of the project.
     pub fn load(state_dir: &Path) -> Self {
-        let folder = state_dir.join("recipes");
+        Self::read(&state_dir.join("recipes"), |_| true)
+    }
+
+    /// Reads only those recipes of the project that somebody wants. `folder` has
+    /// them, and can be of another commit.
+    pub fn read(folder: &Path, is_wanted: impl Fn(&str) -> bool) -> Self {
         let mut catalog = Self::default();
-        for id in ids_in(&folder) {
-            match Recipe::read(&folder, &id) {
+        for id in ids_in(folder).into_iter().filter(|id| is_wanted(id)) {
+            match Recipe::read(folder, &id) {
                 Ok(recipe) => {
                     let shadows = bundled(&id).is_some();
                     catalog.own.push(Recipe { shadows, ..recipe });
@@ -69,9 +74,14 @@ impl Catalog {
         self.ids().into_iter().filter_map(|id| self.find(id)).collect()
     }
 
+    /// Why a recipe of the project can't be used.
+    pub fn problem_of(&self, id: &str) -> Option<&str> {
+        self.broken.iter().find(|(broken, _)| broken == id).map(|(_, problem)| &**problem)
+    }
+
     /// Why there is no recipe with this id. `command` is who says it.
     pub fn unknown(&self, id: &str, command: &str) -> String {
-        if let Some((_, problem)) = self.broken.iter().find(|(broken, _)| broken == id) {
+        if let Some(problem) = self.problem_of(id) {
             return format!("{command}: {problem}");
         }
         if let Some((old, new)) = RENAMED.iter().find(|(old, _)| *old == id) {
