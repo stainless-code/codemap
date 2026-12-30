@@ -18,7 +18,7 @@ use crate::sql::{is_false, json, rows};
 use crate::walk::{
     Direction, Edge, Kind, Termination, Via, WalkOptions, WalkedNode, find_walked_impact,
 };
-use crate::{Error, in_snapshot};
+use crate::{Problem, in_snapshot};
 
 /// A hub has more neighbouring files than are worth a row each.
 const MAX_FILES_PER_EDGE: usize = 20;
@@ -97,7 +97,7 @@ pub fn explore(
     db: &Connection,
     project: &Config,
     question: &ExploreQuestion,
-) -> Result<Exploration, Error> {
+) -> Result<Exploration, Problem> {
     in_snapshot(db, || answer(db, project, question))
 }
 
@@ -119,7 +119,7 @@ fn answer(
     db: &Connection,
     project: &Config,
     question: &ExploreQuestion,
-) -> Result<Exploration, Error> {
+) -> Result<Exploration, Problem> {
     let names: IndexSet<&str> = question.names.iter().map(String::as_str).collect();
     let budget = match question.budget_chars {
         Some(budget) => budget,
@@ -231,7 +231,7 @@ fn find_neighbourhood(
     db: &Connection,
     symbol: &str,
     question: &ExploreQuestion,
-) -> Result<Neighbourhood, Error> {
+) -> Result<Neighbourhood, Problem> {
     let in_path = question.in_path.filter(|path| !path.is_empty());
     let definitions = find_symbols(db, symbol, None, in_path)?;
     let is_defined = !definitions.is_empty();
@@ -248,7 +248,7 @@ fn find_neighbourhood(
         files,
         ..WalkOptions::default()
     };
-    let walk = find_walked_impact(db, options)?;
+    let walk = find_walked_impact(db, &options)?;
     let ids: Vec<_> = walk.matches.iter().filter_map(|row| row.symbol_id).collect();
     let mut definition_of: FxHashMap<i64, Neighbour> = FxHashMap::default();
     for (id, definition) in rows(db, DEFINITIONS, [json(&ids)], |row| {
@@ -281,7 +281,8 @@ fn find_neighbourhood(
     let (up, down): (Vec<_>, Vec<_>) =
         walk.matches.into_iter().partition(|row| row.direction == Direction::Up);
     // A cut must not hide the callers behind the callees.
-    let mut calls = interleave([up, down].map(|rows| rows.into_iter().map(neighbour).collect()));
+    let up = up.into_iter().map(&neighbour).collect();
+    let mut calls = interleave([up, down.into_iter().map(&neighbour).collect()]);
     let around: &[String] =
         if walk.target.kind == Kind::Symbol { &walk.target.matched_in } else { &[] };
     let mut files = Vec::new();

@@ -51,13 +51,13 @@ pub use walk::{
 
 /// Why there is no answer.
 #[derive(Debug)]
-pub enum Error {
+pub enum Problem {
     /// The question can't be answered as it is asked.
     Refused(String),
     Index(rusqlite::Error),
 }
 
-impl fmt::Display for Error {
+impl fmt::Display for Problem {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::Refused(reason) => formatter.write_str(reason),
@@ -66,15 +66,15 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Problem {}
 
-impl From<rusqlite::Error> for Error {
+impl From<rusqlite::Error> for Problem {
     fn from(error: rusqlite::Error) -> Self {
         Self::Index(error)
     }
 }
 
-impl From<Refusal> for Error {
+impl From<Refusal> for Problem {
     fn from(refusal: Refusal) -> Self {
         Self::Refused(refusal.0)
     }
@@ -82,7 +82,10 @@ impl From<Refusal> for Error {
 
 /// Another program may write the index between two queries, so an answer reads
 /// all of it at one time.
-fn in_snapshot<T>(db: &Connection, read: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+fn in_snapshot<T>(
+    db: &Connection,
+    read: impl FnOnce() -> Result<T, Problem>,
+) -> Result<T, Problem> {
     let _snapshot = if db.is_autocommit() { Some(db.unchecked_transaction()?) } else { None };
     read()
 }

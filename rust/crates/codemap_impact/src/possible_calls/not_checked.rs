@@ -121,7 +121,7 @@ pub(super) struct List<'a> {
     db: &'a Connection,
     steps: &'a [WalkStep],
     target_names: FxHashSet<&'a str>,
-    list: NotChecked,
+    found: NotChecked,
 }
 
 impl<'a> List<'a> {
@@ -130,31 +130,31 @@ impl<'a> List<'a> {
         steps: &'a [WalkStep],
         target_names: FxHashSet<&'a str>,
     ) -> Self {
-        Self { db, steps, target_names, list: NotChecked::default() }
+        Self { db, steps, target_names, found: NotChecked::default() }
     }
 
     pub(super) fn finish(self) -> Option<NotChecked> {
-        let list = self.list;
-        let is_empty = list.same_name.is_empty()
-            && list.passed_on.is_empty()
-            && list.module_passed_on.is_empty()
-            && list.creators.is_empty()
-            && list.own_versions.is_empty()
-            && list.in_components.is_empty()
-            && list.imports_to_no_file.is_empty();
-        (!is_empty).then_some(list)
+        let found = self.found;
+        let is_empty = found.same_name.is_empty()
+            && found.passed_on.is_empty()
+            && found.module_passed_on.is_empty()
+            && found.creators.is_empty()
+            && found.own_versions.is_empty()
+            && found.in_components.is_empty()
+            && found.imports_to_no_file.is_empty();
+        (!is_empty).then_some(found)
     }
 
     pub(super) fn same_name(&mut self, items: Vec<SameName>) {
-        (self.list.same_name, self.list.more_same_name) = self.first_of(items);
+        (self.found.same_name, self.found.more_same_name) = self.first_of(items);
     }
 
     pub(super) fn creators(&mut self, items: Vec<Creator>) {
-        (self.list.creators, self.list.more_creators) = self.first_of(items);
+        (self.found.creators, self.found.more_creators) = self.first_of(items);
     }
 
     pub(super) fn own_versions(&mut self, items: Vec<OwnVersion>) {
-        (self.list.own_versions, self.list.more_own_versions) = self.first_of(items);
+        (self.found.own_versions, self.found.more_own_versions) = self.first_of(items);
     }
 
     pub(super) fn passed_on(&mut self, uses: &[StepUse]) -> rusqlite::Result<()> {
@@ -165,7 +165,7 @@ impl<'a> List<'a> {
             first_use: places[0].to_string(),
             uses: places.len(),
         });
-        (self.list.passed_on, self.list.more_passed_on) = self.first_of(items.collect());
+        (self.found.passed_on, self.found.more_passed_on) = self.first_of(items.collect());
         Ok(())
     }
 
@@ -181,18 +181,18 @@ impl<'a> List<'a> {
                 more_uses,
             }
         });
-        (self.list.module_passed_on, self.list.more_module_passed_on) =
+        (self.found.module_passed_on, self.found.more_module_passed_on) =
             self.first_of(items.collect());
         Ok(())
     }
 
     pub(super) fn in_components(&mut self, imports: &[StepUse]) {
-        (self.list.in_components, self.list.more_in_components) =
+        (self.found.in_components, self.found.more_in_components) =
             self.first_of(self.imports_by_name(imports));
     }
 
     pub(super) fn imports_to_no_file(&mut self, imports: &[StepUse]) {
-        (self.list.imports_to_no_file, self.list.more_imports_to_no_file) =
+        (self.found.imports_to_no_file, self.found.more_imports_to_no_file) =
             self.first_of(self.imports_by_name(imports));
     }
 

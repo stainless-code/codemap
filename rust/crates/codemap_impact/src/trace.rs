@@ -14,7 +14,7 @@ use crate::sql::{has_rows, json, rows};
 use crate::walk::{
     Directions, WalkOptions, WalkedNode, find_walked_impact, not_defined, resolve_target,
 };
-use crate::{Error, in_snapshot};
+use crate::{Problem, in_snapshot};
 
 const DEFAULT_MAX_DEPTH: u32 = 10;
 
@@ -78,7 +78,8 @@ pub struct Hop {
     pub caller_name: String,
     pub callee_name: String,
     pub line_start: Option<u32>,
-    pub hop: u32,
+    #[serde(rename = "hop")]
+    pub step: u32,
     /// `calls`, `creates` or `dependencies`
     pub via: String,
 }
@@ -89,11 +90,15 @@ impl Hop {
     }
 }
 
-pub fn trace(db: &Connection, project: &Config, question: &TraceQuestion) -> Result<Trace, Error> {
+pub fn trace(
+    db: &Connection,
+    project: &Config,
+    question: &TraceQuestion,
+) -> Result<Trace, Problem> {
     in_snapshot(db, || answer(db, project, question))
 }
 
-fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result<Trace, Error> {
+fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result<Trace, Problem> {
     let TraceQuestion { max_depth, via, budget_chars, .. } = *question;
     let (from, to) = (name_of(db, question.from)?, name_of(db, question.to)?);
     let search = Search {
@@ -143,7 +148,7 @@ fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result
 
 /// `save` for `Store.save`, unless something else has that name: the search
 /// goes by names alone.
-fn name_of(db: &Connection, asked: &str) -> Result<String, Error> {
+fn name_of(db: &Connection, asked: &str) -> Result<String, Problem> {
     let target = resolve_target(db, asked)?;
     let Some(holder) = target.member_of else { return Ok(asked.to_owned()) };
     let name = target.name;
@@ -154,12 +159,12 @@ fn name_of(db: &Connection, asked: &str) -> Result<String, Error> {
     });
     let Some(SymbolMatch { file_path, line_start, .. }) = other else { return Ok(name) };
     let other = Place { file_path, line_start };
-    Err(Error::Refused(format!(
+    Err(Problem::Refused(format!(
         "trace can't pick `{asked}`: it finds functions by `{name}` alone, and {other} has another `{name}`. `impact` for `{asked}` lists its callers and what it calls."
     )))
 }
 
-fn assert_known(db: &Connection, names: &[&str]) -> Result<(), Error> {
+fn assert_known(db: &Connection, names: &[&str]) -> Result<(), Problem> {
     let names: IndexSet<_> = names.iter().collect();
     let unknown: Vec<String> = rows(
         db,
@@ -197,13 +202,13 @@ impl Search<'_> {
                 caller_name: row.get(1)?,
                 callee_name: row.get(2)?,
                 line_start: row.get(3)?,
-                hop: row.get(4)?,
+                step: row.get(4)?,
                 via: row.get(5)?,
             })
         })
     }
 
-    fn no_path_note(&self, db: &Connection) -> Result<String, Error> {
+    fn no_path_note(&self, db: &Connection) -> Result<String, Problem> {
         let Self { from, to, max_depth, via } = self;
         if *via != PathVia::Dependencies
             && let Some(note) = self.way_of_impact(db)?
@@ -227,7 +232,7 @@ impl Search<'_> {
     }
 
     /// `impact` follows more than the path does. Says which way it finds.
-    fn way_of_impact(&self, db: &Connection) -> Result<Option<String>, Error> {
+    fn way_of_impact(&self, db: &Connection) -> Result<Option<String>, Problem> {
         let Self { from, to, max_depth, .. } = self;
         let options = WalkOptions {
             target: to,
@@ -236,7 +241,7 @@ impl Search<'_> {
             limit: Some(usize::MAX),
             ..WalkOptions::default()
         };
-        let callers = find_walked_impact(db, options)?.matches;
+        let callers = find_walked_impact(db, &options)?.matches;
         let is_from = |row: &&WalkedNode| row.name.as_deref() == Some(*from) && !row.by_name;
         let found: Vec<_> = callers.iter().filter(is_from).collect();
         let nearest = found.iter().filter(|row| !row.via_base).map(|row| row.depth).min();

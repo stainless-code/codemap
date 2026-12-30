@@ -28,6 +28,7 @@ impl<T> Clone for Reached<T> {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Limits {
     pub(super) depth: u32,
     pub(super) rows: usize,

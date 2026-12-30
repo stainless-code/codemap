@@ -5,18 +5,18 @@ mod args;
 
 use std::process::ExitCode;
 
-use codemap_answers::{Rows, errors, sql};
+use codemap_answers::{Rows, sql};
 use codemap_db::rusqlite::types::Value;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, TypedPaths};
 use codemap_query::{Findings, Question, add_row_keys, files_changed_since};
-use codemap_recipes::{Action, Catalog, read_typed, record_run};
+use codemap_recipes::{Action, Catalog, read_typed};
 use codemap_text::js;
 
 use crate::Project;
 use crate::args::refusal;
-use crate::open::open_index;
+use crate::open::{open_index, remember_run};
 use crate::output::{self, fail, note, print};
 use args::{Asked, Format, Run};
 
@@ -87,7 +87,9 @@ impl Answer<'_> {
         let answer = Answer { run, actions: Vec::new() };
         match answer.print(&config) {
             Ok(()) => {
-                record(run, &config);
+                if let Some(recipe) = &run.recipe {
+                    remember_run(&config, &recipe.id);
+                }
                 ExitCode::SUCCESS
             }
             Err(reason) => fail(reason, is_json),
@@ -167,17 +169,5 @@ impl Answer<'_> {
             let actions = self.actions.iter().cloned().collect();
             note(format!("@codemap/actions {}", js::stringify(&actions)));
         }
-    }
-}
-
-/// Remembers that the recipe ran. Nobody misses it if that fails.
-fn record(run: &Run, config: &Config) {
-    let Some(recipe) = run.recipe.as_ref().filter(|_| config.recipe_recency) else {
-        return;
-    };
-    let recorded =
-        codemap_db::open(&config.database).and_then(|mut db| record_run(&mut db, &recipe.id));
-    if let Err(error) = recorded {
-        note(format!("[recency] write failed: {}", errors::message(&error)));
     }
 }
