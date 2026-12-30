@@ -4,6 +4,8 @@ mod answer;
 #[expect(dead_code, reason = "some options are only checked so far")]
 mod args;
 mod baselines;
+mod ephemeral;
+mod plan;
 
 use std::process::ExitCode;
 
@@ -38,7 +40,11 @@ pub(crate) fn run(project: &Project) -> ExitCode {
             print(recipe.sql);
         }
         Asked::PrintSql { .. } => return fail(not_yet("--position"), false),
-        Asked::PrintPlan { is_json, .. } => return fail(not_yet("--print-plan"), is_json),
+        Asked::PrintPlan { recipe, mut params, is_json } => {
+            read_typed(&mut params, &TypedPaths::new(&project.root));
+            catalog.notes(Some(&recipe.id)).iter().for_each(note);
+            return plan::give(project, &recipe, &params, is_json);
+        }
         Asked::Baselines { is_json } => return baselines::list(project, is_json),
         Asked::DropBaseline { name, is_json } => return baselines::drop(project, &name, is_json),
     }

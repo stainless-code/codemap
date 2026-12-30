@@ -14,4 +14,4 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 - The table `hits`, which exists for one query with a text to search for.
 - The edit rows of `unused-imports` and `migrate-import-source`, and the formats `diff` and `diff-json`.
 - The notices of `find-symbol-references` and `rename-preview`.
-- `--text`, `--ephemeral`, `--position`, `--base`, `--print-plan`, `query batch`, and an index of some files only.
+- `--text`, `--position`, `--base` and `query batch`.

@@ -30,8 +30,8 @@ codemap_text.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 codemap_db.workspace = true
 dunce.workspace = true
-tempfile.workspace = true

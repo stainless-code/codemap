@@ -38,25 +38,33 @@ pub(crate) fn open_for(
     question: &Question,
 ) -> Result<OpenPart, Refusal> {
     let project_files = OnceCell::new();
-    let part = || {
-        let Choice { files, project, anchors, .. } = choose(config, &modules(config), question)?;
-        let Files::Only(files) = files else { return Ok(None) };
+    let choose = || {
         // A name can be in no file. But a path that leads to none is perhaps one
         // that was deleted, and only a whole index knows what it was.
-        if files.is_empty() && !matches!(question, Question::Mentions(_)) {
-            return Ok(None);
+        let is_enough =
+            |part: &Part| !part.files.is_empty() || matches!(question, Question::Mentions(_));
+        let part = part_for(config, question)?.filter(is_enough);
+        if let Some(part) = &part {
+            project_files.get_or_init(|| part.project.clone());
         }
-        let project: FxHashSet<String> = project.into_iter().collect();
-        project_files.get_or_init(|| project.clone());
-        Ok(Some(Part { files, anchors, project }))
+        Ok(part)
     };
-    let Opened { db, freshness } = open_part(config, need, &part, &mut note_line)
+    let Opened { db, freshness } = open_part(config, need, &choose, &mut note_line)
         .map_err(|problem| Refusal(problem.to_string()))?;
     freshness.iter().flat_map(Freshness::notes).for_each(note);
     Ok(OpenPart { db, project_files: project_files.into_inner() })
 }
 
-fn note_line(line: Line) {
+/// Nothing if the question needs the whole project.
+pub(crate) fn part_for(config: &Config, question: &Question) -> Result<Option<Part>, Refusal> {
+    let Choice { files, project, anchors, .. } = choose(config, &modules(config), question)?;
+    Ok(match files {
+        Files::Only(files) => Some(Part { files, anchors, project: project.into_iter().collect() }),
+        Files::All(_) => None,
+    })
+}
+
+pub(crate) fn note_line(line: Line) {
     if let Line::Note(line) = line {
         note(line);
     }

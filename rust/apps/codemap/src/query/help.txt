@@ -17,8 +17,8 @@ Flags:
                           whole-repo run on one refuses instead of reading it. The
                           stale warning covers commits after the index and pending
                           sync only; uncommitted edits are not mentioned.
-  --ephemeral             Answer from an in-memory index and write nothing: no
-                          <state-dir>/index.db, no WAL/SHM, no index.lock, no base
+  --ephemeral             Answer from an index in a temporary folder and write nothing to
+                          the project: no <state-dir>/index.db, no WAL/SHM, no index.lock, no base
                           index, no .gitignore / config reconciliation, no baselines,
                           no recipe recency. Same schema and recipes as a normal run,
                           so rows match for everything the index pipeline rebuilds
@@ -28,7 +28,7 @@ Flags:
                           `exports-by-coverage` lists nothing).
                           Never reads the persistent index. A recipe that needs
                           only some files indexes just those; every other query
-                          indexes the whole project in memory. Reports the work on
+                          indexes the whole project. Reports the work on
                           stderr. Does not compose with --no-auto-index,
                           --save-baseline, --baseline, --baselines, --drop-baseline,
                           --print-plan, or --print-sql.
@@ -143,12 +143,11 @@ Flags:
                           --params min_crap=15,min_complexity=5
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
                           With --position, the SQL of the whole calculation, ready to run.
-  --print-plan            With --recipe and --params: print the project files a scoped index would
-                          need for this run (symbol/file anchors) or "full" (global recipes).
-                          Reads the existing index when present, otherwise text-scans the include
-                          set (a file-anchored importer closure is walked on disk, through
-                          barrels); never indexes and never runs the query. With --json:
-                          {anchor, mode: "scoped" | "full", files: [...]}. No DB writes.
+  --print-plan            With --recipe and --params: print the project files that this run would
+                          index first in a project without an index, or "full" if it needs all.
+                          Found in the text of the files, also if there is an index; never
+                          indexes and never runs the query. With --json:
+                          {anchor, mode: "scoped" | "full", files: [...]}. Writes nothing.
   --help, -h              Show this help.
 
 Browse recipes with `codemap recipes`. Run `codemap recipes <term>` to search and see params and examples;

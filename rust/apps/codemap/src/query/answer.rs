@@ -20,17 +20,20 @@ use codemap_text::js;
 use serde_json::{Value, json};
 
 use super::args::{Format, Run};
+use super::ephemeral::Folder;
 use super::{args, not_yet};
 use crate::Project;
-use crate::open::{OpenPart, open_for};
+use crate::open::open_for;
 use crate::output::{fail, has_colors, note, print};
 
 pub(super) fn give(project: &Project, run: &Run) -> ExitCode {
     let is_json = run.format != Format::Text;
-    let answer = project
-        .config(&Overrides::default())
-        .map_err(|refusal| refusal.0)
-        .and_then(|config| Answer::ask(run, &config));
+    let config = if run.ephemeral {
+        project.config_to_read()
+    } else {
+        project.config(&Overrides::default())
+    };
+    let answer = config.map_err(|refusal| refusal.0).and_then(|config| Answer::ask(run, &config));
     match answer {
         Ok(code) => code,
         Err(reason) => fail(reason, is_json),
@@ -41,7 +44,6 @@ pub(super) fn give(project: &Project, run: &Run) -> ExitCode {
 fn missing(run: &Run) -> Option<&'static str> {
     let options = [
         ("--text", !run.search.texts.is_empty()),
-        ("--ephemeral", run.ephemeral),
         ("--position", run.position),
         ("--base", run.base.is_some()),
         ("--format diff", matches!(run.format, Format::Diff | Format::DiffJson)),
@@ -82,7 +84,15 @@ impl Answer<'_> {
         let needed = recipe.map_or(codemap_part::Question::All, |recipe| {
             codemap_part::Question::of_recipe(recipe, &values.by_name(recipe.params()))
         });
-        let OpenPart { db, .. } = open_for(config, &need, &needed).map_err(|refusal| refusal.0)?;
+        let own_folder;
+        let db = if run.ephemeral {
+            sql::check(&run.sql)?;
+            own_folder = Folder::new().map_err(|error| error.to_string())?;
+            own_folder.index(config, &need, &needed)
+        } else {
+            open_for(config, &need, &needed).map(|open| open.db)
+        };
+        let db = db.map_err(|refusal| refusal.0)?;
         let question = Question {
             sql: &run.sql,
             recipe,
@@ -95,7 +105,7 @@ impl Answer<'_> {
         let answer = Answer { run, config, question, values: &values, actions, not_measured };
         let has_rows = answer.print(db)?;
         messages.iter().for_each(note);
-        if let Some(recipe) = recipe.filter(|_| config.recipe_recency) {
+        if let Some(recipe) = recipe.filter(|_| config.recipe_recency && !run.ephemeral) {
             record(&recipe.id, &config.database);
         }
         Ok(if run.ci && (has_rows || !is_measured) { ExitCode::FAILURE } else { ExitCode::SUCCESS })
