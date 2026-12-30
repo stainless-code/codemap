@@ -11,6 +11,10 @@ pub(crate) fn docstring(body: &[Stmt]) -> Option<&ExprStringLiteral> {
     }
 }
 
+pub(crate) fn without_docstring(body: &[Stmt]) -> &[Stmt] {
+    if docstring(body).is_some() { &body[1..] } else { body }
+}
+
 /// Without the indentation of the code, as `inspect.cleandoc` does it.
 pub(crate) fn clean(text: &str) -> String {
     let text = text.replace('\t', "        ");

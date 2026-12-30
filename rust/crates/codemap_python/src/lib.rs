@@ -44,7 +44,7 @@ fn runs_python(first_line: &str) -> bool {
     let Some(command) = first_line.strip_prefix("#!") else { return false };
     let mut words = command.split_ascii_whitespace();
     let program = |word: &str| word.rsplit('/').next().unwrap_or(word).to_owned();
-    let mut name = words.next().map(program).unwrap_or_default();
+    let mut name = words.next().map_or_else(String::new, program);
     if name == "env" {
         name =
             words.find(|word| !word.starts_with('-') && !word.contains('=')).map_or(name, program);
@@ -104,11 +104,18 @@ fn read(
     let clone_tokens =
         wants_clone_tokens.then(|| copied::tokens(source, &lines, tokens, &facts.docstrings));
     comments.extend_from_slice(&facts.docstrings);
-    comments.sort_unstable_by_key(|range| range.start());
+    comments.sort_unstable_by_key(Ranged::start);
     let mut markers = codemap_text::markers(source);
-    markers.retain(|marker| {
+    markers.retain_mut(|marker| {
         let at = lines.offset(source, marker.line_number, marker.column_start);
-        at.is_some_and(|at| is_in(&comments, at))
+        let is_note = at.is_some_and(|at| is_in(&comments, at));
+        // The end of a docstring on the same line.
+        for quotes in ["\"\"\"", "'''"] {
+            if let Some(text) = marker.content.strip_suffix(quotes) {
+                marker.content = text.trim_ascii_end().to_owned();
+            }
+        }
+        is_note
     });
     Extracted { failure: failure_of(&facts), clone_tokens, markers }
 }

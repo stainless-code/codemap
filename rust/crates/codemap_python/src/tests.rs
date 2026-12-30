@@ -22,7 +22,7 @@ impl Tests {
         for statement in body {
             match statement {
                 Stmt::Import(import) => {
-                    import.names.iter().for_each(|one| tests.imports(&one.name.id))
+                    import.names.iter().for_each(|one| tests.imports(&one.name.id));
                 }
                 Stmt::ImportFrom(import) => {
                     if let Some(module) = &import.module {

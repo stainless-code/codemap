@@ -67,6 +67,7 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
         project,
         include: &config.include,
         skip_bundled_files: config.skip_bundled_files,
+        languages: if config.python { &[codemap_python::LANGUAGE] } else { &[] },
         boundaries: &boundaries,
         rules: &rules,
         entry_files: &config.entry_files,

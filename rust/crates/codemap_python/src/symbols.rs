@@ -2,13 +2,14 @@
 
 use ruff_python_ast::visitor::Visitor;
 use ruff_python_ast::{
-    Decorator, Expr, Identifier, Parameter, Stmt, StmtClassDef, StmtFunctionDef, UnaryOp,
+    Decorator, Expr, Identifier, Parameter, ParameterWithDefault, Stmt, StmtClassDef,
+    StmtFunctionDef, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextRange};
 
-use crate::copied;
 use crate::facts::{self, Base, Function, Param, Symbol};
 use crate::walk::{AroundKind, Walk};
+use crate::{copied, docs};
 
 impl<'a> Walk<'a> {
     pub(crate) fn function(&mut self, function: &'a StmtFunctionDef) {
@@ -16,11 +17,16 @@ impl<'a> Walk<'a> {
         let kind =
             if is_method { self.kind_of_method(&function.decorator_list) } else { "function" };
         let doc = self.docstring_of(&function.body);
-        let params = self.params(function);
+        let params = params_of(function);
         let shown: Vec<String> =
             params.iter().map(|(sign, one)| format!("{sign}{}", one.name.id)).collect();
         let name = self.text(function.name.range());
-        let body_hash = copied::body_hash(&function.body);
+        // As for JavaScript, one line is no copy, however long the docstring is.
+        let code = docs::without_docstring(&function.body);
+        let has_lines = code
+            .first()
+            .zip(code.last())
+            .is_some_and(|(first, last)| self.line(first.start()) < self.last_line(last.range()));
         let (line_start, line_end) = self.lines_of(&function.decorator_list, function.range());
         let symbol = self.add_symbol(Symbol {
             signature: format!("{name}({})", shown.join(", ")),
@@ -29,7 +35,7 @@ impl<'a> Walk<'a> {
                 params: params.len(),
                 return_type: function.returns.as_ref().map(|returns| self.text(returns.range())),
                 is_async: function.is_async,
-                body_hash: body_hash.filter(|_| line_end > line_start),
+                body_hash: has_lines.then(|| copied::body_hash(code)),
                 ..Function::default()
             }),
             ..self.symbol(&function.name, kind, (line_start, line_end))
@@ -236,7 +242,8 @@ impl<'a> Walk<'a> {
 
     /// From the first decorator to the last line of code.
     fn lines_of(&self, decorators: &[Decorator], range: TextRange) -> (u32, u32) {
-        let start = decorators.first().map_or(range.start(), Ranged::start).min(range.start());
+        let start =
+            decorators.first().map_or_else(|| range.start(), Ranged::start).min(range.start());
         (self.line(start), self.last_line(range))
     }
 
@@ -297,24 +304,13 @@ impl<'a> Walk<'a> {
         self.facts.bases.push(Base { class, name, qualified, type_args });
     }
 
-    /// In the order in which they are written, with `*` or `**` before the name.
-    fn params(&self, function: &'a StmtFunctionDef) -> Vec<(&'static str, &'a Parameter)> {
-        let all = &function.parameters;
-        let plain = |one: &'a ruff_python_ast::ParameterWithDefault| ("", &one.parameter);
-        let mut params: Vec<_> = all.posonlyargs.iter().chain(&all.args).map(plain).collect();
-        params.extend(all.vararg.iter().map(|one| ("*", &**one)));
-        params.extend(all.kwonlyargs.iter().map(plain));
-        params.extend(all.kwarg.iter().map(|one| ("**", &**one)));
-        params
-    }
-
     fn add_params(&mut self, name: &'a str, kind: &'static str, function: &'a StmtFunctionDef) {
         let all = &function.parameters;
         let with_default = all.posonlyargs.iter().chain(&all.args).chain(&all.kwonlyargs);
         let defaults: Vec<(TextRange, &Expr)> = with_default
             .filter_map(|one| Some((one.parameter.name.range(), one.default.as_deref()?)))
             .collect();
-        for (position, (sign, param)) in self.params(function).into_iter().enumerate() {
+        for (position, (sign, param)) in params_of(function).into_iter().enumerate() {
             let default = defaults.iter().find(|(at, _)| *at == param.name.range());
             let (at, end) = self.columns(param.name.range());
             self.facts.params.push(Param {
@@ -330,6 +326,20 @@ impl<'a> Walk<'a> {
             });
         }
     }
+}
+
+/// In the order in which they are written, with `*` or `**` before the name.
+fn params_of(function: &StmtFunctionDef) -> Vec<(&'static str, &Parameter)> {
+    fn plain(one: &ParameterWithDefault) -> (&'static str, &Parameter) {
+        ("", &one.parameter)
+    }
+
+    let all = &function.parameters;
+    let mut params: Vec<_> = all.posonlyargs.iter().chain(&all.args).map(plain).collect();
+    params.extend(all.vararg.iter().map(|one| ("*", &**one)));
+    params.extend(all.kwonlyargs.iter().map(plain));
+    params.extend(all.kwarg.iter().map(|one| ("**", &**one)));
+    params
 }
 
 /// `MAX_SIZE`, by the convention of the language.

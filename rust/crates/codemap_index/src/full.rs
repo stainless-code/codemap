@@ -10,7 +10,7 @@ use codemap_modules::{
     ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
 };
 use codemap_names::Names;
-use codemap_project::config::DEFAULT_INCLUDE;
+use codemap_project::config::is_default_include;
 use codemap_project::{
     Config, Files as ProjectFiles, Included, Refusal, find_files, find_files_of_commit, git,
     no_match_message, state,
@@ -77,7 +77,7 @@ fn rebuild(
 
 fn collect(config: &Config, session: &mut Session) -> Result<ProjectFiles, Refusal> {
     let files = find_files(config)?;
-    if files.paths.is_empty() && files.bundled == 0 && config.include != DEFAULT_INCLUDE {
+    if files.paths.is_empty() && files.bundled == 0 && !is_default_include(&config.include) {
         session.detail(no_match_message(&config.include));
     }
     if files.bundled > 0 {

@@ -9,8 +9,6 @@ use ruff_python_ast::visitor::source_order::{SourceOrderVisitor, TraversalSignal
 use ruff_python_ast::{AnyNodeRef, BoolOp, CmpOp, Expr, Operator, Singleton, Stmt, UnaryOp};
 use ruff_text_size::{Ranged, TextRange};
 
-use crate::docs::docstring;
-
 /// Two texts with the same start of a hash are as good as the same.
 const KEPT: usize = 12;
 
@@ -70,16 +68,11 @@ const fn is_text(kind: TokenKind) -> bool {
     )
 }
 
-/// Whatever the names, the values and the annotations are, and without the
-/// docstring.
-pub(crate) fn body_hash(body: &[Stmt]) -> Option<String> {
-    let body = if docstring(body).is_some() { &body[1..] } else { body };
-    if body.is_empty() {
-        return None;
-    }
+/// Whatever the names, the values and the annotations are.
+pub(crate) fn body_hash(body: &[Stmt]) -> String {
     let mut structure = Structure(String::new());
     structure.visit_body(body);
-    Some(hash(&structure.0))
+    hash(&structure.0)
 }
 
 struct Structure(String);

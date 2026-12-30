@@ -293,7 +293,9 @@ impl<'a> Walk<'a> {
         }
         self.in_loop(|walk| {
             generators.iter().flat_map(|one| &one.ifs).for_each(|test| walk.visit_expr(test));
-            each.iter().for_each(|one| walk.visit_expr(one));
+            for one in each {
+                walk.visit_expr(one);
+            }
         });
     }
 

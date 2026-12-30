@@ -72,6 +72,7 @@ impl Given {
             schema_version: &self.schema_version.to_string(),
             project,
             include: &self.include,
+            languages: &[],
             skip_bundled_files: self.skip_bundled_files,
             boundaries: &boundaries,
             rules: &rules,

@@ -54,7 +54,9 @@ impl<'a> Walk<'a> {
         let start_at = text.len() - start.len();
         let end = match &import.module {
             Some(module) => module.end().to_usize() - import.start().to_usize(),
-            None => start_at + start.find("import").map_or(0, |end| start[..end].trim_end().len()),
+            None => {
+                start_at + start.find("import").map_or(0, |end| start[..end].trim_ascii_end().len())
+            }
         };
         text.get(start_at..end).unwrap_or_default()
     }

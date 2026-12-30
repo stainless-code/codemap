@@ -13,7 +13,8 @@ const HERITAGE: &str = "
     SELECT id, child_file_path, child_scope_local_id,
            child_kind = 'class' AND relation = 'extends', base_simple_name, base_qualified_name,
            base_file_path, base_symbol_id, resolution_kind
-    FROM type_heritage WHERE base_qualified_name IS NOT '(expression)'";
+    FROM type_heritage WHERE base_qualified_name IS NOT '(expression)'
+      AND child_file_path NOT IN (SELECT path FROM structure_only_files)";
 
 const UPDATE: &str = "
     UPDATE type_heritage SET base_file_path = ?, base_symbol_id = ?, resolution_kind = ?

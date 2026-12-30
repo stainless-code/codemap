@@ -14,7 +14,7 @@ const MAX_DEPTH: usize = 4000;
 
 pub(crate) trait Language: Sync {
     /// What `files.language` says about such a file. Nothing for a file of
-    /// another language. `first_line` is only there for a file without an ending.
+    /// another language.
     fn name_of(&self, path: &str, first_line: &str) -> Option<&'static str>;
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted;
@@ -49,14 +49,21 @@ pub(crate) struct Extracted {
 struct Script;
 struct ScriptParts;
 struct Css;
+/// Only with the setting `python`.
+struct Python;
 
 /// The first one that takes a file reads it. The others are read as text.
 const LANGUAGES: [&dyn Language; 3] = [&Script, &Css, &ScriptParts];
 
 /// Who reads this file, and what `files.language` says about it.
-pub(crate) fn language_of(path: &str) -> (Option<&'static dyn Language>, &'static str) {
-    for language in LANGUAGES {
-        if let Some(name) = language.name_of(path, "") {
+pub(crate) fn language_of(
+    path: &str,
+    first_line: &str,
+    python: bool,
+) -> (Option<&'static dyn Language>, &'static str) {
+    let preview: &[&'static dyn Language] = if python { &[&Python] } else { &[] };
+    for &language in LANGUAGES.iter().chain(preview) {
+        if let Some(name) = language.name_of(path, first_line) {
             return (Some(language), name);
         }
     }
@@ -128,6 +135,22 @@ impl Language for Css {
 
     fn parser(&self) -> &'static str {
         "CSS parser"
+    }
+}
+
+impl Language for Python {
+    fn name_of(&self, path: &str, first_line: &str) -> Option<&'static str> {
+        codemap_python::is_python(path, first_line).then_some(codemap_python::LANGUAGE)
+    }
+
+    fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
+        (file.add_to)(rows, false);
+        let found = codemap_python::extract(file.source, file.path, rows, file.wants_clone_tokens);
+        Extracted {
+            failure: found.failure,
+            clone_tokens: found.clone_tokens,
+            markers: Some(found.markers),
+        }
     }
 }
 

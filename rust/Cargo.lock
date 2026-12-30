@@ -233,7 +233,6 @@ name = "codemap_clones"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
- "codemap_js",
  "codemap_text",
  "rayon",
  "rustc-hash",
@@ -361,6 +360,7 @@ dependencies = [
  "codemap_modules",
  "codemap_names",
  "codemap_project",
+ "codemap_python",
  "codemap_text",
  "dunce",
  "indexmap",

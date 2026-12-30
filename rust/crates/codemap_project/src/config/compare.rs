@@ -26,6 +26,7 @@ impl UserConfig {
                     && old.exclude_tracked_dir_names == new.exclude_tracked_dir_names,
             ),
             ("skipBundledFiles", old.skip_bundled_files == new.skip_bundled_files),
+            ("python", old.python == new.python),
             ("tsconfigPath", before.tsconfig_path == self.tsconfig_path),
             ("clones", old.clones == new.clones),
             ("churn", old.churn == new.churn),

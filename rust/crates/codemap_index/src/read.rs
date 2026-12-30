@@ -42,7 +42,14 @@ pub(crate) struct Unreadable {
 pub(crate) struct Files {
     pub(crate) root: PathBuf,
     pub(crate) paths: Vec<String>,
-    pub(crate) wants_clone_tokens: bool,
+    pub(crate) wants: Wants,
+}
+
+/// What the settings ask for.
+#[derive(Clone, Copy)]
+pub(crate) struct Wants {
+    pub(crate) clone_tokens: bool,
+    pub(crate) python: bool,
 }
 
 impl Work for Files {
@@ -57,7 +64,7 @@ impl Work for Files {
     }
 
     fn read(&self, index: usize) -> Self::Output {
-        read(&self.root, &self.paths[index], Attempt::First, self.wants_clone_tokens)
+        read(&self.root, &self.paths[index], Attempt::First, self.wants)
     }
 }
 
@@ -72,11 +79,11 @@ pub(crate) fn read(
     root: &Path,
     path: &str,
     attempt: Attempt,
-    wants_clone_tokens: bool,
+    wants: Wants,
 ) -> Result<Content, Unreadable> {
     let (source, found) = read_text(&root.join(path)).map_err(|error| Unreadable::from(&error))?;
     let started = Instant::now();
-    let (language, name) = language_of(path);
+    let (language, name) = language_of(path, first_line(&source), wants.python);
     // The TypeScript version doesn't read such a file again.
     let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && name != "css";
     let content_hash = if is_given_up { String::new() } else { hash(&source) };
@@ -100,6 +107,7 @@ pub(crate) fn read(
     let mut rows = Rows::default();
     let extracted = match (attempt, language) {
         (Attempt::First, Some(language)) => {
+            let wants_clone_tokens = wants.clone_tokens;
             let file = SourceFile { path, source: &source, wants_clone_tokens, add_to: &add_file };
             language.extract(&file, &mut rows)
         }
@@ -166,7 +174,11 @@ fn since_floor(before: Duration) -> (f64, u32) {
 
 /// Whether the ending says how to read a file. Others are read as text.
 pub fn is_known_extension(path: &str) -> bool {
-    language_of(path).1 != "text"
+    language_of(path, "", false).1 != "text"
+}
+
+fn first_line(source: &str) -> &str {
+    source.split('\n').next().unwrap_or_default()
 }
 
 /// Such files are in the index because they can name a package, not for notes.

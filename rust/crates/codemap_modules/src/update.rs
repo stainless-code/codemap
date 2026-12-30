@@ -65,11 +65,16 @@ enum Table {
 }
 
 const IMPORTS: [(Table, &str); 3] = [
-    (Table::Imports, "SELECT id, file_path, source, resolved_path, kind FROM imports"),
+    (
+        Table::Imports,
+        "SELECT id, file_path, source, resolved_path, kind FROM imports
+         WHERE file_path NOT IN (SELECT path FROM structure_only_files)",
+    ),
     (
         Table::DynamicImports,
         "SELECT id, file_path, source_text, resolved_path, 'import' FROM dynamic_imports
-         WHERE source_kind IN ('literal', 'type') AND source_text <> ''",
+         WHERE source_kind IN ('literal', 'type') AND source_text <> ''
+           AND file_path NOT IN (SELECT path FROM structure_only_files)",
     ),
     (
         Table::ReExports,

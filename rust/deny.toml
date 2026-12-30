@@ -11,6 +11,8 @@ allow = [
   # Lightning CSS. Its source stays available and unchanged, so our own code stays MIT.
   "MPL-2.0",
   "Unicode-3.0",
+  # The older text of the same licence: the names of characters in the parser of ruff.
+  "Unicode-DFS-2016",
   "Zlib",
 ]
 confidence-threshold = 0.9

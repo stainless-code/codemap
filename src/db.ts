@@ -972,6 +972,10 @@ built_in(path) AS (
     WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 
+    -- Nobody follows their imports and names yet, so what they use is unknown.
+    CREATE VIEW IF NOT EXISTS structure_only_files AS
+    SELECT path FROM files WHERE language IN ('python');
+
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
 
