@@ -4,11 +4,11 @@
 
 use std::path::Path;
 
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
-use crate::disk_state::{CHANGED_SINCE_READ, hash, state_before};
+use crate::disk_state::{CHANGED_SINCE_READ, hash, state_before, state_of};
 use crate::json;
 use crate::memo::Memo;
 use crate::paths::{existing_real_path, folder_of, join, relative, resolve, text};
@@ -19,61 +19,156 @@ use crate::specifier::{
 
 const IMPORTS: &str = "
     SELECT i.file_path, i.source, i.resolved_path
-    FROM files f CROSS JOIN imports i ON i.file_path = f.path
-    ORDER BY f.rowid, i.id";
+    FROM json_each(?) f CROSS JOIN imports i ON i.file_path = f.value
+    ORDER BY f.key, i.id";
 const DYNAMIC_IMPORTS: &str = "
     SELECT d.file_path, d.source_text, d.resolved_path
-    FROM files f CROSS JOIN dynamic_imports d ON d.file_path = f.path
+    FROM json_each(?) f CROSS JOIN dynamic_imports d ON d.file_path = f.value
     WHERE d.source_kind = 'literal' AND d.source_text <> ''
-    ORDER BY f.rowid, d.line_start, d.id";
+    ORDER BY f.key, d.line_start, d.id";
 const RE_EXPORTS: &str = "
     SELECT e.file_path, e.re_export_source, e.re_export_resolved_path
-    FROM files f CROSS JOIN exports e ON e.file_path = f.path
+    FROM json_each(?) f CROSS JOIN exports e ON e.file_path = f.value
     WHERE e.is_re_export = 1 AND e.re_export_source <> ''
-    ORDER BY f.rowid, e.id";
+    ORDER BY f.key, e.id";
 
-/// The value of `import_folders` in `meta`. `read_at` is when the run began to
-/// list the files, in milliseconds since 1970.
-pub(crate) fn import_folders(
-    db: &Connection,
-    resolver: &Resolver,
-    read_at: i64,
-) -> rusqlite::Result<String> {
-    let indexed = db
-        .prepare("SELECT path FROM files")?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<FxHashSet<String>>>()?;
-    let finder = Finder { resolver, folders_at: Memo::default(), nearest: Memo::default() };
-    let mut folders: IndexSet<String> = IndexSet::new();
-    for sql in [IMPORTS, DYNAMIC_IMPORTS, RE_EXPORTS] {
-        let mut statement = db.prepare(sql)?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            let (file, source): (String, String) = (row.get(0)?, row.get(1)?);
-            let target: Option<String> = row.get(2)?;
-            let is_indexed = target.as_ref().is_some_and(|target| indexed.contains(target));
-            finder.add_folders_of(&file, &source, target.as_deref(), is_indexed, &mut folders);
+const KEY: &str = "import_folders";
+
+/// The value of `import_folders` in `meta`, and what has changed since.
+#[derive(Debug, Default)]
+pub struct ImportFolders {
+    known: IndexMap<String, Folder>,
+    /// Folders that look different, with the new state. Without one, the folder
+    /// is gone.
+    looks_different: Vec<(String, Option<String>)>,
+    changed: FxHashSet<String>,
+}
+
+#[derive(Debug)]
+struct Folder {
+    state: String,
+    /// The hash of the names that aren't in the index.
+    other_names: String,
+}
+
+impl ImportFolders {
+    /// Compares only times, which is quick.
+    pub fn look(db: &Connection, root: &Path, now: i64) -> rusqlite::Result<Self> {
+        let stored = codemap_db::meta(db, KEY)?.unwrap_or_default();
+        let stored: Vec<[String; 3]> = serde_json::from_str(&stored).unwrap_or_default();
+        let known: IndexMap<_, _> = stored
+            .into_iter()
+            .map(|[folder, state, other_names]| (folder, Folder { state, other_names }))
+            .collect();
+        let looks_different = known
+            .iter()
+            .filter(|(folder, known)| state_of(&root.join(folder)).as_ref() != Some(&known.state))
+            .map(|(folder, _)| {
+                let path = root.join(folder);
+                let state = path.exists().then(|| or_changed(state_before(&path, now)));
+                (folder.clone(), state)
+            })
+            .collect();
+        Ok(Self { known, looks_different, changed: FxHashSet::default() })
+    }
+
+    /// Reads the names in the folders that look different. Only one that isn't
+    /// in the index can change where an import leads without being noticed.
+    pub fn compare(&mut self, root: &Path, is_indexed: &dyn Fn(&str) -> bool) {
+        for (folder, state) in &self.looks_different {
+            let Some(state) = state else {
+                self.known.shift_remove(folder);
+                self.changed.insert(folder.clone());
+                continue;
+            };
+            let other_names = or_changed(other_names(&root.join(folder), folder, is_indexed));
+            let known = self.known.get(folder);
+            if known.is_none_or(|known| known.other_names != other_names) {
+                self.changed.insert(folder.clone());
+            }
+            self.known.insert(folder.clone(), Folder { state: state.clone(), other_names });
         }
     }
-    let states = folders.iter().map(|folder| {
-        let path = resolver.root().join(folder);
-        let state = state_before(&path, read_at);
-        let names = state.as_ref().and_then(|_| other_names(&path, folder, &indexed));
-        let or_changed =
-            |text: Option<String>| text.unwrap_or_else(|| CHANGED_SINCE_READ.to_owned());
-        serde_json::json!([folder, or_changed(state), or_changed(names)])
-    });
-    Ok(serde_json::Value::from_iter(states).to_string())
+
+    pub fn have_changed(&self) -> bool {
+        !self.changed.is_empty()
+    }
+
+    /// Whether the index has to store other times, at least.
+    #[expect(dead_code, reason = "updates are the next step")]
+    pub(crate) fn are_stale(&self) -> bool {
+        !self.looks_different.is_empty()
+    }
+
+    /// The folders that the imports of `files` depend on are added. `removed`
+    /// files are no longer among the names that the index knows. `read_at` is
+    /// when the run began to list the files, in milliseconds since 1970.
+    pub(crate) fn follow(
+        &mut self,
+        db: &Connection,
+        resolver: &Resolver,
+        files: &[String],
+        removed: &[String],
+        read_at: i64,
+    ) -> rusqlite::Result<()> {
+        let indexed = db
+            .prepare("SELECT path FROM files")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<FxHashSet<String>>>()?;
+        let is_indexed = |path: &str| indexed.contains(path);
+        let look = |folder: &str| {
+            let path = resolver.root().join(folder);
+            let state = state_before(&path, read_at);
+            let names = state.as_ref().and_then(|_| other_names(&path, folder, &is_indexed));
+            Folder { state: or_changed(state), other_names: or_changed(names) }
+        };
+        for path in removed {
+            if let Some(known) = self.known.get_mut(folder_of(path)) {
+                *known = look(folder_of(path));
+            }
+        }
+        let finder = Finder::new(resolver);
+        let mut folders = IndexSet::new();
+        let files = serde_json::Value::from(files).to_string();
+        for sql in [IMPORTS, DYNAMIC_IMPORTS, RE_EXPORTS] {
+            let mut statement = db.prepare(sql)?;
+            let mut rows = statement.query([&files])?;
+            while let Some(row) = rows.next()? {
+                let (file, source): (String, String) = (row.get(0)?, row.get(1)?);
+                let target: Option<String> = row.get(2)?;
+                let is_indexed = target.as_deref().is_some_and(is_indexed);
+                finder.add_folders_of(&file, &source, target.as_deref(), is_indexed, &mut folders);
+            }
+        }
+        for folder in folders {
+            if !self.known.contains_key(&folder) {
+                let looked = look(&folder);
+                self.known.insert(folder, looked);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn store(&self, db: &Connection) -> rusqlite::Result<()> {
+        let folders = self.known.iter().map(|(folder, Folder { state, other_names })| {
+            serde_json::json!([folder, state, other_names])
+        });
+        codemap_db::set_meta(db, KEY, &serde_json::Value::from_iter(folders).to_string())
+    }
+}
+
+fn or_changed(text: Option<String>) -> String {
+    text.unwrap_or_else(|| CHANGED_SINCE_READ.to_owned())
 }
 
 /// All names that aren't in the index, as one hash.
-fn other_names(path: &Path, folder: &str, indexed: &FxHashSet<String>) -> Option<String> {
+fn other_names(path: &Path, folder: &str, is_indexed: &dyn Fn(&str) -> bool) -> Option<String> {
     let mut names = Vec::new();
     for entry in path.read_dir().ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let below = if folder == "." { name.clone() } else { format!("{folder}/{name}") };
-        if is_of_editor_or_system(&name) || indexed.contains(&below) {
+        if is_of_editor_or_system(&name) || is_indexed(&below) {
             continue;
         }
         let kind = entry.file_type().ok()?;
@@ -101,7 +196,11 @@ struct Finder<'a> {
     nearest: Memo<String, String>,
 }
 
-impl Finder<'_> {
+impl<'a> Finder<'a> {
+    fn new(resolver: &'a Resolver) -> Self {
+        Self { resolver, folders_at: Memo::default(), nearest: Memo::default() }
+    }
+
     fn add_folders_of(
         &self,
         file: &str,
@@ -199,11 +298,11 @@ mod tests {
         {
             fs::write(path.join(name), "").unwrap();
         }
-        let indexed = FxHashSet::from_iter(["src/a.ts".to_owned()]);
         let real = text(&existing_real_path(&path).unwrap());
-        let names = other_names(&path, "src", &indexed);
+        let is_indexed = |path: &str| path == "src/a.ts";
+        let names = other_names(&path, "src", &is_indexed);
         fs::remove_dir_all(&path).unwrap();
         assert_eq!(names, Some(hash(&format!("{real}\nB.txt\na.swz\nb.scss\nsub/"))));
-        assert_eq!(other_names(&path, "src", &indexed), None);
+        assert_eq!(other_names(&path, "src", &is_indexed), None);
     }
 }
