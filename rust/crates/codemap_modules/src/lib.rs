@@ -52,7 +52,7 @@ pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
 pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
 pub use moved::Moved;
-pub use naming::{Example, Unnamed};
+pub use naming::{Example, Unnamed, split_ending, written_endings};
 pub use own_package::OwnPackage;
 pub use packages::imported_name;
 pub use re_export_chains::write_re_export_chains;

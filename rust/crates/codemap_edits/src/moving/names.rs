@@ -32,6 +32,8 @@ pub(super) struct Found {
     pub(super) rows: Vec<Row>,
     pub(super) changed: Vec<ChangedName>,
     pub(super) left_alone: Vec<LeftAlone>,
+    /// Every name of a module in the files that were read: file, line, column.
+    pub(super) known: FxHashSet<(String, u32, u32)>,
 }
 
 /// What becomes of a name.
@@ -52,6 +54,7 @@ impl Names<'_> {
         let mut found = Found::default();
         for file in &files {
             for name in &file.names {
+                found.known.insert((file.path.clone(), name.line, name.column));
                 self.decide(file, name, &mut found);
             }
         }

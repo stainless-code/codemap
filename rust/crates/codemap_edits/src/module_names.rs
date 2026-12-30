@@ -25,8 +25,10 @@ pub(crate) struct ModuleName<'a> {
     pub(crate) name: &'a str,
     /// Where the statement or the call starts.
     pub(crate) start: u32,
-    /// The text without its quotes. Nothing if it is put together from several.
-    pub(crate) text: Option<Span>,
+    /// The text without its quotes.
+    pub(crate) text: Span,
+    /// It is put together from several texts.
+    pub(crate) is_sum: bool,
     pub(crate) by: By,
 }
 
@@ -93,8 +95,8 @@ pub(crate) fn names_in_comments<'a>(source: &Source<'a>) -> Vec<ModuleName<'a>> 
             let Some(name) = captures.iter().skip(1).flatten().next() else { continue };
             let start = span.start + codemap_text::count(name.start());
             let end = span.start + codemap_text::count(name.end());
-            let text = Some(Span::new(start, end));
-            found.push(ModuleName { name: name.as_str(), start, text, by });
+            let text = Span::new(start, end);
+            found.push(ModuleName { name: name.as_str(), start, text, is_sum: false, by });
         }
     }
     found
@@ -111,16 +113,16 @@ struct Finder<'a> {
 
 impl<'a> Finder<'a> {
     fn see(&mut self, name: &StringLiteral<'a>, kind: ImportKind) {
-        let text = Some(without_quotes(name.span));
-        let (name, start) = (string(self.arena, name.value), name.span.start);
-        self.found.push(ModuleName { name, start, text, by: By::Import(kind) });
+        let (text, start) = (without_quotes(name.span), name.span.start);
+        let name = string(self.arena, name.value);
+        self.found.push(ModuleName { name, start, text, is_sum: false, by: By::Import(kind) });
     }
 
     fn see_text(&mut self, node: &Expression<'a>, start: u32, by: By) {
-        let is_one = matches!(node, Expression::StringLiteral(_) | Expression::TemplateLiteral(_));
-        let text = is_one.then(|| without_quotes(node.span()));
         if let Some(name) = string_text(self.arena, node) {
-            self.found.push(ModuleName { name, start, text, by });
+            let text = without_quotes(node.span());
+            let is_sum = matches!(node, Expression::BinaryExpression(_));
+            self.found.push(ModuleName { name, start, text, is_sum, by });
         }
     }
 

@@ -52,11 +52,11 @@ impl File {
             let source = source?;
             let all = [names_in_code(&arena, &source), names_in_comments(&source)].concat();
             let to_name = |it: &ModuleName| {
-                let place = source.lines.position(it.text.map_or(it.start, |text| text.start));
-                let written = it.text.map(|span| {
-                    let quote = source.text[..span.start as usize].chars().next_back();
+                let place = source.lines.position(it.text.start);
+                let written = (!it.is_sum).then(|| {
+                    let quote = source.text[..it.text.start as usize].chars().next_back();
                     let quote = quote.map_or(Quote::None, Quote::Mark);
-                    (span.source_text(source.text).to_owned(), quote)
+                    (it.text.source_text(source.text).to_owned(), quote)
                 });
                 let (line, column) = (place.line, place.column);
                 Name { text: it.name.to_owned(), line, column, written, by: it.by }

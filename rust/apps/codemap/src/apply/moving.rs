@@ -129,7 +129,9 @@ fn describe(answer: &MoveAnswer) -> String {
         let (path, line) = (&name.file_path, name.line_start);
         _ = writeln!(text, "  - {path}:{line} {} -> {}", name.before, name.after);
     }
-    if summary.left_alone > 0 {
+    if summary.left_alone == 0 {
+        text += "move: nothing is left to check by hand.\n";
+    } else {
         let places = js::counted(summary.left_alone, "place");
         _ = writeln!(text, "move: {places} left alone, to check by hand:");
         for place in &answer.left_alone {

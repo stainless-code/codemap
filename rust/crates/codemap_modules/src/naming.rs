@@ -278,8 +278,18 @@ fn forms(example: &Example, target: &str) -> Vec<String> {
     short.chain(compiled).chain([full]).collect()
 }
 
+/// The endings with which code may name a file: its own, and the one that a
+/// compiler gives it.
+pub fn written_endings(path: &str) -> Vec<&'static str> {
+    let (_, own) = split_ending(path);
+    let found = ENDINGS.iter().find(|(ending, _)| *ending == own);
+    found.map_or_else(Vec::new, |(ending, made)| {
+        iter::once(*ending).chain(made.iter().copied()).collect()
+    })
+}
+
 /// `("src/a", ".d.ts")`. The ending is empty for a file that isn't code.
-fn split_ending(path: &str) -> (&str, &str) {
+pub fn split_ending(path: &str) -> (&str, &str) {
     let ending = ENDINGS.iter().map(|(ending, _)| *ending).find(|ending| {
         path.strip_suffix(ending)
             .is_some_and(|stem| !name_of(stem).is_empty() && !stem.ends_with('/'))

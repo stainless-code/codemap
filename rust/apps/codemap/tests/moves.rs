@@ -148,8 +148,15 @@ impl Moved {
     }
 }
 
-/// Moves in a project that compiles before and after it.
+/// Moves in a project that compiles before and after it, and that has nothing to
+/// check by hand.
 fn moved(files: &[(&str, &str)], from: &str, to: &str) -> Moved {
+    let moved = moved_with_places(files, from, to);
+    assert_eq!(moved.left_alone(), [""; 0]);
+    moved
+}
+
+fn moved_with_places(files: &[(&str, &str)], from: &str, to: &str) -> Moved {
     let moved = Project::new(files).check_move(from, to);
     assert_eq!(moved.project.compile(), "", "after the move\n{}", moved.answer);
     moved
@@ -382,7 +389,7 @@ Nothing was written. Add --yes to do it.
 #[test]
 fn an_alias_stays_an_alias() {
     let config = tsconfig(
-        r##""module": "esnext", "moduleResolution": "bundler", "paths": { "@/*": ["./src/*"], "@lib/*": ["./src/lib/*"], "$old": ["./src/old.ts"] }"##,
+        r#""module": "esnext", "moduleResolution": "bundler", "paths": { "@/*": ["./src/*"], "@lib/*": ["./src/lib/*"], "$old": ["./src/old.ts"] }"#,
     );
     let files = [
         ("tsconfig.json", &*config),
@@ -520,7 +527,8 @@ lone;
         ),
         ("src/texts.ts", "const text = './a.cjs';\ntext;\n// import './a.cjs'\nexport {};\n"),
     ];
-    let moved = moved(&files, "src/a.cts", "src/lib/b.cts");
+    let moved = moved_with_places(&files, "src/a.cts", "src/lib/b.cts");
+    assert_eq!(moved.left_alone(), ["src/texts.ts:1 ./a.cjs", "src/texts.ts:3 ./a.cjs"]);
     assert_eq!(moved.project.read("src/texts.ts"), files[7].1);
     for (path, text) in &files[4..7] {
         let expected = text.replace("a.cjs", "lib/b.cjs").replace("a.cts", "lib/b.cts");
@@ -590,4 +598,144 @@ fn a_text_that_is_put_together_is_left_alone() {
     let moved = Project::new(&files).check_move("src/a.ts", "src/c.ts");
     assert_eq!(moved.changed(), ["src/b.ts: ./c"]);
     assert_eq!(moved.left_alone(), ["src/b.ts:1 ./a", "src/b.ts:2 ./a.ts"]);
+}
+
+#[test]
+fn a_path_that_is_no_import_is_named() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#).replace(
+        "} }",
+        "}, \"include\": [\"src\", \"scripts/**/*.ts\"], \"exclude\": [\"src/a.ts\"] }",
+    );
+    let files = [
+        ("tsconfig.json", &*config),
+        (
+            "package.json",
+            "{
+  \"name\": \"it\",
+  \"main\": \"./dist/a.js\",
+  \"exports\": { \"./b\": \"./src/b.ts\" },
+  \"bin\": \"src/a.ts\",
+  \"files\": [\"src/*.ts\", \"src/b.ts\"],
+  \"scripts\": { \"start\": \"node src/a.ts --watch\", \"other\": \"node other/src/a.ts src/a.test.ts\" }
+}
+",
+        ),
+        (".github/workflows/ci.yml", "on:\n  push:\n    paths: ['src/a.ts', 'src/**']\n"),
+        ("vite.config.ts", "export default { entry: 'src/a.ts', input: './src/a', none: 'a' };\n"),
+        ("docs/guide.md", "See [the start](../src/a.ts) and `src/a.ts`.\n\nNot https://x.y/src/a.ts.\n"),
+        ("CHANGELOG.md", "- src/a.ts is new\n"),
+        ("src/a.ts", "// src/a.ts\nimport { b } from './b';\nexport const a = b;\n"),
+        ("src/b.ts", "export const b = 1;\n"),
+        (
+            "src/uses.ts",
+            "import { a } from './a';
+a;
+export const path = './a.ts', word = 'a', other = 'x/src/a.ts';
+export const load = (name: string) => import(`./${name}.ts`);
+export const far = (name: string) => import('./deep/' + name);
+",
+        ),
+        ("src/style.css", "a { background: url(../src/a.ts) }\n"),
+    ];
+    let moved = moved_with_places(&files, "src/a.ts", "lib/a.ts");
+    let places = [
+        ".github/workflows/ci.yml:3 src/**",
+        ".github/workflows/ci.yml:3 src/a.ts",
+        "docs/guide.md:1 ../src/a.ts",
+        "docs/guide.md:1 src/a.ts",
+        "lib/a.ts:1 src/a.ts",
+        "package.json:3 ./dist/a.js",
+        "package.json:5 src/a.ts",
+        "package.json:6 src/*.ts",
+        "package.json:7 src/a.ts",
+        "src/style.css:1 ../src/a.ts",
+        "src/uses.ts:3 ./a.ts",
+        "src/uses.ts:4 ./${",
+        "tsconfig.json:1 src",
+        "tsconfig.json:1 src/a.ts",
+        "vite.config.ts:1 ./src/a",
+        "vite.config.ts:1 src/a.ts",
+    ];
+    assert_eq!(moved.left_alone(), places);
+    let left = &moved.answer["left_alone"];
+    let reason = |at: usize| left[at]["reason"].as_str().unwrap();
+    assert_eq!(reason(0), "this pattern has src/a.ts today, and not lib/a.ts");
+    assert_eq!(reason(1), "it names src/a.ts");
+    assert_eq!(reason(5), "it names what a build makes of src/a.ts");
+    assert_eq!(reason(11), "it may load src/a.ts by a path that is put together");
+    assert_eq!(reason(12), "src/a.ts is in this folder today, and lib/a.ts isn't");
+    assert_eq!(moved.answer["summary"]["left_alone"], places.len());
+}
+
+#[test]
+fn what_a_moved_file_finds_from_its_folder_is_named() {
+    let code = "import { helper } from './helper';
+export const page = { templateUrl: './page.html', none: './nothing.html' };
+export const text = helper(__dirname, '../data/list.json');
+export const url = new URL('./page.html', import.meta.url), here = import.meta.url;
+export const load = (name) => import(`./parts/${name}.js`);
+";
+    let files = [
+        ("src/page.js", code),
+        ("src/page.html", "<p></p>\n"),
+        ("src/helper.js", "export const helper = String;\n"),
+        ("data/list.json", "[]\n"),
+        ("src/tests/setup.json", "{ \"extends\": \"../base.json\" }\n"),
+        ("src/base.json", "{}\n"),
+    ];
+    let moved = Project::new(&files).check_move("src/page.js", "src/pages/page.js");
+    assert_eq!(
+        moved.changed(),
+        ["src/pages/page.js: ../helper", "src/pages/page.js: ../page.html"]
+    );
+    let expected = [
+        "src/pages/page.js:2 ./page.html",
+        "src/pages/page.js:3 ../data/list.json",
+        "src/pages/page.js:3 __dirname",
+        "src/pages/page.js:4 import.meta.url",
+        "src/pages/page.js:5 ./parts/${",
+    ];
+    assert_eq!(moved.left_alone(), expected);
+    // In the same folder, all of them stay as they are.
+    let same = Project::new(&files).check_move("src/page.js", "src/other.js");
+    assert_eq!((same.changed().len(), same.left_alone().len()), (0, 0), "{}", same.answer);
+}
+
+#[test]
+fn a_text_that_an_alias_leads_to_the_file_is_named() {
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "paths": { "@/*": ["./src/*"] }"#,
+    );
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/pages/home.ts", "export const home = 1;\n"),
+        (
+            "src/routes.ts",
+            "export const routes = [{ file: '@/pages/home' }, { file: '@/pages/other' }];
+export const load = (name: string) => import(`@/pages/${name}`);
+export const none = (name: string) => import(`@/parts/${name}`);
+",
+        ),
+    ];
+    let moved = moved_with_places(&files, "src/pages/home.ts", "src/pages/start.ts");
+    assert_eq!(moved.left_alone(), ["src/routes.ts:1 @/pages/home", "src/routes.ts:2 @/pages/"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_the_file_is_named() {
+    let files = [("src/a.ts", "export const a = 1;\n"), ("src/b.ts", "export {};\n")];
+    let project = Project::new(&files);
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&project.root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::os::unix::fs::symlink("src/a.ts", project.root.join("link.ts")).unwrap();
+    std::os::unix::fs::symlink("src/b.ts", project.root.join("other.ts")).unwrap();
+    let moved = project.check_move("src/a.ts", "src/c.ts");
+    assert_eq!(moved.left_alone(), ["link.ts:1 src/a.ts"]);
 }

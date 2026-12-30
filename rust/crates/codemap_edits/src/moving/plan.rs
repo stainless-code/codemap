@@ -15,6 +15,10 @@ use crate::target::Root;
 
 /// All paths are below the real folder of the project.
 pub(super) struct Plan {
+    /// What was asked for.
+    pub(super) from: String,
+    pub(super) to: String,
+    pub(super) is_folder: bool,
     pub(super) files: Vec<MovedFile>,
     /// Folders that go with their last file, the deepest one first.
     pub(super) emptied: Vec<String>,
@@ -53,17 +57,19 @@ impl Plan {
             return refuse(format!("{from} is there already."));
         }
         check_is_free(&real, &from, &to)?;
-        Ok(Self::with(vec![MovedFile { from, to }], Vec::new()))
-    }
-
-    fn with(files: Vec<MovedFile>, emptied: Vec<String>) -> Self {
-        let new_places = files.iter().map(|file| (file.from.clone(), file.to.clone())).collect();
-        Self { files, emptied, new_places }
+        let new_places = std::iter::once((from.clone(), to.clone())).collect();
+        let files = vec![MovedFile { from: from.clone(), to: to.clone() }];
+        Ok(Self { from, to, is_folder: false, files, emptied: Vec::new(), new_places })
     }
 
     /// Where a file is after the move.
     pub(super) fn place_of<'a>(&'a self, path: &'a str) -> &'a str {
         self.new_places.get(path).map_or(path, String::as_str)
+    }
+
+    /// The same for a folder too.
+    pub(super) fn place_of_any(&self, path: &str) -> String {
+        self.place_of(path).to_owned()
     }
 
     pub(super) fn moves(&self, path: &str) -> bool {

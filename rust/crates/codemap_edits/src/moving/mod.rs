@@ -1,6 +1,7 @@
 //! `codemap move`: gives a file a new place, and corrects every import.
 
 mod answer;
+mod mentions;
 mod names;
 mod plan;
 mod read;
@@ -16,6 +17,7 @@ use crate::answer::Mode;
 use crate::apply::{NewPlaces, apply};
 use crate::ask::Ask;
 use crate::recipe::{modules_after, modules_of};
+use mentions::Mentions;
 use names::{Found, Names};
 use plan::Plan;
 
@@ -38,7 +40,10 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
     let plan = Plan::of(&ask, config, from, to)?;
     let (before, after) = (modules_of(config), modules_after(config, plan.planned(&root)));
     let names = Names { ask: &ask, root: &root, plan: &plan, before: &before, after: &after };
-    let Found { rows, mut changed, mut left_alone } = names.find();
+    let Found { rows, mut changed, mut left_alone, known } = names.find();
+    let mentions =
+        Mentions { ask: &ask, config, root: &root, plan: &plan, before: &before, known: &known };
+    left_alone.extend(mentions.find()?);
     ask.finish()?;
     changed.sort_unstable();
     left_alone.sort_unstable();
