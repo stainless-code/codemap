@@ -6,7 +6,7 @@ Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [READM
 
 ## Next
 
-- **More languages, built in** — the part that builds the index moves to Rust, then Python comes first. Plan: [`plans/rust-core.md`](./plans/rust-core.md).
+- **More languages, built in** — codemap becomes one Rust program, then Python comes first. Plan: [`plans/rust.md`](./plans/rust.md).
 - **Agent tooling** — evaluate [TanStack Intent](https://tanstack.com/intent/latest/docs/overview) for versioned skills in `node_modules` (optional; **`codemap agents install`** remains the default).
 
 ---
@@ -25,11 +25,11 @@ Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [READM
 - SQL is the engine and stays open to everyone ([Moat A](#moats-load-bearing)). It isn't the headline.
 - "Any codebase" is the aim. Public pages name only the languages that work today ([docs-voice](../.agents/skills/docs-voice/SKILL.md)).
 
-| Layer         | Role                                                                                                                 |
-| ------------- | -------------------------------------------------------------------------------------------------------------------- |
-| **Core**      | Schema, incremental indexing, git invalidation, `dependencies`, CLI, `query`                                         |
-| **Languages** | Built in. Nothing to install or register, and each one [states its level](./plans/rust-core.md#levels-of-a-language) |
-| **Packs**     | Text only: recipes, gates, entry files and patterns for a framework. Plan: [`plans/packs.md`](./plans/packs.md)      |
+| Layer         | Role                                                                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Core**      | Schema, incremental indexing, git invalidation, `dependencies`, CLI, `query`                                    |
+| **Languages** | Built in. Nothing to install or register, and each one [states its level](./plans/rust.md#levels-of-a-language) |
+| **Packs**     | Text only: recipes, gates, entry files and patterns for a framework. Plan: [`plans/packs.md`](./plans/packs.md) |
 
 ---
 
@@ -92,7 +92,7 @@ Long-running MCP / HTTP sessions dominate agent workflows; one-shot CLI keeps th
 
 ### Core substrate & platform
 
-- [ ] **Rust core** — the part that builds the index moves to Rust, so that codemap can read any codebase: built-in languages with a stated level, less time and memory. Go or no-go after the second slice. Plan: [`plans/rust-core.md`](./plans/rust-core.md). Effort: XL.
+- [ ] **Codemap in Rust** — one program without Node, so that codemap can read any codebase: built-in languages with a stated level, less time and memory. Users get the TypeScript version until both give the same answers. Stop or go on after the second stage. Plan: [`plans/rust.md`](./plans/rust.md). Effort: XXL.
 - [ ] **Substrate extraction (tiers 7–8, 13)** — CSS rule depth, project settings, ORM/SQL tracking, and other AST surfaces discarded at parse time. Plan: [`plans/substrate-extraction.md`](./plans/substrate-extraction.md). Effort: XL (sequential tracer bullets).
 - [ ] **Packs** — recipes, gates, entry files and patterns for a framework that more than one project can use. Text only, no code that runs. Plan: [`plans/packs.md`](./plans/packs.md). Effort: M.
 - [ ] **LSP diagnostic-push + VSCode extension** — recipes-as-`Diagnostic[]` server + paired extension; explicitly **not** a go-to-def / references shim (`tsserver` covers those). Plan: [`plans/lsp-diagnostic-push.md`](./plans/lsp-diagnostic-push.md). Effort: XL.

@@ -28,7 +28,7 @@ The command copies text files into `.codemap/packs/django/`. They are committed,
 | #   | Decision                                                                                      | Why                                                                                                     |
 | --- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | P.1 | **Text only.** No JavaScript, no WASM, no native code.                                        | [Floors](../roadmap.md#floors-v1-product-shape): nothing foreign runs while indexing.                   |
-| P.2 | **Languages are not packs.** They are built in.                                               | They need native code. See [C.7](./rust-core.md#decisions).                                             |
+| P.2 | **Languages are not packs.** They are built in.                                               | They need native code. See [R.10](./rust.md#decisions).                                                 |
 | P.3 | **The files are in the repository,** with the version they came from.                         | The same commit gives the same answers, and a review sees what changed.                                 |
 | P.4 | **Nothing is downloaded by itself.** Codemap may name a pack that fits, and says the command. | An agent can then run it, and a person sees it in the diff. The network is used only when someone asks. |
 | P.5 | **A project's own rule wins** over the rule of a pack with the same name.                     | Limits are [yours](../../apps/docs/content/concepts/tenets.mdx).                                        |

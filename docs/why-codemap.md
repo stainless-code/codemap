@@ -91,12 +91,12 @@ Other "AI-friendly code intelligence" tools occupy different points in the desig
 
 Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLite or graph DB → MCP/CLI). The cohort includes srclight, ctxpp, KotaDB, codemogger, `@squirrelsoft/code-index`, QuickAST, and others. None share all three codemap axes at once:
 
-| Axis             | Codemap                                                                                             | Typical cohort peer                             |
-| ---------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Query API        | **SQL + recipes** (predicate-as-API)                                                                | Pre-baked MCP graph verbs or GraphRAG → Cypher  |
-| Semantic layer   | **Pure structural** — no LLM in the box                                                             | Task-context bundling or NL Q&A over the index  |
-| Extraction depth | Few languages, read in depth. More [with a stated level](./plans/rust-core.md#levels-of-a-language) | Many languages, often with less detail for each |
-| CI substrate     | SARIF, gates, baselines, GitHub Action                                                              | Usually absent                                  |
+| Axis             | Codemap                                                                                        | Typical cohort peer                             |
+| ---------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Query API        | **SQL + recipes** (predicate-as-API)                                                           | Pre-baked MCP graph verbs or GraphRAG → Cypher  |
+| Semantic layer   | **Pure structural** — no LLM in the box                                                        | Task-context bundling or NL Q&A over the index  |
+| Extraction depth | Few languages, read in depth. More [with a stated level](./plans/rust.md#levels-of-a-language) | Many languages, often with less detail for each |
+| CI substrate     | SARIF, gates, baselines, GitHub Action                                                         | Usually absent                                  |
 
 | Scenario                                                                      | Reach for                                             |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------- |
