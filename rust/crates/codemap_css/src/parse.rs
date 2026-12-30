@@ -1,10 +1,10 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use cssparser::{BasicParseErrorKind, CowRcStr, ParseError, Parser, ParserState};
+use cssparser::{BasicParseErrorKind, CowRcStr, ParseError, Parser, ParserInput, ParserState};
 use lightningcss::declaration::DeclarationBlock;
 use lightningcss::error::ParserError;
-use lightningcss::printer::Printer;
+use lightningcss::printer::{Printer, PrinterOptions};
 use lightningcss::properties::Property;
 use lightningcss::properties::custom::CustomProperty;
 use lightningcss::rules::keyframes::KeyframesName;
@@ -16,9 +16,9 @@ use lightningcss::visit_types;
 use lightningcss::visitor::{Visit, VisitTypes, Visitor};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::push_import;
 use crate::rows::{CssClass, CssKeyframes, CssVariable, Stylesheet};
-use crate::scan::{self, LineStarts};
-use crate::{push_import, value};
+use crate::scan::{self, Declaration, Declarations, LineStarts};
 
 #[derive(Default)]
 pub(crate) struct Found {
@@ -34,11 +34,16 @@ pub(crate) struct Reader<'a> {
     is_module: bool,
     found: Found,
     /// The parser doesn't say where a custom property stands.
-    variable_lines: FxHashMap<String, Vec<u32>>,
-    next_variable_line: FxHashMap<String, usize>,
+    declarations: Declarations<'a>,
     /// It reports those of a `@theme` twice: with their rule and on their own.
-    theme_lines: FxHashMap<String, VecDeque<u32>>,
+    theme_places: FxHashMap<String, VecDeque<Place>>,
     rule_line: u32,
+}
+
+#[derive(Clone)]
+struct Place {
+    line: u32,
+    value: String,
 }
 
 impl<'a> Reader<'a> {
@@ -53,9 +58,8 @@ impl<'a> Reader<'a> {
             lines,
             is_module,
             found: Found::default(),
-            variable_lines: scan::custom_property_lines(clean, lines),
-            next_variable_line: FxHashMap::default(),
-            theme_lines: FxHashMap::default(),
+            declarations: scan::declarations(source, clean, lines),
+            theme_places: FxHashMap::default(),
             rule_line: 1,
         }
     }
@@ -80,39 +84,46 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn line_of_variable(&mut self, name: &str) -> u32 {
+    /// The next declaration in the rule with this value. An outer rule comes
+    /// before those inside of it, and `!important` before all others.
+    fn place_of(&mut self, property: &CustomProperty) -> Place {
         let rule_line = self.rule_line;
-        let Some(lines) = self.variable_lines.get(name) else {
-            return rule_line;
+        let declarations = self.declarations.get_mut(property.name.as_ref());
+        let declarations = declarations.map_or_default(Vec::as_mut_slice);
+        let start = declarations.partition_point(|declaration| declaration.line < rule_line);
+        let in_rule = &mut declarations[start..];
+        let has_value = |declaration: &&mut Declaration| is_value(declaration.value, property);
+        let mut free = in_rule.iter_mut().filter(|declaration| !declaration.is_taken);
+        let found = match free.find(has_value) {
+            Some(free) => Some(free),
+            None => in_rule.iter_mut().find(has_value),
         };
-        let from = self.next_variable_line.get(name).copied().unwrap_or(0);
-        let in_rule = |lines: &[u32]| lines.iter().position(|line| *line >= rule_line);
-        if let Some(next) = in_rule(lines.get(from..).unwrap_or_default()) {
-            let at = from + next;
-            self.next_variable_line.insert(name.to_owned(), at + 1);
-            return lines[at];
-        }
-        in_rule(lines).map_or(rule_line, |at| lines[at])
+        found.map_or_else(
+            || Place { line: rule_line, value: printed(property) },
+            |declaration| {
+                declaration.is_taken = true;
+                Place { line: declaration.line, value: scan::on_one_line(declaration.value) }
+            },
+        )
     }
 
-    fn push_variable(&mut self, property: &CustomProperty, scope: &'static str, line: u32) {
+    fn push_variable(&mut self, property: &CustomProperty, scope: &'static str, place: Place) {
         self.found.sheet.variables.push(CssVariable {
             name: property.name.as_ref().to_owned(),
-            value: Some(value::text_of(&property.value)),
+            value: Some(place.value),
             scope,
-            line_number: line,
+            line_number: place.line,
         });
     }
 
     fn read_variable(&mut self, property: &CustomProperty) {
-        let name = property.name.as_ref();
         let rule_line = self.rule_line;
         let from_theme = self
-            .theme_lines
-            .get_mut(name)
-            .and_then(|lines| lines.pop_front_if(|line| *line >= rule_line));
-        let line = from_theme.unwrap_or_else(|| self.line_of_variable(name));
-        self.push_variable(property, ":root", line);
+            .theme_places
+            .get_mut(property.name.as_ref())
+            .and_then(|places| places.pop_front_if(|place| place.line >= rule_line));
+        let place = from_theme.unwrap_or_else(|| self.place_of(property));
+        self.push_variable(property, ":root", place);
     }
 
     fn read_classes(&mut self, selectors: &SelectorList) {
@@ -157,11 +168,24 @@ impl<'a> Reader<'a> {
             if name.is_empty() {
                 continue;
             }
-            let line = self.line_of_variable(name);
-            self.theme_lines.entry(name.to_owned()).or_default().push_back(line);
-            self.push_variable(property, "@theme", line);
+            let place = self.place_of(property);
+            self.theme_places.entry(name.to_owned()).or_default().push_back(place.clone());
+            self.push_variable(property, "@theme", place);
         }
     }
+}
+
+fn is_value(text: &str, property: &CustomProperty) -> bool {
+    let mut input = ParserInput::new(text);
+    let options = ParserOptions::default();
+    let own = CustomProperty::parse(property.name.clone(), &mut Parser::new(&mut input), &options);
+    own.is_ok_and(|own| own == *property)
+}
+
+/// For a name that isn't written as it is meant, such as `--\61`.
+fn printed(property: &CustomProperty) -> String {
+    let property = Property::Custom(property.clone());
+    property.value_to_css_string(PrinterOptions::default()).unwrap_or_default()
 }
 
 impl<'i> Visitor<'i, Theme<'i>> for Reader<'_> {

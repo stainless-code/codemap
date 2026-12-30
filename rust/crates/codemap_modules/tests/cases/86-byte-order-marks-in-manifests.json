@@ -1,0 +1,69 @@
+{
+  "files": {
+    "package.json": "﻿{\"name\":\"top\",\"workspaces\":[\"packages/*\"],\"scripts\":{\"lint\":\"oxlint .\"},\"devDependencies\":{\"lints\":\"1\"}}",
+    "node_modules/lints/package.json": "﻿{\"name\":\"lints\",\"bin\":{\"oxlint\":\"./x\"}}",
+    "packages/core/package.json": "{\"name\":\"@w/core\",\"exports\":\"./src/a.ts\"}",
+    "packages/core/src/a.ts": "export const a = 1;\n",
+    "src/b.ts": "import { a } from \"@w/core\";\nimport \"top/x\";\nexport const b = a;\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 0,
+      "external": 2,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "c978eaca29c7ab071c60ebda88a2c3ed7850fe2b0dda688247c332801dde8788"
+  },
+  "libraries": [
+    ["src/b.ts","@w/core"],
+    ["src/b.ts","top/x"]
+  ],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["packages/core/package.json","json",0],
+      ["packages/core/src/a.ts","ts",0],
+      ["src/b.ts","ts",0]
+    ],
+    "symbols": [
+      ["packages/core/src/a.ts","a","const",0],
+      ["src/b.ts","b","const",0]
+    ],
+    "imports": [
+      [1,"src/b.ts","@w/core","import",0,null],
+      [2,"src/b.ts","top/x","import",0,null]
+    ],
+    "import_specifiers": [
+      ["src/b.ts",1,"a","a","named",0],
+      ["src/b.ts",2,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"packages/core/src/a.ts","a",0,0,null,null,null],
+      [2,"src/b.ts","b",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json","top",0,"package",null,null],
+      ["packages/core/package.json","@w/core",0,"export",".","packages/core/src/a.ts"],
+      ["packages/core/package.json","@w/core",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","lints","devDependencies","1","lints",null,null,null]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

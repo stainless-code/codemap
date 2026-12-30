@@ -6,7 +6,7 @@ use std::rc::Rc;
 use serde_json::Value;
 
 use crate::json::{is_truthy, texts};
-use crate::manifest::{Manifest, entry_of, replace_stars};
+use crate::manifest::{Manifest, entry_of};
 use crate::memo::Memo;
 use crate::own_packages::{is_declaration, is_in_build_folder};
 use crate::paths::{ends_with_one, extension, inside, is_in_folder, join, resolve};
@@ -125,7 +125,7 @@ impl OwnSources {
             }
             None => (vec![subpath], ""),
         };
-        let paths = files.into_iter().map(|file| join(&package.folder, &replace_stars(file, star)));
+        let paths = files.into_iter().map(|file| join(&package.folder, &file.replace('*', star)));
         paths
             .flat_map(|path| {
                 let mut places = self.compiled_names(package, &path);
@@ -194,7 +194,7 @@ fn only_one(mut paths: Vec<String>) -> Option<String> {
 fn targets_of(package: &Manifest, subpath: &str, conditions: &[&str]) -> Targets {
     let folder = &package.folder;
     let path_of = |target: Option<&Value>, star: &str| {
-        let path = join(folder, &replace_stars(target?.as_str()?, star));
+        let path = join(folder, &target?.as_str()?.replace('*', star));
         (is_in_folder(folder, &path)
             && (ends_with_one(&path, &COMPILED) || extension(&path).is_empty()))
         .then_some(path)

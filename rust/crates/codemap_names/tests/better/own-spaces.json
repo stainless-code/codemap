@@ -1,0 +1,12 @@
+{
+  "gone": [
+    "value lib at src/b.ts:1:106 is unresolved",
+    "value lib at src/b.ts:2:101 is unresolved",
+    "value lib at src/b.ts:3:102 is unresolved"
+  ],
+  "new": [
+    "value lib at src/b.ts:1:106 is imported, not in the project",
+    "value lib at src/b.ts:2:101 is imported, not in the project",
+    "value lib at src/b.ts:3:102 is imported, not in the project"
+  ]
+}

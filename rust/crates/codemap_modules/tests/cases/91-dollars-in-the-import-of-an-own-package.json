@@ -1,0 +1,85 @@
+{
+  "files": {
+    "package.json": "{\"workspaces\":[\"packages/*\"]}",
+    "packages/core/package.json": "{\"name\":\"@w/core\",\"exports\":{\"./*\":\"./dist/*.js\",\"./src/*\":\"./src/*.ts\"}}",
+    "packages/core/src/$$a.ts": "export const a = 1;\n",
+    "packages/core/src/b$&.ts": "export const b = 1;\n",
+    "src/c.ts": "import \"@w/core/$$a\";\nimport \"@w/core/src/$$a\";\nimport \"@w/core/b$&\";\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 3,
+      "resolved": 1,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 2,
+      "unresolved_ratio": 0.667,
+      "top_unresolved": [
+        {
+          "specifier": "@w/core/$$a",
+          "count": 1
+        },
+        {
+          "specifier": "@w/core/b$&",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "packages/core",
+      "packages/core/src"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "77c8b2fb5c0e061b5fef5dc6eb4c3f53608ed6f7d22fa946f0eaa63ece3ec410"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["packages/core/package.json","json",0],
+      ["packages/core/src/$$a.ts","ts",0],
+      ["packages/core/src/b$&.ts","ts",0],
+      ["src/c.ts","ts",0]
+    ],
+    "symbols": [
+      ["packages/core/src/$$a.ts","a","const",0],
+      ["packages/core/src/b$&.ts","b","const",0]
+    ],
+    "imports": [
+      [1,"src/c.ts","@w/core/$$a","import",0,null],
+      [2,"src/c.ts","@w/core/src/$$a","import",0,"packages/core/src/$$a.ts"],
+      [3,"src/c.ts","@w/core/b$&","import",0,null]
+    ],
+    "import_specifiers": [
+      ["src/c.ts",1,"","","side-effect",0],
+      ["src/c.ts",2,"","","side-effect",0],
+      ["src/c.ts",3,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"packages/core/src/$$a.ts","a",0,0,null,null,null],
+      [2,"packages/core/src/b$&.ts","b",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["src/c.ts","packages/core/src/$$a.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null],
+      ["packages/core/package.json","@w/core",0,"export","./$$a","packages/core/src/$$a.ts"],
+      ["packages/core/package.json","@w/core",0,"export","./b$&","packages/core/src/b$&.ts"],
+      ["packages/core/package.json","@w/core",0,"export","./package.json","packages/core/package.json"],
+      ["packages/core/package.json","@w/core",0,"export","./src/$$a","packages/core/src/$$a.ts"],
+      ["packages/core/package.json","@w/core",0,"export","./src/b$&","packages/core/src/b$&.ts"],
+      ["packages/core/package.json","@w/core",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

@@ -10,6 +10,7 @@
     "dist",
     "coverage",
     "bun.lock",
+    "rust/crates/*/tests/better",
     "rust/crates/*/tests/cases",
     "npm/codemap/types",
     "rust/target",

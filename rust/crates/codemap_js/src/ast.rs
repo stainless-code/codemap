@@ -132,11 +132,10 @@ pub(crate) enum Param<'a> {
     Rest(&'a FormalParameterRest<'a>),
 }
 
-/// Where ESTree sees the pattern of a parameter. For `@Query() page?: string` it
-/// starts at the decorator.
+/// With the `?` and the type of an optional parameter, but without decorators.
 pub(crate) fn pattern_span(parameter: &FormalParameter<'_>) -> Span {
     if parameter.optional && parameter.initializer.is_none() && !parameter.has_modifier() {
-        parameter.span
+        Span::new(parameter.pattern.span().start, parameter.span.end)
     } else {
         parameter.pattern.span()
     }

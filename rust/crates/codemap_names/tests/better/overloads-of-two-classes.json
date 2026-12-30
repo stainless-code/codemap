@@ -1,0 +1,8 @@
+{
+  "gone": [
+    "make().go() at a.ts:17:16 is unknown"
+  ],
+  "new": [
+    "make().go() at a.ts:17:16 is same-file, #2 method go at a.ts:2:2, on #1 class B at a.ts:1:6"
+  ]
+}

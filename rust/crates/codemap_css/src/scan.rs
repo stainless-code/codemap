@@ -182,14 +182,25 @@ fn opens_unquoted_url(source: &str, parenthesis: usize) -> bool {
     !is_longer_name && !is_quoted
 }
 
-/// The lines on which each custom property is declared, in order.
-pub(crate) fn custom_property_lines(
+/// Where a custom property is declared.
+pub(crate) struct Declaration<'a> {
+    pub(crate) line: u32,
+    /// As it stands there, up to the end or a `!`.
+    pub(crate) value: &'a str,
+    pub(crate) is_taken: bool,
+}
+
+pub(crate) type Declarations<'a> = FxHashMap<&'a str, Vec<Declaration<'a>>>;
+
+/// By name, in the order of the file.
+pub(crate) fn declarations<'a>(
+    source: &'a str,
     clean: &str,
     lines: &LineStarts,
-) -> FxHashMap<String, Vec<u32>> {
+) -> Declarations<'a> {
     let bytes = clean.as_bytes();
     let is_name = |byte: u8| js::is_word(byte) || byte == b'-';
-    let mut found: FxHashMap<String, Vec<u32>> = FxHashMap::default();
+    let mut found = Declarations::default();
     let (mut braces, mut parentheses) = (0u32, 0u32);
     let mut at = 0;
     while at < bytes.len() {
@@ -202,10 +213,14 @@ pub(crate) fn custom_property_lines(
                 let end = at + bytes[at..].iter().take_while(|byte| is_name(**byte)).count();
                 let is_start = at == 0 || !is_name(bytes[at - 1]);
                 let rest = &clean[end..];
-                let is_declared = rest[js::spaces(rest)..].starts_with(':');
+                let colon = end + js::spaces(rest);
+                let is_declared = clean[colon..].starts_with(':');
                 if end > at + 2 && is_declared && is_start && braces > 0 && parentheses == 0 {
-                    let name = clean[at..end].to_owned();
-                    found.entry(name).or_default().push(lines.line_at(at));
+                    let start = colon + 1;
+                    let value = &source[start..start + value_length(&clean[start..])];
+                    let declaration =
+                        Declaration { line: lines.line_at(at), value, is_taken: false };
+                    found.entry(&source[at..end]).or_default().push(declaration);
                 }
                 at = end;
                 continue;
@@ -215,6 +230,53 @@ pub(crate) fn custom_property_lines(
         at += 1;
     }
     found
+}
+
+fn value_length(clean: &str) -> usize {
+    let mut open = 0u32;
+    let end = clean.bytes().position(|byte| match byte {
+        b'(' | b'[' | b'{' => {
+            open += 1;
+            false
+        }
+        b')' | b']' | b'}' if open > 0 => {
+            open -= 1;
+            false
+        }
+        b';' | b'!' | b')' | b']' | b'}' => open == 0,
+        _ => false,
+    });
+    end.unwrap_or(clean.len())
+}
+
+/// On one line and without comments.
+pub(crate) fn on_one_line(value: &str) -> String {
+    let mut line = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    let mut quote = None;
+    while let Some(c) = chars.next() {
+        let is_comment = quote.is_none() && c == '/' && chars.peek() == Some(&'*');
+        if is_comment {
+            chars.next();
+            let mut before = ' ';
+            chars.by_ref().find(|c| std::mem::replace(&mut before, *c) == '*' && *c == '/');
+        }
+        if is_comment || quote.is_none() && c.is_ascii_whitespace() {
+            if !line.is_empty() && !line.ends_with(' ') {
+                line.push(' ');
+            }
+            continue;
+        }
+        line.push(c);
+        match (quote, c) {
+            (_, '\\') => line.extend(chars.next()),
+            (Some(open), _) if open == c => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+    }
+    line.truncate(line.trim_ascii_end().len());
+    line
 }
 
 pub(crate) struct ImportName<'a> {

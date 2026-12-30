@@ -10,11 +10,11 @@ use oxc::ast::ast::{
     AssignmentTarget, AssignmentTargetProperty, AssignmentTargetPropertyIdentifier,
     AssignmentTargetPropertyProperty, AssignmentTargetWithDefault, AwaitExpression,
     BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern, BindingProperty,
-    BreakStatement, CallExpression, CatchClause, CatchParameter, Class, ClassType,
+    BlockStatement, BreakStatement, CallExpression, CatchClause, CatchParameter, Class, ClassType,
     ConditionalExpression, ContinueStatement, DebuggerStatement, Declaration, Decorator,
     DoWhileStatement, ExportAllDeclaration, ExportDeclaration, ExportFromDeclaration,
     ExportNamedDeclaration, ExportSpecifier, Expression, ForInStatement, ForOfStatement,
-    ForStatement, ForStatementLeft, FormalParameter, FormalParameters, Function, FunctionType,
+    ForStatement, ForStatementInit, FormalParameter, FormalParameters, Function, FunctionType,
     IdentifierName, IdentifierReference, IfStatement, ImportAttribute, ImportExpression,
     ImportSpecifier, JSXClosingElement, JSXElement, JSXElementName, JSXFragment, JSXIdentifier,
     JSXMemberExpression, JSXMemberExpressionObject, JSXOpeningElement, LabelIdentifier,
@@ -31,14 +31,14 @@ use oxc::ast::ast::{
     TSNamespaceDeclaration, TSNamespaceExportDeclaration, TSPropertySignature, TSQualifiedName,
     TSSatisfiesExpression, TSThisParameter, TSTypeAliasDeclaration, TSTypeAnnotation, TSTypeName,
     TSTypeParameter, TSTypeParameterDeclaration, TSTypeQuery, TSTypeReference, ThrowStatement,
-    TryStatement, UnaryExpression, UpdateExpression, VariableDeclaration, VariableDeclarator,
-    WhileStatement,
+    TryStatement, UnaryExpression, UpdateExpression, VariableDeclaration, VariableDeclarationKind,
+    VariableDeclarator, WhileStatement,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::scope::ScopeFlags;
 
-use crate::ast::{FunctionValue, Params, declared_name, pattern_span};
+use crate::ast::{FunctionValue, Params, declared_name, pattern_span, type_identifier};
 use crate::behavior::Behavior;
 use crate::body_hash::CanonicalText;
 use crate::calls::Call;
@@ -53,7 +53,7 @@ use crate::references::References;
 use crate::requires::Requires;
 use crate::rows::{OwnerKind, ScopeKind, SymbolKind};
 use crate::scopes::NewScope;
-use crate::symbols::{Symbols, variable_kind};
+use crate::symbols::Symbols;
 use crate::tests::Tests;
 use crate::unindexed::Space;
 
@@ -358,14 +358,17 @@ impl<'a> Walk<'a> {
     }
 
     fn class_declaration(&mut self, it: &'a Class<'a>) {
-        let name = declared_name(it.id.as_ref());
+        let Some(id) = &it.id else {
+            // `export default class {}`
+            self.cx.class_decorators(it);
+            self.class_expression(it);
+            return;
+        };
+        let name = declared_name(Some(id));
         self.symbols.enter_class(&mut self.cx, it);
-        let scope_id = it.id.is_some().then(|| self.cx.scopes.declaration_id());
-        self.cx.this_class.enter_class(scope_id);
+        self.cx.this_class.enter_class(Some(self.cx.scopes.declaration_id()));
         self.results.declare_name(name);
-        if let Some(id) = &it.id {
-            self.references.no_read(id.span.start);
-        }
+        self.references.no_read(id.span.start);
         self.cx.class_decorators(it);
         walk::walk_class(self, it);
         if let Some(name) = name {
@@ -424,9 +427,6 @@ impl<'a> Walk<'a> {
         cx.scopes.push(ScopeKind::Method, name, lines);
         cx.scopes.set_symbol(cx.notes(function.address()).symbol);
         cx.note(function.address()).has_scope = true;
-        if function.params().count() == 0 {
-            return;
-        }
         let owner = match it.kind {
             MethodDefinitionKind::Constructor => Owner {
                 name: cx.scopes.class_around(cx.scopes.declaration_id()).or(Some(name)),
@@ -464,14 +464,16 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn enter_loop_scope(&mut self, span: Span, left: &'a ForStatementLeft<'a>) {
-        let lines = self.cx.line_range(span);
-        self.cx.scopes.push(ScopeKind::For, "", lines);
-        if let ForStatementLeft::VariableDeclaration(variables) = left {
-            let kind = variable_kind(variables.kind);
-            for variable in &variables.declarations {
-                self.cx.push_destructured(variable, None, kind, None, |_, _| (false, false));
-            }
+    /// Only one that declares something gets a scope.
+    fn enter_block(&mut self, span: Span, body: &[Statement<'a>]) {
+        if declares_in_block(body) {
+            self.cx.scopes.push_block(self.cx.line_range(span));
+        }
+    }
+
+    fn exit_block(&mut self, body: &[Statement<'a>]) {
+        if declares_in_block(body) {
+            self.cx.scopes.pop();
         }
     }
 
@@ -655,7 +657,9 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     fn visit_static_block(&mut self, it: &StaticBlock<'a>) {
         self.enter_member(true, None);
+        self.enter_block(it.span, &it.body);
         walk::walk_static_block(self, it);
+        self.exit_block(&it.body);
         self.cx.this_class.exit();
     }
 
@@ -663,9 +667,8 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     fn visit_variable_declaration(&mut self, it: &VariableDeclaration<'a>) {
         let it = self.alloc(it);
-        self.symbols.variables(&mut self.cx, it, &mut self.components);
+        self.symbols.variables(&mut self.cx, it);
         walk::walk_variable_declaration(self, it);
-        self.components.exit_variables(&mut self.cx, it);
     }
 
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
@@ -674,10 +677,12 @@ impl<'a> Visit<'a> for Walk<'a> {
         self.references.variable(&self.cx, it);
         self.requires.variable(it);
         self.cx.mark_env_variable(it);
+        self.components.enter_variable(&self.cx, it);
         self.pattern(&it.id, it.id.span(), Behind::of(it.type_annotation.as_deref()));
         if let Some(init) = &it.init {
             self.visit_expression(init);
         }
+        self.components.exit_variable(&mut self.cx, it);
     }
 
     fn visit_binding_pattern(&mut self, it: &BindingPattern<'a>) {
@@ -864,15 +869,29 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     // Statements
 
+    fn visit_block_statement(&mut self, it: &BlockStatement<'a>) {
+        self.enter_block(it.span, &it.body);
+        walk::walk_block_statement(self, it);
+        self.exit_block(&it.body);
+    }
+
     fn visit_for_statement(&mut self, it: &ForStatement<'a>) {
+        let has_scope = matches!(&it.init, Some(ForStatementInit::VariableDeclaration(init))
+            if init.kind != VariableDeclarationKind::Var);
+        if has_scope {
+            self.cx.scopes.push_block(self.cx.line_range(it.span));
+        }
         self.enter_loop(it.span, &it.body, it.init.as_ref().map(GetSpan::span));
         walk::walk_for_statement(self, it);
         self.exit_loop();
+        if has_scope {
+            self.cx.scopes.pop();
+        }
     }
 
     fn visit_for_in_statement(&mut self, it: &ForInStatement<'a>) {
         let it = self.alloc(it);
-        self.enter_loop_scope(it.span, &it.left);
+        self.cx.scopes.push(ScopeKind::For, "", self.cx.line_range(it.span));
         self.references.loop_variable(&self.cx, &it.left);
         self.references.take_nothing(&self.cx, &it.right);
         self.enter_loop(it.span, &it.body, Some(it.right.span()));
@@ -883,7 +902,7 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     fn visit_for_of_statement(&mut self, it: &ForOfStatement<'a>) {
         let it = self.alloc(it);
-        self.enter_loop_scope(it.span, &it.left);
+        self.cx.scopes.push(ScopeKind::For, "", self.cx.line_range(it.span));
         self.references.loop_variable(&self.cx, &it.left);
         self.enter_loop(it.span, &it.body, Some(it.right.span()));
         walk::walk_for_of_statement(self, it);
@@ -915,7 +934,15 @@ impl<'a> Visit<'a> for Walk<'a> {
             _ => NOTHING,
         };
         self.complexity.enter_switch(it.span.start, cases);
-        walk::walk_switch_statement(self, it);
+        self.visit_expression(&it.discriminant);
+        let has_scope = it.cases.iter().any(|case| declares_in_block(&case.consequent));
+        if has_scope {
+            self.cx.scopes.push_block(self.cx.line_range(it.span));
+        }
+        self.visit_switch_cases(&it.cases);
+        if has_scope {
+            self.cx.scopes.pop();
+        }
         self.complexity.exit_switch();
     }
 
@@ -960,7 +987,11 @@ impl<'a> Visit<'a> for Walk<'a> {
             self.cx.push_catch_param(param);
         }
         self.complexity.enter_nested(it.span.start, [it.body.span, NOTHING]);
-        walk::walk_catch_clause(self, it);
+        if let Some(param) = &it.param {
+            self.visit_catch_parameter(param);
+        }
+        // Not as a block of its own: it can't declare the name of the parameter again.
+        self.visit_statements(&it.body.body);
         self.cx.scopes.pop_if("");
         self.complexity.exit_nested();
     }
@@ -1108,6 +1139,10 @@ impl<'a> Visit<'a> for Walk<'a> {
     }
 
     fn visit_ts_type_reference(&mut self, it: &TSTypeReference<'a>) {
+        // `as const` names no type, and nothing else can have this name.
+        if type_identifier(&it.type_name) == Some("const") {
+            return;
+        }
         self.references.type_reference(&mut self.cx, it);
         walk::walk_ts_type_reference(self, it);
     }
@@ -1291,6 +1326,19 @@ impl<'a> Visit<'a> for Walk<'a> {
     fn visit_jsx_identifier(&mut self, it: &JSXIdentifier<'a>) {
         self.references.jsx_name(&mut self.cx, it.name.as_str(), it.span);
     }
+}
+
+/// Whether a name ends with the block. A `var` doesn't.
+fn declares_in_block(body: &[Statement<'_>]) -> bool {
+    body.iter().any(|statement| match statement {
+        Statement::VariableDeclaration(it) => it.kind != VariableDeclarationKind::Var,
+        Statement::FunctionDeclaration(_)
+        | Statement::ClassDeclaration(_)
+        | Statement::TSTypeAliasDeclaration(_)
+        | Statement::TSInterfaceDeclaration(_)
+        | Statement::TSEnumDeclaration(_) => true,
+        _ => false,
+    })
 }
 
 fn declaration_address(declaration: &Declaration<'_>) -> Address {

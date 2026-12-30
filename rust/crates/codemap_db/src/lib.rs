@@ -1,6 +1,7 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
 mod copy;
+mod damage;
 mod erase;
 mod insert;
 mod own;
@@ -16,9 +17,10 @@ use std::time::Duration;
 use std::{fs, io};
 
 pub use copy::{copy, delete};
+pub use damage::{has_met_damage, is_damage, is_damaged, replace_damaged};
 pub use erase::{Erased, erase};
 pub use insert::{Insert, Values};
-pub use own::{NotAnIndex, find_foreign, find_link};
+pub use own::{Kind, NotAnIndex, find_foreign, find_link};
 pub use rusqlite;
 use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
@@ -142,8 +144,15 @@ pub fn is_of_unknown_version(db: &Connection) -> rusqlite::Result<bool> {
     Ok(version.as_deref() != Some(SCHEMA_VERSION) && db.table_exists(None, "files")?)
 }
 
-/// What SQLite says, without what `rusqlite` adds.
+pub const DAMAGED: &str = "The index is damaged. Run `codemap --full` to make a new one.";
+
+/// Why there is no answer from an index.
 pub fn message(error: &rusqlite::Error) -> String {
+    if damage::note(error) { DAMAGED.to_owned() } else { words_of(error) }
+}
+
+/// What SQLite says, without what `rusqlite` adds.
+pub fn words_of(error: &rusqlite::Error) -> String {
     match error {
         error if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => "SQLite database is locked (SQLITE_BUSY). Retry when the other process releases its lock.".to_owned(),
         rusqlite::Error::SqlInputError { msg, .. }
