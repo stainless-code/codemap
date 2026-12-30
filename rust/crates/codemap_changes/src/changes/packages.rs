@@ -173,7 +173,7 @@ fn read_imports_like_node(db: &Connection, module: &str) -> rusqlite::Result<Vec
     rows(
         db,
         "SELECT file_path, MIN(line_number) FROM imports
-         WHERE source IN (?, ?)
+         WHERE source IN (?, ?) AND file_path NOT IN (SELECT path FROM structure_only_files)
          GROUP BY file_path ORDER BY file_path",
         [module, &format!("{module}/")],
         |row| Ok(Place { file_path: row.get(0)?, line_start: row.get(1)? }),

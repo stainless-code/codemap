@@ -83,7 +83,11 @@ struct Mcp {
 
 impl Mcp {
     fn start(root: &Path) -> Self {
-        let mut process = codemap(root, &["mcp"])
+        Self::start_with(root, &["mcp"])
+    }
+
+    fn start_with(root: &Path, args: &[&str]) -> Self {
+        let mut process = codemap(root, args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -100,7 +104,11 @@ impl Mcp {
     }
 
     fn ask(&mut self, id: u32, sql: &str) {
-        let params = json!({ "name": "query", "arguments": { "sql": sql } });
+        self.ask_tool(id, "query", &json!({ "sql": sql }));
+    }
+
+    fn ask_tool(&mut self, id: u32, tool: &str, arguments: &Value) {
+        let params = json!({ "name": tool, "arguments": arguments });
         self.send(json!({ "id": id, "method": "tools/call", "params": params }));
     }
 
@@ -137,13 +145,18 @@ struct Http {
 impl Http {
     /// Another program may take the port that was free a moment ago.
     fn start(root: &Path) -> Self {
-        (0..5).find_map(|_| Self::try_start(root)).unwrap()
+        Self::start_with(root, &[])
     }
 
-    fn try_start(root: &Path) -> Option<Self> {
+    fn start_with(root: &Path, args: &[&str]) -> Self {
+        (0..5).find_map(|_| Self::try_start(root, args)).unwrap()
+    }
+
+    fn try_start(root: &Path, args: &[&str]) -> Option<Self> {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let log = root.join("server.log");
         let mut process = codemap(root, &["serve", "--port", &port.to_string()])
+            .args(args)
             .stdout(Stdio::null())
             .stderr(fs::File::create(&log).unwrap())
             .spawn()
@@ -169,6 +182,20 @@ impl Http {
         )
         .unwrap();
         stream
+    }
+
+    /// The answer to a request without a body, with its headers.
+    fn get(&self, path: &str, headers: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n{headers}\r\n",
+            self.port
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
     }
 
     fn ask(&self, sql: &str) -> String {
@@ -221,6 +248,62 @@ fn a_cancelled_call_ends_and_gets_no_answer() {
     mcp.leave();
     assert!(mcp.process.wait().unwrap().success());
     assert!(started.elapsed() < Duration::from_millis(400), "the query still ran");
+}
+
+/// More questions than are answered at once wait for their turn, and nothing else
+/// does.
+#[test]
+fn many_calls_wait_for_their_turn() {
+    const MANY: u32 = 40;
+    let folder = project();
+    let mut mcp = Mcp::start(folder.path());
+    mcp.ask(1000, PATHS);
+    mcp.receive();
+    for id in 0..MANY {
+        mcp.ask(id, ENDLESS);
+    }
+    for id in MANY..MANY + 3 {
+        mcp.ask(id, PATHS);
+    }
+    thread::sleep(Duration::from_millis(500));
+    mcp.send(json!({ "id": 1001, "method": "ping" }));
+    assert_eq!(mcp.receive()["id"], 1001, "the calls behind the endless ones had a turn");
+
+    let cancel =
+        |id: u32| json!({ "method": "notifications/cancelled", "params": { "requestId": id } });
+    mcp.send(cancel(MANY + 1));
+    for id in 0..MANY {
+        mcp.send(cancel(id));
+    }
+    let mut answered = [mcp.receive(), mcp.receive()].map(|answer| answer["id"].as_u64().unwrap());
+    answered.sort_unstable();
+    assert_eq!(answered, [u64::from(MANY), u64::from(MANY + 2)]);
+}
+
+#[test]
+fn without_the_token_health_only_says_that_the_server_is_up() {
+    let folder = project();
+    let http = Http::start_with(folder.path(), &["--token", "secret"]);
+    let body = |answer: &str| answer.split_once("\r\n\r\n").unwrap().1.to_owned();
+    for headers in ["", "Authorization: Bearer wrong\r\n"] {
+        let answer = http.get("/health", headers);
+        assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+        assert_eq!(body(&answer), r#"{"ok":true}"#);
+        assert!(!answer.to_lowercase().contains("x-codemap"), "{answer}");
+    }
+    let refused = http.get("/tools", "");
+    assert!(refused.starts_with("HTTP/1.1 401 "), "{refused}");
+    assert!(!refused.to_lowercase().contains("x-codemap"), "{refused}");
+    let twice = http.get("/health", "Origin:\r\nOrigin: http://example.com\r\n");
+    assert!(twice.starts_with("HTTP/1.1 400 "), "{twice}");
+    assert!(!twice.to_lowercase().contains("x-codemap"), "{twice}");
+
+    let known = http.get("/health", "Authorization: Bearer secret\r\n");
+    assert!(known.contains("X-Codemap-Version: "), "{known}");
+    assert!(body(&known).starts_with(r#"{"ok":true,"version":""#), "{known}");
+
+    let open = Http::start(folder.path()).get("/health", "");
+    assert!(body(&open).starts_with(r#"{"ok":true,"version":""#), "{open}");
 }
 
 #[test]
@@ -326,6 +409,53 @@ fn a_question_goes_by_the_settings_of_now() {
     fs::write(root.join(".codemap/config.json"), r#"{ "include": ["*.ts"] }"#).unwrap();
     mcp.ask(2, PATHS);
     assert_eq!(mcp.receive_text(2), r#"[{"path":"b.ts"}]"#);
+}
+
+/// Three files that have nothing to do with each other.
+fn separate_files() -> TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["one", "two", "three"] {
+        let text = format!("export function {name}() {{}}\n{name}();\n");
+        fs::write(folder.path().join(format!("{name}.ts")), text).unwrap();
+    }
+    folder
+}
+
+#[test]
+fn a_question_about_a_name_reads_only_its_files() {
+    let folder = separate_files();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+
+    mcp.ask_tool(1, "show", &json!({ "name": "one" }));
+    let answer = mcp.receive().to_string();
+    assert!(answer.contains("one.ts"), "{answer}");
+    assert!(answer.contains("scoped") && answer.contains("partial"), "{answer}");
+
+    let find = json!({ "recipe": "find-references", "params": { "name": "two" } });
+    mcp.ask_tool(2, "query_recipe", &find);
+    let answer = mcp.receive().to_string();
+    assert!(answer.contains("two.ts") && answer.contains("partial"), "{answer}");
+
+    mcp.ask(3, PATHS);
+    let answer = mcp.receive();
+    let rows = answer["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(rows, r#"[{"path":"one.ts"},{"path":"three.ts"},{"path":"two.ts"}]"#);
+    assert!(!answer.to_string().contains("partial"), "{answer}");
+}
+
+#[test]
+fn questions_at_once_each_get_their_files() {
+    let folder = separate_files();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+    let names = ["one", "two", "three"];
+    for (id, name) in (0..).zip(names) {
+        mcp.ask_tool(id, "show", &json!({ "name": name }));
+    }
+    for _ in names {
+        let answer = mcp.receive();
+        let name = names[usize::try_from(answer["id"].as_u64().unwrap()).unwrap()];
+        assert!(answer.to_string().contains(&format!("{name}.ts")), "{name}: {answer}");
+    }
 }
 
 fn git(root: &Path, args: &[&str]) {

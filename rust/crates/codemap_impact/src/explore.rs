@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 
+use codemap_db::unfollowed::{Unfollowed, language_of};
 use codemap_project::Config;
 use codemap_text::cut_end;
 use indexmap::{IndexMap, IndexSet};
@@ -17,8 +18,10 @@ use crate::snippets::{
 };
 use crate::sql::{is_false, json, rows};
 use crate::walk::{
-    Direction, Edge, Kind, Termination, Via, WalkOptions, WalkedNode, find_walked_impact,
+    Direction, Directions, Edge, Kind, Target, Termination, Via, WalkOptions, WalkedNode,
+    find_unfollowed, find_walked_impact, walk_by_name,
 };
+use crate::words::by_count;
 use crate::{Problem, in_snapshot};
 
 /// A hub has more neighbouring files than are worth a row each.
@@ -241,6 +244,10 @@ fn find_neighbourhood(
     if files.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Neighbourhood::default());
     }
+    if let Some(target) = find_unfollowed(db, symbol, in_path)? {
+        return around_unfollowed(db, symbol, &target, definitions, question.kind);
+    }
+    let (definitions, namesakes) = without_unfollowed(db, definitions)?;
     let options = WalkOptions {
         target: symbol,
         via: Via::Calls,
@@ -304,7 +311,72 @@ fn find_neighbourhood(
         files,
         file_count,
         is_open: walk.terminated_by == Termination::Limit,
-        warning: walk.warning,
+        warning: joined([walk.warning, namesakes]),
+    })
+}
+
+/// The definitions in languages whose names are followed, and what to say about
+/// the others.
+fn without_unfollowed(
+    db: &Connection,
+    definitions: Vec<SymbolMatch>,
+) -> rusqlite::Result<(Vec<SymbolMatch>, Option<String>)> {
+    let paths = definitions.iter().map(|found| &*found.file_path);
+    let paths: IndexSet<&str> = paths.collect();
+    let Some(files) = Unfollowed::among(db, paths)? else { return Ok((definitions, None)) };
+    let mut followed = Vec::new();
+    let mut left_out = None;
+    for found in definitions {
+        if language_of(db, &found.file_path)?.is_none() {
+            followed.push(found);
+        } else {
+            left_out.get_or_insert(found);
+        }
+    }
+    let note = left_out.map(|SymbolMatch { name, file_path, .. }| {
+        let define = by_count(files.files(), "defines", "define");
+        format!("{files} {define} `{name}` too, left out here. `--in {file_path}` shows the first.")
+    });
+    Ok((followed, note))
+}
+
+fn joined(parts: [Option<String>; 2]) -> Option<String> {
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// Around something in a language at level 1: only what has the name.
+fn around_unfollowed(
+    db: &Connection,
+    symbol: &str,
+    target: &Target,
+    definitions: Vec<SymbolMatch>,
+    kind: Option<&str>,
+) -> Result<Neighbourhood, Problem> {
+    let language = language_of(db, &target.matched_in[0])?.unwrap_or_default();
+    let nodes = walk_by_name(db, target, Directions::Both)?;
+    let neighbour = |row: WalkedNode| Neighbour {
+        name: row.name,
+        line_start: row.line_start,
+        by_name: true,
+        ..Neighbour::new(symbol, row.edge, row.file_path)
+    };
+    let (up, down): (Vec<_>, Vec<_>) =
+        nodes.into_iter().partition(|row| row.direction == Direction::Up);
+    let mut calls = interleave([
+        up.into_iter().map(neighbour).collect(),
+        down.into_iter().map(neighbour).collect(),
+    ]);
+    // Of something that is only a name, nobody knows what kind it is.
+    calls.retain(|row| kind.is_none() || row.kind.as_deref() == kind);
+    Ok(Neighbourhood {
+        definitions,
+        is_defined: true,
+        calls,
+        warning: Some(format!(
+            "Codemap doesn't follow imports and names in {language} files yet, so the callers and callees of `{symbol}` only fit by their name, and neighbouring files are missing."
+        )),
+        ..Neighbourhood::default()
     })
 }
 

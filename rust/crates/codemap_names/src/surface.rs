@@ -31,8 +31,11 @@ pub(crate) struct FileChange {
     pub(crate) moved: FxHashSet<String>,
     /// Exports that weren't there before.
     pub(crate) new: FxHashSet<String>,
-    /// Types that a call can go through.
+    /// Types that a call can go through, also in a file that doesn't name them.
     pub(crate) are_types_changed: bool,
+    /// Exports with another type. Without any other change of the types, nobody
+    /// comes to them who doesn't name them.
+    pub(crate) retyped: FxHashSet<String>,
     /// The moved ones, and those that were a type and are a value now, or the
     /// other way around.
     pub(crate) moved_or_retyped: FxHashSet<String>,
@@ -136,8 +139,10 @@ struct Surface {
     groups: FxHashMap<String, Group>,
     /// By place and name.
     declared: IndexMap<(String, String), Declared>,
-    /// Names that others may come to through this file.
+    /// Names that others may come to through a type or a base in this file.
     mentioned: FxHashSet<String>,
+    /// Names with `export`.
+    exported: FxHashSet<String>,
     ids: Vec<i64>,
 }
 
@@ -360,6 +365,7 @@ impl Surface {
             groups: FxHashMap::default(),
             declared: IndexMap::new(),
             mentioned: FxHashSet::from_iter([AMBIENT.to_owned()]),
+            exported: FxHashSet::default(),
             ids: declarations.symbols.iter().map(|symbol| symbol.id).collect(),
         };
         for (index, symbol) in declarations.symbols.iter().enumerate() {
@@ -402,7 +408,7 @@ impl Surface {
                 add_names_in(&value_type, &mut surface.mentioned);
             }
             if symbol.is_exported || symbol.is_default_export {
-                surface.mentioned.insert(symbol.name.clone());
+                surface.exported.insert(symbol.name.clone());
             }
         }
         for base in &declarations.bases {
@@ -587,16 +593,25 @@ impl Replacement {
         let names: FxHashSet<String> = moved.iter().chain(changed).cloned().collect();
         let new = names.iter().filter(|name| !old.exports.contains_key(*name)).cloned().collect();
 
-        let mut seen_before = self.before.surface.mentioned.iter().chain(old.published.values());
-        let are_types_changed = seen_before.any(|local| {
+        let Surface { mentioned, exported, .. } = &self.before.surface;
+        let is_type_changed = |local: &String| {
             self.changed_groups.contains(local) || now.imports.get(local) != old.imports.get(local)
-        }) || moved
-            .iter()
-            .any(|name| now.passed_on.contains(name) || old.passed_on.contains(name));
-        let retyped = published().filter(|(_, local)| {
+        };
+        let published_before: FxHashSet<&String> = old.published.values().collect();
+        let are_types_changed = mentioned.iter().any(is_type_changed)
+            || exported
+                .iter()
+                .any(|name| !published_before.contains(name) && is_type_changed(name))
+            || moved
+                .iter()
+                .any(|name| now.passed_on.contains(name) || old.passed_on.contains(name));
+        let retyped = old.published.iter().filter(|(_, local)| is_type_changed(local));
+        let retyped = retyped.map(|(name, _)| name.clone()).collect();
+        let kind_changed = published().filter(|(_, local)| {
             self.before.types.contains(*local) != self.types_now.contains(*local)
         });
-        let moved_or_retyped = moved.iter().chain(retyped.map(|(name, _)| name)).cloned().collect();
+        let moved_or_retyped =
+            moved.iter().chain(kind_changed.map(|(name, _)| name)).cloned().collect();
         let is_seen_everywhere = moved.contains("*") || self.changed_groups.contains(AMBIENT);
         Ok(FileChange {
             path: self.before.path.clone(),
@@ -604,6 +619,7 @@ impl Replacement {
             moved,
             new,
             are_types_changed,
+            retyped,
             moved_or_retyped,
         })
     }

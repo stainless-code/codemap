@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use codemap_db::unfollowed;
 use codemap_js::Allocator;
 use codemap_js::oxc::syntax::identifier::is_identifier_name;
 use codemap_modules::Modules;
@@ -14,7 +15,7 @@ use crate::ask::Ask;
 use crate::rename::exports::Exports;
 use crate::rename::modules::Lookup;
 use crate::rename::skipped::{Search, broken_files, in_order};
-use crate::rename::{RESERVED_WORDS, Site, is_member};
+use crate::rename::{RESERVED_WORDS, Site, cant_follow, is_member};
 use crate::rows::{Row, text};
 use crate::sources::Sources;
 use crate::{Place, Problem};
@@ -160,23 +161,26 @@ fn find_targets(
     symbol: &str,
     has_to_be_deprecated: bool,
 ) -> Result<Vec<Declaration>, String> {
-    let all: Vec<Declaration> = ask.list(
+    if let Some((file, language)) = ask.unfollowed_symbol(symbol) {
+        return Err(cant_follow(symbol, &file, language));
+    }
+    let sql = format!(
         "SELECT id, file_path, kind, line_start, scope_local_id = 0, is_exported,
                 COALESCE(doc_comment, '') LIKE '%@deprecated%'
-         FROM symbols WHERE name = ? ORDER BY file_path, line_start",
-        [symbol],
-        |row| {
-            Ok(Declaration {
-                id: row.get(0)?,
-                file: row.get(1)?,
-                kind: row.get(2)?,
-                line: row.get(3)?,
-                is_top: row.get(4)?,
-                is_exported: row.get(5)?,
-                is_deprecated: row.get(6)?,
-            })
-        },
+         FROM symbols WHERE name = ? AND file_path NOT IN {} ORDER BY file_path, line_start",
+        unfollowed::PATHS
     );
+    let all: Vec<Declaration> = ask.list(&sql, [symbol], |row| {
+        Ok(Declaration {
+            id: row.get(0)?,
+            file: row.get(1)?,
+            kind: row.get(2)?,
+            line: row.get(3)?,
+            is_top: row.get(4)?,
+            is_exported: row.get(5)?,
+            is_deprecated: row.get(6)?,
+        })
+    });
     let is_top = |at: &Declaration| at.is_top && !is_member(&at.kind);
     // Another one in the file without the mark would get the new name too.
     let current: FxHashSet<String> =

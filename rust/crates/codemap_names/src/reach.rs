@@ -76,22 +76,18 @@ impl<'db> Changes<'db> {
                 continue;
             };
             seen_by_name.insert(&change.path, names);
-            if change.are_types_changed || can_hide_names(db, &change.path, &change.moved)? {
+            if change.are_types_changed
+                || can_hide_names(db, &change.path, &change.moved)?
+                || is_named_by_others(db, &mut barrels, &change.path, &change.retyped)?
+            {
                 modules.insert(change.path.clone());
             }
-            if !change.new.is_empty() {
-                let barrels = match &barrels {
-                    Some(barrels) => barrels,
-                    None => barrels.insert(Barrels::load(db)?),
-                };
-                let providers = barrels.with(std::iter::once(change.path.clone()).collect());
-                modules.extend(files_asking_for(db, &providers, &change.new)?);
-            }
+            modules.extend(files_asking_for(db, &mut barrels, &change.path, &change.new)?);
         }
         // All files that have changed, and those that take a changed name.
         let mut own: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
         own.extend(changes.iter().map(|change| change.path.clone()));
-        own.extend(importers_of_names(db, &seen_by_name)?);
+        own.extend(importers_of_names(db, &seen_by_name, true)?);
 
         let mut heritage = own.clone();
         heritage.extend(heirs(db, &seen_by_all)?);
@@ -281,13 +277,14 @@ fn follow(
 fn importers_of_names(
     db: &Connection,
     published: &FxHashMap<&str, &Paths>,
+    with_namespaces: bool,
 ) -> rusqlite::Result<Paths> {
     let mut importers = db.prepare_cached(
         "SELECT DISTINCT i.file_path
          FROM imports i LEFT JOIN import_specifiers s ON s.import_id = i.id
-         WHERE i.resolved_path = ? AND (
-           s.imported_name = '*'
-           OR s.imported_name IN (SELECT value FROM json_each(?))
+         WHERE i.resolved_path = ?1 AND (
+           ?3 AND s.imported_name = '*'
+           OR s.imported_name IN (SELECT value FROM json_each(?2))
            OR s.id IS NULL AND i.specifiers <> '[]'
          )",
     )?;
@@ -297,7 +294,7 @@ fn importers_of_names(
         if at.names.is_empty() {
             continue;
         }
-        let mut rows = importers.query([&path, &json(&at.names)])?;
+        let mut rows = importers.query(params![path, json(&at.names), with_namespaces])?;
         while let Some(row) = rows.next()? {
             files.insert(row.get(0)?);
         }
@@ -305,9 +302,38 @@ fn importers_of_names(
     Ok(files)
 }
 
-/// Files that use a member with one of the names, and that can reach one of the
-/// modules without naming what they take.
-fn files_asking_for(db: &Connection, modules: &Paths, names: &Paths) -> rusqlite::Result<Paths> {
+/// Whether another file takes one of the names from this one, or may come to it
+/// as a member of something else.
+fn is_named_by_others(
+    db: &Connection,
+    barrels: &mut Option<Barrels>,
+    path: &str,
+    names: &Paths,
+) -> rusqlite::Result<bool> {
+    if names.is_empty() {
+        return Ok(false);
+    }
+    let mut others = importers_of_names(db, &FxHashMap::from_iter([(path, names)]), false)?;
+    others.extend(files_asking_for(db, barrels, path, names)?);
+    Ok(others.iter().any(|other| other != path))
+}
+
+/// Files that use a member with one of the names, and that can reach the module
+/// or a barrel of it without naming what they take.
+fn files_asking_for(
+    db: &Connection,
+    barrels: &mut Option<Barrels>,
+    path: &str,
+    names: &Paths,
+) -> rusqlite::Result<Paths> {
+    if names.is_empty() {
+        return Ok(Paths::default());
+    }
+    let barrels = match barrels {
+        Some(barrels) => barrels,
+        None => barrels.insert(Barrels::load(db)?),
+    };
+    let modules = barrels.with(std::iter::once(path.to_owned()).collect());
     ask(
         db,
         r#"WITH modules(path) AS (SELECT value FROM json_each(?1)),
@@ -335,7 +361,7 @@ fn files_asking_for(db: &Connection, modules: &Paths, names: &Paths) -> rusqlite
                ON s.file_path = takes_all.file_path
                AND instr(s.value_type, '".' || wanted.name || '"')
            )"#,
-        &[json(modules), json(names)],
+        &[json(&modules), json(names)],
     )
 }
 

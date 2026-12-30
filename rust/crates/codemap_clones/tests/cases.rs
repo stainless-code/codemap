@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use codemap_clones::{Found, find_copies, store_tokens};
 use codemap_db::rusqlite::Connection;
-use codemap_js::CloneTokens;
+use codemap_text::CloneTokens;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

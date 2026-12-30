@@ -1,0 +1,412 @@
+//! Goes through a file once and writes down what it finds.
+
+use std::borrow::Cow;
+
+use codemap_text::{Lines, Position};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::{
+    Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, MatchCase, Pattern,
+    Stmt, StmtIf, StmtTry,
+};
+use ruff_text_size::{Ranged, TextRange, TextSize};
+use rustc_hash::FxHashSet;
+
+use crate::complexity::Complexity;
+use crate::docs::docstring;
+use crate::facts::{Facts, RuntimeMarker, Scope, Try};
+use crate::tests::{Tests, is_test_file};
+
+/// The module, a class or a function around the walk.
+pub(crate) struct Around<'a> {
+    pub(crate) kind: AroundKind,
+    pub(crate) name: &'a str,
+    pub(crate) scope: u32,
+    /// Nothing for the module.
+    pub(crate) symbol: Option<usize>,
+    pub(crate) complexity: Complexity,
+    pub(crate) is_async: bool,
+    pub(crate) is_generator: bool,
+    loops: u32,
+    tries: u32,
+    /// A name that is assigned twice is one symbol.
+    pub(crate) constants: FxHashSet<&'a str>,
+    /// The class with tests that this is.
+    pub(crate) suite: Option<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AroundKind {
+    Module,
+    Class,
+    Function,
+}
+
+pub(crate) struct Walk<'a> {
+    pub(crate) source: &'a str,
+    pub(crate) lines: &'a Lines,
+    pub(crate) facts: Facts<'a>,
+    /// The innermost last. The module is always there.
+    around: Vec<Around<'a>>,
+    /// Below `if TYPE_CHECKING:`
+    pub(crate) is_type_checking: bool,
+    pub(crate) tests: Tests,
+    pub(crate) is_test_file: bool,
+}
+
+impl<'a> Walk<'a> {
+    pub(crate) fn new(source: &'a str, path: &str, lines: &'a Lines) -> Self {
+        let mut walk = Self {
+            source,
+            lines,
+            facts: Facts::default(),
+            around: Vec::new(),
+            is_type_checking: false,
+            tests: Tests::default(),
+            is_test_file: is_test_file(path),
+        };
+        walk.push(AroundKind::Module, "module", "", None, (1, lines.count()));
+        walk
+    }
+
+    pub(crate) fn module(&mut self, body: &'a [Stmt]) {
+        self.tests = Tests::of(body);
+        self.docstring_of(body);
+        self.visit_body(body);
+    }
+
+    pub(crate) fn finish(self) -> Facts<'a> {
+        self.facts
+    }
+
+    pub(crate) fn push(
+        &mut self,
+        kind: AroundKind,
+        scope_kind: &'static str,
+        name: &'a str,
+        symbol: Option<usize>,
+        (line_start, line_end): (u32, u32),
+    ) {
+        let scope = codemap_text::count(self.facts.scopes.len());
+        self.facts.scopes.push(Scope {
+            kind: scope_kind,
+            parent: self.around.last().map(|outer| outer.scope),
+            line_start,
+            line_end,
+            owner: symbol.is_some().then_some(name),
+        });
+        self.around.push(Around {
+            kind,
+            name,
+            scope,
+            symbol,
+            complexity: Complexity::default(),
+            is_async: false,
+            is_generator: false,
+            loops: 0,
+            tries: 0,
+            constants: FxHashSet::default(),
+            suite: None,
+        });
+    }
+
+    pub(crate) fn pop(&mut self) -> Around<'a> {
+        self.around.pop().expect("one for each that was pushed")
+    }
+
+    pub(crate) fn here(&mut self) -> &mut Around<'a> {
+        self.around.last_mut().expect("the module is always there")
+    }
+
+    pub(crate) fn innermost(&self) -> &Around<'a> {
+        self.around.last().expect("the module is always there")
+    }
+
+    /// `Client.send`, or `<module>`.
+    pub(crate) fn path(&self) -> String {
+        let names: Vec<&str> = self.around[1..].iter().map(|around| around.name).collect();
+        if names.is_empty() { "<module>".to_owned() } else { names.join(".") }
+    }
+
+    pub(crate) fn text(&self, range: TextRange) -> &'a str {
+        &self.source[range]
+    }
+
+    pub(crate) fn line(&self, at: TextSize) -> u32 {
+        self.lines.line(at.to_u32())
+    }
+
+    /// The end of a range is after its last character.
+    pub(crate) fn last_line(&self, range: TextRange) -> u32 {
+        self.lines.line(range.end().to_u32().saturating_sub(1).max(range.start().to_u32()))
+    }
+
+    pub(crate) fn columns(&self, range: TextRange) -> (Position, u32) {
+        self.lines.columns(range.start().to_u32(), range.end().to_u32())
+    }
+
+    pub(crate) fn mark(&mut self, kind: &'static str, range: TextRange, detail: Option<&'a str>) {
+        self.mark_with(kind, range, detail.map(Cow::Borrowed));
+    }
+
+    pub(crate) fn mark_with(
+        &mut self,
+        kind: &'static str,
+        range: TextRange,
+        detail: Option<Cow<'a, str>>,
+    ) {
+        let (at, end) = self.columns(range);
+        let scope = self.innermost().scope;
+        self.facts.runtime_markers.push(RuntimeMarker { kind, at, end, detail, scope });
+    }
+
+    pub(crate) fn is_in_loop(&self) -> bool {
+        self.innermost().loops > 0
+    }
+
+    pub(crate) fn is_in_try(&self) -> bool {
+        self.innermost().tries > 0
+    }
+
+    pub(crate) fn docstring_of(&mut self, body: &[Stmt]) -> Option<String> {
+        let text = docstring(body)?;
+        self.facts.docstrings.push(text.range());
+        Some(crate::docs::clean(text.value.to_str()))
+    }
+
+    fn nested(&mut self, read: impl FnOnce(&mut Self)) {
+        self.here().complexity.enter();
+        read(self);
+        self.here().complexity.leave();
+    }
+
+    fn in_loop(&mut self, read: impl FnOnce(&mut Self)) {
+        self.here().loops += 1;
+        read(self);
+        self.here().loops -= 1;
+    }
+
+    fn branch(&mut self) {
+        let complexity = &mut self.here().complexity;
+        complexity.branches += 1;
+        complexity.structure();
+    }
+
+    fn body_of_loop(&mut self, body: &'a [Stmt], otherwise: &'a [Stmt]) {
+        self.in_loop(|walk| walk.nested(|walk| walk.visit_body(body)));
+        if !otherwise.is_empty() {
+            self.here().complexity.cognitive += 1;
+            self.nested(|walk| walk.visit_body(otherwise));
+        }
+    }
+
+    fn if_statement(&mut self, statement: &'a StmtIf) {
+        self.branch();
+        self.visit_expr(&statement.test);
+        let was_type_checking = self.is_type_checking;
+        self.is_type_checking |= is_type_checking(&statement.test);
+        self.nested(|walk| walk.visit_body(&statement.body));
+        self.is_type_checking = was_type_checking;
+        for clause in &statement.elif_else_clauses {
+            self.elif_or_else(clause);
+        }
+    }
+
+    /// It is as deep as its `if`, so it counts only once.
+    fn elif_or_else(&mut self, clause: &'a ElifElseClause) {
+        self.here().complexity.cognitive += 1;
+        if let Some(test) = &clause.test {
+            self.here().complexity.branches += 1;
+            self.visit_expr(test);
+        }
+        self.nested(|walk| walk.visit_body(&clause.body));
+    }
+
+    fn try_statement(&mut self, statement: &'a StmtTry) {
+        let handlers = statement.handlers.iter().map(|ExceptHandler::ExceptHandler(one)| one);
+        let mut bodies = handlers.clone().map(|handler| &*handler.body);
+        let name = handlers.clone().find_map(|handler| handler.name.as_ref());
+        self.facts.tries.push(Try {
+            scope: self.innermost().scope,
+            line_start: self.line(statement.start()),
+            line_end: self.last_line(statement.range()),
+            has_except: !statement.handlers.is_empty(),
+            name: name.map(|name| self.text(name.range())),
+            raises_again: bodies.clone().any(raises_again),
+            only_logs: bodies.clone().any(|body| self.only_logs(body)),
+            is_empty: bodies.any(is_empty),
+            has_finally: !statement.finalbody.is_empty(),
+        });
+        self.here().tries += 1;
+        self.visit_body(&statement.body);
+        self.here().tries -= 1;
+        for handler in handlers {
+            self.branch();
+            if let Some(kind) = &handler.type_ {
+                self.visit_expr(kind);
+            }
+            self.nested(|walk| walk.visit_body(&handler.body));
+        }
+        self.visit_body(&statement.orelse);
+        self.visit_body(&statement.finalbody);
+    }
+
+    fn case(&mut self, case: &'a MatchCase) {
+        // `case _:` is the way that is left.
+        let takes_all = matches!(&case.pattern, Pattern::MatchAs(all) if all.pattern.is_none());
+        self.here().complexity.branches += u32::from(!takes_all || case.guard.is_some());
+        self.visit_pattern(&case.pattern);
+        self.nested(|walk| {
+            if let Some(guard) = &case.guard {
+                walk.visit_expr(guard);
+            }
+            walk.visit_body(&case.body);
+        });
+    }
+
+    fn ternary(&mut self, expression: &'a ExprIf) {
+        self.branch();
+        self.visit_expr(&expression.test);
+        self.nested(|walk| {
+            walk.visit_expr(&expression.body);
+            walk.visit_expr(&expression.orelse);
+        });
+    }
+
+    fn logic(&mut self, expression: &'a ExprBoolOp, is_inner: bool) {
+        if !is_inner {
+            self.here().complexity.logic(expression);
+        }
+        for value in &expression.values {
+            match value {
+                Expr::BoolOp(inner) => self.logic(inner, true),
+                value => self.visit_expr(value),
+            }
+        }
+    }
+
+    /// `[f(x) for x in xs]` is a loop too: `f` runs once in each round.
+    fn comprehension(&mut self, generators: &'a [Comprehension], each: &[&'a Expr]) {
+        for generator in generators {
+            self.here().complexity.branches += 1 + codemap_text::count(generator.ifs.len());
+            self.visit_expr(&generator.iter);
+            self.visit_expr(&generator.target);
+        }
+        self.in_loop(|walk| {
+            generators.iter().flat_map(|one| &one.ifs).for_each(|test| walk.visit_expr(test));
+            for one in each {
+                walk.visit_expr(one);
+            }
+        });
+    }
+
+    fn only_logs(&self, body: &[Stmt]) -> bool {
+        !body.is_empty()
+            && body.iter().all(|statement| {
+                let Stmt::Expr(statement) = statement else { return false };
+                let Expr::Call(call) = &*statement.value else { return false };
+                let callee = self.text(call.func.range());
+                let object = callee.split('.').rev().nth(1).unwrap_or_default().to_lowercase();
+                callee == "print" || matches!(&*object, "log" | "logger" | "logging" | "_logger")
+            })
+    }
+}
+
+impl<'a> Visitor<'a> for Walk<'a> {
+    fn visit_stmt(&mut self, statement: &'a Stmt) {
+        match statement {
+            Stmt::FunctionDef(function) => self.function(function),
+            Stmt::ClassDef(class) => self.class(class),
+            Stmt::Import(import) => self.import(import),
+            Stmt::ImportFrom(import) => self.import_from(import),
+            Stmt::If(statement) => self.if_statement(statement),
+            Stmt::Try(statement) => self.try_statement(statement),
+            Stmt::For(statement) => {
+                self.branch();
+                self.visit_expr(&statement.iter);
+                self.visit_expr(&statement.target);
+                self.body_of_loop(&statement.body, &statement.orelse);
+            }
+            Stmt::While(statement) => {
+                self.branch();
+                self.in_loop(|walk| walk.visit_expr(&statement.test));
+                self.body_of_loop(&statement.body, &statement.orelse);
+            }
+            Stmt::Match(statement) => {
+                self.here().complexity.structure();
+                self.visit_expr(&statement.subject);
+                statement.cases.iter().for_each(|case| self.case(case));
+            }
+            Stmt::Raise(raise) => {
+                self.mark_raise(raise);
+                walk_stmt(self, statement);
+            }
+            Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::TypeAlias(_) => {
+                self.declare(statement);
+                walk_stmt(self, statement);
+            }
+            _ => walk_stmt(self, statement),
+        }
+    }
+
+    fn visit_expr(&mut self, expression: &'a Expr) {
+        match expression {
+            Expr::Call(call) => {
+                self.call(call);
+                walk_expr(self, expression);
+            }
+            Expr::Await(waiting) => {
+                self.waits_for(waiting);
+                walk_expr(self, expression);
+            }
+            Expr::Subscript(subscript) => {
+                self.mark_environment(subscript);
+                walk_expr(self, expression);
+            }
+            Expr::Yield(_) | Expr::YieldFrom(_) => {
+                self.here().is_generator = true;
+                walk_expr(self, expression);
+            }
+            Expr::If(ternary) => self.ternary(ternary),
+            Expr::BoolOp(logic) => self.logic(logic, false),
+            Expr::Lambda(_) => self.nested(|walk| walk_expr(walk, expression)),
+            Expr::ListComp(list) => self.comprehension(&list.generators, &[&list.elt]),
+            Expr::SetComp(set) => self.comprehension(&set.generators, &[&set.elt]),
+            Expr::Generator(all) => self.comprehension(&all.generators, &[&all.elt]),
+            Expr::DictComp(dict) => {
+                let each: Vec<&Expr> =
+                    dict.key.iter().map(|key| &**key).chain([&*dict.value]).collect();
+                self.comprehension(&dict.generators, &each);
+            }
+            _ => walk_expr(self, expression),
+        }
+    }
+}
+
+/// `TYPE_CHECKING` or `typing.TYPE_CHECKING`
+fn is_type_checking(test: &Expr) -> bool {
+    match test {
+        Expr::Name(name) => name.id == "TYPE_CHECKING",
+        Expr::Attribute(attribute) => attribute.attr.id == "TYPE_CHECKING",
+        _ => false,
+    }
+}
+
+/// Only `pass` or `...`
+fn is_empty(body: &[Stmt]) -> bool {
+    body.iter().all(|statement| match statement {
+        Stmt::Pass(_) => true,
+        Stmt::Expr(statement) => statement.value.is_ellipsis_literal_expr(),
+        _ => false,
+    })
+}
+
+fn raises_again(body: &[Stmt]) -> bool {
+    body.iter().any(|statement| match statement {
+        Stmt::Raise(_) => true,
+        Stmt::If(statement) => {
+            raises_again(&statement.body)
+                || statement.elif_else_clauses.iter().any(|clause| raises_again(&clause.body))
+        }
+        _ => false,
+    })
+}

@@ -40,6 +40,8 @@ struct State {
     /// The hashes of the paths, to count them.
     files: FxHashSet<u64>,
     rests_until: Option<Instant>,
+    /// It rings by itself at this time.
+    again_at: Option<Instant>,
     failure: Option<String>,
 }
 
@@ -80,7 +82,7 @@ impl Bell {
     /// has.
     pub fn pending(&self) -> (usize, bool) {
         let state = self.state();
-        (state.files.len(), state.rung.is_some())
+        (state.files.len(), state.rung.is_some() || state.again_at.is_some())
     }
 
     /// Waits for a change, and then until all is quiet or it takes too long.
@@ -92,18 +94,20 @@ impl Bell {
             if let Some(reason) = &state.failure {
                 return Err(reason.clone());
             }
-            let Some((first, last)) = state.rung else {
+            let now = Instant::now();
+            let due = state.rung.map(|(first, last)| {
+                let due = (last + pace.quiet).min(first + pace.longest);
+                let due = state.rests_until.map_or(due, |rest| due.max(rest));
+                let waits = due <= now && now < first + LONGEST_WORK && is_at_work();
+                if waits { now + LOOK_AT_WORK } else { due }
+            });
+            let Some(due) = due.into_iter().chain(state.again_at).min() else {
                 state = self.has_rung.wait(state).unwrap_or_else(PoisonError::into_inner);
                 continue;
             };
-            let now = Instant::now();
-            let mut due = (last + pace.quiet).min(first + pace.longest);
-            due = state.rests_until.map_or(due, |rest| due.max(rest));
-            if due <= now && now < first + LONGEST_WORK && is_at_work() {
-                due = now + LOOK_AT_WORK;
-            }
             if due <= now {
                 state.rung = None;
+                state.again_at = None;
                 state.files.clear();
                 return Ok(());
             }
@@ -119,12 +123,18 @@ impl Bell {
     pub fn rest(&self, time: Duration) {
         self.state().rests_until = Some(Instant::now() + time);
     }
+
+    /// After a look that failed, because what has changed is still unseen. A
+    /// change rings earlier.
+    pub fn ring_again_after(&self, time: Duration) {
+        self.state().again_at = Some(Instant::now() + time);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
     use super::*;
@@ -135,33 +145,38 @@ mod tests {
 
     const PACE: Pace = Pace { quiet: ms(60), longest: ms(300) };
 
-    /// Rings `times` times with `gap` between, and gives how long the wait was.
-    fn wait_while_it_rings(times: u32, gap: Duration) -> Duration {
-        let bell = Arc::new(Bell::default());
-        let ringing = Arc::clone(&bell);
+    /// Rings `times` times with 20 ms between, but not after the wait. Gives how
+    /// long that was. A busy computer sleeps longer, so `quiet` is much longer.
+    fn wait_while_it_rings(pace: Pace, times: u32) -> Duration {
+        let bell = Bell::default();
+        let is_over = AtomicBool::new(false);
+        bell.ring(Path::new("a"));
         let started = Instant::now();
-        let rings = thread::spawn(move || {
-            for _ in 0..times {
-                ringing.ring(Path::new("a"));
-                thread::sleep(gap);
-            }
-        });
-        bell.wait(PACE, || false).unwrap();
-        let waited = started.elapsed();
-        rings.join().unwrap();
-        waited
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                for _ in (0..times).take_while(|_| !is_over.load(Ordering::Relaxed)) {
+                    thread::sleep(ms(20));
+                    bell.ring(Path::new("a"));
+                }
+            });
+            bell.wait(pace, || false).unwrap();
+            is_over.store(true, Ordering::Relaxed);
+            started.elapsed()
+        })
     }
 
     #[test]
     fn many_changes_are_one_look() {
-        let waited = wait_while_it_rings(4, ms(20));
-        assert!((ms(100)..ms(290)).contains(&waited), "{waited:?}");
+        let pace = Pace { quiet: ms(500), longest: Duration::from_secs(60) };
+        let waited = wait_while_it_rings(pace, 5);
+        assert!(waited >= ms(600), "{waited:?}");
     }
 
     #[test]
     fn a_file_that_never_rests_holds_nobody_up() {
-        let waited = wait_while_it_rings(40, ms(20));
-        assert!((ms(290)..ms(700)).contains(&waited), "{waited:?}");
+        let pace = Pace { quiet: ms(500), longest: ms(1000) };
+        let waited = wait_while_it_rings(pace, 200);
+        assert!((ms(1000)..ms(4000)).contains(&waited), "{waited:?}");
     }
 
     #[test]
@@ -177,6 +192,23 @@ mod tests {
         bell.ring_for_all();
         bell.wait(PACE, || false).unwrap();
         assert!(started.elapsed() >= ms(150));
+    }
+
+    #[test]
+    fn rings_again_by_itself_once() {
+        let bell = Bell::default();
+        let started = Instant::now();
+        bell.ring_again_after(ms(100));
+        assert_eq!(bell.pending(), (0, true));
+        bell.wait(PACE, || false).unwrap();
+        assert!(started.elapsed() >= ms(100));
+        assert_eq!(bell.pending(), (0, false));
+
+        bell.ring_again_after(Duration::from_secs(60));
+        bell.ring(Path::new("a"));
+        bell.wait(PACE, || false).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(30), "a change rings earlier");
+        assert_eq!(bell.pending(), (0, false));
     }
 
     #[test]

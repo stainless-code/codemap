@@ -2335,6 +2335,10 @@
             }
           ],
           "description": "`null` if nobody measured the file."
+        },
+        "note": {
+          "type": "string",
+          "description": "For a file of a language that codemap doesn't follow yet: what is missing."
         }
       },
       "required": [

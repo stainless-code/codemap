@@ -6,7 +6,7 @@ use codemap_project::Config;
 use codemap_project::config::Clones;
 
 use crate::phases::Phase;
-use crate::read::{Attempt, read};
+use crate::read::{Attempt, Wants, read};
 use crate::session::Session;
 
 /// What a file held before an update, and its language.
@@ -39,6 +39,7 @@ pub(crate) fn read_shared(
     config: &Config,
     before: &[Text],
 ) -> rusqlite::Result<()> {
+    let wants = Wants { clone_tokens: true, python: config.python };
     let mut others = db.prepare_cached(
         "SELECT path, language <> ?2 FROM files WHERE content_hash = ?1 ORDER BY path",
     )?;
@@ -53,7 +54,7 @@ pub(crate) fn read_shared(
             .execute([hash])?;
         for (path, _) in &holders {
             // One that has changed meanwhile is for the next run.
-            if let Ok(content) = read(&config.root, path, Attempt::First, true)
+            if let Ok(content) = read(&config.root, path, Attempt::First, wants)
                 && let Some((now, tokens)) = &content.clone_tokens
                 && now == hash
             {

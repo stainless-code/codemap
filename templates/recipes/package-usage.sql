@@ -8,6 +8,7 @@ uses AS (
   FROM imports i
   LEFT JOIN import_specifiers s ON s.import_id = i.id AND s.kind != 'side-effect'
   WHERE i.resolved_path IS NULL
+    AND i.file_path NOT IN (SELECT path FROM structure_only_files)
   UNION ALL
   SELECT e.re_export_source, e.file_path, COALESCE(e.re_export_imported_name, e.name), 0
   FROM exports e
@@ -16,6 +17,7 @@ uses AS (
   SELECT source_text, file_path, '(lazy)', 0
   FROM dynamic_imports
   WHERE source_kind = 'literal' AND resolved_path IS NULL
+    AND file_path NOT IN (SELECT path FROM structure_only_files)
 ),
 bare AS (
   SELECT u.*, substr(u.source, instr(u.source, '/') + 1) AS rest

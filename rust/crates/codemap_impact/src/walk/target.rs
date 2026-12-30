@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use codemap_db::unfollowed;
 use indexmap::IndexSet;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
@@ -136,7 +137,27 @@ impl Property {
     }
 }
 
+/// Which definitions count: those of languages whose names are followed, or the
+/// others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Among {
+    Followed,
+    Unfollowed,
+}
+
 pub(crate) fn resolve_target(db: &Connection, asked: &str) -> rusqlite::Result<Target> {
+    resolve_target_among(db, asked, Among::Followed)
+}
+
+pub(crate) fn resolve_target_among(
+    db: &Connection,
+    asked: &str,
+    among: Among,
+) -> rusqlite::Result<Target> {
+    let is_among = match among {
+        Among::Followed => format!("NOT IN {}", unfollowed::PATHS),
+        Among::Unfollowed => format!("IN {}", unfollowed::PATHS),
+    };
     let is_file =
         asked.contains(['/', '\\']) || has_rows(db, "SELECT 1 FROM files WHERE path = ?", [asked])?;
     if is_file {
@@ -144,7 +165,10 @@ pub(crate) fn resolve_target(db: &Connection, asked: &str) -> rusqlite::Result<T
     }
     let files: Vec<String> = rows(
         db,
-        "SELECT DISTINCT file_path FROM symbols WHERE name = ? ORDER BY file_path",
+        &format!(
+            "SELECT DISTINCT file_path FROM symbols
+             WHERE name = ? AND file_path {is_among} ORDER BY file_path"
+        ),
         [asked],
         |row| row.get(0),
     )?;
@@ -153,8 +177,10 @@ pub(crate) fn resolve_target(db: &Connection, asked: &str) -> rusqlite::Result<T
     {
         let files: Vec<String> = rows(
             db,
-            "SELECT DISTINCT file_path FROM symbols WHERE name = ? AND parent_name = ?
-             ORDER BY file_path",
+            &format!(
+                "SELECT DISTINCT file_path FROM symbols
+                 WHERE name = ? AND parent_name = ? AND file_path {is_among} ORDER BY file_path"
+            ),
             [member.name, member.holder],
             |row| row.get(0),
         )?;
@@ -181,15 +207,7 @@ pub(crate) fn defining_files(
     if files.is_empty() {
         return Err(not_defined(db, &[&name])?);
     }
-    let is_in_scope = |file: &&String| {
-        if looks_like_directory(scope) {
-            let folder = scope.strip_suffix('/').unwrap_or(scope);
-            file.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
-        } else {
-            *file == scope
-        }
-    };
-    let in_scope: Vec<_> = files.iter().filter(is_in_scope).cloned().collect();
+    let in_scope: Vec<_> = files.iter().filter(|file| is_in_scope(file, scope)).cloned().collect();
     if !in_scope.is_empty() {
         return Ok(Some(in_scope));
     }
@@ -206,6 +224,15 @@ pub(crate) fn defining_files(
             list_files(&with_name)
         ),
     }))
+}
+
+pub(crate) fn is_in_scope(file: &str, scope: &str) -> bool {
+    if looks_like_directory(scope) {
+        let folder = scope.strip_suffix('/').unwrap_or(scope);
+        file.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
+    } else {
+        file == scope
+    }
 }
 
 /// A path whose last part has no dot is taken for a folder.

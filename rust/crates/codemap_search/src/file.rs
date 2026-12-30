@@ -1,6 +1,7 @@
 //! `file`: what the index knows about one file.
 
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, Row};
+use codemap_db::unfollowed::language_of;
 use codemap_text::js;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -16,6 +17,9 @@ pub struct FileAnswer {
     exports: Vec<FileExport>,
     /// `null` if nobody measured the file.
     coverage: Option<FileCoverage>,
+    /// For a file of a language that codemap doesn't follow yet: what is missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
@@ -133,6 +137,9 @@ pub fn describe(db: &Connection, path: &str) -> rusqlite::Result<Option<FileAnsw
             })
         })?,
         coverage: FileCoverage::of(coverage),
+        note: language_of(db, path)?.map(|language| format!(
+            "Codemap reads what is in a {language} file, but doesn't follow its imports and names yet. So nothing here is `is_exported`, `exports` is empty, and no import has a `resolved_path`."
+        )),
     }))
 }
 

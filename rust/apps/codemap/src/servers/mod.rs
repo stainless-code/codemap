@@ -6,12 +6,11 @@ use std::time::Duration;
 use std::{env, fs, thread};
 
 use codemap_commits::Base;
-use codemap_index::{Line, Need, Opened, Running, open_current};
+use codemap_index::{Line, Need, Opened, Part, Running, open_current, open_part};
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, paths};
 use codemap_serve::{
-    HttpOptions, Place, WatchOptions, check_host, run_http, run_mcp, run_watch,
-    settings_from_server,
+    HttpOptions, Place, WatchOptions, check_host, run_http, run_mcp, run_watch, work_from_server,
 };
 use codemap_text::js;
 
@@ -52,18 +51,24 @@ pub(crate) fn serve(project: &Project) -> Result<ExitCode, Refusal> {
 /// log of the server, the last one into the answer to whoever waits. What it
 /// did goes to stdout.
 pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
-    let config = config_of_server(project)?;
-    // `open_current` waits too, but not longer than a person would.
+    let (config, part) = work_of_server(project)?;
+    // `open_current` waits too, but not longer than a person would. This ends
+    // when that run is gone, with the server, or after 4 hours: then nobody
+    // believes the lock any more. A call doesn't wait that long for this one.
     while Running::find(&config.state_dir).is_some() {
         thread::sleep(Duration::from_millis(50));
     }
-    let need = Need { reader: "The server", churn: true, no_update: false };
-    let Opened { freshness, .. } = open_current(&config, &need, &mut |line| {
+    let need = Need { reader: "The server", churn: part.is_none(), no_update: false };
+    let mut report = |line| {
         if let Line::Note(line) = line {
             note(line);
         }
-    })
-    .map_err(|problem| Refusal(problem.to_string()))?;
+    };
+    let opened = match part {
+        None => open_current(&config, &need, &mut report),
+        part => open_part(&config, &need, &|| Ok(part.clone()), &mut report),
+    };
+    let Opened { freshness, .. } = opened.map_err(|problem| Refusal(problem.to_string()))?;
     if let Some(run) = freshness.and_then(|freshness| freshness.auto_indexed) {
         print(js::stringify(&run));
     }
@@ -72,7 +77,7 @@ pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
 
 /// Makes the index of another commit for a server.
 pub(crate) fn base_index(project: &Project) -> Result<ExitCode, Refusal> {
-    let config = config_of_server(project)?;
+    let (config, _) = work_of_server(project)?;
     let commit = project.args.rest.get(1).map_or("", String::as_str);
     let base = Base { config: &config, commit, user: &config.user, with_all_files: false };
     base.open().map_err(|reason| Refusal(format!("codemap: {reason}")))?;
@@ -80,10 +85,11 @@ pub(crate) fn base_index(project: &Project) -> Result<ExitCode, Refusal> {
 }
 
 /// By the settings that the server uses, which has said what is wrong with them.
-fn config_of_server(project: &Project) -> Result<Config, Refusal> {
-    let settings = settings_from_server()?;
-    let place = project.location()?;
-    Config::resolve(&place.root, &place.state_dir, settings, &Overrides::default(), &mut |_| {})
+fn work_of_server(project: &Project) -> Result<(Config, Option<Part>), Refusal> {
+    let (settings, part) = work_from_server()?;
+    let Location { root, state_dir, .. } = project.location()?;
+    let config = Config::resolve(&root, &state_dir, settings, &Overrides::default(), &mut |_| {})?;
+    Ok((config, part))
 }
 
 /// `codemap watch`

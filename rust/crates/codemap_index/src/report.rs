@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use codemap_db::rusqlite::{self, Connection};
+use codemap_db::unfollowed::Unfollowed;
 use codemap_modules::Coverage;
 
 use crate::run::{Indexed, Mode};
@@ -89,6 +90,7 @@ pub(crate) fn report_end(
         [],
         |row| row.get(0),
     )?;
+    let unfollowed = Unfollowed::below(db, "")?;
     let &Indexed { mode, files, deleted, ref coverage } = indexed;
     let files = match mode {
         Mode::Full => format!("{total} {}", if total == 1 { "file" } else { "files" }),
@@ -99,7 +101,7 @@ pub(crate) fn report_end(
         "  Indexed {files} in {} · {} database · {}",
         duration(took),
         bytes(size),
-        share_resolved(coverage),
+        share_resolved(coverage, unfollowed.as_ref()),
     ));
     Ok(())
 }
@@ -134,12 +136,16 @@ pub(crate) fn report_coverage(coverage: &Coverage, session: &mut Session) {
     print(String::new());
 }
 
-fn share_resolved(coverage: &Coverage) -> String {
-    if coverage.resolved + coverage.unresolved + coverage.not_indexed == 0 {
-        return "no local imports".to_owned();
-    }
+fn share_resolved(coverage: &Coverage, unfollowed: Option<&Unfollowed>) -> String {
+    let has_some = coverage.resolved + coverage.unresolved + coverage.not_indexed > 0;
     let percent = (1.0 - coverage.unresolved_ratio()) * 100.0;
-    format!("{percent:.1}% of local imports resolved")
+    let share = format!("{percent:.1}% of local imports resolved");
+    match unfollowed {
+        None if has_some => share,
+        None => "no local imports".to_owned(),
+        Some(files) if has_some => format!("{share}, but those of {files} not followed"),
+        Some(files) => format!("imports of {files} not followed"),
+    }
 }
 
 fn first_paths<'a>(paths: impl Iterator<Item = &'a String>, count: usize) -> String {

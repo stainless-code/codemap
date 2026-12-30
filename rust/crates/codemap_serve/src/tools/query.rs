@@ -7,7 +7,8 @@ use codemap_changes::base_values;
 use codemap_commits::{Base, Location};
 use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
-use codemap_project::Config;
+use codemap_plan::Plan;
+use codemap_project::{Config, Refusal};
 use codemap_query::{
     Answers, Batch, CountAnswer, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
     compare_with_baseline, files_changed_since, format, group_rows,
@@ -408,8 +409,19 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         }
         _ => Vec::new(),
     };
+    let need =
+        Need { reader: "This query", churn: sql::reads_churn(&recipe.sql), no_update: false };
+    let choose = || {
+        Plan::part_to_keep(&call.config, &recipe, &values)
+            .map_err(|problem| Refusal(problem.to_string()))
+    };
+    // A position needs all others to compare with.
+    let open = if measured.is_some() {
+        server.index.open(&call.config, &need, call)?
+    } else {
+        server.index.open_part(&call.config, &need, &choose, call)?
+    };
     let measured_sql = measured.map(|measured| measured.sql(has_position, base.is_some()));
-    let open = open(server, sql::reads_churn(&recipe.sql), call)?;
     let statement = Statement {
         sql: &recipe.sql,
         recipe: Some(&recipe),

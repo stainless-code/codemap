@@ -630,6 +630,8 @@ interface FileAnswer {
   exports: FileExport[];
   /** `null` if nobody measured the file. */
   coverage: FileCoverage | null;
+  /** For a file of a language that codemap doesn't follow yet: what is missing. */
+  note?: string;
 }
 
 interface FileSymbol {

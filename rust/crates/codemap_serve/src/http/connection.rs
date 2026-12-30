@@ -2,7 +2,7 @@ use std::io::{ErrorKind, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::access::Access;
 use super::request::{Broken, Input};
@@ -20,6 +20,10 @@ const WRITE: Duration = Duration::from_secs(60);
 /// How often a long call looks whether its client is still there.
 const LOOK: Duration = Duration::from_millis(100);
 
+/// For the answer to a client that sends nothing more. It may still read, like
+/// `nc` in a script, or be gone: the system doesn't say which.
+const PATIENCE: Duration = Duration::from_millis(500);
+
 /// How much of a refused body is read, and how long.
 const DRAIN: (usize, Duration) = (64 * 1024 * 1024, Duration::from_secs(5));
 
@@ -29,8 +33,12 @@ pub(super) fn serve(stream: &TcpStream, is_full: bool, server: &'static Server, 
     drop(stream.set_nodelay(true));
     drop(stream.set_write_timeout(Some(WRITE)));
     let mut input = Input::new(stream);
+    let refuse = |status, reason| {
+        let message = format!("codemap serve: {reason}.");
+        Response::error(status, message).with_version(access.is_open())
+    };
     if is_full {
-        let busy = Response::error(503, "codemap serve: too many connections.");
+        let busy = refuse(503, "too many connections");
         drop(send(stream, busy, true, false));
         return close(stream, &mut input);
     }
@@ -41,8 +49,7 @@ pub(super) fn serve(stream: &TcpStream, is_full: bool, server: &'static Server, 
             Ok(Some(request)) => request,
             Ok(None) | Err(Broken::Left) => return,
             Err(Broken::Refused(status, reason)) => {
-                let refusal = Response::error(status, format!("codemap serve: {reason}."));
-                drop(send(stream, refusal, true, false));
+                drop(send(stream, refuse(status, reason), true, false));
                 return close(stream, &mut input);
             }
         };
@@ -59,9 +66,7 @@ pub(super) fn serve(stream: &TcpStream, is_full: bool, server: &'static Server, 
                 (while_connected(stream, &stop, answer), is_read)
             }
             Err(Broken::Left) => return,
-            Err(Broken::Refused(status, reason)) => {
-                (Response::error(status, format!("codemap serve: {reason}.")), false)
-            }
+            Err(Broken::Refused(status, reason)) => (refuse(status, reason), false),
         };
         let closes = !is_read || !request.stays() || server.life.is_ending();
         let sent = send(stream, response, closes, request.method == "HEAD");
@@ -89,8 +94,16 @@ fn while_connected(
             let _done = done;
             answer()
         });
+        let mut silent_since = None;
         while waits.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
-            if has_left(stream) {
+            let has_left = match look(stream) {
+                Client::Stays => false,
+                Client::IsSilent => {
+                    silent_since.get_or_insert_with(Instant::now).elapsed() >= PATIENCE
+                }
+                Client::Left => true,
+            };
+            if has_left {
                 stop.set();
                 break;
             }
@@ -102,13 +115,27 @@ fn while_connected(
     })
 }
 
-fn has_left(stream: &TcpStream) -> bool {
+enum Client {
+    Stays,
+    /// It has closed the side on which it sends.
+    IsSilent,
+    Left,
+}
+
+fn look(stream: &TcpStream) -> Client {
     if stream.set_nonblocking(true).is_err() {
-        return true;
+        return Client::Left;
     }
     let looked = stream.peek(&mut [0]);
-    let is_silent = matches!(&looked, Err(error) if error.kind() == ErrorKind::WouldBlock);
-    stream.set_nonblocking(false).is_err() || !(is_silent || matches!(looked, Ok(1..)))
+    if stream.set_nonblocking(false).is_err() {
+        return Client::Left;
+    }
+    match looked {
+        Ok(0) => Client::IsSilent,
+        Ok(_) => Client::Stays,
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Client::Stays,
+        Err(_) => Client::Left,
+    }
 }
 
 fn send(
@@ -156,5 +183,38 @@ fn reason(status: u16) -> &'static str {
         501 => "Not Implemented",
         503 => "Service Unavailable",
         _ => "Internal Server Error",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+
+    use super::*;
+
+    /// A client that sends nothing more, and what became of its call.
+    fn ask_and_close_one_side(answer: impl FnOnce(&Stop) + Send) -> bool {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client.shutdown(Shutdown::Write).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let stop = Stop::default();
+        let mut was_stopped = false;
+        while_connected(&stream, &stop, || {
+            answer(&stop);
+            was_stopped = stop.is_set();
+            Response::error(500, "")
+        });
+        was_stopped
+    }
+
+    #[test]
+    fn a_client_that_has_said_all_still_gets_a_quick_answer() {
+        assert!(!ask_and_close_one_side(|_| thread::sleep(LOOK * 2)));
+        assert!(ask_and_close_one_side(|stop| {
+            while !stop.is_set() {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }));
     }
 }

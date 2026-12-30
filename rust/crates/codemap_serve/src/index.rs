@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
-    AutoIndexed, Freshness, Need, Opened, Problem, Running, has_index, open_current,
-    open_if_current,
+    AutoIndexed, Choose, Freshness, Need, Opened, Part, Problem, Running, has_index,
+    has_whole_index, open_current, open_if_current, open_part,
 };
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
@@ -63,8 +63,32 @@ impl Index {
         need: &Need,
         call: &Call,
     ) -> Refusable<Open> {
+        self.open_with(config, need, None, call)
+    }
+
+    /// As [`Self::open`], for a question that needs only some files as long as
+    /// there is no index of all. If a run for all is going on, it waits for that.
+    pub(crate) fn open_part(
+        &'static self,
+        config: &Config,
+        need: &Need,
+        choose: Choose,
+        call: &Call,
+    ) -> Refusable<Open> {
+        // Such an index has no churn.
+        self.open_with(config, need, (!need.churn).then_some(choose), call)
+    }
+
+    fn open_with(
+        &'static self,
+        config: &Config,
+        need: &Need,
+        choose: Option<Choose>,
+        call: &Call,
+    ) -> Refusable<Open> {
         let mut auto_indexed = None;
         let mut need = *need;
+        let mut part: Option<Part> = None;
         loop {
             if let Some(newer) = newer_version(config) {
                 return Err(newer);
@@ -74,10 +98,14 @@ impl Index {
                     .map_err(|problem| why_unreadable(config, need, &problem))?;
                 db.map(|db| Opened { db, freshness: None })
             } else {
-                Some(
-                    open_current(config, &need, &mut |_| {})
-                        .map_err(|problem| failure_of(&problem))?,
-                )
+                // A run of this call has stored what was chosen for it.
+                let chosen = || Ok(part.clone());
+                let choose = if part.is_some() { Some(&chosen as Choose) } else { choose };
+                let opened = match choose {
+                    Some(choose) => open_part(config, &need, choose, &mut |_| {}),
+                    None => open_current(config, &need, &mut |_| {}),
+                };
+                Some(opened.map_err(|problem| failure_of(&problem))?)
             };
             if let Some(Opened { mut db, freshness }) = opened {
                 let broken = |error: rusqlite::Error| failure_of(&error.into());
@@ -92,7 +120,13 @@ impl Index {
                 return Ok(Open { db, freshness, has_news });
             }
             let started = Instant::now();
-            let work = Work { command: &[INDEX], config };
+            if part.is_none()
+                && let Some(choose) = choose
+                && !has_whole_index(config).map_err(|problem| failure_of(&problem))?
+            {
+                part = choose().map_err(|refusal| failure_of(&refusal.into()))?;
+            }
+            let work = Work { command: &[INDEX], config, part: part.as_ref() };
             let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
             // A run that was going on may have read a file before its last edit,
             // or work with other settings.
@@ -140,7 +174,7 @@ impl Index {
         }
         let user = config.user.clone().with_auto_index();
         let config = &Config { user, ..config.clone() };
-        let work = Work { command: &[INDEX], config };
+        let work = Work { command: &[INDEX], config, part: None };
         loop {
             let Done { said, is_own } =
                 self.run.run(work, &Call::without_end(config), String::new)?;
@@ -156,7 +190,7 @@ impl Index {
     /// Makes the index of another commit, unless it is there. If that is not
     /// possible, whoever opens it gets the reason.
     pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
-        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config };
+        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config, part: None };
         let not_yet = || {
             "The index of the base commit is being built. Repeat the same call in a few seconds."
                 .to_owned()

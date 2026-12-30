@@ -27,7 +27,7 @@ pub(crate) fn verified_archive(
     let expected =
         checksum_of(file, &list).ok_or_else(|| format!("{CHECKSUMS} has no entry for {file}"))?;
     let bytes = fs::read(&archive).map_err(|error| format!("{file}: {error}"))?;
-    let actual = codemap_text::hash(&bytes);
+    let actual = codemap_text::hash_of_bytes(&bytes);
     if actual != expected {
         return Err(format!("checksum mismatch for {file} (expected {expected}, got {actual})"));
     }

@@ -97,7 +97,7 @@ fn choose(config: &Config, typed: &[String]) -> Result<Option<Vec<String>>, Refu
         });
         return Ok(None);
     }
-    for path in files.iter().filter(|path| !is_known_extension(path)) {
+    for path in files.iter().filter(|path| !is_known_extension(path, config)) {
         note(format!("  {path}: non-standard extension, indexing as text"));
     }
     Ok(Some(files))
