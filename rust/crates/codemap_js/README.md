@@ -76,14 +76,13 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A base with a dot has its type arguments:** `extends React.Component<Props>`. There, `type_args` is empty for it, and filled for `extends Component<Props>`.
 - **A default class without a name has members.** There, the methods of `export default class {}` are no symbols, `this` in them has no class, and its base is missing.
 - **Each component of a statement counts.** There, `const A = () => <a />, B = () => <b />` has only `B`, with the hooks of both.
+- **A member can be called `0`:** `type A = { 0: string; 1: string }`. There, it is missing in `type_members`.
 
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
 
 1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
-
-1. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
 
 1. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
 

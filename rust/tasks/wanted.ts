@@ -220,6 +220,11 @@ export const WANTED: readonly Wanted[] = [
     added: { components: () => true },
   },
   {
+    name: "A member can be called `0`",
+    onlyInCases: true,
+    added: { type_members: ({ name }) => String(name) === "0" },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },

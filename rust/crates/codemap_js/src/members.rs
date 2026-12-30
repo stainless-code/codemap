@@ -3,7 +3,7 @@
 use oxc::allocator::{Box, UnstableAddress};
 use oxc::ast::ast::{
     Class, ClassElement, FunctionType, MethodDefinition, MethodDefinitionKind,
-    MethodDefinitionType, PropertyDefinition, PropertyDefinitionType, PropertyKey, TSAccessibility,
+    MethodDefinitionType, PropertyDefinition, PropertyDefinitionType, TSAccessibility,
     TSMethodSignatureKind, TSSignature, TSType, TSTypeName, TSTypeParameterInstantiation,
 };
 use oxc::span::Span;
@@ -392,10 +392,7 @@ impl<'a> Context<'a> {
                 }
                 _ => continue,
             };
-            // The TypeScript version skips the number 0 like a missing name.
-            let is_zero = matches!(key, PropertyKey::NumericLiteral(number)
-                if number.value == 0.0);
-            let Some(name) = self.property_key_name(key).filter(|_| !is_zero) else { continue };
+            let Some(name) = self.property_key_name(key) else { continue };
             let row = TypeMemberRow {
                 symbol_name,
                 name,
