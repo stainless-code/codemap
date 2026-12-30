@@ -5,7 +5,6 @@ use std::path::Path;
 
 use codemap_db::unfollowed::OTHER_LANGUAGES;
 use codemap_modules::{Loads, Modules};
-use indexmap::IndexSet;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
@@ -162,10 +161,5 @@ impl GoneFiles {
             }
         }
         Ok(())
-    }
-
-    pub(super) fn all_importers(&self) -> Vec<String> {
-        let all: IndexSet<_> = self.importers.values().flatten().collect();
-        all.into_iter().cloned().collect()
     }
 }

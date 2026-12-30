@@ -33,7 +33,7 @@ impl ProjectManifest {
 
 /// The hash of what counts, and the fields if there are any.
 pub(super) fn read_manifest(path: &Path) -> (Option<String>, Option<Object>) {
-    let Ok(bytes) = std::fs::read(path) else {
+    let Ok(bytes) = codemap_disk::read(path) else {
         return (None, None);
     };
     let text = String::from_utf8_lossy(&bytes);
@@ -64,7 +64,7 @@ pub(super) fn find_manifests(
     let mut paths = tracked_exceptions(root, project, git_files);
     let mut open = vec![String::new()];
     while let Some(folder) = open.pop() {
-        let Ok(entries) = root.join(&folder).read_dir() else {
+        let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -144,9 +144,9 @@ pub(super) fn beside_tracked_files(
 
 fn is_file_without_links(root: &Path, path: &str) -> bool {
     let ends = path.match_indices('/').map(|(at, _)| at).chain([path.len()]);
-    ends.map(|end| root.join(&path[..end]).symlink_metadata())
+    ends.map(|end| codemap_disk::symlink_metadata(&root.join(&path[..end])))
         .all(|found| found.is_ok_and(|found| !found.is_symlink()))
-        && root.join(path).is_file()
+        && codemap_disk::is_file(&root.join(path))
 }
 
 /// Whether a folder of the path, or the file itself, has one of the names.

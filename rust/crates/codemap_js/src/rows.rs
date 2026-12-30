@@ -14,10 +14,10 @@ fn as_json<S: Serializer>(value: &Option<ValueType<'_>>, serializer: S) -> Resul
 
 /// An enum whose variants have a fixed text in the index.
 macro_rules! texts {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal,)+ }) => {
+    ($(#[$meta:meta])* $name:ident { $($(#[$note:meta])* $variant:ident = $text:literal,)+ }) => {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum $name { $($variant,)+ }
+        pub enum $name { $($(#[$note])* $variant,)+ }
 
         impl $name {
             pub const fn as_str(self) -> &'static str {
@@ -125,6 +125,8 @@ texts!(Framework {
 texts!(SourceKind {
     Expression = "expression",
     Literal = "literal",
+    /// `import.meta.glob`, with a [`codemap_text::LoadPattern`] as JSON.
+    Pattern = "pattern",
     Template = "template",
     Type = "type",
 });

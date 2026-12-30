@@ -51,7 +51,7 @@ impl Roots {
                 });
                 projects.len() - 1
             });
-            let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            let text = codemap_disk::read_to_string(&root.join(path)).unwrap_or_default();
             projects[at].is_package |= makes_package(name_of(path), &text);
             let Layout { mut sources, renamed } = layout_of(name_of(path), &text);
             let renamed = renamed.into_iter().map(|(name, place)| (name, join(folder, &place)));
@@ -62,7 +62,11 @@ impl Roots {
                 let is_outside = source == "." || source == folder || source.starts_with("..");
                 let is_known = projects[at].sources.contains(&source);
                 let path = root.join(&source);
-                if !is_outside && !is_known && path.is_dir() && !path.join("__init__.py").exists() {
+                if !is_outside
+                    && !is_known
+                    && codemap_disk::is_dir(&path)
+                    && !codemap_disk::exists(&path.join("__init__.py"))
+                {
                     projects[at].sources.push(source);
                 }
             }

@@ -8,6 +8,7 @@ mod unfollowed;
 
 use std::cmp::Reverse;
 
+use codemap_modules::load_patterns::PatternLoads;
 use codemap_project::Config;
 use codemap_text::locale_compare;
 use indexmap::{IndexMap, IndexSet};
@@ -16,6 +17,7 @@ use rustc_hash::FxHashSet;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::affected::{name_places, possible_loads_of};
 use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
@@ -505,6 +507,16 @@ fn check_importers(
     if let Some(coverage) = coverage.filter(|coverage| coverage.unresolved > 0) {
         let imports = coverage.unresolved;
         notes.push(notes::unfollowed_imports_note("An importer", imports, &coverage));
+    }
+    if walk.target.kind == Kind::File && walk.direction != Directions::Down {
+        let file = walk.target.matched_in.first().unwrap_or(&walk.target.name);
+        let loads = possible_loads_of(db, &PatternLoads::read(db)?, &[file])?;
+        if !loads.is_empty() {
+            notes.push(format!(
+                "{} may load this file too, by a name that is only known when the code runs.",
+                name_places(&loads)
+            ));
+        }
     }
     Ok(Doubts {
         uses: Vec::new(),

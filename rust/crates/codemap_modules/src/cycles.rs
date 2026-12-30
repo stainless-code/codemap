@@ -114,15 +114,25 @@ impl Graph {
                 graph.files.len() - 1
             })
         };
+        // `import("./b").B` in a type loads nothing, so `dependencies` lacks it.
         let mut statement = db.prepare(
-            "SELECT from_path, to_path, kind = 'dynamic' FROM dependencies
-             WHERE from_path <> to_path ORDER BY from_path, to_path",
+            "SELECT from_path, to_path, CASE kind WHEN 'dynamic' THEN 1 ELSE 0 END
+             FROM dependencies WHERE from_path <> to_path
+             UNION ALL
+             SELECT DISTINCT file_path, resolved_path, 2 FROM dynamic_imports
+             WHERE source_kind = 'type' AND file_path <> resolved_path
+               AND (file_path, resolved_path) NOT IN (SELECT from_path, to_path FROM dependencies)
+             ORDER BY 1, 2",
         )?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let from = place_of(&mut graph, row.get(0)?);
             let to = place_of(&mut graph, row.get(1)?);
-            let strength = if row.get(2)? { Strength::Lazy } else { Strength::Static };
+            let strength = match row.get(2)? {
+                0 => Strength::Static,
+                1 => Strength::Lazy,
+                _ => Strength::Type,
+            };
             graph.edges[from].push(Edge { to, strength });
         }
         Ok(graph)

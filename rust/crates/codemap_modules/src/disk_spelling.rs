@@ -46,7 +46,7 @@ impl DiskSpelling {
 
 impl Names {
     fn in_folder(folder: &Path) -> Self {
-        let exact: FxHashSet<String> = names_in(folder).into_iter().collect();
+        let exact: FxHashSet<String> = codemap_disk::names(folder).into_iter().collect();
         let folded = exact.iter().map(|name| (fold(name), name.clone())).collect();
         Self { exact, folded }
     }
@@ -63,14 +63,9 @@ fn fold(name: &str) -> String {
     name.nfc().collect::<String>().to_lowercase()
 }
 
-fn names_in(folder: &Path) -> Vec<String> {
-    let entries = folder.read_dir().into_iter().flatten().flatten();
-    entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
-}
-
 /// One name of the project tells: is it there in the other case too?
 fn ignores_case(root: &Path) -> bool {
-    let names = names_in(root);
+    let names = codemap_disk::names(root);
     let entries: FxHashSet<&String> = names.iter().collect();
     for name in &names {
         let upper = name.to_uppercase();

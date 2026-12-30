@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::fs::{self, Metadata};
+use std::fs::Metadata;
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::time::SystemTime;
 
@@ -31,7 +31,7 @@ pub fn canonical(path: &Path) -> PathBuf {
     let Ok(absolute) = std::path::absolute(path) else { return path.to_owned() };
     let absolute = resolve(&absolute, "");
     for existing in absolute.ancestors() {
-        if let Ok(real) = dunce::canonicalize(existing) {
+        if let Ok(real) = codemap_disk::canonicalize(existing) {
             let missing = absolute.strip_prefix(existing).expect("an ancestor is a prefix");
             return if missing.as_os_str().is_empty() { real } else { real.join(missing) };
         }
@@ -46,13 +46,13 @@ pub fn leads_out(root: &Path, path: &Path) -> bool {
     let Ok(below) = resolve(&root, path).strip_prefix(&root).map(Path::to_owned) else {
         return true;
     };
-    let real_root = dunce::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    let real_root = codemap_disk::canonicalize(&root).unwrap_or_else(|_| root.clone());
     let mut current = root;
     for part in below.components() {
         current.push(part);
-        let Ok(found) = fs::symlink_metadata(&current) else { return false };
+        let Ok(found) = codemap_disk::symlink_metadata(&current) else { return false };
         if found.is_symlink() {
-            match dunce::canonicalize(&current) {
+            match codemap_disk::canonicalize(&current) {
                 Ok(real) if real.starts_with(&real_root) => current = real,
                 _ => return true,
             }
@@ -90,7 +90,7 @@ pub fn in_project(root: &Path, path: &str) -> String {
     let candidate = normal(&typed);
     let prefix = git::find_top(root).and_then(|top| below(&top, root)).unwrap_or_default();
     match candidate.strip_prefix(&prefix) {
-        Some(rest) if !prefix.is_empty() && !root.join(&candidate).exists() => {
+        Some(rest) if !prefix.is_empty() && !codemap_disk::exists(&root.join(&candidate)) => {
             match rest.strip_prefix('/') {
                 Some(rest) => rest.to_owned(),
                 None if rest.is_empty() => String::new(),
@@ -153,7 +153,7 @@ pub fn in_project_or_as_written(root: &Path, path: &str) -> String {
 }
 
 /// `path.posix.normalize` of Node, without a slash at the end.
-fn normal(path: &str) -> String {
+pub(crate) fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
         match part {
@@ -200,7 +200,7 @@ pub struct FileState {
 
 /// Nothing if there is no file. Follows links.
 pub fn state_of(path: &Path) -> Option<FileState> {
-    let found = fs::metadata(path).ok()?;
+    let found = codemap_disk::metadata(path).ok()?;
     Some(FileState {
         size: found.len(),
         modified: found.modified().ok(),
@@ -241,12 +241,12 @@ impl LinkFree {
             if self.folders.contains(folder) {
                 continue;
             }
-            if !fs::symlink_metadata(root.join(folder)).ok()?.is_dir() {
+            if !codemap_disk::symlink_metadata(&root.join(folder)).ok()?.is_dir() {
                 return None;
             }
             self.folders.insert(folder.to_owned());
         }
-        let found = fs::symlink_metadata(root.join(path)).ok()?;
+        let found = codemap_disk::symlink_metadata(&root.join(path)).ok()?;
         (!found.is_symlink()).then_some(found)
     }
 
@@ -258,6 +258,8 @@ impl LinkFree {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]

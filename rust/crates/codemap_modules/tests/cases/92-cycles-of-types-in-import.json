@@ -1,0 +1,94 @@
+{
+  "files": {
+    "a.ts": "import { b } from \"./b\";\nexport interface A { b: typeof b }",
+    "b.ts": "export const b = 1;\nexport type A = import(\"./a\").A;",
+    "c.ts": "export type D = import(\"./d\").D;\nexport const c = 1;",
+    "d.ts": "import { c } from \"./c\";\nexport interface D { c: typeof c }\nexport const load = () => import(\"./c\");",
+    "e.ts": "export type F = import(\"./f\").F;\nexport type Own = import(\"./e\").F;",
+    "f.ts": "export type F = typeof import(\"./e\");\nexport type G = import(\"./none\").G;"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 2,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a2057d268e337f2932704bb5b1f090886f15a469c8326d64ffe1018ef741fbc6"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["a.ts","ts",0],
+      ["b.ts","ts",0],
+      ["c.ts","ts",0],
+      ["d.ts","ts",0],
+      ["e.ts","ts",0],
+      ["f.ts","ts",0]
+    ],
+    "symbols": [
+      ["a.ts","A","interface",0],
+      ["a.ts","b","property",1],
+      ["b.ts","A","type",0],
+      ["b.ts","b","const",0],
+      ["c.ts","D","type",0],
+      ["c.ts","c","const",0],
+      ["d.ts","D","interface",0],
+      ["d.ts","c","property",1],
+      ["d.ts","load","function",0],
+      ["e.ts","F","type",0],
+      ["e.ts","Own","type",0],
+      ["f.ts","F","type",0],
+      ["f.ts","G","type",0]
+    ],
+    "imports": [
+      [1,"a.ts","./b","import",0,"b.ts"],
+      [2,"d.ts","./c","import",0,"c.ts"]
+    ],
+    "import_specifiers": [
+      ["a.ts",1,"b","b","named",0],
+      ["d.ts",2,"c","c","named",0]
+    ],
+    "exports": [
+      [1,"a.ts","A",0,1,null,null,null],
+      [2,"b.ts","b",0,0,null,null,null],
+      [3,"b.ts","A",0,1,null,null,null],
+      [4,"c.ts","D",0,1,null,null,null],
+      [5,"c.ts","c",0,0,null,null,null],
+      [6,"d.ts","D",0,1,null,null,null],
+      [7,"d.ts","load",0,0,null,null,null],
+      [8,"e.ts","F",0,1,null,null,null],
+      [9,"e.ts","Own",0,1,null,null,null],
+      [10,"f.ts","F",0,1,null,null,null],
+      [11,"f.ts","G",0,1,null,null,null]
+    ],
+    "dynamic_imports": [
+      [1,"b.ts","type","./a","a.ts"],
+      [2,"c.ts","type","./d","d.ts"],
+      [3,"d.ts","literal","./c","c.ts"],
+      [4,"e.ts","type","./f","f.ts"],
+      [5,"e.ts","type","./e","e.ts"],
+      [6,"f.ts","type","./e","e.ts"],
+      [7,"f.ts","type","./none",null]
+    ],
+    "dependencies": [
+      ["a.ts","b.ts","static"],
+      ["d.ts","c.ts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

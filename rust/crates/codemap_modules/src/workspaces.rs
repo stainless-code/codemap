@@ -1,6 +1,6 @@
 //! The folders of a workspace, as `package.json` and `pnpm-workspace.yaml` list them.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use codemap_text::js;
 use fast_glob::glob_match;
@@ -25,12 +25,12 @@ pub fn workspace_folders(root: &Path) -> Vec<String> {
     folders
 }
 
-fn read(path: PathBuf) -> Option<String> {
-    Some(String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned())
+fn read(path: &Path) -> Option<String> {
+    Some(String::from_utf8_lossy(&codemap_disk::read(path).ok()?).into_owned())
 }
 
 fn manifest_patterns(root: &Path) -> Vec<String> {
-    let manifest = read(root.join("package.json")).and_then(|text| json::parse_object(&text));
+    let manifest = read(&root.join("package.json")).and_then(|text| json::parse_object(&text));
     let workspaces = manifest.as_ref().and_then(|manifest| manifest.get("workspaces"));
     let patterns = match workspaces {
         Some(Value::Object(workspaces)) => workspaces.get("packages"),
@@ -40,7 +40,7 @@ fn manifest_patterns(root: &Path) -> Vec<String> {
 }
 
 pub(crate) fn pnpm_patterns(root: &Path) -> Vec<String> {
-    let Some(text) = read(root.join("pnpm-workspace.yaml")) else {
+    let Some(text) = read(&root.join("pnpm-workspace.yaml")) else {
         return Vec::new();
     };
     let lines: Vec<_> = text.split('\n').map(without_comment).collect();
@@ -120,14 +120,18 @@ fn expand(root: &Path, pattern: &str) -> Vec<String> {
         return find_manifests(root, &format!("{pattern}/package.json"));
     }
     let Some(base) = base else {
-        return if root.join(pattern).exists() { vec![pattern.to_owned()] } else { Vec::new() };
+        return if codemap_disk::exists(&root.join(pattern)) {
+            vec![pattern.to_owned()]
+        } else {
+            Vec::new()
+        };
     };
-    let Ok(entries) = root.join(base).read_dir() else {
+    let Ok(entries) = codemap_disk::read_dir(&root.join(base)) else {
         return Vec::new();
     };
     entries
         .flatten()
-        .filter(|entry| entry.path().is_dir())
+        .filter(|entry| codemap_disk::is_dir(&entry.path()))
         .map(|entry| format!("{base}/{}", entry.file_name().to_string_lossy()))
         .collect()
 }
@@ -144,7 +148,7 @@ fn find_manifests(root: &Path, pattern: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut open = vec![start];
     while let Some(folder) = open.pop() {
-        let Ok(entries) = root.join(&folder).read_dir() else {
+        let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else {
             continue;
         };
         for entry in entries.flatten() {

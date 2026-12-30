@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -286,7 +285,7 @@ fn is_shared_folder_linked(root: &Path, paths: &[String]) -> bool {
         .map(|(slash, _)| &first[..=slash])
         .take_while(|folder| paths.iter().all(|path| path.starts_with(folder)))
         .any(|folder| {
-            fs::symlink_metadata(root.join(&folder[..folder.len() - 1]))
+            codemap_disk::symlink_metadata(&root.join(&folder[..folder.len() - 1]))
                 .is_ok_and(|found| found.is_symlink())
         })
 }

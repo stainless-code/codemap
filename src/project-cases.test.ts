@@ -3,13 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ScopeNames } from "../rust/tasks/scope-names";
-import {
-  differencesOf,
-  Findings,
-  inOrderOfRules,
-  KEYS,
-  show,
-} from "../rust/tasks/wanted";
+import { Findings, inOrderOfRules, KEYS, show } from "../rust/tasks/wanted";
 import type { Row } from "../rust/tasks/wanted";
 import {
   createProjects,
@@ -156,9 +150,7 @@ test("only what is better on purpose differs", () => {
     const after = tablesOf([...before.filter((row) => !isGone(row)), ...added]);
     const tables = new Set([...should.keys(), ...after.keys()]);
     for (const table of inOrderOfRules(tables)) {
-      findings.add(
-        differencesOf(table, should.get(table) ?? [], after.get(table) ?? []),
-      );
+      findings.compare(table, should.get(table) ?? [], after.get(table) ?? []);
     }
   }
   expect(findings.unknown.map(show)).toEqual([]);

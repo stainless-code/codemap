@@ -31,6 +31,9 @@ pub struct GitTree {
     pub dirty: Vec<String>,
     /// Files that Git was told not to look at. Nothing if it didn't say which.
     pub unwatched: Option<FxHashSet<String>>,
+    /// Folders in which Git lists nothing: those that it ignores, and other
+    /// repositories. Nothing if it didn't say which.
+    pub closed: Option<Vec<String>>,
     /// Each `package.json` and `tsconfig.json` of the project.
     pub manifests: Option<Vec<String>>,
 }
@@ -133,6 +136,7 @@ impl GitTree {
             files: files.into_iter().collect(),
             dirty,
             unwatched: Some(unwatched),
+            closed: Some(closed_folders),
             manifests: Some(manifests),
         })
     }
@@ -142,7 +146,14 @@ impl GitTree {
         let files = git::list_files(&config.root, &config.exclude_dir_names).ok()??;
         let status = ask(&config.root, [STATUS, &["--", "."]].concat())?;
         let dirty = status_records(&status.text, prefix).map(|(_, path)| path).collect();
-        Some(Self { head: head.to_owned(), files, dirty, unwatched: None, manifests: None })
+        Some(Self {
+            head: head.to_owned(),
+            files,
+            dirty,
+            unwatched: None,
+            closed: None,
+            manifests: None,
+        })
     }
 }
 

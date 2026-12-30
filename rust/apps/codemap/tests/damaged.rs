@@ -35,9 +35,17 @@ fn zero(path: &Path, places: impl Iterator<Item = u64>) {
     }
 }
 
+/// Where a table and its indexes begin, counted in pages.
+fn pages_of(database: &Path, table: &str) -> Vec<u64> {
+    let db = codemap_db::rusqlite::Connection::open(database).unwrap();
+    let sql = "SELECT rootpage - 1 FROM sqlite_schema WHERE tbl_name = ? AND rootpage > 0";
+    let mut pages = db.prepare(sql).unwrap();
+    pages.query_map([table], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
+}
+
+/// In the table that all questions here read.
 fn zero_in_the_middle(path: &Path) {
-    let pages = fs::metadata(path).unwrap().len() / 4096;
-    zero(path, std::iter::once(pages / 2));
+    zero(path, pages_of(path, "symbols").into_iter());
 }
 
 fn zero_often(path: &Path) {
@@ -184,7 +192,8 @@ fn a_server_answers_too() {
             let project = Project::new("{}");
             Project::hurt(&project.index(), hurt);
             let (is_answer, said) = project.ask_mcp(tool, &arguments);
-            let may_fail = (what, tool) == ("zeros in the middle", "query");
+            // Both read the damaged table, and the next call has a new index.
+            let may_fail = what == "zeros in the middle" && matches!(tool, "query" | "show");
             assert!(is_answer[0] || may_fail, "{what}, {tool}: {said}");
             assert!(is_answer[1], "{what}, {tool}: {said}");
         }
@@ -207,14 +216,8 @@ fn affected_needs_no_index() {
 #[test]
 fn damage_that_only_a_question_meets_goes_too() {
     let project = Project::new("{}");
-    let db = codemap_db::rusqlite::Connection::open(project.index()).unwrap();
-    let page = |table: &str| -> u64 {
-        let sql = "SELECT rootpage - 1 FROM sqlite_schema WHERE name = ?";
-        db.query_row(sql, [table], |row| row.get(0)).unwrap()
-    };
-    let params = page("function_params");
-    db.close().unwrap();
-    zero(&project.index(), std::iter::once(params));
+    let params = pages_of(&project.index(), "function_params");
+    zero(&project.index(), params.into_iter().take(1));
     let ask =
         || project.codemap(&["query", "SELECT count(*) AS n FROM function_params NOT INDEXED"]);
     let (code, said) = ask();

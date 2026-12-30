@@ -51,6 +51,20 @@ pub(super) fn assess(
     found
 }
 
+/// Those of the setting whose test is there.
+pub(super) struct Readers(Vec<Link>);
+
+impl Readers {
+    pub(super) fn of(root: &Path, settings: &[TestReads]) -> Self {
+        let links = settings.iter().filter_map(link_of);
+        Self(links.filter(|link| root.join(&link.test).exists()).collect())
+    }
+
+    pub(super) fn read(&self, path: &str) -> bool {
+        self.0.iter().flat_map(|link| &link.globs).any(|glob| glob::matches(glob, path))
+    }
+}
+
 fn link_of(TestReads { test, globs }: &TestReads) -> Option<Link> {
     let plain = |path: &String| {
         let path = js::trim(path);

@@ -554,7 +554,7 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
-      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression','type')),
+      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression','type','pattern')),
       source_text TEXT,
       resolved_path TEXT,
       in_async_fn INTEGER NOT NULL DEFAULT 0,
@@ -1034,6 +1034,26 @@ built_in(path) AS (
       UNION
       -- TypeScript reads declarations, and pages load public files by URL.
       SELECT path FROM files WHERE path GLOB '*.d.*ts' OR '/' || path GLOB '*/public/*'
+      UNION
+      -- It also reads files that only declare something for everybody.
+      SELECT f.path FROM files f
+      WHERE f.language IN ('ts', 'tsx', 'mts', 'cts') AND f.has_side_effects = 0
+        AND NOT EXISTS (SELECT 1 FROM exports e WHERE e.file_path = f.path)
+        AND EXISTS (
+          SELECT 1 FROM symbols s
+          WHERE s.file_path = f.path AND s.scope_local_id = 0
+            AND (
+              s.signature GLOB 'declare *' OR s.signature GLOB 'global *'
+              OR NOT EXISTS (SELECT 1 FROM imports i WHERE i.file_path = f.path)
+            )
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM symbols s
+          WHERE s.file_path = f.path AND s.scope_local_id = 0
+            AND s.kind NOT IN ('interface', 'type')
+            AND s.signature NOT GLOB 'declare *' AND s.signature NOT GLOB 'global *'
+            AND NOT (s.kind = 'function' AND s.body_line_count IS NULL)
+        )
       UNION
       SELECT d.to_path FROM linked l CROSS JOIN dependencies d ON d.from_path = l.path
       UNION

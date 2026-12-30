@@ -1,0 +1,319 @@
+//! Whether everything that somebody looked at is still the same.
+
+use std::fs::{self, File, Metadata};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+
+use crate::{Notes, Was};
+
+/// What changes whenever a file changes, or a name in a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct State {
+    /// The disk and the number of the file on it.
+    #[cfg(unix)]
+    file: (u64, u64),
+    size: u64,
+    /// In nanoseconds since 1970.
+    modified: i128,
+    /// People can set the time above, but not this one.
+    #[cfg(unix)]
+    changed: i128,
+}
+
+const NANOSECONDS: i128 = 1_000_000_000;
+
+impl State {
+    #[cfg(unix)]
+    fn of(found: &Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        let time = |seconds: i64, rest: i64| i128::from(seconds) * NANOSECONDS + i128::from(rest);
+        Self {
+            file: (found.dev(), found.ino()),
+            size: found.size(),
+            modified: time(found.mtime(), found.mtime_nsec()),
+            changed: time(found.ctime(), found.ctime_nsec()),
+        }
+    }
+
+    /// Windows has the other two as well, but Rust doesn't tell them yet.
+    #[cfg(not(unix))]
+    fn of(found: &Metadata) -> Self {
+        let modified = found.modified().ok();
+        let modified = modified.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+        Self {
+            size: found.len(),
+            modified: modified
+                .map_or(i128::MAX, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX)),
+        }
+    }
+}
+
+/// A path, and behind a link also what it leads to. Nothing for what is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Place {
+    own: Option<State>,
+    target: Option<State>,
+}
+
+impl Place {
+    fn now(path: &Path) -> Self {
+        let Ok(found) = fs::symlink_metadata(path) else { return Self { own: None, target: None } };
+        let target = if found.is_symlink() { fs::metadata(path).ok() } else { None };
+        Self { own: Some(State::of(&found)), target: target.as_ref().map(State::of) }
+    }
+}
+
+/// What the clock of a disk showed. Disks have their own: one on a network runs
+/// differently, and many show no more than every hundredth of a second.
+#[derive(Clone, Copy, Debug)]
+pub struct Clock(State);
+
+/// How far the clock of another disk may be off.
+const TOLERANCE: i128 = 120 * NANOSECONDS;
+
+impl Clock {
+    /// Writes a file that is gone again afterwards.
+    pub fn read(file: &Path) -> io::Result<Self> {
+        let read = File::create(file).and_then(|file| file.metadata());
+        drop(fs::remove_file(file));
+        read.map(|found| Self(State::of(&found)))
+    }
+
+    /// Whether the state is older than this. A later change then gives it another
+    /// time, even on a disk with a slow clock.
+    #[cfg(unix)]
+    fn is_after(&self, state: &State) -> bool {
+        let tolerance = if state.file.0 == self.0.file.0 { 0 } else { TOLERANCE };
+        state.changed.max(state.modified) < self.0.changed - tolerance
+    }
+
+    /// Nobody knows which disk it is.
+    #[cfg(not(unix))]
+    fn is_after(&self, state: &State) -> bool {
+        state.modified < self.0.modified - TOLERANCE
+    }
+}
+
+/// Everything that a look depended on, as it was then.
+#[derive(Debug)]
+pub struct Remembered(Vec<(Box<Path>, Place)>);
+
+impl Remembered {
+    /// Nothing if something changed after the clock was read, or could have. Then
+    /// nobody knows what the look has seen of it.
+    pub fn of(notes: Notes, clock: Clock) -> Option<Self> {
+        if notes.is_doubtful {
+            return None;
+        }
+        let is_old = |state: &State| clock.is_after(state);
+        // What is missing was not there before either if its folder is old.
+        let is_old_folder = |path: &Path| {
+            let above = path.ancestors().skip(1).find_map(|folder| fs::metadata(folder).ok());
+            above.is_some_and(|found| is_old(&State::of(&found)))
+        };
+        let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
+        notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        let places = notes.into_iter().map(|(path, was)| {
+            let place = Place::now(&path);
+            let is_sure = match (was, &place.own) {
+                (Was::There, Some(own)) => is_old(own) && place.target.as_ref().is_none_or(is_old),
+                (Was::Missing, None) => is_old_folder(&path),
+                _ => false,
+            };
+            is_sure.then(|| (path.into_boxed_path(), place))
+        });
+        places.collect::<Option<_>>().map(Self)
+    }
+
+    /// Looks at everything again, but reads nothing.
+    pub fn is_same(&self) -> bool {
+        const AT_ONCE: usize = 256;
+        let next = AtomicUsize::new(0);
+        let is_same = AtomicBool::new(true);
+        let compare = || {
+            while is_same.load(Ordering::Relaxed) {
+                let start = next.fetch_add(AT_ONCE, Ordering::Relaxed);
+                let Some(rest) = self.0.get(start..).filter(|rest| !rest.is_empty()) else {
+                    return;
+                };
+                if rest.iter().take(AT_ONCE).any(|(path, place)| Place::now(path) != *place) {
+                    is_same.store(false, Ordering::Relaxed);
+                }
+            }
+        };
+        let useful = self.0.len().div_ceil(AT_ONCE * 4);
+        let threads = thread::available_parallelism().map_or(1, usize::from).min(8).min(useful);
+        thread::scope(|scope| {
+            for _ in 1..threads {
+                scope.spawn(compare);
+            }
+            compare();
+        });
+        is_same.into_inner()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use std::time::{Duration, SystemTime};
+
+    use super::*;
+    use crate::{exists, metadata, noting, read, read_dir};
+
+    struct Project(tempfile::TempDir);
+
+    impl Project {
+        /// With two files and a link to one outside. All of it is old enough.
+        fn new() -> Self {
+            let project = Self(tempfile::tempdir().unwrap());
+            fs::create_dir_all(project.at("in/deep")).unwrap();
+            fs::create_dir_all(project.at("out")).unwrap();
+            fs::create_dir_all(project.at("own")).unwrap();
+            for file in ["in/a", "in/deep/b", "out/c", "out/d"] {
+                project.write(file, "1");
+            }
+            std::os::unix::fs::symlink(project.at("out/c"), project.at("in/link")).unwrap();
+            project
+        }
+
+        fn at(&self, path: &str) -> PathBuf {
+            self.0.path().join(path)
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            fs::write(self.at(path), text).unwrap();
+        }
+
+        fn look(&self) -> Option<Remembered> {
+            let clock = Clock::read(&self.at("own/clock")).unwrap();
+            let ((), notes) = noting(|| {
+                for file in ["in/a", "in/deep/b", "in/link"] {
+                    read(&self.at(file)).unwrap();
+                }
+                for folder in ["in", "in/deep"] {
+                    read_dir(&self.at(folder)).unwrap();
+                }
+                assert!(!exists(&self.at("in/nothing")) && !exists(&self.at("none/at/all")));
+            });
+            Remembered::of(notes, clock)
+        }
+
+        /// The first look can be too early after the last change.
+        fn remembered(&self) -> Remembered {
+            let mut looks = std::iter::repeat_with(|| {
+                thread::sleep(Duration::from_millis(5));
+                self.look()
+            });
+            looks.by_ref().take(400).flatten().next().expect("nothing changes")
+        }
+    }
+
+    #[test]
+    fn every_change_is_noticed() {
+        let project = Project::new();
+        let at = |path| project.at(path);
+        let changes: [(&str, &dyn Fn()); 13] = [
+            ("another content", &|| project.write("in/a", "2")),
+            ("the same content", &|| project.write("in/a", "2")),
+            ("more at the end", &|| project.write("in/deep/b", "12")),
+            ("a new file", &|| project.write("in/deep/new", "")),
+            ("a new name", &|| fs::rename(at("in/deep/new"), at("in/deep/newer")).unwrap()),
+            ("a file is gone", &|| fs::remove_file(at("in/deep/newer")).unwrap()),
+            ("a file takes the place of another", &|| {
+                project.write("out/next", "2");
+                fs::rename(at("out/next"), at("in/a")).unwrap();
+            }),
+            ("other rights", &|| {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(at("in/a"), fs::Permissions::from_mode(0o600)).unwrap();
+            }),
+            ("what a link leads to", &|| project.write("out/c", "2")),
+            ("a link leads elsewhere", &|| {
+                fs::remove_file(at("in/link")).unwrap();
+                std::os::unix::fs::symlink(at("out/d"), at("in/link")).unwrap();
+            }),
+            ("another name of the same file", &|| {
+                fs::hard_link(at("in/a"), at("out/other")).unwrap();
+            }),
+            ("a change through another name", &|| project.write("out/other", "3")),
+            ("what was missing", &|| fs::create_dir_all(at("none/at/all")).unwrap()),
+        ];
+        for (name, change) in changes {
+            let remembered = project.remembered();
+            assert_eq!(remembered.len(), 7);
+            assert!(remembered.is_same(), "before: {name}");
+            change();
+            assert!(!remembered.is_same(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_time_that_was_set_back_hides_nothing() {
+        let project = Project::new();
+        let remembered = project.remembered();
+        let file = File::options().write(true).open(project.at("in/a")).unwrap();
+        let before = file.metadata().unwrap().modified().unwrap();
+        project.write("in/a", "2");
+        file.set_modified(before).unwrap();
+        assert_eq!(metadata(&project.at("in/a")).unwrap().modified().unwrap(), before);
+        assert!(!remembered.is_same());
+    }
+
+    /// Two changes can have the same time. So only what is older than the look
+    /// counts, and however the times fall, a change is never missed.
+    #[test]
+    fn a_change_right_after_a_look_is_noticed() {
+        let project = Project::new();
+        let mut sure = 0;
+        for round in 0..3000 {
+            if round % 3 == 0 {
+                project.write("in/a", &format!("{round}"));
+            }
+            if let Some(remembered) = project.look() {
+                sure += 1;
+                project.write("in/a", &format!("{round} and more"));
+                assert!(!remembered.is_same(), "{round}");
+            }
+        }
+        assert!(sure > 0, "nothing was ever sure");
+    }
+
+    #[test]
+    fn what_changes_during_a_look_is_not_remembered() {
+        let project = Project::new();
+        project.remembered();
+        let clock = Clock::read(&project.at("own/clock")).unwrap();
+        let (_, notes) = noting(|| read(&project.at("in/a")));
+        project.write("in/a", "2");
+        assert!(Remembered::of(notes, clock).is_none());
+
+        project.remembered();
+        let clock = Clock::read(&project.at("own/clock")).unwrap();
+        let (_, notes) = noting(|| exists(&project.at("in/x")));
+        project.write("in/x", "");
+        assert!(Remembered::of(notes, clock).is_none(), "it is there now");
+        let (_, notes) = noting(|| exists(&project.at("in/y")));
+        assert!(Remembered::of(notes, clock).is_none(), "its folder has changed");
+    }
+
+    #[test]
+    fn a_time_in_the_future_is_never_sure() {
+        let project = Project::new();
+        project.remembered();
+        let file = File::options().write(true).open(project.at("in/a")).unwrap();
+        file.set_modified(SystemTime::now() + Duration::from_secs(3600)).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        assert!(project.look().is_none());
+    }
+}

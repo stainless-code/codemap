@@ -337,13 +337,14 @@ impl PythonModules {
 }
 
 fn read_names(folder: &Path) -> Names {
-    let Ok(entries) = folder.read_dir() else { return Names::default() };
+    let Ok(entries) = codemap_disk::read_dir(folder) else { return Names::default() };
     entries
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let kind = entry.file_type().ok()?;
-            let is_folder = if kind.is_symlink() { entry.path().is_dir() } else { kind.is_dir() };
+            let is_folder =
+                kind.is_dir() || kind.is_symlink() && codemap_disk::is_dir(&entry.path());
             Some((name, is_folder))
         })
         .collect()

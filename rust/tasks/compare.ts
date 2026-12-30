@@ -2,7 +2,7 @@
 import { openCodemapDatabase } from "../../src/sqlite-db";
 import type { CodemapDatabase } from "../../src/sqlite-db";
 import { ScopeNames } from "./scope-names";
-import { differencesOf, Findings, inOrderOfRules, KEYS, show } from "./wanted";
+import { Findings, inOrderOfRules, KEYS, show } from "./wanted";
 import type { Row } from "./wanted";
 
 const USAGE = `usage: bun rust/tasks/compare.ts <expected.db> <actual.db> [table...]
@@ -140,9 +140,9 @@ for (const name of tables) {
   }
   const columns = left.split(",").filter(Boolean);
   const should = expected.rows(table, columns);
-  const differences = differencesOf(table, should, actual.rows(table, columns));
+  const is = actual.rows(table, columns);
   const before = findings.unknown.length;
-  findings.add(differences);
+  const differences = findings.compare(table, should, is);
   const unknown = findings.unknown.slice(before);
   same += should.length - differences.filter((found) => found.before).length;
   if (unknown.length === 0) continue;

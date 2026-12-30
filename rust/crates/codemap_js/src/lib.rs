@@ -2,6 +2,7 @@
 //! and export.
 
 mod ast;
+mod augmentations;
 mod behavior;
 mod body_hash;
 mod calls;
@@ -15,7 +16,9 @@ mod function_results;
 mod heritage;
 mod imports_walk;
 mod jsdoc;
+mod jsdoc_types;
 mod jsx;
+pub mod load_patterns;
 mod members;
 mod metrics;
 mod module_record;
@@ -117,7 +120,8 @@ pub fn extract_script_parts<'a>(
     let mut rows = with_stack(code, script.lang, || read(&parse::parse(arena, code, script.lang)))
         .unwrap_or_else(|| read(&Parsed::too_deep(arena, script.lang)));
     rows.exports.retain(|row| row.is_re_export);
-    rows.dynamic_imports.retain(|row| row.source_kind == SourceKind::Literal);
+    rows.dynamic_imports
+        .retain(|row| matches!(row.source_kind, SourceKind::Literal | SourceKind::Pattern));
     if kind == PartKind::Astro {
         // A page may end with `return Astro.redirect("/")`.
         // https://docs.astro.build/en/guides/routing/#dynamic-redirects
@@ -156,6 +160,7 @@ fn context_of<'a>(
         fields_with_value: FxHashMap::default(),
         then_values: FxHashMap::default(),
         mocks: Vec::new(),
+        is_module: parsed.module_record.has_module_syntax,
     };
     cx.push_module(&parsed.module_record, parsed.program);
     cx.rows.parse_errors = parsed

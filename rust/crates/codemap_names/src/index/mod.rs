@@ -4,6 +4,7 @@ mod globals;
 mod imports;
 mod links;
 mod python;
+mod quoted;
 mod resolve;
 mod scopes;
 mod symbols;
@@ -21,6 +22,7 @@ use self::globals::Globals;
 pub(crate) use self::imports::Imports;
 pub(crate) use self::links::Links;
 pub(crate) use self::python::{Python, Thing};
+use self::quoted::QuotedModules;
 pub(crate) use self::resolve::{Binding, Need, Site, Space};
 pub(crate) use self::scopes::{Group, Scopes, is_global_augmentation, is_quoted_module};
 pub(crate) use self::symbols::{Form, Kind, Symbol, Symbols};
@@ -41,6 +43,7 @@ pub(crate) struct Index {
     pub(crate) links: Links,
     pub(crate) python: Python,
     fixtures: Fixtures,
+    quoted: QuotedModules,
     globals: Globals,
     loaded: Rc<Loaded>,
 }
@@ -68,19 +71,19 @@ impl Loaded {
 
 impl Index {
     pub(crate) fn load(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
-        let mut index = Self::with(true, texts);
+        let mut index = Self::with(true, db, texts)?;
         index.read(db, texts, &Chosen::ALL)?;
         Ok(index)
     }
 
-    pub(crate) fn empty(texts: &mut Texts) -> Self {
-        Self::with(false, texts)
+    pub(crate) fn empty(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
+        Self::with(false, db, texts)
     }
 
-    fn with(is_whole: bool, texts: &mut Texts) -> Self {
+    fn with(is_whole: bool, db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
         let loaded =
             Rc::new(Loaded { is_whole, files: RefCell::default(), missing: RefCell::default() });
-        Self {
+        Ok(Self {
             symbols: Symbols::new(&loaded),
             scopes: Scopes::new(&loaded),
             imports: Imports::new(&loaded),
@@ -88,9 +91,10 @@ impl Index {
             links: Links::new(&loaded),
             python: Python::new(texts, &loaded),
             fixtures: Fixtures::default(),
+            quoted: QuotedModules::new(db, &loaded)?,
             globals: Globals::new(texts),
             loaded,
-        }
+        })
     }
 
     fn read(&mut self, db: &Connection, texts: &mut Texts, files: &Chosen) -> rusqlite::Result<()> {
@@ -99,6 +103,7 @@ impl Index {
         self.imports.read(db, texts, files)?;
         self.exports.read(db, texts, files)?;
         self.links.read(db, texts, files)?;
+        self.quoted.read(db, texts, files)?;
         self.python.read(db, texts, files)?;
         if self.python.is_empty() { Ok(()) } else { self.fixtures.read(db, texts, files) }
     }

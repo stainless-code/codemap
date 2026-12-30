@@ -5,11 +5,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use oxc_resolver::{
-    ResolveError, ResolveOptions, Resolver as Oxc, TsconfigDiscovery, TsconfigOptions,
-    TsconfigReferences,
+    ResolveError, ResolveOptions, TsconfigDiscovery, TsconfigOptions, TsconfigReferences,
 };
 
 use crate::disk_spelling::DiskSpelling;
+use crate::door::Resolver as Oxc;
 use crate::json::is_truthy;
 use crate::manifest::Manifest;
 use crate::memo::Memo;
@@ -156,7 +156,10 @@ impl Resolver {
     /// Whether a `node_modules` above the file has `name`.
     pub(crate) fn is_installed(&self, file: &str, name: &str) -> bool {
         let folders = self.root.join(file);
-        folders.ancestors().skip(1).any(|folder| folder.join("node_modules").join(name).exists())
+        folders
+            .ancestors()
+            .skip(1)
+            .any(|folder| codemap_disk::exists(&folder.join("node_modules").join(name)))
     }
 
     pub(crate) fn follows_python(&self, file: &str) -> bool {
@@ -383,7 +386,7 @@ impl Resolver {
             // a place in the file that the package itself leads to: `b.js#inner`.
             Ok(found)
                 if (source.starts_with('#') || source.contains("/#"))
-                    && !found.full_path().is_file() =>
+                    && !codemap_disk::is_file(&found.full_path()) =>
             {
                 Answer::Nothing { names_tsconfig: false }
             }

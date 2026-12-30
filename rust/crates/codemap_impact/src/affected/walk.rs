@@ -1,6 +1,7 @@
 //! From changed files to all that import them, also through a package as a
 //! whole when nothing says which of its files an import leads to.
 
+use codemap_modules::load_patterns::PatternLoads;
 use codemap_modules::{Dependents, PackageDependents};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
@@ -13,6 +14,20 @@ use crate::sql::{json, rows};
 /// Importers of files that the index has no edge to.
 pub type GoneImporters = IndexMap<String, IndexSet<String>>;
 
+/// Importers that `dependencies` doesn't have.
+#[derive(Clone, Copy)]
+pub struct MoreImporters<'a> {
+    pub gone: Option<&'a GoneImporters>,
+    pub loads: &'a PatternLoads,
+}
+
+impl<'a> MoreImporters<'a> {
+    fn of(self, file: &'a str) -> impl Iterator<Item = &'a str> {
+        let gone = self.gone.and_then(|gone| gone.get(file)).into_iter().flatten();
+        gone.map(String::as_str).chain(self.loads.importers_of(file))
+    }
+}
+
 const IMPORTERS: &str = "
     SELECT DISTINCT d.from_path FROM json_each(?) wanted
     CROSS JOIN dependencies d ON d.to_path = wanted.value";
@@ -22,7 +37,7 @@ pub fn importers_of(
     db: &Connection,
     changed: &[String],
     max_depth: u32,
-    gone: &GoneImporters,
+    more: MoreImporters,
 ) -> rusqlite::Result<IndexMap<String, u32>> {
     let mut seen: IndexMap<String, u32> = changed.iter().map(|path| (path.clone(), 0)).collect();
     let mut frontier: Vec<String> = seen.keys().cloned().collect();
@@ -30,7 +45,7 @@ pub fn importers_of(
     while depth < max_depth && !frontier.is_empty() {
         depth += 1;
         let mut found: Vec<String> = rows(db, IMPORTERS, [json(&frontier)], |row| row.get(0))?;
-        found.extend(frontier.iter().filter_map(|file| gone.get(file)).flatten().cloned());
+        found.extend(frontier.iter().flat_map(|file| more.of(file)).map(str::to_owned));
         frontier.clear();
         for file in found {
             if !seen.contains_key(&file) {
@@ -56,12 +71,12 @@ const EDGES: &str = "
 
 /// Like the walk along the imports, but a change also concerns those who import
 /// its package without leading to its source. Ends after the step with a goal.
-pub fn walk_with_packages<S: std::hash::BuildHasher>(
+pub fn walk_with_packages(
     db: &Connection,
     packages: &PackageDependents,
     changed: &[String],
     max_depth: u32,
-    gone: &IndexMap<String, IndexSet<String>, S>,
+    more: MoreImporters,
     is_goal: impl Fn(&str) -> bool,
 ) -> rusqlite::Result<IndexMap<String, ReachedFile>> {
     let mut seen: IndexMap<String, ReachedFile> = IndexMap::new();
@@ -99,7 +114,7 @@ pub fn walk_with_packages<S: std::hash::BuildHasher>(
             reach(importer, way_to(target));
         }
         for file in &frontier {
-            for importer in gone.get(file).into_iter().flatten() {
+            for importer in more.of(file) {
                 reach(importer, way_to(file));
             }
             if has_test_name(file) {

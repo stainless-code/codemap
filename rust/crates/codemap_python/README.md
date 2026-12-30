@@ -132,6 +132,6 @@ The known answers were written with Python's own `ast`, its import finders, a la
 
 All are right on 31 December 2026: nothing is missing and nothing is wrong. Beside them, three lists of whole projects were compared once:
 
-- **Imports,** with Python's own finders: 13,271 links in five projects. 3 were missing, tests of Flask that add a folder to `sys.path`, which codemap follows since then.
+- **Imports,** with Python's own finders: 13,271 links in five projects. 3 were missing, tests of Flask that add a folder to `sys.path`, which codemap follows since then. 7 lead to the module itself, `signals.py`, where the finders name the package that imports it too.
 - **Calls,** with the language server of basedpyright: 1,049 links that codemap makes, picked at random. 4 led to another place, and each of these was right or as good when read by hand.
 - **Unused names,** with `ast`: codemap calls 5,764 names unused, for example in Django 2,328. No other file imports one of them. 6 are used through a module that codemap doesn't see: a test loads `eachdist.py` with `spec_from_file_location`, and another one puts a module into a global variable.
