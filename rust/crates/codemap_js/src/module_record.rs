@@ -9,7 +9,7 @@ use oxc::syntax::module_record::{
 };
 use rustc_hash::FxHashSet;
 
-use crate::context::Context;
+use crate::context::{Context, columns};
 use crate::rows::{
     ExportKind, ExportRow, ImportKind, ImportRow, ImportSpecifierRow, SpecifierKind,
 };
@@ -87,7 +87,7 @@ impl<'a> Context<'a> {
             line_end: Some(self.lines.line(import.module.statement_span.end)),
         });
         if import.entries.is_empty() {
-            let (start, column_end) = self.lines.columns(import.module.span);
+            let (start, column_end) = columns(&self.lines, import.module.span);
             self.rows.import_specifiers.push(ImportSpecifierRow {
                 source: import.source,
                 line: start.line,
@@ -116,7 +116,7 @@ impl<'a> Context<'a> {
         entry: &ImportEntry<'a>,
         import_index: u32,
     ) -> ImportSpecifierRow<'a> {
-        let (start, column_end) = self.lines.columns(entry.local_name.span);
+        let (start, column_end) = columns(&self.lines, entry.local_name.span);
         let (kind, imported_name, imported) = match &entry.import_name {
             ImportImportName::Name(name) => {
                 (SpecifierKind::Named, name.name.as_str(), Some(name.span.start))
@@ -189,7 +189,7 @@ impl<'a> Context<'a> {
             ExportExportName::Name(name) => name.name.as_str(),
         };
         let (start, column_end) = if let Some(span) = entry.export_name.span() {
-            self.lines.columns(span)
+            columns(&self.lines, span)
         } else {
             let start = self.lines.position(entry.span.start);
             (start, start.column + js::utf16_len(name))

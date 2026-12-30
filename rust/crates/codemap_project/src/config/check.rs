@@ -72,6 +72,9 @@ const fn fields(of: &'static [Field]) -> Kind {
     Kind::Fields { of, then: None }
 }
 
+/// Not documented until version 1, so no message names it.
+const PREVIEW: &str = "python";
+
 const SAFE: f64 = 9_007_199_254_740_991.0;
 const ANY_NUMBER: Limits = Limits { is_whole: false, above: None, from: None, to: None };
 
@@ -127,6 +130,7 @@ const SETTINGS: &[Field] = &[
         }),
     ),
     optional("recipeRecency", Kind::Bool),
+    optional(PREVIEW, Kind::Bool),
     optional(
         "testReads",
         list(&Kind::Fields {
@@ -397,7 +401,8 @@ impl Problems {
     }
 
     fn describe(&self, settings: &Value) -> String {
-        let names: Vec<&str> = SETTINGS.iter().map(|field| field.name).collect();
+        let documented = SETTINGS.iter().map(|field| field.name).filter(|name| *name != PREVIEW);
+        let names: Vec<&str> = documented.collect();
         let mut lines = Vec::new();
         for Problem { path, what, .. } in &self.found {
             let gate = gate_name(settings, path);

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::query::open;
 use super::read;
+use super::search::MOST_HITS;
 use crate::answer::{Answer, Failure, to_json};
 use crate::server::{Call, Server};
 
@@ -26,7 +27,9 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     let citations = args.citations().map_err(refuse)?;
     let surface = Surface::read(&args.surface, "decision surface").map_err(refuse)?;
     let open = open(server, sql::reads_churn(&surface.sql), call)?;
-    let report = verify(&surface, "", citations, &server.catalog(), &open.db, &call.config)
+    let bounds = call.stop.bounds(MOST_HITS);
+    let (catalog, config) = (server.catalog(), &call.config);
+    let report = verify(&surface, "", citations, &catalog, &open.db, config, Some(&bounds))
         .map_err(refuse)?;
     Ok(Answer::json(to_json(&report)).with(open))
 }

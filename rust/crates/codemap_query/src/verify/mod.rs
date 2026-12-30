@@ -8,6 +8,7 @@ pub use citations::{Citations, is_signal_id};
 use codemap_db::rusqlite::Connection;
 use codemap_project::Config;
 use codemap_recipes::{Catalog, Recipe, Resolved};
+use codemap_search::text::Bounds;
 pub use recorded::Surface;
 use serde::Serialize;
 use serde_json::Value;
@@ -85,10 +86,18 @@ pub fn verify(
     catalog: &Catalog,
     db: &Connection,
     config: &Config,
+    search_bounds: Option<&Bounds>,
 ) -> Result<Report, String> {
     let recipe = surface.recipe_id.as_ref().and_then(|id| catalog.find(id));
     let (recipe, values) = bind(surface, recipe)?;
-    let now = ask_again(surface, recipe.as_ref(), &values, db, config).map_err(|reason| {
+    let question = Question {
+        sql: &surface.sql,
+        recipe: recipe.as_ref(),
+        values: &values.0,
+        search_bounds,
+        ..Question::default()
+    };
+    let now = ask_again(surface, question, db, config).map_err(|reason| {
         format!("codemap verify: re-running the surface's recipe failed: {reason}")
     })?;
     let recorded = surface.evidence();
@@ -129,12 +138,10 @@ pub fn verify(
 
 fn ask_again(
     surface: &Surface,
-    recipe: Option<&Recipe>,
-    values: &Resolved,
+    question: Question,
     db: &Connection,
     config: &Config,
 ) -> Result<Evidence, String> {
-    let question = Question { sql: &surface.sql, recipe, values: &values.0, ..Question::default() };
     let asked =
         Asked { recipe: surface.recipe_id.as_deref(), sql: &surface.sql, params: &surface.params };
     let mut files = FileHashes::new(db);

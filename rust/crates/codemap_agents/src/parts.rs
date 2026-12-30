@@ -37,7 +37,7 @@ const MCP_ENTRY: [&str; 2] = [SERVERS, "codemap"];
 
 /// Git changes the ends of lines on checkout when `core.autocrlf` is set.
 pub(crate) fn hash(part: &str) -> String {
-    codemap_text::hash(&part.replace("\r\n", "\n"))
+    codemap_text::hash(part.replace("\r\n", "\n"))
 }
 
 pub(crate) fn is_empty(value: Option<&Value>) -> bool {

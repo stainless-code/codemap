@@ -3,9 +3,14 @@
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{meta, set_meta};
+use codemap_project::Config;
+use codemap_text::hash;
 use indexmap::IndexSet;
 use rustc_hash::FxHashSet;
 use serde::Serialize;
+
+use crate::changes::known_hashes;
+use crate::read::read_text;
 
 const STATE: &str = "index_coverage";
 /// The names that a question asked for, when only the files with them were read.
@@ -91,10 +96,24 @@ fn union(known: Vec<String>, more: &[String]) -> Vec<String> {
     all.into_iter().collect()
 }
 
-/// Those of `files` that a partial index doesn't hold.
-pub(crate) fn missing(db: &Connection, files: &[String]) -> rusqlite::Result<Vec<String>> {
+/// Those of `files` that a partial index doesn't hold, or if `config` is there,
+/// not as they are now.
+pub(crate) fn missing(
+    db: &Connection,
+    files: &[String],
+    config: Option<&Config>,
+) -> rusqlite::Result<Vec<String>> {
     let held: FxHashSet<String> = list(db, FILES)?.into_iter().collect();
-    Ok(files.iter().filter(|file| !held.contains(*file)).cloned().collect())
+    let hashes = known_hashes(db, files)?;
+    let is_current = |config: &Config, file: &String| {
+        let Some(known) = hashes.get(file) else { return false };
+        // A file that takes too long has no hash, and isn't read again.
+        known.is_empty()
+            || read_text(&config.root.join(file)).is_ok_and(|(text, _)| hash(&text) == *known)
+    };
+    let has =
+        |file: &String| held.contains(file) && config.is_none_or(|config| is_current(config, file));
+    Ok(files.iter().filter(|file| !has(file)).cloned().collect())
 }
 
 fn is_partial(db: &Connection) -> rusqlite::Result<bool> {

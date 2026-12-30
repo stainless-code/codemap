@@ -13,6 +13,7 @@ import_rows AS (
   FROM imports i
   CROSS JOIN params p
   WHERE i.source = p.old_source
+    AND i.file_path NOT IN (SELECT path FROM structure_only_files)
     AND (p.in_file IS NULL OR i.file_path LIKE p.in_file || '%')
 ),
 -- One row per `export … from` statement. An `export` of an imported name has no

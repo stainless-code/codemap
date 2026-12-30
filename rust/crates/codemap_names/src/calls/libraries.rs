@@ -147,6 +147,7 @@ const DECLARED: &str = r#"
     FROM json_each(?) wanted
     CROSS JOIN symbols s ON s.name = wanted.value
     WHERE s.scope_local_id = 0 AND s.is_exported = 0
+      AND s.file_path NOT IN (SELECT path FROM structure_only_files)
       AND s.kind IN ('function', 'class', 'const', 'let', 'var')
       AND (s.signature LIKE 'global %' OR s.kind = 'var'
         OR s.file_path GLOB '*.d.*ts'

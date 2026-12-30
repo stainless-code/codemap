@@ -4,6 +4,7 @@ pub(crate) mod groups;
 pub(crate) mod notes;
 mod reach;
 mod text;
+mod unfollowed;
 
 use std::cmp::Reverse;
 
@@ -167,7 +168,10 @@ pub fn find_impact(
     project: Option<&Config>,
     question: &ImpactQuestion,
 ) -> Result<Impact, Problem> {
-    in_snapshot(db, || answer(db, project, question))
+    in_snapshot(db, || match unfollowed::answer(db, project, question)? {
+        Some(impact) => Ok(impact),
+        None => answer(db, project, question),
+    })
 }
 
 fn answer(
@@ -248,6 +252,7 @@ fn answer(
         no_function: no_function.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
+    doubts.notes.extend(unfollowed::namesakes_note(db, &walk.target, question)?);
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
         let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);

@@ -6,18 +6,17 @@ use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use codemap_css::Stylesheet;
 use codemap_db::rows::{Cell, Rows, Table};
-use codemap_js::{Allocator, CloneTokens, FileRows, ParseErrorRow, ScriptRows};
-use codemap_text::{hash, markers, suppressions};
+use codemap_project::Config;
+use codemap_text::{CloneTokens, hash, markers, suppressions};
 
+use crate::languages::{Extracted, SourceFile, add_failure, language_of};
 use crate::now;
 use crate::pool::Work;
-use crate::rows::{add_markers, add_script, add_script_parts, add_stylesheet, add_suppressions};
+use crate::rows::{add_markers, add_suppressions};
 
 /// The longest text that JavaScript can hold.
 const MAX_LENGTH: u64 = 0x1fff_ffe8;
-
 pub(crate) struct Content {
     pub(crate) rows: Rows,
     /// The hash of the content, and what it is made of, for finding copied code.
@@ -35,15 +34,6 @@ pub(crate) enum Attempt<'a> {
     TimedOut(&'a str),
 }
 
-enum Parsed<'a> {
-    Text,
-    Stylesheet(Stylesheet),
-    Script(Box<FileRows<'a>>, Option<CloneTokens>),
-    Parts(ScriptRows<'a>),
-    /// The parser didn't come to an end.
-    Failed(String),
-}
-
 #[derive(Debug)]
 pub(crate) struct Unreadable {
     /// Nothing if the file is gone, or isn't a file any more.
@@ -53,7 +43,14 @@ pub(crate) struct Unreadable {
 pub(crate) struct Files {
     pub(crate) root: PathBuf,
     pub(crate) paths: Vec<String>,
-    pub(crate) wants_clone_tokens: bool,
+    pub(crate) wants: Wants,
+}
+
+/// What the settings ask for.
+#[derive(Clone, Copy)]
+pub(crate) struct Wants {
+    pub(crate) clone_tokens: bool,
+    pub(crate) python: bool,
 }
 
 impl Work for Files {
@@ -67,7 +64,7 @@ impl Work for Files {
     }
 
     fn read(&self, index: usize) -> Self::Output {
-        read(&self.root, &self.paths[index], Attempt::First, self.wants_clone_tokens)
+        read(&self.root, &self.paths[index], Attempt::First, self.wants)
     }
 }
 
@@ -83,108 +80,60 @@ pub(crate) fn positive_number(variable: &str) -> Option<u64> {
     value.parse().ok().filter(|number| is_number && *number > 0)
 }
 
-pub(crate) fn is_stylesheet(path: &str) -> bool {
-    language_of(path) == "css"
-}
-
 pub(crate) fn read(
     root: &Path,
     path: &str,
     attempt: Attempt,
-    wants_clone_tokens: bool,
+    wants: Wants,
 ) -> Result<Content, Unreadable> {
     let (source, found) = read_text(&root.join(path)).map_err(|error| Unreadable::from(&error))?;
     let started = Instant::now();
-    let language = language_of(path);
-    let arena = Allocator::new();
-    let parsed = match attempt {
-        Attempt::First => parse(&arena, &source, path, language, wants_clone_tokens),
-        Attempt::Crashed(failure) | Attempt::TimedOut(failure) => {
-            Parsed::Failed(failure.to_owned())
+    let (language, name) = language_of(path, first_line(&source), wants.python);
+    // The TypeScript version doesn't read such a file again.
+    let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && name != "css";
+    let content_hash = if is_given_up { String::new() } else { hash(&source) };
+    let add_file = |rows: &mut Rows, has_side_effects: bool| {
+        let place = rows.text(path);
+        rows.table(Table::Files, [()], |row, ()| {
+            let lines = codemap_text::count(source.split('\n').count());
+            row.add(&[
+                &place,
+                &content_hash,
+                &i64::try_from(found.len()).unwrap_or(i64::MAX),
+                &if is_given_up { 0 } else { lines },
+                &Cell::Fixed(if is_given_up { "text" } else { name }),
+                &modified(&found),
+                &now(),
+                &has_side_effects,
+            ]);
+        });
+        place
+    };
+    let mut rows = Rows::default();
+    let extracted = match (attempt, language) {
+        (Attempt::First, Some(language)) => {
+            let wants_clone_tokens = wants.clone_tokens;
+            let file = SourceFile { path, source: &source, wants_clone_tokens, add_to: &add_file };
+            language.extract(&file, &mut rows)
+        }
+        (Attempt::First, None) => {
+            add_file(&mut rows, false);
+            Extracted::default()
+        }
+        (Attempt::Crashed(failure) | Attempt::TimedOut(failure), _) => {
+            let place = add_file(&mut rows, false);
+            let failure = add_failure(&mut rows, place, failure);
+            Extracted { failure: Some(failure), ..Extracted::default() }
         }
     };
-    // The TypeScript version doesn't read such a file again.
-    let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && language != "css";
-    let has_side_effects = matches!(&parsed, Parsed::Script(file, _) if file.has_side_effects);
-
-    let content_hash = if is_given_up { String::new() } else { hash(&source) };
-    let mut rows = Rows::default();
-    let place = rows.text(path);
-    rows.table(Table::Files, [()], |row, ()| {
-        let lines = codemap_text::count(source.split('\n').count());
-        row.add(&[
-            &place,
-            &content_hash,
-            &i64::try_from(found.len()).unwrap_or(i64::MAX),
-            &if is_given_up { 0 } else { lines },
-            &Cell::Fixed(if is_given_up { "text" } else { language }),
-            &modified(&found),
-            &now(),
-            &has_side_effects,
-        ]);
-    });
-    let failure = add_errors(&mut rows, place, &parsed);
-    match &parsed {
-        Parsed::Text | Parsed::Failed(_) => {}
-        Parsed::Stylesheet(sheet) => add_stylesheet(&mut rows, place, sheet),
-        Parsed::Script(file, _) => add_script(&mut rows, place, file),
-        Parsed::Parts(parts) => add_script_parts(&mut rows, place, parts),
-    }
-    if !is_given_up && !is_only_read_for_package_names(path, language) {
-        add_markers(&mut rows, place, &markers(&source));
+    if !is_given_up && !is_only_read_for_package_names(path, name) {
+        let place = rows.text(path);
+        let markers = extracted.markers.unwrap_or_else(|| markers(&source));
+        add_markers(&mut rows, place, &markers);
         add_suppressions(&mut rows, place, &suppressions(&source));
     }
-    let clone_tokens = match parsed {
-        Parsed::Script(_, Some(tokens)) => Some((content_hash, tokens)),
-        _ => None,
-    };
-    Ok(Content { rows, clone_tokens, failure, took: started.elapsed() })
-}
-
-fn parse<'a>(
-    arena: &'a Allocator,
-    source: &'a str,
-    path: &'a str,
-    language: &'static str,
-    wants_clone_tokens: bool,
-) -> Parsed<'a> {
-    match language {
-        "css" if codemap_css::is_too_deep(source) => {
-            Parsed::Failed("the CSS parser crashed on this file".to_owned())
-        }
-        "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
-        _ if is_script(language) => {
-            let (file, tokens) = if wants_clone_tokens {
-                let (file, tokens) = codemap_js::extract_with_clone_tokens(arena, source, path);
-                (file, Some(tokens))
-            } else {
-                (codemap_js::extract(arena, source, path), None)
-            };
-            Parsed::Script(file.into(), tokens)
-        }
-        _ => codemap_js::extract_script_parts(arena, source, path)
-            .map_or(Parsed::Text, Parsed::Parts),
-    }
-}
-
-/// Gives the text for the first error.
-fn add_errors(rows: &mut Rows, path: Cell, parsed: &Parsed) -> Option<String> {
-    let errors: &[ParseErrorRow] = match parsed {
-        Parsed::Text | Parsed::Stylesheet(_) => &[],
-        Parsed::Script(file, _) => &file.parse_errors,
-        Parsed::Parts(parts) => &parts.parse_errors,
-        Parsed::Failed(failure) => {
-            let message = format!("parser threw: {failure}");
-            rows.table(Table::ParseErrors, [()], |row, ()| {
-                row.add(&[&path, &0_u32, &0_u32, &message]);
-            });
-            return Some(message);
-        }
-    };
-    rows.table(Table::ParseErrors, errors, |row, error| {
-        row.add(&[&path, &error.line, &error.column, &error.message]);
-    });
-    errors.first().map(|error| format!("syntax error: {}", error.message))
+    let clone_tokens = extracted.clone_tokens.map(|tokens| (content_hash, tokens));
+    Ok(Content { rows, clone_tokens, failure: extracted.failure, took: started.elapsed() })
 }
 
 pub(crate) fn read_text(path: &Path) -> io::Result<(String, Metadata)> {
@@ -229,36 +178,12 @@ fn since_floor(before: Duration) -> (f64, u32) {
 }
 
 /// Whether the ending says how to read a file. Others are read as text.
-pub fn is_known_extension(path: &str) -> bool {
-    language_of(path) != "text"
+pub fn is_known_extension(path: &str, config: &Config) -> bool {
+    language_of(path, "", config.python).1 != "text"
 }
 
-pub(crate) fn language_of(path: &str) -> &'static str {
-    let extension = Path::new(path).extension().unwrap_or_default().to_string_lossy();
-    match &*extension.to_lowercase() {
-        "ts" => "ts",
-        "tsx" => "tsx",
-        "mts" => "mts",
-        "cts" => "cts",
-        "js" => "js",
-        "jsx" => "jsx",
-        "mjs" => "mjs",
-        "cjs" => "cjs",
-        "css" => "css",
-        "md" => "md",
-        "mdx" => "mdx",
-        "vue" => "vue",
-        "svelte" => "svelte",
-        "astro" => "astro",
-        "mdc" => "mdc",
-        "yml" | "yaml" => "yaml",
-        "toml" => "toml",
-        "prisma" => "prisma",
-        "txt" => "txt",
-        "json" => "json",
-        "sh" => "sh",
-        _ => "text",
-    }
+pub(crate) fn first_line(source: &str) -> &str {
+    source.split('\n').next().unwrap_or_default()
 }
 
 /// Such files are in the index because they can name a package, not for notes.
@@ -270,10 +195,6 @@ fn is_only_read_for_package_names(path: &str, language: &str) -> bool {
     (name.starts_with('.') && name.ends_with("rc"))
         || name.starts_with("dockerfile")
         || matches!(&*name, "makefile" | "pre-commit" | "pre-push" | "commit-msg")
-}
-
-pub(crate) fn is_script(language: &str) -> bool {
-    matches!(language, "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs")
 }
 
 impl From<&io::Error> for Unreadable {

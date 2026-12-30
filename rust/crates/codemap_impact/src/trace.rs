@@ -1,5 +1,6 @@
 //! The shortest way from one function to another.
 
+use codemap_db::unfollowed::language_of;
 use codemap_project::Config;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
@@ -12,7 +13,8 @@ use crate::snippets::{
 };
 use crate::sql::{has_rows, json, rows};
 use crate::walk::{
-    Directions, WalkOptions, WalkedNode, find_walked_impact, not_defined, resolve_target,
+    Directions, WalkOptions, WalkedNode, find_unfollowed, find_walked_impact, not_defined,
+    resolve_target,
 };
 use crate::{Problem, in_snapshot};
 
@@ -100,6 +102,7 @@ pub fn trace(
 
 fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result<Trace, Problem> {
     let TraceQuestion { max_depth, via, budget_chars, .. } = *question;
+    refuse_unfollowed(db, &[question.from, question.to])?;
     let (from, to) = (name_of(db, question.from)?, name_of(db, question.to)?);
     let search = Search {
         from: &from,
@@ -146,6 +149,20 @@ fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result
     })
 }
 
+/// No way leads through a language whose calls lead nowhere yet, and "no path"
+/// would be a claim.
+fn refuse_unfollowed(db: &Connection, names: &[&str]) -> Result<(), Problem> {
+    for name in names {
+        let Some(target) = find_unfollowed(db, name, None)? else { continue };
+        let file = &target.matched_in[0];
+        let language = language_of(db, file)?.unwrap_or_default();
+        return Err(Problem::Refused(format!(
+            "trace can't look for a way: `{name}` is in {file}, and codemap doesn't follow the calls in {language} files yet. `impact` for `{name}` lists the calls next to it by their names."
+        )));
+    }
+    Ok(())
+}
+
 /// `save` for `Store.save`, unless something else has that name: the search
 /// goes by names alone.
 fn name_of(db: &Connection, asked: &str) -> Result<String, Problem> {
@@ -153,12 +170,17 @@ fn name_of(db: &Connection, asked: &str) -> Result<String, Problem> {
     let Some(holder) = target.member_of else { return Ok(asked.to_owned()) };
     let name = target.name;
     let file = target.matched_in.first();
-    let other = find_symbols(db, &name, None, None)?.into_iter().find(|found| {
-        found.kind != "param"
-            && (found.parent_name.as_ref() != Some(&holder) || Some(&found.file_path) != file)
-    });
-    let Some(SymbolMatch { file_path, line_start, .. }) = other else { return Ok(name) };
-    let other = Place { file_path, line_start };
+    let mut other = None;
+    for SymbolMatch { file_path, line_start, kind, parent_name, .. } in
+        find_symbols(db, &name, None, None)?
+    {
+        let is_same = parent_name.as_ref() == Some(&holder) && Some(&file_path) == file;
+        if kind != "param" && !is_same && language_of(db, &file_path)?.is_none() {
+            other = Some(Place { file_path, line_start });
+            break;
+        }
+    }
+    let Some(other) = other else { return Ok(name) };
     Err(Problem::Refused(format!(
         "trace can't pick `{asked}`: it finds functions by `{name}` alone, and {other} has another `{name}`. `impact` for `{asked}` lists its callers and what it calls."
     )))

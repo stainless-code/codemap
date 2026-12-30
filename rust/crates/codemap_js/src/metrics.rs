@@ -1,6 +1,5 @@
-use codemap_text::{count, js};
+use codemap_text::{Lines, count, js};
 
-use crate::lines::Lines;
 use crate::rows::{FileMetrics, FileRows, SymbolKind};
 
 pub(crate) fn of(source: &str, lines: &Lines, rows: &FileRows<'_>) -> FileMetrics {

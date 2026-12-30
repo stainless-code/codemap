@@ -5,13 +5,13 @@ use std::sync::LazyLock;
 use codemap_answers::sql;
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
-use codemap_project::config::DEFAULT_INCLUDE;
+use codemap_project::config::is_default_include;
 use codemap_project::{Config, no_match_message};
 use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use super::{Missing, first_files, has_rows, texts};
+use super::{Missing, first_files, has_rows, texts, unfollowed};
 use crate::Question;
 
 const EXPORT_RECIPES: [&str; 5] = [
@@ -136,12 +136,13 @@ pub(super) fn find(
     if reads(&["package_mentions"]) {
         not_installed(db)?.into_iter().for_each(&mut remark);
     }
-    if config.include != DEFAULT_INCLUDE && !has_rows(db, "SELECT 1 FROM files")? {
+    if !is_default_include(&config.include) && !has_rows(db, "SELECT 1 FROM files")? {
         missing.push(Missing { message: no_match_message(&config.include), is_blind: true });
     }
     if EXPORT_RECIPES.contains(&question.recipe_id()) {
         missing.extend(unreadable_exports(db)?);
     }
+    missing.extend(unfollowed::find(question, db)?);
     Ok(missing)
 }
 
