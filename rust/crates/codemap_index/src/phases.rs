@@ -38,6 +38,7 @@ phases! {
     Churn = "churn", Some("Git history");
     Stats = "stats", Some("row counts");
     Commit = "commit", Some("publish the rebuild");
+    Look = "look", Some("what has changed");
     Other = "other", None;
 }
 
@@ -51,6 +52,7 @@ struct Recorder {
     since: Instant,
     /// Milliseconds with the path.
     slowest_files: Vec<(u64, String)>,
+    is_idle: bool,
     report_file: Option<String>,
 }
 
@@ -96,6 +98,7 @@ impl Phases {
             current: Phase::Other,
             since: Instant::now(),
             slowest_files: Vec::new(),
+            is_idle: false,
             report_file: env::var(REPORT_FILE).ok().filter(|file| !file.is_empty()),
         };
         recorder.write_unfinished();
@@ -124,6 +127,13 @@ impl Phases {
         if place < SLOWEST {
             files.insert(place, (milliseconds, path.to_owned()));
             files.truncate(SLOWEST);
+        }
+    }
+
+    /// No file had to be read or linked again.
+    pub(crate) fn note_idle(&mut self) {
+        if let Some(recorder) = &mut self.0 {
+            recorder.is_idle = true;
         }
     }
 
@@ -165,10 +175,12 @@ impl Recorder {
             .iter()
             .map(|&(phase, name, _)| (format!("{name}_ms"), self.time(phase).into()))
             .collect();
-        let before = [Phase::Collect, Phase::Churn, Phase::Commit].map(|phase| self.time(phase));
+        let before = [Phase::Look, Phase::Collect, Phase::Churn, Phase::Commit]
+            .map(|phase| self.time(phase));
         let whole = self.whole_run();
         content.insert("run_ms".to_owned(), whole.into());
-        content.insert("total_ms".to_owned(), (whole - before.iter().sum::<u64>()).into());
+        let total = if self.is_idle { 0 } else { whole - before.iter().sum::<u64>() };
+        content.insert("total_ms".to_owned(), total.into());
         let peaks: BTreeMap<&str, u64> =
             PHASES.iter().map(|&(phase, name, _)| (name, self.peak(phase))).collect();
         content.insert("peak_memory_bytes".to_owned(), json!(peaks));

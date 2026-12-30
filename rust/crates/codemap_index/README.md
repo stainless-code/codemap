@@ -49,6 +49,14 @@ All of it is one transaction, so an update that is killed leaves the index as it
 
 `open_current` looks without a lock first. If nobody has written since, that look still counts once it has the lock.
 
+## A worktree
+
+Without a complete index, a run first looks at the other worktrees of the repository. It copies the index whose commit differs in the fewest files, and then updates the copy. So the first question in a new worktree doesn't wait for a whole run. `Started from a copy of …` says so, or why the nearest one can't be copied.
+
+- **What stays behind:** baselines, coverage, the recipes used last, and the options chosen there.
+- **What isn't copied:** an index that somebody else owns, or that a link leads to. And nothing replaces an incomplete index in which somebody has saved something.
+- **`codemap_db::copy`** takes no time on a disk that can clone, also while another program writes.
+
 ## The first index
 
 It is written to `index.db.new`, without the log of SQLite, and gets its name when it is complete. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
@@ -75,7 +83,8 @@ From `codemap_modules`: `index_fingerprint`, `tsconfig_files`, `tracked_manifest
 
 - **An edit doesn't read the history again.** The TypeScript version deletes the churn of an edited file, asks Git for it and says `[churn] file_churn merged: 1 files`. Its summary then lacks that file in `file_churn`. Here only a new file or a new commit leads to that.
 - **`--files` says `Targeted reindex: 1 files`,** without `(setup 3ms)`, and `can't be read (not a directory)` instead of `(ENOTDIR)`.
-- **`--performance` counts the look at the project as `collect`,** also in an update. In the TypeScript version it is in no phase. `total_ms` of a run that finds nothing to do is what that took, not 0.
+- **`--performance` has the phase `look`,** the search for what has changed. In the TypeScript version it is in no phase. And a phase can need less than the 20 MB of memory that Bun starts with.
+- **A folder that can't be written to doesn't matter** as long as its index is up to date. The TypeScript version refuses to answer.
 - `export const a = <b \ />;` and `<\u0061 />`, a backslash in a JSX tag, are syntax errors here, and the file keeps its rows. In the TypeScript version, the npm package of oxc writes a JSON for such a file that can't be read. The file is stored as text, with `parser threw: JSON Parse error: …`. Bun and Node word that error differently.
 - Code that is nested or chained thousands of levels deep, like `x()()()…`, is read. The TypeScript version gives up on it, with `nested too deeply to parse` or `Maximum call stack size exceeded.`
 - A file over the time limit there can be fast enough here, for example a stylesheet with 30,000 variables.

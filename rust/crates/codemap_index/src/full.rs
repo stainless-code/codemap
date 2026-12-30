@@ -18,11 +18,13 @@ use codemap_project::{
 use codemap_text::js;
 
 use crate::churn::Churn;
+use crate::commit::CommitToIndex;
 use crate::files::read_files;
+use crate::part::Part;
 use crate::phases::Phase;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
-use crate::{copies, fingerprint, now, rules, settings};
+use crate::{Line, copies, coverage, fingerprint, now, rules, settings};
 
 /// For measuring: how long the first index takes when it is written like the
 /// later ones, through the log of SQLite.
@@ -48,15 +50,37 @@ pub(crate) fn write_new(
     }
 }
 
-/// The first index of a commit that was written into the folder `config.root`.
-/// It has no history. `moved` leads what is installed for the project into this
-/// folder.
-pub fn index_commit(config: &Config, commit: &str, moved: &[Moved]) -> Result<(), Problem> {
-    let mut report = |_| {};
-    let mut session = Session::start(&config.state_dir, false, &mut report)?;
+/// A new index that is gone after the answer, of the whole project or a part.
+///
+/// It neither reads nor writes the one of the project. Gives also how many files
+/// it has.
+pub fn index_in_memory(
+    config: &Config,
+    part: Option<&Part>,
+    report: &mut dyn FnMut(Line),
+) -> Result<(Connection, usize), Problem> {
+    let mut session = Session::alone(report);
+    let run = match part {
+        Some(part) => Run::prepare_part(config, part),
+        None => Run::prepare(config, &[], now(), &mut session)?,
+    };
+    let (db, indexed) = codemap_db::create_in_memory(|db| -> Result<_, Problem> {
+        let indexed = run.write(db, &mut session)?;
+        if let Some(Part { files, anchors, project }) = part {
+            coverage::add(db, files, anchors, project.len())?;
+        }
+        Ok(indexed)
+    })?;
+    Ok((db, indexed.files))
+}
+
+/// Takes the place of a copy that didn't work out.
+pub(crate) fn write_new_of_commit(
+    CommitToIndex { config, commit, moved }: CommitToIndex,
+    session: &mut Session,
+) -> Result<Indexed, Problem> {
     let run = Run::prepare_commit(config, commit, moved);
-    codemap_db::create(&config.database, |db| run.write(db, &mut session))?;
-    Ok(())
+    codemap_db::create(&config.database, |db| run.write(db, session))
 }
 
 /// Replaces an index that others may be reading.
@@ -135,6 +159,24 @@ impl<'a> Run<'a> {
             inputs,
             fingerprint,
         })
+    }
+
+    /// Whoever reads the history needs the whole project.
+    fn prepare_part(config: &'a Config, part: &Part) -> Self {
+        let listed_at = now();
+        let commit = git::head(&config.root);
+        let (inputs, fingerprint) = fingerprint::read(config, &part.project, None, &commit);
+        Self {
+            config,
+            commit,
+            listed_at,
+            started: Instant::now(),
+            paths: part.files.clone(),
+            churn: None,
+            moved: &[],
+            inputs,
+            fingerprint,
+        }
     }
 
     fn prepare_commit(config: &'a Config, commit: &str, moved: &'a [Moved]) -> Self {

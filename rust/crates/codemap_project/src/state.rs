@@ -16,6 +16,7 @@ const IGNORED: &str = "# Managed by codemap — overwritten on next run.
 # Generated artifacts only; user-authored config (config.*, recipes/) stays tracked.
 index.db
 index.db.new
+index.db.new-*
 index.db-shm
 index.db-wal
 index.lock
@@ -59,11 +60,6 @@ fn is_in_default_folder(path: &str) -> bool {
         let name = &path[at + folder.len()..];
         is_whole_name && written().any(|own| name.starts_with(own))
     })
-}
-
-/// The same for a single path.
-pub fn is_written_by_codemap(root: &Path, folder: &Path, path: &str) -> bool {
-    WrittenFiles::of(root, folder).has(path)
 }
 
 /// Creates the folder, with a `.gitignore` for all that isn't written by hand.

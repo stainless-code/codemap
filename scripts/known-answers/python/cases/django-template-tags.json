@@ -1,0 +1,24 @@
+{
+  "kind": "structure",
+  "question": "Which functions in django/templatetags/i18n.py are registered with `@register.tag`?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT d.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM decorators d JOIN symbols s ON s.id = d.target_symbol_id WHERE d.name = 'register.tag' AND d.file_path = 'django/templatetags/i18n.py'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "do_get_available_languages",
+    "do_get_language_info",
+    "do_get_language_info_list",
+    "do_get_current_language",
+    "do_get_current_language_bidi",
+    "do_translate",
+    "do_block_translate",
+    "language"
+  ],
+  "found": "Python's ast"
+}

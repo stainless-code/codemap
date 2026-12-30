@@ -1,0 +1,33 @@
+{
+  "kind": "structure",
+  "question": "On which lines in httpie/ does a comment or a docstring leave a note, that is, `TODO:`, `FIXME:`, `HACK:` or `NOTE:`? A text of the program that says `NOTE:` isn't one.",
+  "project": "httpie",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, line_number AS line_start FROM markers WHERE file_path LIKE 'httpie/%.py'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "httpie/cli/argparser.py:79",
+    "httpie/cli/argparser.py:188",
+    "httpie/cli/argparser.py:235",
+    "httpie/cli/argparser.py:283",
+    "httpie/cli/argparser.py:422",
+    "httpie/client.py:88",
+    "httpie/core.py:139",
+    "httpie/core.py:175",
+    "httpie/downloads.py:198",
+    "httpie/downloads.py:219",
+    "httpie/manager/tasks/plugins.py:167",
+    "httpie/output/formatters/colors.py:183",
+    "httpie/output/writer.py:44",
+    "httpie/sessions.py:103",
+    "httpie/uploads.py:162",
+    "httpie/utils.py:41",
+    "httpie/utils.py:192"
+  ],
+  "found": "Python's tokenize for comments, ast for docstrings"
+}

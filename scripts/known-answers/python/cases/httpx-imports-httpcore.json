@@ -1,0 +1,21 @@
+{
+  "kind": "imports",
+  "question": "Which files import the package `httpcore`, also inside of a function?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT file_path FROM imports WHERE source = 'httpcore' OR source LIKE 'httpcore.%'"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "httpx/_main.py",
+    "httpx/_transports/default.py",
+    "tests/client/test_proxies.py",
+    "tests/test_exceptions.py"
+  ],
+  "found": "Python's ast"
+}

@@ -6,6 +6,7 @@ mod args;
 mod changes;
 mod context;
 mod explore;
+mod file;
 mod gate;
 mod impact;
 mod index;
@@ -21,6 +22,8 @@ mod servers;
 mod show;
 mod skill;
 mod trace;
+mod unlock;
+mod verify;
 
 use std::env;
 use std::path::PathBuf;
@@ -70,8 +73,8 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some(codemap_serve::BASE_INDEX) => return servers::base_index(&project),
         Some("ingest-coverage") => return ingest_coverage::run(&project),
         Some("changes") => return Ok(changes::run(&project)),
-        Some("pr-comment") => return Ok(pr_comment::run(&project)),
         Some("gate") => return Ok(gate::run(&project)),
+        Some("pr-comment") => return Ok(pr_comment::run(&project)),
         Some("query") => return Ok(query::run(&project)),
         Some("affected") => return Ok(affected::run(&project)),
         Some("impact") => return Ok(impact::run(&project)),
@@ -84,7 +87,10 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
         Some("search") => return Ok(search::run(&project)),
+        Some("file") => return Ok(file::run(&project)),
         Some("show") => return Ok(show::run(&project)),
+        Some("unlock") => return unlock::run(&project),
+        Some("verify") => return Ok(verify::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));

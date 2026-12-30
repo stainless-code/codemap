@@ -43,13 +43,13 @@ pub(crate) fn read_files(
     let mut stored = Stored::default();
     for (index, path) in paths.iter().enumerate() {
         if index % PROGRESS_EVERY == 0 {
-            session.lock.report_progress(index, total);
+            session.report_progress(index, total);
         }
         session.phases.enter(Phase::Parse);
         let finished = pool.next()?.expect("one for each path");
         session.phases.enter(Phase::Insert);
         if let Finished::Crashed(reason) = &finished {
-            log_error(config, path, &format!("the parser panicked: {reason}"));
+            log_error(config, path, &format!("the parser panicked: {reason}"), session);
         }
         let content = match content_of(&config.root, path, finished) {
             Ok(content) => content,
@@ -81,10 +81,13 @@ pub(crate) fn read_files(
 
 fn report_error(config: &Config, path: &str, reason: &str, session: &mut Session) {
     session.note(format!("  Parse error in {path}: {reason}"));
-    log_error(config, path, reason);
+    log_error(config, path, reason, session);
 }
 
-fn log_error(config: &Config, path: &str, reason: &str) {
+fn log_error(config: &Config, path: &str, reason: &str, session: &Session) {
+    if !session.may_write_files() {
+        return;
+    }
     let line = reason.replace(['\t', '\n'], " ");
     let line = format!("{}\t{path}\t{line}\n", js::iso_time(now()));
     let log = config.state_dir.join("errors.log");
@@ -93,7 +96,7 @@ fn log_error(config: &Config, path: &str, reason: &str) {
     drop(opened.and_then(|mut log| log.write_all(line.as_bytes())));
 }
 
-fn threads() -> usize {
+pub(crate) fn threads() -> usize {
     let wanted = positive_number("CODEMAP_PARSE_WORKERS").and_then(|count| count.try_into().ok());
     let available = thread::available_parallelism().map_or(4, usize::from);
     wanted.map_or_else(|| available.clamp(2, MAX_THREADS), |count: usize| count.min(32))

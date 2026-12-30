@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "On which lines, tests left out, is `patch_vary_headers` called?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=patch_vary_headers"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "django/contrib/sessions/middleware.py:83",
+    "django/middleware/cache.py:135",
+    "django/middleware/csrf.py:271",
+    "django/middleware/gzip.py:28",
+    "django/middleware/locale.py:75",
+    "django/middleware/locale.py:79",
+    "django/views/decorators/vary.py:24",
+    "django/views/decorators/vary.py:31"
+  ],
+  "found": "Python's ast"
+}

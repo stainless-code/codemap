@@ -12,7 +12,7 @@ use codemap_project::config::{Overrides, UserConfig};
 use crate::repository::{CODE, NO_FILES, NOTHING, Repository};
 
 impl Repository {
-    fn project(&self, folder: &str, settings: &str) -> Project {
+    pub(crate) fn project(&self, folder: &str, settings: &str) -> Project {
         let root = if folder.is_empty() { self.top.clone() } else { self.top.join(folder) };
         let file = self.top.join(".git").join("settings.json");
         fs::write(&file, settings).unwrap();
@@ -24,8 +24,8 @@ impl Repository {
     }
 }
 
-struct Project {
-    config: Config,
+pub(crate) struct Project {
+    pub(crate) config: Config,
 }
 
 impl Project {
@@ -33,11 +33,11 @@ impl Project {
         Base { config: &self.config, commit, user: &self.config.user, with_all_files: false }
     }
 
-    fn open(&self, commit: &str) -> BaseIndex {
+    pub(crate) fn open(&self, commit: &str) -> BaseIndex {
         self.base(commit).open().unwrap()
     }
 
-    fn cache(&self) -> PathBuf {
+    pub(crate) fn cache(&self) -> PathBuf {
         self.config.state_dir.join("audit-cache")
     }
 
@@ -226,6 +226,8 @@ fn other_installed_packages_make_another_index() {
     repository.write(&[("node_modules/.cache/x.bin", "x")]);
     assert_eq!(built_at(&project.open(&commit)), built_at(&with_lib));
 
+    // Windows doesn't delete an index that is open.
+    drop(with_lib);
     codemap_commits::tidy_cache(&project.config.state_dir, None);
     fs::remove_dir_all(project.cache()).unwrap();
     assert!(repository.top.join("node_modules/lib/package.json").exists());
@@ -394,6 +396,7 @@ mod links {
         let project = repository.project("", "{}");
         let base = project.open(&commit);
         assert!(base.config.root.join("node_modules/lib/keep.txt").exists());
+        drop(base);
         fs::remove_dir_all(project.cache()).unwrap();
         assert!(outside.path().join("keep.txt").exists());
     }

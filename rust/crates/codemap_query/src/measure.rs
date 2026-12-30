@@ -1,5 +1,5 @@
 //! Where the number of a row stands among the same numbers of the project:
-//! `--position`.
+//! `--position`. And what it was at the base: `--base`.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -62,62 +62,112 @@ impl<'a> Measured<'a> {
         })
     }
 
-    /// The rows of the recipe, with three more columns. It has no parameters, so
-    /// that it runs anywhere.
-    pub fn position_sql(&self) -> String {
-        let Self { listed, everything, .. } = self;
-        let alias = format!("{ALIAS}{}", self.id);
+    /// The rows of the recipe, with more columns: the position of each, and its
+    /// value at the base. For the latter it needs one value, a list as
+    /// `base_values` of `codemap_changes` gives it. Otherwise it runs anywhere.
+    pub fn sql(&self, has_position: bool, has_base: bool) -> String {
         let row = self.columns_in("listed");
-        let thing = self.columns_in(&alias);
-        let alias = quoted_name(&alias);
-        let group = format!(
-            "{} || CASE WHEN groups.in_tests THEN ' in tests' ELSE ' outside tests' END",
-            quoted_text(self.things)
-        );
-        format!(
-            "WITH listed AS (
-SELECT * FROM (
-{listed}
-) LIMIT -1),
-measured AS MATERIALIZED (
-SELECT {thing_value} AS value, {thing_in_tests} AS in_tests
-FROM (
-{everything}
-) AS {alias}),
-positions AS (
-SELECT in_tests, value,
-  SUM(COUNT(*)) OVER (PARTITION BY in_tests ORDER BY value) - COUNT(*) AS smaller
-FROM measured WHERE value IS NOT NULL GROUP BY in_tests, value),
-groups AS (
-SELECT in_tests, COUNT(value) AS compared FROM measured GROUP BY in_tests)
-SELECT listed.*,
-  {column} AS measured,
-  CASE WHEN compared >= {MIN_COMPARED} THEN 1000 * smaller / compared / 10.0 END AS position_pct,
-  CASE WHEN compared >= {MIN_COMPARED}
+        let mut tables = vec![
+            format!("listed AS (\nSELECT * FROM (\n{}\n) LIMIT -1)", self.listed),
+            self.measured(),
+        ];
+        let mut columns = vec![
+            "listed.*".to_owned(),
+            format!("{} AS measured", quoted_text(&self.measure.column)),
+        ];
+        let mut joins = vec!["FROM listed".to_owned()];
+        if has_position {
+            tables.push(POSITIONS.to_owned());
+            let group = format!(
+                "{} || CASE WHEN groups.in_tests THEN ' in tests' ELSE ' outside tests' END",
+                quoted_text(self.things)
+            );
+            columns.push(format!(
+                "CASE WHEN compared >= {MIN_COMPARED} THEN 1000 * smaller / compared / 10.0 END AS position_pct"
+            ));
+            columns.push(format!(
+                "CASE WHEN compared >= {MIN_COMPARED}
     THEN compared || ' ' || {group}
-    ELSE {group} || ': ' || compared || ', a position needs {MIN_COMPARED}' END AS compared_with
-FROM listed
-LEFT JOIN groups ON groups.in_tests = ({row_in_tests})
-LEFT JOIN positions ON positions.value = {row_value} AND positions.in_tests = groups.in_tests",
-            thing_value = thing.value,
-            thing_in_tests = thing.in_tests,
-            column = quoted_text(&self.measure.column),
-            row_in_tests = row.in_tests,
-            row_value = row.value,
+    ELSE {group} || ': ' || compared || ', a position needs {MIN_COMPARED}' END AS compared_with"
+            ));
+            let Columns { value, in_tests, .. } = &row;
+            joins.push(format!(
+                "LEFT JOIN groups ON groups.in_tests = ({in_tests})
+LEFT JOIN positions ON positions.value = {value} AND positions.in_tests = groups.in_tests"
+            ));
+        }
+        if has_base {
+            tables.push(BASE_VALUES.to_owned());
+            columns.push("base_values.value AS base_value".to_owned());
+            let Columns { path, name, .. } = &row;
+            joins.push(format!(
+                "LEFT JOIN base_values ON base_values.path = {path} AND base_values.name = {name}"
+            ));
+        }
+        format!(
+            "WITH {}\nSELECT {}\n{}",
+            tables.join(",\n"),
+            columns.join(",\n  "),
+            joins.join("\n")
+        )
+    }
+
+    /// All things with their values, for an index of the base. Two things with
+    /// one name in one file can't be told apart, so they are left out.
+    pub fn base_sql(&self) -> String {
+        format!(
+            "WITH {}
+SELECT path, name, value FROM measured GROUP BY path, name HAVING COUNT(*) = 1",
+            self.measured()
+        )
+    }
+
+    fn measured(&self) -> String {
+        let alias = format!("{ALIAS}{}", self.id);
+        let Columns { path, name, value, in_tests } = self.columns_in(&alias);
+        format!(
+            "measured AS MATERIALIZED (
+SELECT {path} AS path, {name} AS name, {value} AS value, {in_tests} AS in_tests
+FROM (
+{}
+) AS {})",
+            self.everything,
+            quoted_name(&alias)
         )
     }
 
     fn columns_in(&self, rows: &str) -> Columns {
         let of = |name: &str| format!("{}.{}", quoted_name(rows), quoted_name(name));
+        let Measure { column, path, name, .. } = self.measure;
         Columns {
-            value: of(&self.measure.column),
-            in_tests: format!("{} IN (SELECT path FROM test_files)", of(&self.measure.path)),
+            path: of(path),
+            name: name
+                .as_ref()
+                .map_or_else(|| "''".to_owned(), |name| format!("COALESCE({}, '')", of(name))),
+            value: of(column),
+            in_tests: format!("{} IN (SELECT path FROM test_files)", of(path)),
         }
     }
 }
 
+const POSITIONS: &str = "positions AS (
+SELECT in_tests, value,
+  SUM(COUNT(*)) OVER (PARTITION BY in_tests ORDER BY value) - COUNT(*) AS smaller
+FROM measured WHERE value IS NOT NULL GROUP BY in_tests, value),
+groups AS (
+SELECT in_tests, COUNT(value) AS compared FROM measured GROUP BY in_tests)";
+
+const BASE_VALUES: &str = "base_values AS MATERIALIZED (
+SELECT value ->> 0 AS path, value ->> 1 AS name, value ->> 2 AS value FROM json_each(?)
+WHERE (value ->> 0, value ->> 1) IN (
+  SELECT path, name FROM measured GROUP BY path, name HAVING COUNT(*) = 1
+))";
+
 /// How to read a thing from rows of the recipe.
 struct Columns {
+    path: String,
+    /// `''` for a recipe that measures whole files.
+    name: String,
     value: String,
     in_tests: String,
 }

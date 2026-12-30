@@ -8,8 +8,8 @@ crates/codemap_agents   what coding agents get: `agents install`, the skill and 
 crates/codemap_answers  what every answer needs: opening the index, SQL, errors, tables and JSON
 crates/codemap_changes  what a change does: facts for a review, gates, the comment of a pull request
 crates/codemap_clones   copied code
-crates/codemap_coverage test coverage, from the report of a test runner
 crates/codemap_commits  other commits: what changed since then, and their index
+crates/codemap_coverage test coverage, from the report of a test runner
 crates/codemap_css      stylesheets
 crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
 crates/codemap_edits    apply and rename: the only part that changes files of other people
@@ -20,11 +20,12 @@ crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelt
 crates/codemap_mentions which texts name a file that nothing imports
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
+crates/codemap_plan     which files a run of a recipe needs: --print-plan
 crates/codemap_project  root, config, Git, and which files count
 crates/codemap_serve    `mcp` and `serve`: the tools for agents and scripts
-crates/codemap_query    `query`: asks a question, and what is done with its rows
+crates/codemap_query    `query`: asks a question, and what is done with its rows. `verify`
 crates/codemap_recipes  the recipes of codemap and of a project, with their parameters
-crates/codemap_search   `search` for a text and the function around it, `show`, `context`
+crates/codemap_search   `search` for a text and the function around it, `show`, `file`, `context`
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
 crates/codemap_watch    notices that files may have changed
 tasks/compare.ts        compares two indexes row by row

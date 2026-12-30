@@ -5,7 +5,7 @@ use std::time::Instant;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FileStore, set_meta};
 use codemap_modules::{
-    ExportGraph, Fingerprint, ModuleLinks, Modules, Moves, can_type_links_change,
+    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, can_type_links_change,
     write_re_export_chains,
 };
 use codemap_names::{ChangedNames, Changes as NameChanges, Reach};
@@ -31,11 +31,15 @@ pub(crate) struct Plan {
     /// Nobody asked for `file_churn`, so new commits can wait.
     skips_churn: bool,
     scope: Scope,
+    /// For a commit: where its packages are.
+    moved: Vec<Moved>,
 }
 
 enum Scope {
     /// All that has changed.
     Project,
+    /// The same, for the files of another commit.
+    Commit,
     /// Only the files that somebody named.
     Named {
         /// The index doesn't hold the others either.
@@ -52,7 +56,11 @@ enum Scope {
 
 impl Plan {
     pub(crate) fn new(snapshot: Snapshot, skips_churn: bool) -> Self {
-        Self { snapshot, skips_churn, scope: Scope::Project }
+        Self { snapshot, skips_churn, scope: Scope::Project, moved: Vec::new() }
+    }
+
+    pub(crate) fn of_commit(snapshot: Snapshot, moved: Vec<Moved>) -> Self {
+        Self { snapshot, skips_churn: true, scope: Scope::Commit, moved }
     }
 
     /// Whether every file is as the index knows it, and leads where it did.
@@ -90,14 +98,15 @@ fn write(
     let started = Instant::now();
     let is_idle = plan.is_empty() && matches!(plan.scope, Scope::Project);
     let are_packages_installed = plan.are_packages_installed();
-    let Plan { snapshot, skips_churn, scope } = plan;
+    let Plan { snapshot, skips_churn, scope, moved } = plan;
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, changes } =
         snapshot;
 
+    let texts = copies::texts_of(db, config, changes.paths())?;
     let mut names = NameChanges::new(db);
     let Replaced { read, added, deleted, files, links } =
         replace_files(db, config, &changes, &mut names, session)?;
-    let modules = Modules::new(&config.root, fingerprint::tsconfig(config));
+    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved);
     modules.resolve_imports_of(db, &read)?;
     let mut import_folders = changes.import_folders;
     let moves = Moves {
@@ -120,6 +129,7 @@ fn write(
     };
     link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
     if !read.is_empty() || !deleted.is_empty() {
+        copies::read_shared(db, config, &texts)?;
         copies::find(db, &config.clones, session)?;
     }
 
@@ -146,6 +156,8 @@ fn write(
     if matches!(scope, Scope::Part { .. }) {
         // Whoever reads the history needs the whole index.
         fingerprint.churn = String::new();
+    } else if matches!(scope, Scope::Commit) {
+        // It has no history.
     } else if let Some(stored) = stored.filter(is_churn_kept) {
         fingerprint.churn = stored.churn;
     } else if !churn::update(db, config, &commit, &added, &mut |line| session.say(line))? {
@@ -153,7 +165,7 @@ fn write(
         fingerprint.churn = String::new();
     }
     match scope {
-        Scope::Project => {
+        Scope::Project | Scope::Commit => {
             set_meta(db, "last_indexed_commit", &commit)?;
             set_meta(db, "files_listed_at", &listed_at.to_string())?;
         }
@@ -346,7 +358,7 @@ fn write_some(
     let is_index_partial = coverage::state(&db)?.is_none_or(|state| state != "full");
     let scope = scope.unwrap_or(Scope::Named { is_index_partial });
     session.result(format!("  Targeted reindex: {} files", paths.len()));
-    let plan = Plan { snapshot, skips_churn: false, scope };
+    let plan = Plan { snapshot, skips_churn: false, scope, moved: Vec::new() };
     write_changes(db, config, plan, session)
 }
 

@@ -14,6 +14,7 @@ This is the next version of codemap. It has these commands so far:
   codemap recipes [<term>] [--json]   # browse or search recipes
   codemap schema [--compact]          # tables and columns of the index
   codemap show <name> [--kind KIND] [--in PATH] [--source] [--json]
+  codemap file <path> [--compact]
   codemap context [--compact] [--for "<intent>"] [--include-snippets]
   codemap mcp
   codemap serve [--host <ip>] [--port <n>] [--token <secret>]
@@ -32,11 +33,7 @@ This is the next version of codemap. It has these commands so far:
   codemap rule
   codemap apply <recipe-id> | --rows <file.json>
   codemap rename <old> <new>
-  codemap query [--json] --recipe <id>
-  codemap recipes [<term>] [--json]   # browse or search recipes
-  codemap schema [--compact]          # tables and columns of the index
-  codemap changes [--base <ref>] [--limit <N>] [--json]
-  codemap pr-comment <report>... [--json]
+  codemap unlock [--force]
   codemap version
 
 Short names for some recipes (they take the flags of query):
