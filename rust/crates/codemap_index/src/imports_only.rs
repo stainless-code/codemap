@@ -14,7 +14,7 @@ use codemap_modules::Modules;
 use crate::Problem;
 use crate::files::threads;
 use crate::pool::{Finished, Pool, Work};
-use crate::read::{is_script, is_too_deep, language_of, read_text, time_limit};
+use crate::read::{is_script, language_of, read_text, time_limit};
 use crate::rows::{add_script_parts, add_stylesheet, add_test_suites};
 
 /// An index in memory of these files of the project, with nothing but the files,
@@ -64,7 +64,7 @@ impl Work for Files {
         let (mut rows, place) = rows_of_file(path);
         let arena = Allocator::new();
         match language_of(path) {
-            "css" if is_too_deep(&source) => {}
+            "css" if codemap_css::is_too_deep(&source) => {}
             "css" => {
                 let Stylesheet { imports, .. } = codemap_css::extract(&source, path);
                 add_stylesheet(&mut rows, place, &Stylesheet { imports, ..Stylesheet::default() });

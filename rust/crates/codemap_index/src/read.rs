@@ -17,9 +17,6 @@ use crate::rows::{add_markers, add_script, add_script_parts, add_stylesheet, add
 
 /// The longest text that JavaScript can hold.
 const MAX_LENGTH: u64 = 0x1fff_ffe8;
-/// The parser goes one call deeper with each bracket, and the stack of a
-/// thread is good for a few more than this.
-const MAX_DEPTH: usize = 4000;
 
 pub(crate) struct Content {
     pub(crate) rows: Rows,
@@ -152,7 +149,7 @@ fn parse<'a>(
     wants_clone_tokens: bool,
 ) -> Parsed<'a> {
     match language {
-        "css" if is_too_deep(source) => {
+        "css" if codemap_css::is_too_deep(source) => {
             Parsed::Failed("the CSS parser crashed on this file".to_owned())
         }
         "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
@@ -277,24 +274,6 @@ fn is_only_read_for_package_names(path: &str, language: &str) -> bool {
 
 pub(crate) fn is_script(language: &str) -> bool {
     matches!(language, "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs")
-}
-
-/// Whether the CSS parser would need more stack than there is. Brackets in texts
-/// and comments count too: too many are better than too few.
-pub(crate) fn is_too_deep(source: &str) -> bool {
-    let mut depth = 0_usize;
-    let mut deepest = 0;
-    for byte in source.bytes() {
-        match byte {
-            b'(' | b'[' | b'{' => {
-                depth += 1;
-                deepest = deepest.max(depth);
-            }
-            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    deepest > MAX_DEPTH
 }
 
 impl From<&io::Error> for Unreadable {
