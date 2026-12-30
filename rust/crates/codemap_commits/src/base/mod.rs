@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commit::{Commit, CommitFile, FolderMaker, write_empty_files};
 use crate::git::{project_folder, top_of};
+use crate::names::{count, name_paths};
 use cache::Unfinished;
 pub use cache::tidy_cache;
 use files::BaseFiles;
@@ -173,6 +174,20 @@ impl Base<'_> {
 }
 
 impl BaseIndex {
+    /// Which files are missing, for the person who asked.
+    pub fn warning(&self) -> Option<String> {
+        let them = match self.unwritten.len() {
+            0 => return None,
+            1 => "it",
+            _ => "them",
+        };
+        Some(format!(
+            "Warning: the system doesn't allow writing {} of the base commit, so the comparison leaves {them} out: {}. A sandbox can forbid that.",
+            count(self.unwritten.len(), "file"),
+            name_paths(&self.unwritten)
+        ))
+    }
+
     /// Gives all files of the project their contents, for a search of the text.
     /// Gives back their paths.
     pub fn write_all_files(

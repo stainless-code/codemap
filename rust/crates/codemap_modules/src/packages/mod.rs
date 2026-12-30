@@ -19,6 +19,7 @@ use crate::paths::name_of;
 pub(crate) use lockfile::LOCKFILES;
 
 use facts::PackageFacts;
+pub use mentions::imported_name;
 use mentions::{Mention, SoughtNames};
 
 /// A `package.json` that is an object. Any other says nothing.

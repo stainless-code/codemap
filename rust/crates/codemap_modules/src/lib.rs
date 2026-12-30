@@ -39,8 +39,10 @@ pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
 pub use import_folders::ImportFolders;
 pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
 pub use moved::Moved;
+pub use packages::imported_name;
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
+pub use specifier::package_name;
 pub use tsconfig::Tsconfig;
 
 /// The modules of one project, for one run: it remembers what it read from the

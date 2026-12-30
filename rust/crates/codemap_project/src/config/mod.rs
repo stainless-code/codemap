@@ -1,16 +1,20 @@
 //! What a project sets in `.codemap/config.json`, `config.ts` or `config.js`.
 
 mod check;
+mod compare;
+mod source;
 mod text;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use codemap_text::js;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{Refusal, paths, state};
+pub use source::{Source, find};
 
 pub const DEFAULT_INCLUDE: [&str; 22] = [
     "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
@@ -121,7 +125,7 @@ pub struct ConfiguredClones {
     pub mode: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Churn {
     pub half_life_days: f64,
     pub since: Option<String>,
@@ -129,7 +133,7 @@ pub struct Churn {
     pub file: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Boundary {
     pub name: String,
     pub from_glob: String,
@@ -138,7 +142,7 @@ pub struct Boundary {
     pub action: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Rule {
     BannedImport {
@@ -155,6 +159,59 @@ pub enum Rule {
         callee: String,
         message: Option<String>,
     },
+}
+
+/// A question whose rows are counted against a limit.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Gate {
+    #[serde(deserialize_with = "trimmed")]
+    pub name: String,
+    #[serde(default, deserialize_with = "trimmed_if_set", skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub params: Option<Map<String, Value>>,
+    #[serde(default, deserialize_with = "trimmed_if_set", skip_serializing_if = "Option::is_none")]
+    pub sql: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<GateScope>,
+    #[serde(default, deserialize_with = "whole", skip_serializing_if = "Option::is_none")]
+    pub max: Option<u64>,
+    pub level: GateLevel,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GateScope {
+    #[default]
+    All,
+    /// Only what wasn't there at the base.
+    Introduced,
+    /// Only what is in a file that was changed since the base.
+    Changed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GateLevel {
+    Error,
+    Warning,
+    Note,
+}
+
+fn trimmed<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    String::deserialize(value).map(|text| js::trim(&text).to_owned())
+}
+
+fn trimmed_if_set<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    trimmed(value).map(Some)
+}
+
+/// `3.0` is the same number as `3`.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be one")]
+fn whole<'de, D: Deserializer<'de>>(value: D) -> Result<Option<u64>, D::Error> {
+    f64::deserialize(value).map(|number| Some(number as u64))
 }
 
 fn deny() -> String {
@@ -177,6 +234,7 @@ pub struct Overrides {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UserConfig {
+    pub gates: Vec<Gate>,
     database_path: Option<String>,
     include: Option<Vec<String>>,
     exclude_dir_names: Option<Vec<String>>,
@@ -207,7 +265,7 @@ struct UserChurn {
     file: Option<String>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum TsconfigPath {
     #[default]
     NotSet,
@@ -231,8 +289,8 @@ impl Config {
         overrides: &Overrides,
         warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
-        let user = match find_file(state_dir, file)? {
-            Some(file) => read_file(&file, warn)?,
+        let user = match find(state_dir, file)? {
+            Some(file) => UserConfig::read(&file, root, warn)?,
             None => UserConfig::default(),
         };
         Self::resolve(root, state_dir, user, overrides, warn)
@@ -405,51 +463,6 @@ impl UserConfig {
             TsconfigPath::Path(path) => Tsconfig::One(paths::resolve(root, path)),
         }
     }
-}
-
-fn find_file(state_dir: &Path, file: Option<&Path>) -> Result<Option<PathBuf>, Refusal> {
-    let candidates = match file {
-        Some(file) => vec![file.to_owned()],
-        None => state::CONFIGS.iter().map(|name| state_dir.join(name)).collect(),
-    };
-    let Some(file) = candidates.into_iter().find(|file| file.exists()) else { return Ok(None) };
-    if file.is_file() {
-        return Ok(Some(file));
-    }
-    Err(Refusal(format!(
-        "Codemap config {} isn't a regular file. Delete it, or put a file in its place.",
-        file.display()
-    )))
-}
-
-fn read_file(file: &Path, warn: &mut dyn FnMut(&str)) -> Result<UserConfig, Refusal> {
-    let name = file.display();
-    let bytes = fs::read(file)
-        .map_err(|error| Refusal(format!("Codemap config {name} can't be read: {error}")))?;
-    let source = String::from_utf8_lossy(&bytes);
-    let is_json = file.extension().is_some_and(|extension| extension == "json");
-    let settings = if is_json {
-        serde_json::from_str(source.strip_prefix('\u{feff}').unwrap_or(&source)).map_err(
-            |error| {
-                Refusal(format!(
-                    "Codemap config {name} isn't plain JSON, where comments aren't allowed: {error}"
-                ))
-            },
-        )?
-    } else {
-        text::read(file, &source)?
-    };
-    if !is_json && !settings.is_object() {
-        return Err(no_default_export(file));
-    }
-    parse(&format!("Codemap config {name}"), settings, warn)
-}
-
-fn no_default_export(file: &Path) -> Refusal {
-    Refusal(format!(
-        r#"Codemap config: {} has no default export. Add one, for example: export default {{ include: ["src/**/*.ts"] }};"#,
-        file.display()
-    ))
 }
 
 fn parse(

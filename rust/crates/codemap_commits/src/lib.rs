@@ -5,7 +5,9 @@ mod base;
 mod changed;
 mod commit;
 mod git;
+mod names;
 mod revision;
+mod settings;
 
 pub use base::{Base, BaseIndex, tidy_cache};
 pub use changed::{
@@ -13,4 +15,6 @@ pub use changed::{
 };
 pub use commit::{Commit, CommitFile, FileKind};
 pub use git::project_folder;
+pub use names::{count, name_paths};
 pub use revision::{NoBase, merge_base, resolve};
+pub use settings::{Location, OldSettings, unusable_config};

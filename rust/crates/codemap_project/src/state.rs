@@ -10,7 +10,7 @@ use crate::{Refusal, paths};
 
 pub const DATABASE: &str = "index.db";
 const DEFAULT: &str = ".codemap";
-pub(crate) const CONFIGS: [&str; 3] = ["config.ts", "config.js", "config.json"];
+pub const CONFIGS: [&str; 3] = ["config.ts", "config.js", "config.json"];
 
 const IGNORED: &str = "# Managed by codemap — overwritten on next run.
 # Generated artifacts only; user-authored config (config.*, recipes/) stays tracked.

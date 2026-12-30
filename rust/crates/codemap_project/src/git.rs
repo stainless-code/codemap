@@ -167,6 +167,14 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
     output.status.success().then_some(paths)
 }
 
+/// All files that Git tracks. Nothing without a repository.
+pub fn list_tracked_files(root: &Path) -> Option<Vec<String>> {
+    let output = command(root).args(["ls-files", "-z"]).output().ok()?;
+    let names = output.stdout.split(|byte| *byte == 0).filter(|name| !name.is_empty());
+    let names = names.map(|name| String::from_utf8_lossy(name).into_owned()).collect();
+    output.status.success().then_some(names)
+}
+
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those
 /// in an excluded folder are left out. Nothing without a repository.
 pub fn list_files(root: &Path, excluded: &[String]) -> Result<Option<FxHashSet<String>>, Refusal> {

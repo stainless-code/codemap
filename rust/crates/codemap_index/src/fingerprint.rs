@@ -9,7 +9,7 @@ use codemap_project::Config;
 use codemap_project::config;
 use rustc_hash::FxHashSet;
 
-pub(crate) fn tsconfig(config: &Config) -> Tsconfig {
+pub fn tsconfig(config: &Config) -> Tsconfig {
     match &config.tsconfig {
         config::Tsconfig::Nearest => Tsconfig::Nearest,
         config::Tsconfig::One(path) => Tsconfig::File(path.clone()),
