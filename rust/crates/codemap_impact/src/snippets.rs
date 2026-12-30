@@ -1,17 +1,11 @@
 //! Symbols with their code, as much as an answer has room for.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-
-use codemap_project::paths::{self, LinkFree};
+use codemap_index::{Indexed, Place, SymbolReader};
 use codemap_text::js::{first_units, utf16_len};
-use indexmap::IndexMap;
-use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use rusqlite::{Connection, params_from_iter};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::line_code::hash_of;
 use crate::member_name::split_member_name;
 use crate::sql::{is_false, rows};
 use crate::walk::looks_like_directory;
@@ -42,9 +36,14 @@ pub struct Snippet {
     pub symbol: SymbolMatch,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// The file changed after the last index.
+    /// The file changed after the last index. The code and its lines are those of
+    /// now, and everything else is as it was.
     pub stale: bool,
     pub missing: bool,
+    /// Why there is no code: the file has changed, and nobody can say where this
+    /// is now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     #[serde(skip_serializing_if = "is_false")]
     pub source_truncated: bool,
 }
@@ -127,70 +126,39 @@ fn escape_like(text: &str) -> String {
     escaped
 }
 
-/// Reads each file once.
-pub struct SourceReader<'a> {
-    db: &'a Connection,
-    root: PathBuf,
-    link_free: LinkFree,
-    files: IndexMap<String, Option<Rc<SourceFile>>>,
-}
-
-struct SourceFile {
-    text: String,
-    is_stale: bool,
-}
-
-impl<'a> SourceReader<'a> {
-    pub fn new(db: &'a Connection, root: &Path) -> Self {
-        Self {
-            db,
-            root: paths::canonical(root),
-            link_free: LinkFree::default(),
-            files: IndexMap::new(),
-        }
-    }
-
-    pub fn read(&mut self, symbol: SymbolMatch) -> rusqlite::Result<Snippet> {
-        let file = if let Some(known) = self.files.get(&symbol.file_path) {
-            known.clone()
-        } else {
-            let file = self.open(&symbol.file_path)?.map(Rc::new);
-            self.files.insert(symbol.file_path.clone(), file.clone());
-            file
-        };
-        let source = file.as_ref().map(|file| lines_of(&file.text, &symbol));
-        Ok(Snippet {
-            symbol,
-            source,
-            stale: file.as_ref().is_none_or(|file| file.is_stale),
-            missing: file.is_none(),
-            source_truncated: false,
-        })
-    }
-
-    fn open(&mut self, path: &str) -> rusqlite::Result<Option<SourceFile>> {
-        let place = self.root.join(path);
-        // A link may lead to another file of the project, but not out of it.
-        let is_inside = self.link_free.is_file(&self.root, path)
-            || paths::canonical(&place).starts_with(&self.root);
-        let Some(bytes) = is_inside.then(|| fs::read(place).ok()).flatten() else {
-            return Ok(None);
-        };
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let indexed: Option<String> = self
-            .db
-            .prepare_cached("SELECT content_hash FROM files WHERE path = ?")?
-            .query_row([path], |row| row.get(0))
-            .optional()?;
-        let is_stale = indexed.is_some_and(|indexed| indexed != hash_of(&text));
-        Ok(Some(SourceFile { text, is_stale }))
-    }
-}
-
-fn lines_of(text: &str, symbol: &SymbolMatch) -> String {
-    let before = symbol.line_start.saturating_sub(1) as usize;
-    let lines = text.split('\n').take(symbol.line_end as usize).skip(before);
-    lines.collect::<Vec<_>>().join("\n")
+/// Adds the code to a definition, and says where it is now.
+pub(crate) fn read_code(
+    reader: &mut SymbolReader,
+    mut symbol: SymbolMatch,
+) -> rusqlite::Result<Snippet> {
+    let code = reader.read(&Indexed {
+        file: &symbol.file_path,
+        name: &symbol.name,
+        kind: &symbol.kind,
+        parent: symbol.parent_name.as_deref(),
+        place: Place {
+            line_start: symbol.line_start,
+            line_end: symbol.line_end,
+            name_line: symbol.name_line,
+            name_column_start: symbol.name_column_start,
+            name_column_end: symbol.name_column_end,
+        },
+    })?;
+    Place {
+        line_start: symbol.line_start,
+        line_end: symbol.line_end,
+        name_line: symbol.name_line,
+        name_column_start: symbol.name_column_start,
+        name_column_end: symbol.name_column_end,
+    } = code.place;
+    Ok(Snippet {
+        symbol,
+        source: code.text,
+        stale: code.is_stale,
+        missing: code.is_missing,
+        note: code.note,
+        source_truncated: false,
+    })
 }
 
 /// How much code an answer shows: less in a large project, where a question has
@@ -310,6 +278,7 @@ mod tests {
             source: Some(source.to_owned()),
             stale: false,
             missing: false,
+            note: None,
             source_truncated: false,
         };
         let within = |sources: &[&str], budget| {

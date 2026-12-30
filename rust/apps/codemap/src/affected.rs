@@ -8,7 +8,7 @@ use codemap_impact::{
     Affected, AffectedProject, AffectedQuestion, TestFilter, affected, changed_paths,
     nothing_affected,
 };
-use codemap_index::{Need, count_files};
+use codemap_index::{Need, checkout_without_importers, count_files};
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths, paths};
 use codemap_text::js;
@@ -110,6 +110,15 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         Changed::Open => since("HEAD")?.into_iter().collect(),
     };
     let changed = changed_paths(&config.root, written);
+    let are_typed = matches!(request.changed, Changed::Paths(_) | Changed::Stdin);
+    for path in changed.iter().filter(|_| are_typed) {
+        if let Some(checkout) = checkout_without_importers(&config, path) {
+            let checkout = checkout.display();
+            return Err(refusal(&format!(
+                "`{path}` belongs to another checkout, {checkout}, which isn't in this index. Ask there, with `codemap --root {checkout} affected …`."
+            )));
+        }
+    }
     if changed.is_empty() {
         return Ok(nothing_affected(
             &config.root,
@@ -135,7 +144,8 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         test_reads: &config.test_reads,
     };
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: request.test_glob_only };
-    let question = AffectedQuestion { changed: &changed, filter, max_depth: request.max_depth };
+    let question =
+        AffectedQuestion { changed: &changed, are_typed, filter, max_depth: request.max_depth };
     affected(&db, &project, &question).map_err(|error| Refusal(error.to_string()))
 }
 

@@ -1,0 +1,133 @@
+[
+  {
+    "name": "fallow 3201: a folder beside a stylesheet or data of the same name",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { Widget } from \"./Widget\";\nimport { rows } from \"./Data\";\nimport \"./Widget.css\";\nconsole.log(Widget, rows);\n",
+      "src/Widget.css": ".a {}\n",
+      "src/Widget/index.tsx": "export const Widget = 1;\n",
+      "src/Data.json": "{}\n",
+      "src/Data/index.ts": "export const rows = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/Widget/index.tsx",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/Data/index.ts",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/Widget.css",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": []
+      },
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "fallow 2073, knip 126, unimported 4: files for one platform of React Native",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\", \"dependencies\": {\"react-native\": \"^0.85.0\"}}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"jsx\": \"preserve\"}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { Menu } from \"./Menu\";\nimport { Only } from \"./Only\";\nimport * as side from \"./side\";\nconsole.log(Menu, Only, side.used);\n",
+      "src/Menu.tsx": "export const Menu = 1;\n",
+      "src/Menu.ios.tsx": "export const Menu = 2;\nexport const unused = 3;\n",
+      "src/Only.ios.tsx": "export const Only = 1;\n",
+      "src/Only.android.tsx": "export const Only = 2;\n",
+      "src/side.ts": "export const used = 1;\n",
+      "src/side.web.ts": "export const used = 1;\nexport const unused = 2;\n",
+      "src/Menu.old.tsx": "export const Menu = 4;\n"
+    },
+    "asks": [
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/Menu.ios.tsx",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/Only.android.tsx",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/Menu.old.tsx"]
+      },
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name"],
+        "is": [
+          "src/Menu.ios.tsx unused",
+          "src/Menu.old.tsx Menu",
+          "src/side.web.ts unused"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "fallow 2073: without React Native, a.web.ts is a file like any other",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { a } from \"./a\";\nconsole.log(a);\n",
+      "src/a.ts": "export const a = 1;\n",
+      "src/a.web.ts": "export const a = 2;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/a.web.ts"]
+      }
+    ]
+  },
+  {
+    "name": "dependency-cruiser 1006: moduleSuffixes of a tsconfig",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"moduleSuffixes\": [\".gen\", \"\"]}, \"include\": [\"src\"]}",
+      "src/index.ts": "import { some } from \"./some-module\";\nimport { plain } from \"./plain\";\nconsole.log(some, plain);\n",
+      "src/some-module.gen.ts": "export const some = 1;\n",
+      "src/plain.ts": "export const plain = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/some-module.gen.ts",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "importers-of-file",
+        "params": "target=src/plain.ts",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      },
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": []
+      }
+    ]
+  }
+]

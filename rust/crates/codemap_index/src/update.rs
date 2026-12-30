@@ -21,6 +21,7 @@ use crate::full::{store_facts, write_new};
 use crate::inspect::{self, Snapshot, Unusable};
 use crate::part::Part;
 use crate::phases::Phase;
+use crate::read_ahead::ReadAhead;
 use crate::report::Stored;
 use crate::run::{Indexed, Mode, Problem, REQUESTED};
 use crate::session::Session;
@@ -87,6 +88,7 @@ pub(crate) fn write_changes(
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let count = plan.snapshot.changes.count();
+    let _read_ahead = ReadAhead::start(&config.database, count);
     codemap_db::update(&mut db, count, |db| write(db, config, plan, session))
 }
 
