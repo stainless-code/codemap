@@ -228,7 +228,7 @@ pub(crate) fn find_in_folder(
         unreadable: Vec::new(),
         unchanged: 0,
         touched: Vec::new(),
-        import_folders: ImportFolders::look(db, &config.root, now())?,
+        import_folders: ImportFolders::default(),
     };
     changes.compare(db, config, paths, |_| None)?;
     changes.deleted.sort_unstable();

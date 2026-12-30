@@ -146,7 +146,6 @@ impl Modules {
         inputs: &ResolverInputs,
         listed_at: i64,
     ) -> rusqlite::Result<Coverage> {
-        let coverage = Coverage::of(db, &self.resolver, &self.libraries)?;
         let files = db
             .prepare("SELECT path FROM files ORDER BY rowid")?
             .query_map([], |row| row.get(0))?
@@ -154,6 +153,17 @@ impl Modules {
         let mut folders = ImportFolders::default();
         folders.follow(db, &self.resolver, &files, &[], listed_at)?;
         folders.store(db)?;
+        self.write_meta_of_commit(db, inputs)
+    }
+
+    /// The same without `import_folders`, which only an update reads. The index
+    /// of a commit never gets one.
+    pub fn write_meta_of_commit(
+        &self,
+        db: &Connection,
+        inputs: &ResolverInputs,
+    ) -> rusqlite::Result<Coverage> {
+        let coverage = Coverage::of(db, &self.resolver, &self.libraries)?;
         coverage.store(db)?;
         store_inputs(db, inputs)?;
         Ok(coverage)

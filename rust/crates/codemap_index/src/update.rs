@@ -146,14 +146,17 @@ fn write(
     }
     session.phases.enter(Phase::Other);
     rules::store(db, config)?;
-    // An edit that leaves the imports as they are changes nothing here.
-    let (mut resolved, mut removed) = (Vec::new(), Vec::new());
-    if edited.have_files_moved || edited.have_specifiers_changed || have_others_moved {
-        resolved = [read, relinked.resolved].concat();
-        removed = deleted.iter().cloned().collect();
-    }
-    let coverage =
-        modules.update_meta(db, &inputs, &mut import_folders, [&resolved, &removed], listed_at)?;
+    let coverage = if matches!(scope, Scope::Commit) {
+        modules.write_meta_of_commit(db, &inputs)?
+    } else {
+        // An edit that leaves the imports as they are changes nothing here.
+        let (mut resolved, mut removed) = (Vec::new(), Vec::new());
+        if edited.have_files_moved || edited.have_specifiers_changed || have_others_moved {
+            resolved = [read, relinked.resolved].concat();
+            removed = deleted.iter().cloned().collect();
+        }
+        modules.update_meta(db, &inputs, &mut import_folders, [&resolved, &removed], listed_at)?
+    };
 
     session.phases.enter(Phase::Churn);
     let is_churn_kept = |stored: &Fingerprint| {

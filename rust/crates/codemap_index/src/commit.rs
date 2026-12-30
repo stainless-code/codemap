@@ -63,7 +63,8 @@ fn start_with_copy(target: &CommitToIndex, project: &Config) -> Result<Option<Sn
         if copy(&db, &target.config.database, None)? {
             let copy = codemap_db::open(&target.config.database)?;
             copy.execute_batch(
-                "DELETE FROM file_churn; DELETE FROM meta WHERE key LIKE 'churn_%';",
+                "DELETE FROM file_churn;
+                 DELETE FROM meta WHERE key LIKE 'churn_%' OR key = 'import_folders';",
             )?;
             return Ok(Some(snapshot));
         }
