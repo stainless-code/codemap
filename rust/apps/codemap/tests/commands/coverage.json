@@ -1,0 +1,803 @@
+[
+  {
+    "name": "coverage from a report to the answers",
+    "steps": [
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "worst-covered-exports"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"worst-covered-exports\\\" is now called \\\"exports-by-coverage\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "files-by-coverage"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "untested-and-dead"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"untested-and-dead\\\" is now called \\\"exported-functions-without-callers\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "symbols-by-crap-score"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT * FROM coverage ORDER BY 1,2"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/a.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 11,\n  \"symbols\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"function\",\n      \"line_start\": 1,\n      \"line_end\": 6,\n      \"signature\": \"a(x)\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"x\",\n      \"kind\": \"param\",\n      \"line_start\": 1,\n      \"line_end\": 1,\n      \"signature\": \"x: number\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"a\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"function\",\n      \"line_start\": 7,\n      \"line_end\": 9,\n      \"signature\": \"b()\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"top\",\n      \"kind\": \"const\",\n      \"line_start\": 10,\n      \"line_end\": 10,\n      \"signature\": \"const top\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [],\n  \"exports\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": null\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "a", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"a\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":6,\"signature\":\"a(x)\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null}]}\n",
+              "err": ""
+            }
+          }
+        ],
+        "write": {
+          "src/a.ts": "export function a(x: number) {\n  if (x) {\n    return 1;\n  }\n  return 2;\n}\nexport const b = () => {\n  return 3;\n};\nconst top = 1;\n",
+          "src/b.ts": "export const z = 1;\n",
+          "both/coverage-final.json": "{}",
+          "both/lcov.info": "TN:\n# c\nSF:src/a.ts\nFN:1,a\nDA:2,1\nDA:3,0,abc\nDA:5,1\r\nDA:8,0\nDA:10,1\nLF:5\nend_of_record\nSF:/elsewhere/x.ts\nDA:1,1\nend_of_record\nSF:src/gone.ts\nDA:1,1\nend_of_record\n",
+          "l/lcov.info": "TN:\n# c\nSF:src/a.ts\nFN:1,a\nDA:2,1\nDA:3,0,abc\nDA:5,1\r\nDA:8,0\nDA:10,1\nLF:5\nend_of_record\nSF:/elsewhere/x.ts\nDA:1,1\nend_of_record\nSF:src/gone.ts\nDA:1,1\nend_of_record\n",
+          "bad.info": "DA:1,1\n",
+          "bad.json": "{\"secret\":",
+          "x.xml": "<x/>",
+          "n/a.txt": ""
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "l", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"ingested\":{\"symbols\":2,\"files\":1},\"skipped\":{\"unmatched_files\":2,\"outside_root\":1},\"pruned_orphans\":0,\"format\":\"lcov\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "worst-covered-exports"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"worst-covered-exports\\\" is now called \\\"exports-by-coverage\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "files-by-coverage"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"hit_statements\":3,\"total_statements\":5,\"coverage_pct\":60}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-file-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the file's statements that the measured tests ran: `hit_statements` of `total_statements`.\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "untested-and-dead"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"untested-and-dead\\\" is now called \\\"exported-functions-without-callers\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "symbols-by-crap-score"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"b\",\"file_path\":\"src/a.ts\",\"line_start\":7,\"coverage_pct\":0},{\"name\":\"a\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"coverage_pct\":66.66666666666666}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-export-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the function's statements that the measured tests ran, null when the report has no entry for the function. The recipe `find-call-sites` lists its calls.\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT * FROM coverage ORDER BY 1,2"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"name\":\"<module>\",\"line_start\":0,\"coverage_pct\":100,\"hit_statements\":1,\"total_statements\":1},{\"file_path\":\"src/a.ts\",\"name\":\"a\",\"line_start\":1,\"coverage_pct\":66.66666666666666,\"hit_statements\":2,\"total_statements\":3},{\"file_path\":\"src/a.ts\",\"name\":\"b\",\"line_start\":7,\"coverage_pct\":0,\"hit_statements\":0,\"total_statements\":1}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/a.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 11,\n  \"symbols\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"function\",\n      \"line_start\": 1,\n      \"line_end\": 6,\n      \"signature\": \"a(x)\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"x\",\n      \"kind\": \"param\",\n      \"line_start\": 1,\n      \"line_end\": 1,\n      \"signature\": \"x: number\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"a\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"function\",\n      \"line_start\": 7,\n      \"line_end\": 9,\n      \"signature\": \"b()\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"top\",\n      \"kind\": \"const\",\n      \"line_start\": 10,\n      \"line_end\": 10,\n      \"signature\": \"const top\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [],\n  \"exports\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": {\n    \"measured_symbols\": 2,\n    \"avg_coverage_pct\": 55.6,\n    \"per_symbol\": [\n      {\n        \"name\": \"<module>\",\n        \"line_start\": 0,\n        \"coverage_pct\": 100,\n        \"hit_statements\": 1,\n        \"total_statements\": 1\n      },\n      {\n        \"name\": \"a\",\n        \"line_start\": 1,\n        \"coverage_pct\": 66.66666666666666,\n        \"hit_statements\": 2,\n        \"total_statements\": 3\n      },\n      {\n        \"name\": \"b\",\n        \"line_start\": 7,\n        \"coverage_pct\": 0,\n        \"hit_statements\": 0,\n        \"total_statements\": 1\n      }\n    ]\n  }\n}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "a", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"a\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":6,\"signature\":\"a(x)\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "worst-covered-exports"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"worst-covered-exports\\\" is now called \\\"exports-by-coverage\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "files-by-coverage"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"hit_statements\":3,\"total_statements\":5,\"coverage_pct\":60}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-file-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the file's statements that the measured tests ran: `hit_statements` of `total_statements`.\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "untested-and-dead"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"untested-and-dead\\\" is now called \\\"exported-functions-without-callers\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "symbols-by-crap-score"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"b\",\"file_path\":\"src/a.ts\",\"line_start\":7,\"coverage_pct\":0},{\"name\":\"a\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"coverage_pct\":66.66666666666666}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-export-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the function's statements that the measured tests ran, null when the report has no entry for the function. The recipe `find-call-sites` lists its calls.\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT * FROM coverage ORDER BY 1,2"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"name\":\"<module>\",\"line_start\":0,\"coverage_pct\":100,\"hit_statements\":1,\"total_statements\":1},{\"file_path\":\"src/a.ts\",\"name\":\"a\",\"line_start\":1,\"coverage_pct\":66.66666666666666,\"hit_statements\":2,\"total_statements\":3},{\"file_path\":\"src/a.ts\",\"name\":\"b\",\"line_start\":7,\"coverage_pct\":0,\"hit_statements\":0,\"total_statements\":1}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/a.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 11,\n  \"symbols\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"function\",\n      \"line_start\": 1,\n      \"line_end\": 6,\n      \"signature\": \"a(x)\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"x\",\n      \"kind\": \"param\",\n      \"line_start\": 1,\n      \"line_end\": 1,\n      \"signature\": \"x: number\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"a\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"function\",\n      \"line_start\": 7,\n      \"line_end\": 9,\n      \"signature\": \"b()\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"top\",\n      \"kind\": \"const\",\n      \"line_start\": 10,\n      \"line_end\": 10,\n      \"signature\": \"const top\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [],\n  \"exports\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": {\n    \"measured_symbols\": 2,\n    \"avg_coverage_pct\": 55.6,\n    \"per_symbol\": [\n      {\n        \"name\": \"<module>\",\n        \"line_start\": 0,\n        \"coverage_pct\": 100,\n        \"hit_statements\": 1,\n        \"total_statements\": 1\n      },\n      {\n        \"name\": \"a\",\n        \"line_start\": 1,\n        \"coverage_pct\": 66.66666666666666,\n        \"hit_statements\": 2,\n        \"total_statements\": 3\n      },\n      {\n        \"name\": \"b\",\n        \"line_start\": 7,\n        \"coverage_pct\": 0,\n        \"hit_statements\": 0,\n        \"total_statements\": 1\n      }\n    ]\n  }\n}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "a", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"a\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":6,\"signature\":\"a(x)\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "both"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: directory <root>/both contains both coverage-final.json and lcov.info. Pass the file path explicitly.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "both", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap ingest-coverage: directory <root>/both contains both coverage-final.json and lcov.info. Pass the file path explicitly.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "bad.info"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "LCOV parse error at line 1: DA: record outside SF: block\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "bad.info", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"LCOV parse error at line 1: DA: record outside SF: block\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "bad.json"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: <root>/bad.json is not valid JSON.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "bad.json", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap ingest-coverage: <root>/bad.json is not valid JSON.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "x.xml"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: cannot auto-detect format from \"<root>/x.xml\". Expected a .json (Istanbul) or .info (LCOV) file, or a directory containing one.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "x.xml", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap ingest-coverage: cannot auto-detect format from \\\"<root>/x.xml\\\". Expected a .json (Istanbul) or .info (LCOV) file, or a directory containing one.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "n"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: directory <root>/n contains neither coverage-final.json nor lcov.info.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "n", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap ingest-coverage: directory <root>/n contains neither coverage-final.json nor lcov.info.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "nope"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage: path not found: <root>/nope\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "nope", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap ingest-coverage: path not found: <root>/nope\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "worst-covered-exports"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"worst-covered-exports\\\" is now called \\\"exports-by-coverage\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "files-by-coverage"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"hit_statements\":3,\"total_statements\":5,\"coverage_pct\":60}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-file-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the file's statements that the measured tests ran: `hit_statements` of `total_statements`.\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "untested-and-dead"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"untested-and-dead\\\" is now called \\\"exported-functions-without-callers\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "symbols-by-crap-score"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"b\",\"file_path\":\"src/a.ts\",\"line_start\":7,\"coverage_pct\":0},{\"name\":\"a\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"coverage_pct\":66.66666666666666}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-export-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the function's statements that the measured tests ran, null when the report has no entry for the function. The recipe `find-call-sites` lists its calls.\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT * FROM coverage ORDER BY 1,2"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"name\":\"<module>\",\"line_start\":0,\"coverage_pct\":100,\"hit_statements\":1,\"total_statements\":1},{\"file_path\":\"src/a.ts\",\"name\":\"a\",\"line_start\":1,\"coverage_pct\":66.66666666666666,\"hit_statements\":2,\"total_statements\":3},{\"file_path\":\"src/a.ts\",\"name\":\"b\",\"line_start\":7,\"coverage_pct\":0,\"hit_statements\":0,\"total_statements\":1}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/a.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 11,\n  \"symbols\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"function\",\n      \"line_start\": 1,\n      \"line_end\": 6,\n      \"signature\": \"a(x)\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"x\",\n      \"kind\": \"param\",\n      \"line_start\": 1,\n      \"line_end\": 1,\n      \"signature\": \"x: number\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"a\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"function\",\n      \"line_start\": 7,\n      \"line_end\": 9,\n      \"signature\": \"b()\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"top\",\n      \"kind\": \"const\",\n      \"line_start\": 10,\n      \"line_end\": 10,\n      \"signature\": \"const top\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [],\n  \"exports\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": {\n    \"measured_symbols\": 2,\n    \"avg_coverage_pct\": 55.6,\n    \"per_symbol\": [\n      {\n        \"name\": \"<module>\",\n        \"line_start\": 0,\n        \"coverage_pct\": 100,\n        \"hit_statements\": 1,\n        \"total_statements\": 1\n      },\n      {\n        \"name\": \"a\",\n        \"line_start\": 1,\n        \"coverage_pct\": 66.66666666666666,\n        \"hit_statements\": 2,\n        \"total_statements\": 3\n      },\n      {\n        \"name\": \"b\",\n        \"line_start\": 7,\n        \"coverage_pct\": 0,\n        \"hit_statements\": 0,\n        \"total_statements\": 1\n      }\n    ]\n  }\n}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "a", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"a\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":6,\"signature\":\"a(x)\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "both/lcov.info", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"ingested\":{\"symbols\":2,\"files\":1},\"skipped\":{\"unmatched_files\":2,\"outside_root\":1},\"pruned_orphans\":0,\"format\":\"lcov\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "l/lcov.info", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"ingested\":{\"symbols\":2,\"files\":1},\"skipped\":{\"unmatched_files\":2,\"outside_root\":1},\"pruned_orphans\":0,\"format\":\"lcov\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "l", "--runtime"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage --runtime: directory <root>/l contains no coverage-*.json files. NODE_V8_COVERAGE writes coverage-<pid>-<ts>-<seq>.json — point --runtime at the directory the test runner wrote to.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "nope", "--runtime", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap ingest-coverage: path not found: <root>/nope\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "l/lcov.info", "--runtime"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap ingest-coverage --runtime: expected a directory (NODE_V8_COVERAGE-style), got file <root>/l/lcov.info\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/a.ts": "export function a(x: number) {\n  if (x) {\n    return 1;\n  }\n  return 2;\n}\nexport const b = () => {\n  return 33;\n};\nconst top = 1;\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "worst-covered-exports"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"worst-covered-exports\\\" is now called \\\"exports-by-coverage\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "files-by-coverage"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"hit_statements\":3,\"total_statements\":5,\"coverage_pct\":60}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-file-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the file's statements that the measured tests ran: `hit_statements` of `total_statements`.\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "untested-and-dead"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"untested-and-dead\\\" is now called \\\"exported-functions-without-callers\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "symbols-by-crap-score"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"b\",\"file_path\":\"src/a.ts\",\"line_start\":7,\"coverage_pct\":0},{\"name\":\"a\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"coverage_pct\":66.66666666666666}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-export-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the function's statements that the measured tests ran, null when the report has no entry for the function. The recipe `find-call-sites` lists its calls.\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT * FROM coverage ORDER BY 1,2"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"name\":\"<module>\",\"line_start\":0,\"coverage_pct\":100,\"hit_statements\":1,\"total_statements\":1},{\"file_path\":\"src/a.ts\",\"name\":\"a\",\"line_start\":1,\"coverage_pct\":66.66666666666666,\"hit_statements\":2,\"total_statements\":3},{\"file_path\":\"src/a.ts\",\"name\":\"b\",\"line_start\":7,\"coverage_pct\":0,\"hit_statements\":0,\"total_statements\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/a.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 11,\n  \"symbols\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"function\",\n      \"line_start\": 1,\n      \"line_end\": 6,\n      \"signature\": \"a(x)\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"x\",\n      \"kind\": \"param\",\n      \"line_start\": 1,\n      \"line_end\": 1,\n      \"signature\": \"x: number\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"a\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"function\",\n      \"line_start\": 7,\n      \"line_end\": 9,\n      \"signature\": \"b()\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"top\",\n      \"kind\": \"const\",\n      \"line_start\": 10,\n      \"line_end\": 10,\n      \"signature\": \"const top\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [],\n  \"exports\": [\n    {\n      \"name\": \"a\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": {\n    \"measured_symbols\": 2,\n    \"avg_coverage_pct\": 55.6,\n    \"per_symbol\": [\n      {\n        \"name\": \"<module>\",\n        \"line_start\": 0,\n        \"coverage_pct\": 100,\n        \"hit_statements\": 1,\n        \"total_statements\": 1\n      },\n      {\n        \"name\": \"a\",\n        \"line_start\": 1,\n        \"coverage_pct\": 66.66666666666666,\n        \"hit_statements\": 2,\n        \"total_statements\": 3\n      },\n      {\n        \"name\": \"b\",\n        \"line_start\": 7,\n        \"coverage_pct\": 0,\n        \"hit_statements\": 0,\n        \"total_statements\": 1\n      }\n    ]\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "a", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"a\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":6,\"signature\":\"a(x)\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null}]}\n",
+              "err": ""
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "delete": ["src/a.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "worst-covered-exports"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"worst-covered-exports\\\" is now called \\\"exports-by-coverage\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "files-by-coverage"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"hit_statements\":3,\"total_statements\":5,\"coverage_pct\":60}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-file-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the file's statements that the measured tests ran: `hit_statements` of `total_statements`.\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "untested-and-dead"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"untested-and-dead\\\" is now called \\\"exported-functions-without-callers\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "symbols-by-crap-score"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT * FROM coverage ORDER BY 1,2"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"name\":\"<module>\",\"line_start\":0,\"coverage_pct\":100,\"hit_statements\":1,\"total_statements\":1},{\"file_path\":\"src/a.ts\",\"name\":\"a\",\"line_start\":1,\"coverage_pct\":66.66666666666666,\"hit_statements\":2,\"total_statements\":3},{\"file_path\":\"src/a.ts\",\"name\":\"b\",\"line_start\":7,\"coverage_pct\":0,\"hit_statements\":0,\"total_statements\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fa.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "a", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap show: no symbol named \\\"a\\\". Try `codemap show --query 'name:a'` or `codemap query --json \\\"SELECT name, file_path FROM symbols WHERE name LIKE '%a%'\\\"` for fuzzy lookup.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "worst-covered-exports"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"worst-covered-exports\\\" is now called \\\"exports-by-coverage\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "files-by-coverage"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"hit_statements\":3,\"total_statements\":5,\"coverage_pct\":60}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-file-coverage\",\"auto_fixable\":false,\"description\":\"`coverage_pct` is the share of the file's statements that the measured tests ran: `hit_statements` of `total_statements`.\"}]\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "untested-and-dead"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"untested-and-dead\\\" is now called \\\"exported-functions-without-callers\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "symbols-by-crap-score"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["least-covered", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT * FROM coverage ORDER BY 1,2"],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"name\":\"<module>\",\"line_start\":0,\"coverage_pct\":100,\"hit_statements\":1,\"total_statements\":1},{\"file_path\":\"src/a.ts\",\"name\":\"a\",\"line_start\":1,\"coverage_pct\":66.66666666666666,\"hit_statements\":2,\"total_statements\":3},{\"file_path\":\"src/a.ts\",\"name\":\"b\",\"line_start\":7,\"coverage_pct\":0,\"hit_statements\":0,\"total_statements\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fa.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "a", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap show: no symbol named \\\"a\\\". Try `codemap show --query 'name:a'` or `codemap query --json \\\"SELECT name, file_path FROM symbols WHERE name LIKE '%a%'\\\"` for fuzzy lookup.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

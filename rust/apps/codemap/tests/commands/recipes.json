@@ -90,11 +90,7 @@
           },
           {
             "args": ["recipes", "nothing-like-it", "--json"],
-            "is": {
-              "code": 0,
-              "out": "[]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[]\n", "err": "" }
           },
           {
             "args": ["query", "--json", "--recipe", "m000", "--print-plan"],
@@ -812,9 +808,7 @@
         "delete": [".codemap/recipes/m056.sql", ".codemap/recipes/m056.md"]
       },
       {
-        "write": {
-          ".codemap/recipes/s063.sql": ""
-        },
+        "write": { ".codemap/recipes/s063.sql": "" },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s063"],
@@ -828,9 +822,7 @@
         "delete": [".codemap/recipes/s057.sql"]
       },
       {
-        "write": {
-          ".codemap/recipes/s067.sql": "ATTACH DATABASE 'x.db' AS e"
-        },
+        "write": { ".codemap/recipes/s067.sql": "ATTACH DATABASE 'x.db' AS e" },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s067"],
@@ -844,9 +836,7 @@
         "delete": [".codemap/recipes/s063.sql"]
       },
       {
-        "write": {
-          ".codemap/recipes/s068.sql": "DETACH e"
-        },
+        "write": { ".codemap/recipes/s068.sql": "DETACH e" },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s068"],
@@ -860,9 +850,7 @@
         "delete": [".codemap/recipes/s067.sql"]
       },
       {
-        "write": {
-          ".codemap/recipes/s069.sql": "VACUUM INTO 'x.db'"
-        },
+        "write": { ".codemap/recipes/s069.sql": "VACUUM INTO 'x.db'" },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s069"],
@@ -876,9 +864,7 @@
         "delete": [".codemap/recipes/s068.sql"]
       },
       {
-        "write": {
-          ".codemap/recipes/s070.sql": "-- only a comment"
-        },
+        "write": { ".codemap/recipes/s070.sql": "-- only a comment" },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s070"],
@@ -1223,11 +1209,7 @@
           },
           {
             "args": ["query", "--json", "--recipe", "plain"],
-            "is": {
-              "code": 0,
-              "out": "[{\"a\":1}]\n",
-              "err": ""
-            }
+            "is": { "code": 0, "out": "[{\"a\":1}]\n", "err": "" }
           },
           {
             "args": [
@@ -1365,6 +1347,273 @@
             }
           }
         ]
+      }
+    ]
+  },
+  {
+    "name": "recipes come and go",
+    "steps": [
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "write": { "src/a.ts": "export const a = 1;\n" },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          ".codemap/recipes/mine.sql": "SELECT 1 AS one",
+          ".codemap/recipes/mine.md": "Mine\n\nMore.\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": { "code": 0, "out": "[{\"one\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": { "code": 0, "out": "SELECT 1 AS one\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".codemap/recipes/fan-in.sql": "SELECT 2 AS two" },
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": { "code": 0, "out": "[{\"one\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": { "code": 0, "out": "SELECT 1 AS one\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": { "code": 0, "out": "SELECT 2 AS two\n", "err": "" }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": { "code": 0, "out": "[{\"two\":2}]\n", "err": "" }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".codemap/recipes/mine.sql": "DELETE FROM files" },
+        "delete": [".codemap/recipes/mine.md"],
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"mine\\\" at <root>/.codemap/recipes/mine.sql starts with \\\"DELETE\\\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: Recipe \"mine\" at <root>/.codemap/recipes/mine.sql starts with \"DELETE\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "SELECT 2 AS two\n",
+              "err": "codemap: skipped a recipe. Recipe \"mine\" at <root>/.codemap/recipes/mine.sql starts with \"DELETE\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"two\":2}]\n",
+              "err": "codemap: skipped a recipe. Recipe \"mine\" at <root>/.codemap/recipes/mine.sql starts with \"DELETE\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "delete": [".codemap/recipes/mine.sql", ".codemap/recipes/fan-in.sql"],
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".st/recipes/mine.sql": "SELECT 3 AS three" },
+        "runs": [
+          {
+            "args": [
+              "--state-dir",
+              ".st",
+              "query",
+              "--recipe",
+              "mine",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"three\":3}]\n",
+              "err": "Auto-indexed (full) 1 file(s) in <time>.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".codemap/config.json": "{\"recipeRecency\":false}" },
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "index": true
       }
     ]
   }
