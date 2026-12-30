@@ -1,0 +1,60 @@
+{
+"files": {
+  "a.ts": "class B {\n  go() {}\n}\nfunction first(a: A) {\n  a.make().go();\n}\ninterface A {\n  make(): B;\n}\nclass A {\n  make(): B {\n    return new B();\n  }\n}\nclass A {\n  run() {\n    this.make().go();\n  }\n}\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","parent_name","name_line","name_column_start","name_column_end","scope_local_id","body_line_count","class_scope_id","value_type"], "rows": [
+[1,"a.ts","B","class",1,3,"class B",null,1,6,7,0,null,1,null],
+[2,"a.ts","go","method",2,2,"go()","B",2,2,4,1,1,1,null],
+[3,"a.ts","first","function",4,6,"first(a)",null,4,9,14,0,3,null,null],
+[4,"a.ts","a","param",4,4,"a: A","first",4,15,16,3,null,null,"\"A\""],
+[5,"a.ts","A","interface",7,9,"interface A",null,7,10,11,0,null,4,null],
+[6,"a.ts","make","method",8,8,"make(): B","A",8,2,6,4,null,4,"\"B\""],
+[7,"a.ts","A","class",10,14,"class A",null,10,6,7,0,null,5,null],
+[8,"a.ts","make","method",11,13,"make(): B","A",11,2,6,5,3,5,"\"B\""],
+[9,"a.ts","A","class",15,19,"class A",null,15,6,7,0,null,7,null],
+[10,"a.ts","run","method",16,18,"run()","A",16,2,5,7,3,7,null]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["a.ts",0,"module",null,1,null],
+["a.ts",1,"class",0,1,"B"],
+["a.ts",2,"method",1,2,"go"],
+["a.ts",3,"function",0,4,"first"],
+["a.ts",4,"interface",0,7,"A"],
+["a.ts",5,"class",0,10,"A"],
+["a.ts",6,"method",5,11,"make"],
+["a.ts",7,"class",0,15,"A"],
+["a.ts",8,"method",7,16,"run"]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id"], "rows": [
+[1,"a.ts","a",4,15,"value",3],
+[2,"a.ts","A",4,18,"type",3],
+[3,"a.ts","go",5,11,"member",3],
+[4,"a.ts","make",5,4,"member",3],
+[5,"a.ts","a",5,2,"value",3],
+[6,"a.ts","B",8,10,"type",4],
+[7,"a.ts","B",11,10,"type",6],
+[8,"a.ts","B",12,15,"value",6],
+[9,"a.ts","go",17,16,"member",8],
+[10,"a.ts","make",17,9,"member",8]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call","provenance","this_class_scope_id","scope_local_id","receiver_type"], "rows": [
+[1,"a.ts","make().go",5,11,13,1,"ast",null,3,"[\"a\",\".make\",[]]"],
+[2,"a.ts","a.make",5,4,8,1,"ast",null,3,null],
+[3,"a.ts","B",12,15,16,0,"ast",null,6,null],
+[4,"a.ts","make().go",17,16,18,1,"ast",null,8,"[{\"this\":7},\".make\",[]]"],
+[5,"a.ts","this.make",17,9,13,1,"ast",7,8,null]]}
+},
+"answers": [
+"value a at a.ts:4:15 is same-file, #4 param a at a.ts:4:15",
+"type A at a.ts:4:18 is same-file, #5 interface A at a.ts:7:10",
+"value a at a.ts:5:2 is same-file, #4 param a at a.ts:4:15",
+"type B at a.ts:8:10 is same-file, #1 class B at a.ts:1:6",
+"type B at a.ts:11:10 is same-file, #1 class B at a.ts:1:6",
+"value B at a.ts:12:15 is same-file, #1 class B at a.ts:1:6",
+"make().go() at a.ts:5:11 is unknown",
+"a.make() at a.ts:5:4 is same-file, #6 method make at a.ts:8:2, on #5 interface A at a.ts:7:10",
+"B() at a.ts:12:15 is same-file, #1 class B at a.ts:1:6",
+"make().go() at a.ts:17:16 is unknown",
+"this.make() at a.ts:17:9 is same-file, #6 method make at a.ts:8:2, on #9 class A at a.ts:15:6"]
+}
