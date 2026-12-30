@@ -2,6 +2,7 @@
 extend-exclude = [
   "crates/*/tests/cases/",
   "crates/*/tests/*.json",
+  "apps/*/tests/commands/",
   "Cargo.lock",
 ]
 

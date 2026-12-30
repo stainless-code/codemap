@@ -25,6 +25,18 @@ const REMOVED: [(&str, &str); 12] = [
     ("with_fts", USE_SEARCH),
 ];
 
+const RENAMED: [(&str, &str); 3] = [
+    ("coverage-gaps", "least-covered"),
+    ("dead-code", "no-callers"),
+    ("hotspots", "most-imported"),
+];
+
+/// Something for a command that has another name now.
+pub fn renamed_message(command: &str) -> Option<String> {
+    let (_, now) = RENAMED.iter().find(|(old, _)| *old == command)?;
+    Some(format!("\"{command}\" is now called \"{now}\"."))
+}
+
 /// Something for a name that an earlier version had.
 pub fn removed_message(name: &str) -> Option<String> {
     let (_, instead) = REMOVED.iter().find(|(removed, _)| *removed == name)?;

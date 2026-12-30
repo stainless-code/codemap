@@ -19,7 +19,7 @@ use codemap_project::{Config, DiskSpelling, Refusal, git, is_bundled_text, paths
 use codemap_text::{count, js};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use format::{Style, describe_gaps, to_text};
 
@@ -69,7 +69,7 @@ pub struct Most {
     pub units: Option<usize>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Section {
     Code,
@@ -523,7 +523,7 @@ fn check_size(found: usize, request: &Request) -> Result<(), Refusal> {
     if lines <= most.lines {
         return Ok(());
     }
-    let (many, most) = (format::number(lines), format::number(most.lines));
+    let (many, most) = (js::number_with_commas(lines), js::number_with_commas(most.lines));
     if request.as_rows {
         return Err(too_many_hits(
             &format!("{many} lines have the text"),
@@ -634,7 +634,7 @@ impl<'a> Reader<'a> {
         if most.is_none_or(|most| self.units <= most) {
             return Ok(());
         }
-        let most = format!("{} characters", format::number(most.unwrap_or_default()));
+        let most = format!("{} characters", js::number_with_commas(most.unwrap_or_default()));
         Err(too_many_hits("The lines with the text are very long", &most))
     }
 }

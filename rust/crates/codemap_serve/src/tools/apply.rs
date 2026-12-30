@@ -8,7 +8,7 @@ use codemap_recipes::Values;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::read;
+use super::{read, whole_number};
 use crate::answer::{Answer, Failure, to_json};
 use crate::server::{Call, Server};
 
@@ -25,6 +25,7 @@ struct Args {
     yes: bool,
     force: Option<bool>,
     until_empty: Option<bool>,
+    #[serde(default, deserialize_with = "whole_number")]
     max_passes: Option<u32>,
     commit_message: Option<String>,
 }
@@ -86,7 +87,7 @@ fn failure_of(problem: &Problem) -> Failure {
 
 fn open(server: &'static Server, call: &Call) -> Result<Connection, Failure> {
     let need = Need { reader: "This apply", churn: false, no_update: false };
-    server.index.open(&server.project.config, &need, call).map(|open| open.db)
+    server.index.open(&call.config, &need, call).map(|open| open.db)
 }
 
 fn run_recipe(
@@ -96,7 +97,7 @@ fn run_recipe(
     mode: Mode,
     call: &Call,
 ) -> Result<Answer, Failure> {
-    let config = &server.project.config;
+    let config = &call.config;
     let catalog = server.catalog();
     let recipe =
         catalog.find(id).ok_or_else(|| Failure::new(404, catalog.unknown(id, "codemap")))?;
@@ -121,7 +122,7 @@ fn run_recipe(
         let most = args.max_passes.unwrap_or(MOST_PASSES);
         let mut open = |_: &[String]| {
             // Each pass may wait as long as a call.
-            let call = Call::new(call.stop.clone());
+            let call = call.anew();
             open(server, &call).map_err(|failure| Problem::Refused(failure.message))
         };
         apply_until_empty(&request, most, &mut open)
@@ -141,7 +142,7 @@ fn run_rows(
     mode: Mode,
     call: &Call,
 ) -> Result<Answer, Failure> {
-    let config = &server.project.config;
+    let config = &call.config;
     let rows = read_rows(rows).map_err(|problem| failure_of(&problem))?;
     // Rows alone don't need an index, but one that is there is asked.
     let db = config.database.exists().then(|| open(server, call)).transpose()?;

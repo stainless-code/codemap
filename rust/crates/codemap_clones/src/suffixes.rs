@@ -129,9 +129,9 @@ fn number(at: usize) -> u32 {
 /// Kasai and others, 2001: from one place in the text to the next, at most one
 /// number is lost.
 pub(crate) fn common_prefixes(text: &[u32], order: &[u32]) -> Vec<u32> {
-    let mut place = vec![0; text.len()];
+    let mut place = vec![0_u32; text.len()];
     for (index, &at) in order.iter().enumerate() {
-        place[at as usize] = index;
+        place[at as usize] = number(index);
     }
     let mut common = vec![0; text.len()];
     let mut length = 0;
@@ -140,10 +140,10 @@ pub(crate) fn common_prefixes(text: &[u32], order: &[u32]) -> Vec<u32> {
             length = 0;
             continue;
         };
-        let other = order[before] as usize;
+        let other = order[before as usize] as usize;
         let rest = text[at + length..].iter().zip(&text[other + length..]);
         length += rest.take_while(|(a, b)| a == b).count();
-        common[index] = number(length);
+        common[index as usize] = number(length);
         length = length.saturating_sub(1);
     }
     common

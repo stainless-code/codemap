@@ -83,6 +83,12 @@ impl<'a> Prepared<'a> {
         self.db
     }
 
+    /// For somebody who keeps only the rows about these files.
+    pub fn only(mut self, files: &'a FxHashSet<String>) -> Self {
+        self.question.changed_files = Some(files);
+        self
+    }
+
     pub fn rows(&self) -> Result<Found, String> {
         let Self { question, db, config, .. } = self;
         sql::check(question.sql)?;

@@ -4,7 +4,9 @@ mod aliases;
 mod apply;
 mod args;
 mod changes;
+mod context;
 mod explore;
+mod gate;
 mod impact;
 mod index;
 mod ingest_coverage;
@@ -13,9 +15,11 @@ mod output;
 mod pr_comment;
 mod query;
 mod recipes;
+mod removed;
 mod schema;
 mod search;
 mod servers;
+mod show;
 mod skill;
 mod trace;
 
@@ -60,12 +64,15 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     match command {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(VERSION),
+        Some("context") => return Ok(context::run(&project)),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("mcp") => return servers::mcp(&project),
-        Some(servers::INDEX) => return servers::index(&project),
+        Some(codemap_serve::INDEX) => return servers::index(&project),
+        Some(codemap_serve::BASE_INDEX) => return servers::base_index(&project),
         Some("ingest-coverage") => return ingest_coverage::run(&project),
         Some("changes") => return Ok(changes::run(&project)),
         Some("pr-comment") => return Ok(pr_comment::run(&project)),
+        Some("gate") => return Ok(gate::run(&project)),
         Some("query") => return Ok(query::run(&project)),
         Some("affected") => return Ok(affected::run(&project)),
         Some("impact") => return Ok(impact::run(&project)),
@@ -77,6 +84,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
         Some("search") => return Ok(search::run(&project)),
+        Some("show") => return Ok(show::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));
@@ -100,26 +108,38 @@ struct Project<'a> {
 /// Where a project keeps what codemap needs.
 struct Location {
     root: PathBuf,
+    /// As it was named: a link says something else about another commit.
     state_dir: PathBuf,
     /// `--config`
     config_file: Option<PathBuf>,
 }
 
-impl Project<'_> {
-    /// Reads the config. The state folder is created with it, because almost
-    /// every command writes to it.
+impl Location {
     fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
-        let location = self.location()?;
-        state::prepare(&location.state_dir)?;
-        location.config(overrides)
+        let Self { root, state_dir, config_file } = self;
+        Config::load(root, state_dir, config_file.as_deref(), overrides, &mut |line| note(line))
+    }
+}
+
+impl Project<'_> {
+    /// Reads the config.
+    fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
+        self.location()?.config(overrides)
     }
 
     /// For a command that writes nothing.
     fn config_to_read(&self) -> Result<Config, Refusal> {
-        self.location()?.config(&Overrides::default())
+        self.find_location()?.config(&Overrides::default())
     }
 
+    /// The state folder is created with it, because every command writes to it.
     fn location(&self) -> Result<Location, Refusal> {
+        let location = self.find_location()?;
+        state::prepare(&paths::canonical(&location.state_dir))?;
+        Ok(location)
+    }
+
+    fn find_location(&self) -> Result<Location, Refusal> {
         let root = paths::canonical(&self.root);
         if !root.exists() {
             let root = root.display();
@@ -129,21 +149,14 @@ impl Project<'_> {
             let root = root.display();
             return Err(Refusal(format!("Codemap: project folder {root} is not a folder.")));
         }
-        let state_dir = paths::canonical(&state::folder(&root, self.args.state_dir.as_deref()));
-        let typed = TypedPaths::new(&self.root);
-        let config_file = self.args.config.as_deref().map(|file| typed.to_open(file));
+        let state_dir = state::folder(&root, self.args.state_dir.as_deref());
+        let config_file =
+            self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
         Ok(Location { root, state_dir, config_file })
     }
 
     /// Where the recipes of the project are, also if there is no config yet.
     fn state_dir(&self) -> PathBuf {
         state::folder(&self.root, self.args.state_dir.as_deref())
-    }
-}
-
-impl Location {
-    fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
-        let file = self.config_file.as_deref();
-        Config::load(&self.root, &self.state_dir, file, overrides, &mut |line| note(line))
     }
 }

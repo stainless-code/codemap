@@ -2,7 +2,7 @@ use std::env;
 
 use codemap_project::Refusal;
 use codemap_project::config::Overrides;
-use codemap_text::js;
+use codemap_text::{js, removed_message, renamed_message};
 
 pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 
@@ -12,14 +12,19 @@ This is the next version of codemap. It has these commands so far:
   codemap query [--json] --recipe <id>
   codemap recipes [<term>] [--json]   # browse or search recipes
   codemap schema [--compact]          # tables and columns of the index
+  codemap show <name> [--kind KIND] [--in PATH] [--source] [--json]
+  codemap context [--compact] [--for "<intent>"] [--include-snippets]
   codemap mcp
   codemap serve [--host <ip>] [--port <n>] [--token <secret>]
   codemap impact <target> [--json]
+  codemap changes [--base <ref>] [--limit <N>] [--json]
+  codemap gate [--base <ref>] [--json] [--list] [--init [--write]]
+  codemap pr-comment <report>... [--json]
   codemap trace --from <symbol> --to <symbol>
   codemap explore <name>...
-  codemap affected [<path>...]
   codemap search <text>... [--regex] [-i] [-w] [--in PATH] [--json]
   codemap ingest-coverage <path> [--runtime] [--json]
+  codemap affected [<path>...]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
   codemap rule
@@ -124,10 +129,15 @@ pub(crate) fn read_index_options(rest: &[String]) -> Result<IndexOptions, Refusa
             "--files" => {
                 return Err(refusal(&format!("this version doesn't have {arg} yet. {FOR_HELP}")));
             }
-            arg if arg.starts_with('-') => {
-                return Err(refusal(&format!("unknown option \"{arg}\"\n{FOR_HELP}")));
+            arg => {
+                let known = renamed_message(arg).or_else(|| removed_message(arg));
+                let problem = known.unwrap_or_else(|| {
+                    let what =
+                        if arg.starts_with('-') { "unknown option" } else { "unexpected argument" };
+                    format!("{what} \"{arg}\"")
+                });
+                return Err(refusal(&format!("{problem}\n{FOR_HELP}")));
             }
-            arg => return Err(refusal(&format!("unexpected argument \"{arg}\"\n{FOR_HELP}"))),
         }
     }
     if is_full {

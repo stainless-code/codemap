@@ -8,6 +8,7 @@ mod git;
 mod names;
 mod revision;
 mod settings;
+mod tracked;
 
 pub use base::{Base, BaseIndex, tidy_cache};
 pub use changed::{
@@ -18,3 +19,4 @@ pub use git::project_folder;
 pub use names::{count, name_paths};
 pub use revision::{NoBase, merge_base, resolve};
 pub use settings::{Location, OldSettings, unusable_config};
+pub use tracked::find_tracked_index;

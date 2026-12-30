@@ -3,7 +3,7 @@
 use codemap_project::Config;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::coverage::ResolutionCoverage;
 use crate::place::Place;
@@ -22,7 +22,7 @@ const DEFAULT_MAX_DEPTH: u32 = 10;
 const CALL_PATH: &str = include_str!("../../../../templates/recipes/call-path.sql");
 
 /// What a path goes through.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PathVia {
     #[default]
