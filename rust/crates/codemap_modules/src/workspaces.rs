@@ -43,11 +43,14 @@ pub(crate) fn pnpm_patterns(root: &Path) -> Vec<String> {
     let Some(text) = read(root.join("pnpm-workspace.yaml")) else {
         return Vec::new();
     };
+    let lines: Vec<_> = text.split('\n').map(without_comment).collect();
     let mut patterns = Vec::new();
     let mut is_in_packages = false;
-    for line in text.split('\n') {
-        let line = without_comment(line);
-        if line.strip_prefix("packages:").is_some_and(|rest| js::trim(rest).is_empty()) {
+    for (at, line) in lines.iter().enumerate() {
+        let value = line.strip_prefix("packages:").map(js::trim);
+        if let Some(first) = value.and_then(|value| value.strip_prefix('[')) {
+            patterns.extend(items_in_brackets(&[&[first], &lines[at + 1..]].concat().join("\n")));
+        } else if value.is_some_and(str::is_empty) {
             is_in_packages = true;
         } else if is_in_packages {
             if let Some(pattern) = list_item(line) {
@@ -71,6 +74,29 @@ fn without_comment(line: &str) -> &str {
         }
     }
     line
+}
+
+/// Up to the `]`: `"a", b ]`.
+fn items_in_brackets(text: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut item = String::new();
+    let mut quote = None;
+    for c in text.chars() {
+        match (quote, c) {
+            (Some(open), _) if open == c => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, ',' | ']') => {
+                items.push(js::trim(&item).to_owned());
+                item.clear();
+                if c == ']' {
+                    break;
+                }
+            }
+            _ => item.push(c),
+        }
+    }
+    items.retain(|item| !item.is_empty());
+    items
 }
 
 /// The text of `- "text"`, if no quote is left inside.

@@ -103,16 +103,11 @@ The cases don't hold `installed`, nor what stands for a folder in `import_folder
 Better than the TypeScript version. None of the six projects has it, so a comparison reports it. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_modules --test cases` writes it.
 
 - **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
+- **A list in brackets in `pnpm-workspace.yaml` is read,** as in `packages: ["packages/*"]`, also over many lines. There, the packages of the project aren't found.
 
 ## Bugs in the TypeScript version
 
 Copied, unless it says so, so that both give the same rows. To be fixed there first.
-
-1. **A list on one line in `pnpm-workspace.yaml` isn't read,** so the packages of the project aren't found.
-
-   ```yaml
-   packages: ["packages/*"]
-   ```
 
 1. **A workflow with Windows line ends has no commands.** Every package in it is only a possible mention, because `.` in `SCRIPT_KEY` doesn't match `\r`.
 
