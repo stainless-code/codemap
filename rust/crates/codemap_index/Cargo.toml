@@ -25,7 +25,6 @@ codemap_project.workspace = true
 codemap_python.workspace = true
 codemap_text.workspace = true
 indexmap.workspace = true
-memory-stats.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
 schemars.workspace = true
@@ -36,8 +35,10 @@ unicode-normalization.workspace = true
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
-# It needs a library of FreeBSD that Zig doesn't have.
+# They need libraries of FreeBSD that Zig doesn't have, or that have another
+# number in each version of FreeBSD.
 [target.'cfg(not(target_os = "freebsd"))'.dependencies]
+memory-stats.workspace = true
 sysinfo.workspace = true
 
 [dev-dependencies]
