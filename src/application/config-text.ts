@@ -42,7 +42,10 @@ export function literalValue(node: unknown): unknown {
   try {
     return valueOf(node);
   } catch (error) {
-    if (error instanceof NeedsRunning) return undefined;
+    // External: V8 and JavaScriptCore throw a RangeError when code nests too deep to walk.
+    if (error instanceof NeedsRunning || error instanceof RangeError) {
+      return undefined;
+    }
     throw error;
   }
 }

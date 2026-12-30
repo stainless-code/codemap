@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 # Single FTP root — don't overlap uploads.
 concurrency:

@@ -9,47 +9,102 @@ import type { AstNode } from "./rename-source";
 
 const CONFIG = /(?:^|\/)(nitro|vite)\.config\.[cm]?[jt]s$/;
 
+type Constants = ReadonlyMap<unknown, unknown>;
+
 export function persistNitroFolders(
   db: CodemapDatabase,
   root: string,
   clearedPaths: readonly string[],
 ): void {
   const { has } = indexedFileLookup(db);
-  for (const path of clearedPaths) {
-    if (!CONFIG.test(path) || !has(path)) continue;
-    const text = readIndexedText(root, path);
-    if (text === undefined) continue;
-    insertNitroFolders(db, path, nitroFoldersIn(path, text));
-  }
+  const configs = clearedPaths.filter((path) => CONFIG.test(path) && has(path));
+  if (configs.length === 0) return;
+  db.transaction(() => {
+    for (const path of configs) {
+      const text = readIndexedText(root, path);
+      if (text === undefined) continue;
+      insertNitroFolders(db, path, nitroFoldersIn(path, text));
+    }
+  })();
 }
 
 /** External: https://nitro.build/docs/configuration and https://nitro.build/docs/vite#configuring-nitro-with-vite */
 function nitroFoldersIn(path: string, text: string): NitroFolder[] {
   const statements = statementsOf(path, text);
+  const nodes = withAllBelow(statements);
+  const constants = constantsDeclaredOnce(nodes);
   const options =
     CONFIG.exec(path)?.[1] === "nitro"
-      ? statements.map((statement) => configObject(exportedBy(statement)))
-      : statements.flatMap(optionsInVite);
-  return options.flatMap((object) =>
-    isAstNode(object) ? foldersOf(object, posix.dirname(path)) : [],
-  );
+      ? statements.map(exportedBy)
+      : nodes.map(optionsInVite);
+  return options.flatMap((option) => {
+    const object = objectBehind(option, constants);
+    return object ? foldersOf(object, posix.dirname(path)) : [];
+  });
 }
 
-function configObject(node: unknown): unknown {
-  if (!isAstNode(node)) return undefined;
-  if (node.type === "CallExpression") return nodesOf(node.arguments)[0];
-  return node.type === "TSSatisfiesExpression" ? node.expression : node;
+function withAllBelow(statements: readonly AstNode[]): AstNode[] {
+  const nodes = [...statements];
+  for (const node of nodes) nodes.push(...childNodes(node));
+  return nodes;
 }
 
-function optionsInVite(node: AstNode): unknown[] {
+function constantsDeclaredOnce(nodes: readonly AstNode[]): Constants {
+  const constants = new Map<unknown, unknown>();
+  for (const { type, kind, declarations } of nodes) {
+    if (type !== "VariableDeclaration" || kind !== "const") continue;
+    for (const { id, init } of nodesOf(declarations)) {
+      if (!isAstNode(id) || id.type !== "Identifier") continue;
+      constants.set(id.name, constants.has(id.name) ? undefined : init);
+    }
+  }
+  return constants;
+}
+
+function optionsInVite(node: AstNode): unknown {
   const isNitro = (name: unknown) => isAstNode(name) && name.name === "nitro";
-  const own =
-    node.type === "CallExpression" && isNitro(node.callee)
-      ? nodesOf(node.arguments)[0]
-      : node.type === "Property" && isNitro(node.key)
-        ? node.value
-        : undefined;
-  return [own, ...childNodes(node).flatMap(optionsInVite)];
+  if (node.type === "CallExpression" && isNitro(node.callee)) {
+    return nodesOf(node.arguments)[0];
+  }
+  return node.type === "Property" && isNitro(node.key) ? node.value : undefined;
+}
+
+function objectBehind(
+  value: unknown,
+  constants: Constants,
+): AstNode | undefined {
+  const seen = new Set<unknown>();
+  let node = value;
+  while (isAstNode(node) && !seen.has(node)) {
+    seen.add(node);
+    switch (node.type) {
+      case "ObjectExpression": {
+        return node;
+      }
+      case "Identifier": {
+        node = constants.get(node.name);
+        break;
+      }
+      case "TSAsExpression":
+      case "TSSatisfiesExpression": {
+        node = node.expression;
+        break;
+      }
+      case "CallExpression": {
+        const { callee } = node;
+        const isDefine =
+          isAstNode(callee) &&
+          (callee.name === "defineConfig" ||
+            callee.name === "defineNitroConfig");
+        node = isDefine ? nodesOf(node.arguments)[0] : undefined;
+        break;
+      }
+      default: {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
 }
 
 function foldersOf(options: AstNode, configFolder: string): NitroFolder[] {

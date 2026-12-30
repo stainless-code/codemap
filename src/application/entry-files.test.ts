@@ -233,6 +233,36 @@ describe("the folders that Nitro scans", () => {
     ],
     [
       "nitro.config.ts",
+      'const config = { serverDir: "backend" };\nexport default config;\n',
+      ["backend/"],
+    ],
+    [
+      "nitro.config.ts",
+      'export default { serverDir: "backend" } as NitroConfig;\n',
+      ["backend/"],
+    ],
+    [
+      "nitro.config.ts",
+      'const options = { serverDir: "backend" } as const;\nconst config = defineConfig(options);\nexport default config;\n',
+      ["backend/"],
+    ],
+    [
+      "vite.config.ts",
+      'export default defineConfig(() => {\n  const opts = { serverDir: "backend" };\n  return { plugins: [nitro(opts)] };\n});\n',
+      ["backend/"],
+    ],
+    [
+      "vite.config.ts",
+      'const opts = { serverDir: "backend" };\nfunction other() {\n  const opts = { serverDir: "other" };\n}\nexport default { plugins: [nitro(opts)] };\n',
+      ["server/"],
+    ],
+    [
+      "nitro.config.ts",
+      "const a = b;\nconst b = a;\nexport default a;\n",
+      ["server/"],
+    ],
+    [
+      "nitro.config.ts",
       "export default { serverDir: process.env.FOLDER };\n",
       ["server/"],
     ],
@@ -254,6 +284,34 @@ describe("the folders that Nitro scans", () => {
         .map(inApp)
         .toSorted(),
     );
+  });
+
+  it("are found for a Vite app whose workspace declares Nitro", () => {
+    const { unreached } = listed(
+      {
+        "package.json": withPackage("nitro"),
+        "apps/web/package.json": "{}",
+        "apps/web/vite.config.ts": "export default { plugins: [nitro()] };\n",
+        "apps/other/package.json": "{}",
+        "apps/other/vite.config.ts": "export default { plugins: [vue()] };\n",
+      },
+      ["apps/web/server/plugins/log.ts", "apps/other/server/plugins/log.ts"],
+    );
+    expect(unreached()).toEqual(["apps/other/server/plugins/log.ts"]);
+  });
+
+  it.each([
+    ["a member chain", `a${".b".repeat(14_000)}`],
+    ["minus signs", `${"- ".repeat(14_000)}1`],
+  ])("are found beside %s that nests very deep", (_name, code) => {
+    const { unreached } = listed(
+      {
+        "package.json": withPackage("nitro"),
+        "vite.config.ts": `export default { plugins: [nitro({ serverDir: "backend", srcDir: ${code} })] };\n`,
+      },
+      ["backend/plugins/log.ts", "server/plugins/log.ts"],
+    );
+    expect(unreached()).toEqual(["server/plugins/log.ts"]);
   });
 
   it("follow a config that changes", () => {

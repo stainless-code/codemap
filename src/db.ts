@@ -872,7 +872,9 @@ nitro_apps(dir, is_version_2) AS MATERIALIZED (
     UNION ALL
     SELECT dir, name GLOB 'nitro.*'
     FROM code_files
-    WHERE name GLOB 'nitro.config.*' OR path IN (SELECT file_path FROM nitro_folders)
+    WHERE name GLOB 'nitro.config.*'
+      OR path IN (SELECT file_path FROM nitro_folders)
+      OR name GLOB 'vite.config.*' AND path IN (SELECT file_path FROM calls WHERE callee_name = 'nitro')
   )
   GROUP BY dir
 ),
