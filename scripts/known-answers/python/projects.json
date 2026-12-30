@@ -1,0 +1,14 @@
+{
+  "httpx": {
+    "url": "https://github.com/encode/httpx.git",
+    "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+  },
+  "httpie": {
+    "url": "https://github.com/httpie/cli.git",
+    "commit": "5b604c37c6c67e18e7c3e9aee6c88a8c22b98345"
+  },
+  "django": {
+    "url": "https://github.com/django/django.git",
+    "commit": "f0c5318930dc1e3ec43fbba909c98e943210189c"
+  }
+}

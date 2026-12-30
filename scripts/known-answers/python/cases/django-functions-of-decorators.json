@@ -1,0 +1,27 @@
+{
+  "kind": "structure",
+  "question": "Which functions are in django/contrib/auth/decorators.py, nested ones included? Of `_view_wrapper` and `check_perms` there are two each.",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'function' AND s.file_path = 'django/contrib/auth/decorators.py'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "django/contrib/auth/decorators.py#user_passes_test",
+    "django/contrib/auth/decorators.py#user_passes_test.decorator",
+    "django/contrib/auth/decorators.py#user_passes_test.decorator._redirect_to_login",
+    "django/contrib/auth/decorators.py#user_passes_test.decorator._view_wrapper",
+    "django/contrib/auth/decorators.py#user_passes_test.decorator._view_wrapper",
+    "django/contrib/auth/decorators.py#login_required",
+    "django/contrib/auth/decorators.py#login_not_required",
+    "django/contrib/auth/decorators.py#permission_required",
+    "django/contrib/auth/decorators.py#permission_required.decorator",
+    "django/contrib/auth/decorators.py#permission_required.decorator.check_perms",
+    "django/contrib/auth/decorators.py#permission_required.decorator.check_perms"
+  ],
+  "found": "Python's ast"
+}

@@ -1,0 +1,26 @@
+{
+  "kind": "structure",
+  "question": "Where in httpie/ does a `try` have an `except` that only says `pass`? The line of the `try`.",
+  "project": "httpie",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, try_line_start AS line_start FROM try_catch WHERE catch_is_empty = 1 AND file_path LIKE 'httpie/%'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "httpie/config.py:66",
+    "httpie/context.py:75",
+    "httpie/downloads.py:241",
+    "httpie/models.py:119",
+    "httpie/output/formatters/colors.py:168",
+    "httpie/output/formatters/colors.py:175",
+    "httpie/output/formatters/colors.py:182",
+    "httpie/output/formatters/json.py:21",
+    "httpie/output/formatters/xml.py:67",
+    "httpie/output/utils.py:14"
+  ],
+  "found": "Python's ast"
+}

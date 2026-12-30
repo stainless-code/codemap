@@ -1,0 +1,31 @@
+{
+  "kind": "structure",
+  "question": "Which methods and functions of django/middleware/csrf.py have no docstring?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind IN ('function', 'method', 'getter') AND s.doc_comment IS NULL AND s.file_path = 'django/middleware/csrf.py'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "django/middleware/csrf.py#_get_new_csrf_string",
+    "django/middleware/csrf.py#InvalidTokenFormat.__init__",
+    "django/middleware/csrf.py#RejectRequest.__init__",
+    "django/middleware/csrf.py#CsrfViewMiddleware.csrf_trusted_origins_hosts",
+    "django/middleware/csrf.py#CsrfViewMiddleware.allowed_origins_exact",
+    "django/middleware/csrf.py#CsrfViewMiddleware._accept",
+    "django/middleware/csrf.py#CsrfViewMiddleware._reject",
+    "django/middleware/csrf.py#CsrfViewMiddleware._set_csrf_cookie",
+    "django/middleware/csrf.py#CsrfViewMiddleware._origin_verified",
+    "django/middleware/csrf.py#CsrfViewMiddleware._check_referer",
+    "django/middleware/csrf.py#CsrfViewMiddleware._bad_token_message",
+    "django/middleware/csrf.py#CsrfViewMiddleware._check_token",
+    "django/middleware/csrf.py#CsrfViewMiddleware.process_request",
+    "django/middleware/csrf.py#CsrfViewMiddleware.process_view",
+    "django/middleware/csrf.py#CsrfViewMiddleware.process_response"
+  ],
+  "found": "Python's ast"
+}
