@@ -1,5 +1,6 @@
 //! `codemap mcp` and `codemap serve`
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, fs, thread};
@@ -8,13 +9,21 @@ use codemap_commits::Base;
 use codemap_index::{Line, Need, Opened, Running, open_current};
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, paths};
-use codemap_serve::{HttpOptions, Place, check_host, run_http, run_mcp, settings_from_server};
+use codemap_serve::{
+    HttpOptions, Place, WatchOptions, check_host, run_http, run_mcp, run_watch,
+    settings_from_server,
+};
 
+use crate::args::{split_flag, whole_number};
 use crate::output::{note, print};
 use crate::{Location, Project};
 
 const MCP_USAGE: &str = include_str!("mcp.txt");
 const SERVE_USAGE: &str = include_str!("serve.txt");
+const WATCH_USAGE: &str = include_str!("../help/watch.txt");
+
+/// How long the files have to be quiet before the watcher looks.
+const QUIET: Duration = Duration::from_millis(250);
 
 pub(crate) fn mcp(project: &Project) -> Result<ExitCode, Refusal> {
     let Some(options) = Options::read(project, &[])? else {
@@ -76,12 +85,56 @@ fn config_of_server(project: &Project) -> Result<Config, Refusal> {
     Config::resolve(&place.root, &place.state_dir, settings, &Overrides::default(), &mut |_| {})
 }
 
+/// `codemap watch`
+pub(crate) fn watch(project: &Project) -> Result<ExitCode, Refusal> {
+    let Some((quiet, is_silent)) = read_watch(&project.args.rest[1..])
+        .map_err(|reason| Refusal(format!("codemap watch: {reason}")))?
+    else {
+        print(WATCH_USAGE);
+        return Ok(ExitCode::SUCCESS);
+    };
+    let Location { root, state_dir, config_file } = project.location()?;
+    if !may_watch(&root, "codemap watch") {
+        return Ok(ExitCode::FAILURE);
+    }
+    run_watch(Place { root, state_dir, config_file }, WatchOptions { quiet, is_silent })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Nothing if someone asks for help.
+fn read_watch(rest: &[String]) -> Result<Option<(Duration, bool)>, String> {
+    let (mut quiet, mut is_silent) = (QUIET, false);
+    let mut left = rest.iter();
+    while let Some(arg) = left.next() {
+        let (flag, given) = split_flag(arg);
+        match flag {
+            "--help" | "-h" => return Ok(None),
+            "--quiet" => is_silent = true,
+            "--debounce" => {
+                let value = given.or_else(|| left.next().map(String::as_str));
+                let value = value.filter(|value| !value.is_empty() && !value.starts_with('-'));
+                quiet = read_debounce(
+                    value
+                        .ok_or("\"--debounce\" requires a non-negative integer (milliseconds).")?,
+                )?;
+            }
+            _ => {
+                return Err(format!(
+                    "unknown option \"{arg}\". Run `codemap watch --help` for usage."
+                ));
+            }
+        }
+    }
+    Ok(Some((quiet, is_silent)))
+}
+
 #[derive(Debug, Default)]
 struct Options {
     host: Option<String>,
     port: Option<u16>,
     token: Option<String>,
     no_watch: bool,
+    debounce: Option<Duration>,
 }
 
 impl Options {
@@ -136,10 +189,10 @@ impl Options {
                         refusal(&format!("\"--port {value}\" is not a valid port (1-65535)."))
                     })?);
                 }
-                // For the watcher, which isn't here yet.
-                _ => drop(value.parse::<u64>().map_err(|_| {
-                    refusal(&format!("\"--debounce {value}\" is not a non-negative integer."))
-                })?),
+                _ => {
+                    options.debounce =
+                        Some(read_debounce(&value).map_err(|reason| refusal(&reason))?)
+                }
             }
         }
         Ok(Some(options))
@@ -149,29 +202,39 @@ impl Options {
 fn served(project: &Project, options: &Options) -> Result<codemap_serve::Project, Refusal> {
     let location = project.location()?;
     let label = format!("codemap {}", project.args.rest[0]);
-    let watches = !options.no_watch && may_watch(&location.root, &label);
+    let watches = !options.no_watch && !is_watching_off() && may_watch(&location.root, &label);
     let Location { root, state_dir, config_file } = location;
     Ok(codemap_serve::Project {
         root: project.root.clone(),
         is_above_here: project.is_above_here,
         place: Place { root, state_dir, config_file },
-        watches,
+        watch: watches.then(|| options.debounce.unwrap_or(QUIET)),
     })
 }
 
-/// Whether the environment allows to follow the files, with a line in the log
-/// if this computer can't do it well.
-fn may_watch(root: &std::path::Path, label: &str) -> bool {
-    match env::var("CODEMAP_WATCH").as_deref() {
-        Ok("0" | "false") => return false,
-        Ok("1" | "true") => return true,
-        _ => {}
-    }
-    if !(is_wsl() && is_windows_drive(&paths::with_slashes(&root.to_string_lossy()))) {
+fn read_debounce(value: &str) -> Result<Duration, String> {
+    let millis = whole_number(value)
+        .ok_or_else(|| format!("\"--debounce {value}\" is not a non-negative integer."))?;
+    Ok(Duration::from_millis(millis.into()))
+}
+
+fn is_watching_off() -> bool {
+    matches!(env::var("CODEMAP_WATCH").as_deref(), Ok("0" | "false"))
+}
+
+/// Whether this computer can follow the files, with a line in the log if not.
+fn may_watch(root: &Path, label: &str) -> bool {
+    let reason = if is_watching_off() {
+        "CODEMAP_WATCH=0"
+    } else if matches!(env::var("CODEMAP_WATCH").as_deref(), Ok("1" | "true"))
+        || !(is_wsl() && is_windows_drive(&paths::with_slashes(&root.to_string_lossy())))
+    {
         return true;
-    }
+    } else {
+        "WSL2 Windows drive mount (/mnt/*): file watcher unreliable on this path"
+    };
     note(format!(
-        "{label}: watcher disabled — WSL2 Windows drive mount (/mnt/*): file watcher unreliable on this path.\n{label}: queries still check for changed files first, unless `autoIndex` is false. Set CODEMAP_WATCH=1 to turn it on anyway."
+        "{label}: watcher disabled — {reason}.\n{label}: queries still check for changed files first, unless `autoIndex` is false. Set CODEMAP_WATCH=1 to turn it on anyway."
     ));
     false
 }
@@ -207,10 +270,11 @@ mod tests {
     #[test]
     fn reads_the_options_of_a_server() {
         let options = read("serve --port=9000 --host [::1] --token a=b --no-watch", &SERVE);
-        let Options { host, port, token, no_watch } = options.unwrap().unwrap();
+        let Options { host, port, token, no_watch, .. } = options.unwrap().unwrap();
         assert_eq!((host.as_deref(), port), (Some("[::1]"), Some(9000)));
         assert_eq!((token.as_deref(), no_watch), (Some("a=b"), true));
-        assert!(read("mcp --debounce 500", &[]).unwrap().is_some());
+        let debounce = read("mcp --debounce 500", &[]).unwrap().unwrap().debounce;
+        assert_eq!(debounce, Some(Duration::from_millis(500)));
         assert!(read("mcp --debounce 500 -h", &[]).unwrap().is_none());
     }
 
@@ -238,6 +302,26 @@ mod tests {
         }
         for root in ["/mnt/data/project", "/home/me", "/mnt/"] {
             assert!(!is_windows_drive(root), "{root}");
+        }
+    }
+
+    #[test]
+    fn reads_the_options_of_watch() {
+        let read = |line: &str| read_watch(&line.split(' ').map(str::to_owned).collect::<Vec<_>>());
+        let millis = Duration::from_millis;
+        assert_eq!(read("--quiet"), Ok(Some((QUIET, true))));
+        assert_eq!(read("--debounce 500"), Ok(Some((millis(500), false))));
+        assert_eq!(read("--debounce=0 --quiet"), Ok(Some((millis(0), true))));
+        assert_eq!(read("--quiet -h"), Ok(None));
+        let needs = "\"--debounce\" requires a non-negative integer (milliseconds).";
+        for (line, problem) in [
+            ("--debounce", needs),
+            ("--debounce -5", needs),
+            ("--debounce=", needs),
+            ("--debounce abc", "\"--debounce abc\" is not a non-negative integer."),
+            ("--bogus", "unknown option \"--bogus\". Run `codemap watch --help` for usage."),
+        ] {
+            assert_eq!(read(line), Err(problem.to_owned()), "{line}");
         }
     }
 }

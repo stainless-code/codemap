@@ -17,6 +17,7 @@ This is the next version of codemap. It has these commands so far:
   codemap context [--compact] [--for "<intent>"] [--include-snippets]
   codemap mcp
   codemap serve [--host <ip>] [--port <n>] [--token <secret>]
+  codemap watch [--debounce <ms>] [--quiet]
   codemap impact <target> [--json]
   codemap changes [--base <ref>] [--limit <N>] [--json]
   codemap gate [--base <ref>] [--json] [--list] [--init [--write]]

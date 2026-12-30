@@ -78,11 +78,6 @@ impl Helper {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Doesn't wait for the end.
-    pub(crate) fn begin(&'static self, work: Work) -> Result<(), Failure> {
-        self.start(&mut self.state(), work)
-    }
-
     /// Waits for the run that is going on, or for a new one. `not_yet` says how
     /// far it is when the call can't wait any longer.
     pub(crate) fn run(
