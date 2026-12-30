@@ -484,12 +484,14 @@ impl Options {
             extension_alias: if self.importer == Importer::JavaScript {
                 self.aliases(&[
                     (".js", &[".js", ".ts", ".tsx"]),
+                    (".jsx", &[".jsx", ".tsx"]),
                     (".mjs", &[".mjs", ".mts"]),
                     (".cjs", &[".cjs", ".cts"]),
                 ])
             } else {
                 self.aliases(&[
                     (".js", &[".ts", ".tsx", ".js"]),
+                    (".jsx", &[".tsx", ".jsx"]),
                     (".mjs", &[".mts", ".mjs"]),
                     (".cjs", &[".cts", ".cjs"]),
                 ])
