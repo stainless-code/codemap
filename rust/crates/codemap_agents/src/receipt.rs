@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use codemap_project::{Refusal, paths};
+use codemap_project::{Refusal, jsonc, paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::VERSION;
 use crate::files::{self, Change};
 use crate::parts::Created;
-use crate::{VERSION, jsonc};
 
 /// What codemap wrote. It lies beside the skill, so that `uninstall` never
 /// takes away what a person wrote.

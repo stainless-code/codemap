@@ -4,7 +4,6 @@
 mod content;
 mod files;
 mod invocation;
-mod jsonc;
 mod old_setup;
 mod parts;
 mod receipt;

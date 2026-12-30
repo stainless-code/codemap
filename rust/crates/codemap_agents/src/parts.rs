@@ -2,12 +2,11 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use codemap_project::Refusal;
+use codemap_project::jsonc::{self, Key};
 use codemap_text::js;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-
-use crate::jsonc::{self, Key};
 
 /// What was new when a part was written, and goes away with it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]

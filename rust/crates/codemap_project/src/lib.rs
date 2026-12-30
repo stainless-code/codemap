@@ -4,6 +4,7 @@ mod bundled;
 pub mod config;
 mod files;
 pub mod git;
+pub mod jsonc;
 pub mod paths;
 mod root;
 mod spelling;
