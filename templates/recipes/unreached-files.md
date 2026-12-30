@@ -33,6 +33,7 @@ A file is reached when a chain of imports or names leads to it from a file that 
 ## Reading the results
 
 - **`file_path`** and **`line_count`** say which file, and how much code it holds.
+- **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that `unimported-exports` explains. `unknown` are files of Python that code loads by a name that it puts together when it runs, such as `import_module(f"plugins.{name}")`, modules that others can import from an installed package, and what only these load. They are left out unless you pass `include_uncertain=1`, and the answer says how many.
 - **`unreached_importers`** counts the files that import it. All of them are unreached too, so a group that only imports itself is listed in full. Start with the files where it is 0: when they go, the others usually go too.
 - **`named_in`** is the first place, as `file:line`, that names the file but doesn't show that something loads it: a comment, a document such as a README, a command that only reads it, or another unreached file. Null: nothing names it.
 

@@ -60,6 +60,10 @@ codemap query --recipe exported-functions-without-callers --params path_prefix=a
 codemap query --recipe exported-functions-without-callers --params file_path=src/utils.ts
 ```
 
+## How sure a row is
+
+`used`, `why` and `seen_at` say whether something may use the function after all, with the words that [`unimported-exports`](unimported-exports.md) explains. For Python, only rows with `used` = `no` are listed, unless you pass `include_uncertain=1`: a decorator such as `@app.route` may keep a function, or a config names it. The answer says how many were left out, and why.
+
 ## Entry files
 
 `is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`.

@@ -41,7 +41,7 @@ params:
 actions:
   - type: review-uses
     auto_fixable: false
-    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `exported_by`: a file that a `package.json` names, or an entry file, exports it, so code outside this repository or a tool can use it. With `kind` = `re-export` the row is the re-export, not the original. `is_entry_file` = 1: something loads the file without an import and may read the name; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that. `reason` and `evidence_json` say what was looked at."
+    description: "No import of this export was found. `why` = `only_in_own_file`: other files don't use it, so `export` (in Python its place in `__all__`) can go, the code can't. `exported_by`: a file that a `package.json` names, or an entry file, exports it, so code outside this repository or a tool can use it. With `kind` = `re-export` the row is the re-export, not the original. `is_entry_file` = 1: something loads the file without an import and may read the name; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that. `reason` and `evidence_json` say what was looked at."
 ---
 
 Exports without a detectable importer, with evidence for reviewing candidates.
@@ -65,6 +65,29 @@ These count too:
 - **Paths with a variable:** ``import(`./stations/${name}.ts`)`` counts for all values of every file that it can load, also written as `"./stations/" + name + ".ts"`. The same goes for `import(path)` after `const path = "./radio"` in the same file. Only paths that start with `./` or `../` are followed, and a variable stands for one part of the path. Any other path, such as `import(settings.path)`, can load a file that is listed here.
 
 In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its export is listed here.
+
+## How sure a row is
+
+`used` says whether something uses the export: `no`, `possibly`, or `unknown` if codemap can't know it. `why` gives the reason, and `seen_at` the place that says so, as `file:line`.
+
+| `used`     | `why`                      | Meaning                                                                                       |
+| ---------- | -------------------------- | --------------------------------------------------------------------------------------------- |
+| `no`       | `no_use_found`             | Nothing uses it                                                                               |
+| `no`       | `only_in_own_file`         | Other files don't use it, so `export` can go, the code can't                                  |
+| `possibly` | `named_in_text`            | A string or a config names it, such as `"app.tasks.clean"`                                    |
+| `possibly` | `import_leads_nowhere`     | An import asks for this name, and its file isn't there                                        |
+| `possibly` | `called_on_unknown_object` | A call of this name on an object of which nobody knows the class                              |
+| `possibly` | `passed_on`                | A file passes it on, and nobody takes it from there                                           |
+| `unknown`  | `has_decorator`            | A decorator gets it and may keep it, such as `@app.route`                                     |
+| `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code                 |
+| `unknown`  | `called_by_test_tool`      | The test tool finds it by its name                                                            |
+| `unknown`  | `loaded_by_computed_name`  | Code loads the file by a name that it puts together when it runs, such as `f"plugins.{name}"` |
+| `unknown`  | `member`                   | It is a member, and codemap doesn't follow the uses of members                                |
+| `unknown`  | `not_followed`             | It is in a language, or in a part of a file, whose names codemap doesn't follow               |
+
+The recipes `exported-functions-without-callers` and `unreached-files` have the same three columns, but never `only_in_own_file`: a function that its own file calls is used.
+
+In a project with Python, rows of Python files with another `used` than `no` are left out unless you pass `include_uncertain=1`. How many others there are, and why, comes with the answer: as a sentence, and for programs as `{"count": 23, "why": {"has_decorator": 23}, "show_with": "include_uncertain=1"}`. With `--json` that is a line on stderr that starts with `@codemap/left-out`, with `--summary`, `--group-by` and `--baseline` a key `left_out`, over MCP a block `@codemap/left-out`, over HTTP the header `X-Codemap-Left-Out`.
 
 ## Reading the results
 
