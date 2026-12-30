@@ -19,7 +19,7 @@ use codemap_project::{Config, DiskSpelling, Refusal, git, is_bundled_text, paths
 use codemap_text::{count, js};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use format::{Style, describe_gaps, to_text};
 
@@ -69,7 +69,7 @@ pub struct Most {
     pub units: Option<usize>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Section {
     Code,
