@@ -135,7 +135,6 @@ dependencies = [
  "codemap_edits",
  "codemap_impact",
  "codemap_index",
- "codemap_plan",
  "codemap_project",
  "codemap_query",
  "codemap_recipes",
@@ -404,26 +403,6 @@ dependencies = [
  "rusqlite",
  "rustc-hash",
  "serde_json",
-]
-
-[[package]]
-name = "codemap_plan"
-version = "0.0.0"
-dependencies = [
- "codemap_answers",
- "codemap_db",
- "codemap_impact",
- "codemap_index",
- "codemap_project",
- "codemap_recipes",
- "codemap_text",
- "dunce",
- "memchr",
- "rayon",
- "regex",
- "rustc-hash",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

@@ -11,14 +11,14 @@ use super::has_test_name;
 use crate::sql::{json, rows};
 
 /// Importers of files that aren't there any more.
-pub type GoneImporters = IndexMap<String, IndexSet<String>>;
+pub(super) type GoneImporters = IndexMap<String, IndexSet<String>>;
 
 const IMPORTERS: &str = "
     SELECT DISTINCT d.from_path FROM json_each(?) wanted
     CROSS JOIN dependencies d ON d.to_path = wanted.value";
 
 /// All files that import `changed`, with the number of steps to them.
-pub fn importers_of(
+pub(super) fn importers_of(
     db: &Connection,
     changed: &[String],
     max_depth: u32,

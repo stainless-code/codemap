@@ -34,9 +34,8 @@ use rusqlite::Connection;
 
 pub use affected::{
     Affected, AffectedAction, AffectedCoverage, AffectedEnd, AffectedProject, AffectedQuestion,
-    AffectedSummary, AffectedTest, GoneFiles, GoneImporters, ReachedFile, TestFilter, affected,
-    changed_paths, find_gone_files, has_test_name, importers_of, nothing_affected,
-    walk_with_packages,
+    AffectedSummary, AffectedTest, ReachedFile, TestFilter, affected, changed_paths, has_test_name,
+    nothing_affected, walk_with_packages,
 };
 pub use aliases::unfollowed_aliases;
 pub use answer::{

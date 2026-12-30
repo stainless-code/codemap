@@ -1,10 +1,10 @@
 //! `codemap query`: SQL and recipes on the index, which they can only read.
 
 mod answer;
+#[expect(dead_code, reason = "some options are only checked so far")]
 mod args;
 mod baselines;
 mod batch;
-mod plan;
 
 use std::process::ExitCode;
 
@@ -50,10 +50,7 @@ pub(crate) fn run(project: &Project) -> ExitCode {
                 Err(reason) => return fail(reason, false),
             }
         }
-        Asked::PrintPlan { recipe, params, is_json } => {
-            catalog.notes(Some(&recipe.id)).iter().for_each(note);
-            return plan::print_plan(project, &recipe, params, is_json);
-        }
+        Asked::PrintPlan { is_json, .. } => return fail(not_yet("--print-plan"), is_json),
         Asked::Baselines { is_json } => return baselines::list(project, is_json),
         Asked::DropBaseline { name, is_json } => return baselines::drop(project, &name, is_json),
     }

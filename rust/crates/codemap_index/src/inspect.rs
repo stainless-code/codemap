@@ -98,16 +98,6 @@ pub(crate) fn inspect(
     }
 }
 
-/// Whether the index knows the files and imports as they are now. Settings that
-/// only add facts about them may have changed.
-pub fn has_current_files(db: &Connection, config: &Config) -> bool {
-    look(db, &settings::with_stored(db, config)).is_ok_and(|snapshot| {
-        snapshot.is_ok_and(|Snapshot { changes, .. }| {
-            changes.count() == 0 && !changes.import_folders.have_changed()
-        })
-    })
-}
-
 pub(crate) fn look(
     db: &Connection,
     config: &Config,
