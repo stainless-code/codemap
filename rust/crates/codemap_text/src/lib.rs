@@ -11,7 +11,7 @@ pub use cut::{Cut, CutLine, cut_end, cut_line};
 pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, markers, suppressions};
 pub use near::did_you_mean;
-pub use removed::removed_message;
+pub use removed::{removed_message, renamed_message};
 
 /// The SHA-256 of a text in hex, as in `files.content_hash`.
 pub fn hash(text: &str) -> String {
