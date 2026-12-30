@@ -1,0 +1,20 @@
+{
+  "kind": "structure",
+  "question": "Which classes in httpie/ are dataclasses?",
+  "project": "httpie",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT d.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM decorators d JOIN symbols s ON s.id = d.target_symbol_id WHERE d.name = 'dataclass' AND d.file_path LIKE 'httpie/%'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpie/cli/options.py#ParserSpec",
+    "httpie/cli/options.py#Group",
+    "httpie/output/ui/palette.py#_StyledGenericColor",
+    "httpie/output/ui/rich_progress.py#BaseDisplay"
+  ],
+  "found": "Python's ast"
+}

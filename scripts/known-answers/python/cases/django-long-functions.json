@@ -1,0 +1,30 @@
+{
+  "kind": "structure",
+  "question": "Which functions in django/db/models/sql/ have 100 lines or more, from the first decorator to the last line of code?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "large-functions",
+      "--params",
+      "min_lines=100,path_prefix=django/db/models/sql/,row_limit=100"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "django/db/models/sql/compiler.py#SQLCompiler.get_group_by",
+    "django/db/models/sql/compiler.py#SQLCompiler._order_by_pairs",
+    "django/db/models/sql/compiler.py#SQLCompiler.as_sql",
+    "django/db/models/sql/compiler.py#SQLCompiler.get_related_selections",
+    "django/db/models/sql/compiler.py#SQLCompiler.get_select_for_update_of_arguments",
+    "django/db/models/sql/compiler.py#SQLInsertCompiler.as_sql",
+    "django/db/models/sql/query.py#Query.get_aggregation",
+    "django/db/models/sql/query.py#Query.build_filter",
+    "django/db/models/sql/query.py#Query.names_to_path",
+    "django/db/models/sql/query.py#Query.setup_joins",
+    "django/db/models/sql/query.py#Query.add_extra"
+  ],
+  "found": "Python's ast"
+}

@@ -236,6 +236,7 @@ dependencies = [
  "codemap_db",
  "codemap_project",
  "codemap_text",
+ "dunce",
  "percent-encoding",
  "rustc-hash",
  "serde",
@@ -262,6 +263,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_text",
  "rusqlite",
+ "rustix",
  "serde_json",
  "tempfile",
 ]
@@ -390,6 +392,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "unicode-normalization",
 ]
 
@@ -447,6 +450,7 @@ name = "codemap_query"
 version = "0.0.0"
 dependencies = [
  "codemap_answers",
+ "codemap_commits",
  "codemap_db",
  "codemap_edits",
  "codemap_impact",

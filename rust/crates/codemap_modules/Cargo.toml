@@ -28,3 +28,4 @@ unicode-normalization.workspace = true
 
 [dev-dependencies]
 serde.workspace = true
+tempfile.workspace = true

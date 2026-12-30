@@ -162,6 +162,14 @@ pub(super) fn answer_affected(
     let changed = changed_paths(&config.root, written);
     let open = if changed.is_empty() {
         server.index.open_any(config, "affected", call)?
+    } else if !config.auto_index && !config.database.exists() {
+        return Err(Failure::new(
+            400,
+            format!(
+                "codemap affected: no index to read at {}, and automatic indexing (autoIndex) is off, so this run cannot build one. Run `codemap --full` to build the index, then retry.",
+                config.database.display()
+            ),
+        ));
     } else {
         open(server, "codemap affected", call)?
     };

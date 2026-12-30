@@ -48,9 +48,6 @@ fn commands_print_the_same_as_in_the_typescript_version() {
     for file in fs::read_dir(CASES).unwrap() {
         let text = fs::read_to_string(file.unwrap().path()).unwrap();
         for case in serde_json::from_str::<Vec<Case>>(&text).unwrap() {
-            if cfg!(windows) && case.steps.iter().any(|step| !step.change.link.is_empty()) {
-                continue;
-            }
             check(&case, &mut wrong);
         }
     }
@@ -105,8 +102,11 @@ fn first_difference<'a>(is: &'a str, should: &'a str) -> (&'a str, &'a str) {
 /// Without the folder and the version.
 fn as_shown(answer: Answer, root: &Path) -> Answer {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
+    let root = root.to_str().unwrap();
+    // JSON writes each `\` of a path on Windows twice.
+    let in_json = root.replace('\\', r"\\");
     let shown = |text: String| {
-        text.replace(root.to_str().unwrap(), "<root>").replace(&version, "\"<version>\"")
+        text.replace(&in_json, "<root>").replace(root, "<root>").replace(&version, "\"<version>\"")
     };
     Answer { out: shown(answer.out), err: shown(answer.err), ..answer }
 }

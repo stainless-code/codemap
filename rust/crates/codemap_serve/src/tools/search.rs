@@ -8,6 +8,8 @@ use crate::server::Call;
 
 /// `limit: -1` has an end here, because an agent has to read the answer.
 const MOST: Most = Most { lines: 10_000, units: None };
+/// For the table `hits`
+pub(super) const MOST_HITS: Most = Most { lines: 200_000, units: Some(30_000_000) };
 
 #[derive(Deserialize)]
 struct Args {

@@ -12,7 +12,7 @@ use codemap_project::config::{Overrides, UserConfig};
 use crate::repository::{CODE, NO_FILES, NOTHING, Repository};
 
 impl Repository {
-    fn project(&self, folder: &str, settings: &str) -> Project {
+    pub(crate) fn project(&self, folder: &str, settings: &str) -> Project {
         let root = if folder.is_empty() { self.top.clone() } else { self.top.join(folder) };
         let file = self.top.join(".git").join("settings.json");
         fs::write(&file, settings).unwrap();
@@ -24,8 +24,8 @@ impl Repository {
     }
 }
 
-struct Project {
-    config: Config,
+pub(crate) struct Project {
+    pub(crate) config: Config,
 }
 
 impl Project {
@@ -33,11 +33,11 @@ impl Project {
         Base { config: &self.config, commit, user: &self.config.user, with_all_files: false }
     }
 
-    fn open(&self, commit: &str) -> BaseIndex {
+    pub(crate) fn open(&self, commit: &str) -> BaseIndex {
         self.base(commit).open().unwrap()
     }
 
-    fn cache(&self) -> PathBuf {
+    pub(crate) fn cache(&self) -> PathBuf {
         self.config.state_dir.join("audit-cache")
     }
 
@@ -343,11 +343,9 @@ fn names_that_the_disk_takes_for_the_same() {
     assert_eq!(fs::read_to_string(base.config.root.join("notes.txt")).unwrap(), "text");
 }
 
-#[cfg(unix)]
 mod links {
-    use std::os::unix::fs::{PermissionsExt, symlink};
-
     use super::*;
+    use crate::link::link;
 
     #[test]
     fn a_link_stays_one_and_its_target_can_be_read() {
@@ -357,8 +355,8 @@ mod links {
             ("assets/other.png", "png"),
         ];
         let repository = Repository::new(&files);
-        symlink("configs/ts.json", repository.top.join("tsconfig.json")).unwrap();
-        symlink("assets/logo.png", repository.top.join("logo.png")).unwrap();
+        link("configs/ts.json", &repository.top.join("tsconfig.json")).unwrap();
+        link("assets/logo.png", &repository.top.join("logo.png")).unwrap();
         let commit = repository.commit();
         let base = repository.project("", r#"{ "include": ["**/*.ts"] }"#).open(&commit);
         let read = |path: &str| fs::read_to_string(base.config.root.join(path)).unwrap();
@@ -392,7 +390,7 @@ mod links {
         let repository = Repository::new(&[("a.ts", CODE)]);
         let commit = repository.git(&["rev-parse", "HEAD"]);
         fs::create_dir(repository.top.join("node_modules")).unwrap();
-        symlink(outside.path(), repository.top.join("node_modules/lib")).unwrap();
+        link(outside.path(), &repository.top.join("node_modules/lib")).unwrap();
         let project = repository.project("", "{}");
         let base = project.open(&commit);
         assert!(base.config.root.join("node_modules/lib/keep.txt").exists());
@@ -400,8 +398,10 @@ mod links {
         assert!(outside.path().join("keep.txt").exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_state_folder_that_nobody_can_write_to_has_a_reason() {
+        use std::os::unix::fs::PermissionsExt;
         let repository = Repository::new(&[("a.ts", CODE)]);
         let commit = repository.git(&["rev-parse", "HEAD"]);
         let project = repository.project("", "{}");

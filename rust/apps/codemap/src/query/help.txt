@@ -17,8 +17,8 @@ Flags:
                           whole-repo run on one refuses instead of reading it. The
                           stale warning covers commits after the index and pending
                           sync only; uncommitted edits are not mentioned.
-  --ephemeral             Answer from an index in a temporary folder and write nothing to
-                          the project: no <state-dir>/index.db, no WAL/SHM, no index.lock, no base
+  --ephemeral             Answer from an in-memory index and write nothing: no
+                          <state-dir>/index.db, no WAL/SHM, no index.lock, no base
                           index, no .gitignore / config reconciliation, no baselines,
                           no recipe recency. Same schema and recipes as a normal run,
                           so rows match for everything the index pipeline rebuilds
@@ -28,7 +28,7 @@ Flags:
                           `exports-by-coverage` lists nothing).
                           Never reads the persistent index. A recipe that needs
                           only some files indexes just those; every other query
-                          indexes the whole project. Reports the work on
+                          indexes the whole project in memory. Reports the work on
                           stderr. Does not compose with --no-auto-index,
                           --save-baseline, --baseline, --baselines, --drop-baseline,
                           --print-plan, or --print-sql.

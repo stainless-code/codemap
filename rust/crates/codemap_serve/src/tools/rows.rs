@@ -15,8 +15,9 @@ use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::query::open;
+use super::query::{joined, open};
 use super::read;
+use super::search::MOST_HITS;
 use crate::answer::{Answer, Failure, Notes};
 use crate::index::to_write;
 use crate::server::{Call, Server};
@@ -75,10 +76,15 @@ pub(super) fn save(server: &'static Server, args: Value, call: &Call) -> Result<
         Source::read(server, &call.config.root, sql, recipe.as_deref(), params.as_ref(), unknown)?;
     let open = open(server, sql::reads_churn(&sql), call)?;
     let config = &call.config;
-    let question =
-        Question { sql: &sql, recipe: recipe.as_ref(), values: &values.0, ..Question::default() }
-            .prepare(&open.db, config)
-            .map_err(refuse)?;
+    let question = Question {
+        sql: &sql,
+        recipe: recipe.as_ref(),
+        values: &values.0,
+        most_hits: Some(MOST_HITS),
+        ..Question::default()
+    }
+    .prepare(&open.db, config)
+    .map_err(refuse)?;
     let notices = question.notices().map_err(refuse)?;
     if let Some(reason) = notices.not_measured {
         return Err(refuse(format!("codemap: baseline \"{name}\" not saved. {reason}")));
@@ -159,6 +165,7 @@ pub(super) fn decision_surface(
         recipe,
         values: &values.0,
         changed_files: changed_files.as_ref(),
+        most_hits: Some(MOST_HITS),
         ..Question::default()
     }
     .prepare(&open.db, config)
@@ -173,8 +180,8 @@ pub(super) fn decision_surface(
         Server::remember_run(&call.config, &recipe.id);
     }
     let answer = Answer::json(js::stringify(&document)).with(open);
-    let warning = (!messages.is_empty()).then(|| messages.join(" "));
-    Ok(Answer { notes: Notes { warning, ..Notes::default() }, ..answer })
+    let notes = Notes { warning: joined(&messages), ..Notes::default() };
+    Ok(Answer { notes, ..answer })
 }
 
 /// Milliseconds since 1970.

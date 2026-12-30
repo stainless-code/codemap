@@ -29,4 +29,3 @@ Imports are found without a parser, also in comments. A file too many costs a fe
 
 - **`--print-plan` always reads the files.** The TypeScript version asks the index if there is one, for which it has a second planner of 1,000 lines that no answer uses. Here the option shows what the first run reads, with an index or without.
 - **`show deeplyNested` with `autoIndex: false`** answers from an index of some files if every file with that name is in it, as recipes do. The TypeScript version always wants the whole index.
-- **`--ephemeral`** puts the index into a temporary folder, not into memory. The next run removes what a killed one has left there.

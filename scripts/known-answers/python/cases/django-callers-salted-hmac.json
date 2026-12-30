@@ -1,0 +1,25 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `salted_hmac`?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "impact",
+      "salted_hmac",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "django/contrib/auth/base_user.py#AbstractBaseUser._get_session_auth_hash",
+    "django/contrib/auth/tokens.py#PasswordResetTokenGenerator._make_token_with_timestamp",
+    "django/core/signing.py#base64_hmac"
+  ],
+  "found": "Python's ast: calls of the name; each file imports it from django.utils.crypto, read by hand"
+}

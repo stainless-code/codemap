@@ -1,0 +1,31 @@
+{
+  "kind": "copied code",
+  "question": "Which functions of at least 14 lines in django/db/ have the same structure as another one there? Names, literals, annotations, comments and docstrings don't count.",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "duplicates",
+      "--params",
+      "path_prefix=django/db/,min_body_lines=14,group_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "django/db/migrations/autodetector.py#MigrationAutodetector.generate_altered_db_table",
+    "django/db/migrations/autodetector.py#MigrationAutodetector.generate_altered_db_table_comment",
+    "django/db/models/constraints.py#UniqueConstraint.constraint_sql",
+    "django/db/models/constraints.py#UniqueConstraint.create_sql",
+    "django/db/models/fields/__init__.py#CharField._check_db_collation",
+    "django/db/models/fields/__init__.py#TextField._check_db_collation",
+    "django/db/models/fields/tuple_lookups.py#TupleGreaterThan.get_fallback_sql",
+    "django/db/models/fields/tuple_lookups.py#TupleGreaterThanOrEqual.get_fallback_sql",
+    "django/db/models/fields/tuple_lookups.py#TupleLessThan.get_fallback_sql",
+    "django/db/models/fields/tuple_lookups.py#TupleLessThanOrEqual.get_fallback_sql",
+    "django/db/models/query.py#QuerySet.__or__",
+    "django/db/models/query.py#QuerySet.__xor__"
+  ],
+  "found": "Python's ast: equal trees after taking names and literals out"
+}

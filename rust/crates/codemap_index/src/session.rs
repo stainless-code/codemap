@@ -4,9 +4,10 @@ use crate::phases::Phases;
 use crate::run::Problem;
 use crate::{Line, Lock};
 
-/// One run: it holds the lock, knows where it is, and has somebody to talk to.
+/// One run: it knows where it is, and has somebody to talk to.
 pub(crate) struct Session<'a> {
-    pub(crate) lock: Lock,
+    /// Nothing for an index that only this run sees.
+    lock: Option<Lock>,
     pub(crate) phases: Phases,
     /// Only an answer needed this run. Then nobody wants to hear more than
     /// what went wrong.
@@ -22,13 +23,29 @@ impl<'a> Session<'a> {
         report: &'a mut dyn FnMut(Line),
     ) -> Result<Self, Problem> {
         let lock = Lock::acquire(state_dir, report)?;
-        Ok(Self { lock, phases: Phases::start(measures)?, is_quiet: false, report })
+        Ok(Self { lock: Some(lock), phases: Phases::start(measures)?, is_quiet: false, report })
     }
 
     /// For an answer, which rather waits than fails.
     pub(crate) fn wait(state_dir: &Path, report: &'a mut dyn FnMut(Line)) -> Result<Self, Problem> {
         let lock = Lock::wait(state_dir, report)?;
-        Ok(Self { lock, phases: Phases::start(false)?, is_quiet: true, report })
+        Ok(Self { lock: Some(lock), phases: Phases::start(false)?, is_quiet: true, report })
+    }
+
+    /// For an answer from an index in memory, which nobody has to wait for.
+    pub(crate) fn alone(report: &'a mut dyn FnMut(Line)) -> Self {
+        Self { lock: None, phases: Phases::none(), is_quiet: true, report }
+    }
+
+    pub(crate) const fn may_write_files(&self) -> bool {
+        self.lock.is_some()
+    }
+
+    /// For others who wait for the lock.
+    pub(crate) fn report_progress(&mut self, done: usize, total: usize) {
+        if let Some(lock) = &mut self.lock {
+            lock.report_progress(done, total);
+        }
     }
 
     pub(crate) fn say(&mut self, line: Line) {
