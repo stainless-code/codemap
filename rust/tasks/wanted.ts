@@ -93,6 +93,8 @@ const isBehindDecorator: Column = (_, __, row, old) => {
 const leadsToMoved: Column = (before, after) =>
   isMovedKey(before) && isMovedKey(after);
 
+const isTypeParam = (key: unknown) => String(key).includes(" type-param ");
+
 export const WANTED: readonly Wanted[] = [
   {
     name: "Types are complete",
@@ -161,6 +163,15 @@ export const WANTED: readonly Wanted[] = [
       references: isMoved,
       symbols: isMoved,
     },
+  },
+  {
+    name: "A method without parameters has its type parameters",
+    columns: {
+      "bindings.resolution_kind": (_, after, { resolved_symbol_id }) =>
+        after === "same-file" && isTypeParam(resolved_symbol_id),
+      "bindings.resolved_symbol_id": (_, after) => isTypeParam(after),
+    },
+    added: { symbols: ({ kind }) => kind === "type-param" },
   },
   {
     name: "The hash of a body sees values and operators",

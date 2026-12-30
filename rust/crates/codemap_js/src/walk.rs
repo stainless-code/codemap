@@ -423,9 +423,6 @@ impl<'a> Walk<'a> {
         cx.scopes.push(ScopeKind::Method, name, lines);
         cx.scopes.set_symbol(cx.notes(function.address()).symbol);
         cx.note(function.address()).has_scope = true;
-        if function.params().count() == 0 {
-            return;
-        }
         let owner = match it.kind {
             MethodDefinitionKind::Constructor => Owner {
                 name: cx.scopes.class_around(cx.scopes.declaration_id()).or(Some(name)),
