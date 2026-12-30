@@ -38,7 +38,7 @@ use codemap_db::set_meta;
 use codemap_text::js;
 use rusqlite::Connection;
 
-pub use coverage::{Coverage, most_frequent};
+pub use coverage::{Coverage, ResolutionCoverage, most_frequent};
 pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};

@@ -1,5 +1,6 @@
-use std::path::Path;
+use codemap_project::Config;
 
+use crate::database::check_database;
 use crate::phases::Phases;
 use crate::run::Problem;
 use crate::{Line, Lock};
@@ -18,17 +19,19 @@ pub(crate) struct Session<'a> {
 impl<'a> Session<'a> {
     /// For somebody who asked for a run. It fails if another one is going on.
     pub(crate) fn start(
-        state_dir: &Path,
+        config: &Config,
         measures: bool,
         report: &'a mut dyn FnMut(Line),
     ) -> Result<Self, Problem> {
-        let lock = Lock::acquire(state_dir, report)?;
+        let lock = Lock::acquire(&config.state_dir, report)?;
+        check_database(config)?;
         Ok(Self { lock: Some(lock), phases: Phases::start(measures)?, is_quiet: false, report })
     }
 
     /// For an answer, which rather waits than fails.
-    pub(crate) fn wait(state_dir: &Path, report: &'a mut dyn FnMut(Line)) -> Result<Self, Problem> {
-        let lock = Lock::wait(state_dir, report)?;
+    pub(crate) fn wait(config: &Config, report: &'a mut dyn FnMut(Line)) -> Result<Self, Problem> {
+        let lock = Lock::wait(&config.state_dir, report)?;
+        check_database(config)?;
         Ok(Self { lock: Some(lock), phases: Phases::start(false)?, is_quiet: true, report })
     }
 
@@ -39,6 +42,11 @@ impl<'a> Session<'a> {
 
     pub(crate) const fn may_write_files(&self) -> bool {
         self.lock.is_some()
+    }
+
+    /// Whether time passed until this run had the lock. The files may have changed.
+    pub(crate) fn has_waited(&self) -> bool {
+        self.lock.as_ref().is_some_and(|lock| lock.has_waited)
     }
 
     /// For others who wait for the lock.

@@ -20,8 +20,9 @@ mod uses;
 use std::fmt;
 use std::io;
 use std::path::Path;
+use std::thread;
 
-use codemap_commits::{Base, NoBase};
+use codemap_commits::{Base, NoBase, Place, changed_to_working_tree};
 use codemap_db::rusqlite::{self, Connection};
 use codemap_project::{Config, Refusal};
 
@@ -39,6 +40,7 @@ pub(crate) use markdown::{COMMAND, describe, describe_cycle, is_without_facts};
 pub use nearest_test::{Nearest, NearestTest};
 pub use packages::{ChangedPackage, MentionPlace, PackageFileChange};
 pub use settings::SettingsOfChange;
+pub(crate) use settings::cannot_tell;
 pub use uses::Uses;
 
 pub const DEFAULT_BASE: &str = "HEAD";
@@ -113,10 +115,22 @@ pub fn find_facts(
 ) -> Result<ChangeFacts, Problem> {
     let Question { config, base, settings, limit } = question;
     let old = Base { config, commit: &base.commit, user: &settings.user, with_all_files: false };
-    let (now, old) = old.open_with(open)?;
+    let list = || {
+        let place = Place { root: &config.root, state_dir: &config.state_dir };
+        changed_to_working_tree(place, &base.commit)
+    };
+    let ((now, old), changed) = if old.is_there() {
+        thread::scope(|scope| {
+            let changed = scope.spawn(list);
+            old.open_with(open).map(|opened| (opened, changed.join().expect("it doesn't panic")))
+        })?
+    } else {
+        // Files may change while a new base is made, so not at the same time.
+        (old.open_with(open)?, list())
+    };
     let old = old.map_err(|reason| Refusal(format!("codemap: {reason}")))?;
     if let Some(warning) = old.warning() {
         warn(&warning);
     }
-    describe_change(config, &now, &old, base, settings, limit)
+    describe_change(config, &now, &old, base, &changed?, settings, limit)
 }

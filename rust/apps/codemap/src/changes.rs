@@ -11,10 +11,10 @@ use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal};
 use codemap_text::js;
 
-use crate::Project;
 use crate::args::split_flag;
 use crate::open::{Said, open_index_again};
 use crate::output::{fail, note, print};
+use crate::{Project, prepare};
 
 const USAGE: &str = include_str!("help/changes.txt");
 
@@ -36,7 +36,6 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     let is_json = request.is_json;
     match answer(project, &request) {
         Ok(facts) if is_json => {
-            let facts = serde_json::to_value(facts).expect("plain values");
             print(js::stringify(&facts));
             ExitCode::SUCCESS
         }
@@ -83,7 +82,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
 }
 
 fn answer(project: &Project, request: &Request) -> Result<ChangeFacts, Refusal> {
-    let place = project.location()?;
+    let place = project.find_location()?;
     let (root, state_dir) = (&place.root, &place.state_dir);
     let base = changes::find_base(root, &request.base)?;
     let location = Location { root, state_dir, config_file: place.config_file.as_deref() };
@@ -91,6 +90,7 @@ fn answer(project: &Project, request: &Request) -> Result<ChangeFacts, Refusal> 
     let settings = SettingsOfChange::read(location, &base.commit, None, &mut warn)?;
     let user = settings.user.clone();
     let config = Config::resolve(root, state_dir, user, &Overrides::default(), &mut warn)?;
+    prepare(&config.state_dir)?;
     let need = Need { reader: "codemap changes", churn: false, no_update: false };
     let said = Said::default();
     let open = || open_index_again(&config, &need, &said);

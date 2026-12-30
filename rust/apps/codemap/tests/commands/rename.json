@@ -1,0 +1,377 @@
+[
+  {
+    "name": "rename reads its options",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          ".codemap/config.json": "{\"autoIndex\": false}",
+          "src/a.ts": "export function helper() {}\nexport class Foo {}\n",
+          "src/b.ts": "import { helper } from \"./a\";\nhelper();\n",
+          "lib/c.ts": "import { helper, Foo } from \"../src/a\";\nhelper();\nnew Foo();\n",
+          "lib/d.ts": "function helper() {}\nhelper();\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "rename",
+              "helper",
+              "worker",
+              "--define-in",
+              "src/a.ts",
+              "--dry-run"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 3 files (5 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "helper",
+              "worker",
+              "--define-in=src/a.ts",
+              "--dry-run"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 3 files (5 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "--dry-run",
+              "--define-in",
+              "src/a.ts",
+              "helper",
+              "worker"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 3 files (5 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "--params",
+              "old=helper,new=worker,define_in=src/a.ts",
+              "--dry-run"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 3 files (5 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "--params=old=helper,new=worker,define_in=lib/d.ts",
+              "--dry-run"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 1 files (2 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "Foo",
+              "Bar",
+              "--params",
+              "kind=class",
+              "--dry-run"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 2 files (3 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["rename", "Foo", "Bar", "--kind", "function", "--dry-run"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: no function named \"Foo\". src/a.ts:2 has a class with that name.\n"
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "Foo",
+              "Bar",
+              "--kind",
+              "class",
+              "--in-file",
+              "src/",
+              "--dry-run"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 1 files (1 rows).\napply: 2 possible uses not renamed — check by hand:\n  - lib/c.ts:1\n  - lib/c.ts:3\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "Foo",
+              "Bar",
+              "--kind",
+              "class",
+              "--dry-run",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"mode\":\"dry-run\",\"applied\":false,\"files\":[{\"file_path\":\"lib/c.ts\",\"rows_applied\":0},{\"file_path\":\"src/a.ts\",\"rows_applied\":0}],\"conflicts\":[],\"summary\":{\"files\":2,\"files_modified\":0,\"rows\":3,\"rows_applied\":0,\"conflicts\":0,\"files_with_conflicts\":0}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["rename"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: requires <old> and <new> (or pass old=/new= via --params).\n"
+            }
+          },
+          {
+            "args": ["rename", "helper"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: requires <old> and <new> (or pass old=/new= via --params).\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "c"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: unexpected argument \"c\".\n"
+            }
+          },
+          {
+            "args": ["rename", "--nonsense", "worker"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: unknown option \"--nonsense\". Run `codemap rename --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["rename", "helper", "--nonsense"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: unknown option \"--nonsense\". Run `codemap rename --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["rename", "helper", "worker", "--nonsense"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: unknown option \"--nonsense\". Run `codemap rename --help` for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "--params",
+              "old=foo,new=bar",
+              "helper",
+              "worker"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: cannot mix --params old=/new= with positional <old> <new>.\n"
+            }
+          },
+          {
+            "args": ["rename", "--params", "old=,new=bar"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: old and new must be non-empty strings.\n"
+            }
+          },
+          {
+            "args": ["rename", "--params", "old=foo", "--dry-run"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: requires <old> and <new> (or pass old=/new= via --params).\n"
+            }
+          },
+          {
+            "args": [
+              "rename",
+              "--params",
+              "old=foo,new=bar",
+              "--dry-run",
+              "stray"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: unexpected argument \"stray\".\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--define-in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--define-in\" requires a file path.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--in-file"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--in-file\" requires a file or a folder.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--kind"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--kind\" requires a symbol kind.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--define-in", "--dry-run"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--define-in\" requires a file path.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--params"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--params\" requires a value (old=…,new=…).\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--params", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--params\" requires a value (old=…,new=…).\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--max-passes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--max-passes\" requires a positive integer.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--max-passes", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--max-passes\" requires a positive integer.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--commit"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--commit\" requires a message string.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--commit", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--commit\" requires a message string.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--params", "", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--params\" requires a value (old=…,new=…).\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--max-passes", "", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--max-passes\" requires a positive integer.\n"
+            }
+          },
+          {
+            "args": ["rename", "a", "b", "--commit", "", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap rename: \"--commit\" requires a message string.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "rename commits with the message it gets",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          ".codemap/config.json": "{}",
+          "a.ts": "export function a() {}\na();\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["rename", "a", "b", "--yes", "--commit=rename-it"],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview: modified 1 files, applied 2 rows.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT name FROM symbols"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"b\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

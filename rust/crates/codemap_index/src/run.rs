@@ -5,8 +5,10 @@ use std::time::{Duration, Instant};
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::Coverage;
 use codemap_project::{Config, Refusal};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::draft::Draft;
 use crate::full::write_new;
 use crate::inspect::{Unusable, look};
 use crate::phases::Phase;
@@ -52,7 +54,8 @@ impl fmt::Display for Problem {
 
 impl std::error::Error for Problem {}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "IndexMode")]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Full,
@@ -60,6 +63,8 @@ pub enum Mode {
     Incremental,
     /// Only what an answer needs, in an index that doesn't hold the whole project.
     Scoped,
+    /// Only who imports whom, in memory.
+    Imports,
 }
 
 impl fmt::Display for Mode {
@@ -68,6 +73,7 @@ impl fmt::Display for Mode {
             Self::Full => "full",
             Self::Incremental => "incremental",
             Self::Scoped => "scoped",
+            Self::Imports => "imports",
         })
     }
 }
@@ -89,7 +95,7 @@ pub fn run_full(
     report: &mut dyn FnMut(Line),
 ) -> Result<(), Problem> {
     let started = Instant::now();
-    let mut session = Session::start(&config.state_dir, measures, report)?;
+    let mut session = Session::start(config, measures, report)?;
     if config.database.exists() && codemap_db::is_outdated(&codemap_db::open(&config.database)?)? {
         session.detail(Unusable::Outdated.reason());
     }
@@ -108,12 +114,10 @@ pub fn run_update(
     report: &mut dyn FnMut(Line),
 ) -> Result<(), Problem> {
     let started = Instant::now();
-    let mut session = Session::start(&config.state_dir, measures, report)?;
-    session.phases.enter(Phase::Collect);
-    if !open::has_all(config)? {
-        worktree::start(config, &mut session)?;
-    }
-    let found = find_changes(config)?;
+    let mut session = Session::start(config, measures, report)?;
+    session.phases.enter(Phase::Look);
+    let copy = if open::has_all(config)? { None } else { worktree::start(config, &mut session) };
+    let found = find_changes(copy.as_ref().map_or(config, Draft::config))?;
     session.phases.enter(Phase::Other);
     let indexed = match found {
         Ok((db, config, plan)) => {
@@ -122,10 +126,14 @@ pub fn run_update(
             session.result(format!("  Incremental: {changed} changed, {deleted} deleted"));
             if plan.is_empty() {
                 session.result("  Index is up to date");
+                session.phases.note_idle();
             }
-            write_changes(db, &config, plan, &mut session)?
+            let indexed = write_changes(db, &config, plan, &mut session)?;
+            copy.map_or(Ok(()), Draft::finish)?;
+            indexed
         }
         Err(reason) => {
+            drop(copy);
             if matches!(reason, Unusable::Outdated) {
                 session.detail(reason.reason());
                 session.result(REQUESTED);
@@ -145,7 +153,7 @@ pub fn run_files(
     report: &mut dyn FnMut(Line),
 ) -> Result<(), Problem> {
     let started = Instant::now();
-    let mut session = Session::start(&config.state_dir, false, report)?;
+    let mut session = Session::start(config, false, report)?;
     let indexed = write_files(config, paths, &mut session)?;
     end(config, &indexed, started, session)
 }

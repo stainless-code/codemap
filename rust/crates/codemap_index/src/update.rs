@@ -15,6 +15,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::changes::{Changes, find_among};
 use crate::churn;
 use crate::coverage;
+use crate::draft::Draft;
 use crate::files::read_files;
 use crate::full::{store_facts, write_new};
 use crate::inspect::{self, Snapshot, Unusable};
@@ -96,7 +97,8 @@ fn write(
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let started = Instant::now();
-    let is_idle = plan.is_empty() && matches!(plan.scope, Scope::Project);
+    let has_changed = !plan.is_empty();
+    let is_idle = !has_changed && matches!(plan.scope, Scope::Project);
     let are_packages_installed = plan.are_packages_installed();
     let Plan { snapshot, skips_churn, scope, moved } = plan;
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, changes } =
@@ -127,7 +129,9 @@ fn write(
         have_files_moved: moves.have_files_moved() || !relinked.changed.is_empty(),
         ..compare_links(db, &links)?
     };
-    link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
+    if has_changed {
+        link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
+    }
     if !read.is_empty() || !deleted.is_empty() {
         copies::read_shared(db, config, &texts)?;
         copies::find(db, &config.clones, session)?;
@@ -333,16 +337,27 @@ fn write_some(
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let listed_at = now();
-    let is_new = !config.database.exists();
+    let mut draft = None;
+    if config.database.exists() {
+        let db = codemap_db::open_read_only(&config.database)?;
+        if codemap_db::is_outdated(&db)? {
+            let config = settings::with_stored(&db, config);
+            drop(db);
+            session.detail(Unusable::Outdated.reason());
+            session.result(REQUESTED);
+            return write_new(&config, paths, session);
+        }
+        if !db.table_exists(None, "files")? {
+            draft = Some(Draft::new(config)?);
+        }
+    } else {
+        draft = Some(Draft::new(config)?);
+    }
+    let project = config;
+    let config = draft.as_ref().map_or(config, Draft::config);
     let mut db = codemap_db::open(&config.database)?;
     let config = &settings::with_stored(&db, config);
-    if codemap_db::is_outdated(&db)? {
-        drop(db);
-        session.detail(Unusable::Outdated.reason());
-        session.result(REQUESTED);
-        return write_new(config, paths, session);
-    }
-    if is_new || !db.table_exists(None, "files")? {
+    if draft.is_some() {
         codemap_db::update(&mut db, 0, |db| -> rusqlite::Result<()> {
             codemap_db::create_tables(db)?;
             codemap_db::create_indexes(db)?;
@@ -352,14 +367,17 @@ fn write_some(
         })?;
     }
     let Some(snapshot) = look_at(&db, config, paths, listed_at)? else {
+        let config = Config { database: project.database.clone(), ..config.clone() };
         drop(db);
-        return write_new(config, paths, session);
+        return write_new(&config, paths, session);
     };
     let is_index_partial = coverage::state(&db)?.is_none_or(|state| state != "full");
     let scope = scope.unwrap_or(Scope::Named { is_index_partial });
     session.result(format!("  Targeted reindex: {} files", paths.len()));
     let plan = Plan { snapshot, skips_churn: false, scope, moved: Vec::new() };
-    write_changes(db, config, plan, session)
+    let indexed = write_changes(db, config, plan, session)?;
+    draft.map_or(Ok(()), Draft::finish)?;
+    Ok(indexed)
 }
 
 /// Nothing if the index was made in another way.

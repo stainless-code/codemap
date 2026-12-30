@@ -20,7 +20,7 @@ base AS (
   CROSS JOIN params p
   WHERE s.complexity IS NOT NULL
     AND s.complexity >= p.min_complexity
-    AND (p.path_prefix = '' OR fc.file_path LIKE p.path_prefix || '%')
+    AND (p.path_prefix = '' OR substr(fc.file_path, 1, length(p.path_prefix)) = p.path_prefix)
 ),
 file_rows AS (
   SELECT

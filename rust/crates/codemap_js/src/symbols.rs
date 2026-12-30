@@ -12,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::{FunctionValue, binding_name, declared_name, first_argument, unwrap_types};
 use crate::components::Components;
-use crate::context::{Context, MemberKind, NamedFunction};
+use crate::context::{Context, MemberKind, NamedFunction, columns};
 use crate::heritage::Child;
 use crate::modules::Modules;
 use crate::object_paths::{ObjectPaths, object_paths};
@@ -93,7 +93,7 @@ impl<'a> Context<'a> {
 
     /// Fills in where the name stands.
     pub(crate) fn place_name(&self, row: &mut SymbolRow<'a>, name: Span) {
-        let (start, column_end) = self.lines.columns(name);
+        let (start, column_end) = columns(&self.lines, name);
         row.name_line = (start.line != row.line_start).then_some(start.line);
         row.name_column_start = start.column;
         row.name_column_end = column_end;

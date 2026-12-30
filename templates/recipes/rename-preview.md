@@ -22,7 +22,7 @@ params:
   - name: in_file
     type: string
     required: false
-    description: Only edits in files with this path prefix. The definition itself may be outside of it.
+    description: Only edits in this file, or in the files of this folder. The definition itself may be outside of it.
   - name: include_tests
     type: boolean
     required: false
@@ -67,6 +67,7 @@ codemap query --recipe rename-preview \
 - Shorthand keeps its key: `{ size }` becomes `{ size: count }`, and `const { size = 1 } = o` becomes `const { size: count = 1 } = o`.
 - Barrel **consumer** import specifiers (`barrel_import_rows`) from `import_specifiers` when `resolved_path` is the barrel file and `re_export_chains` links the specifier to the target symbol. The original named token is renamed, so aliased and multi-line statements work as for direct imports.
 - Namespace-member usages (`namespace_member_rows`): `import * as L from "./lib"; L.fn()` renames to `L.newName`, and `L?.fn()` to `L?.newName`. One row per member token, emitted only when the receiver resolves to the namespace import. The pattern is receiver-qualified (`L.fn`, or `L?.fn` for a two-column gap) and addressed at the receiver, so a homonym reached through a different receiver on the same line keeps its name. It resolves through `re_export_chains` too, so `import * as L from "./barrel"; L.fn()` (star barrel) works. A two-column row is emitted only with a per-occurrence proof that the separator is `?.` (that member occurrence's own `is_optional_member = 1` reference fact; an optional call like `L.fn?.()` does not count) — see the limits below.
+- Types behind an import in a type (`import("./lib").Fn`, `typeof import("./lib").fn`, `location_kind` `import_type`), also through a barrel and with type arguments. `import("./lib")["Fn"]` is listed instead.
 - Uses of an import follow only when that import is renamed. With `import List from "./List"` (a default import) the name belongs to the importing file, so it stays.
 - JSX tags, opening and closing, also behind a namespace import (`<UI.Panel>`). `<Menu.Panel>` on an object that is not a namespace import stays.
 - Class members (methods, getters, properties), enum members, type parameters and other names that only look the same stay as they are.
@@ -79,7 +80,7 @@ Several rows may land on one line (`fn(fn(x))`; an import specifier can share a 
 
 These stop the run with an error and change nothing. The same holds for `codemap apply rename-preview`, MCP and HTTP. `codemap query --recipe rename-preview` returns the rows it finds, and a message with the reason when one of these holds. `codemap apply --rows` and its MCP and HTTP twin write exactly the rows they get, without these checks.
 
-- A new name that is not valid, is a reserved word, or already means something else in the same scope, in an edited file, in a barrel that exports the symbol, or in another TypeScript file without imports and exports. A type and a value may share a name.
+- A new name that is not valid, is a reserved word (also one that is only a word in some places, such as `async` in `for (async of list)`), or already means something else in the same scope, in an edited file, in a barrel that exports the symbol, or in another TypeScript file without imports and exports. A type and a value may share a name.
 - An old name, `define_in` file or `kind` that does not exist, and a path outside the project.
 - Class members, constructor parameters that are also properties, exported members of a TypeScript namespace, global declarations and the `JSX` namespace. Codemap can't find all their uses. A name that a namespace does not export is renamed.
 - A declaration inside `declare module "x"`, unless the renamed symbol comes from `x`.
@@ -91,15 +92,16 @@ These stop the run with an error and change nothing. The same holds for `codemap
 
 `skipped_uses` (also in the terminal, over MCP and HTTP) names file and line of possible uses that were left alone. The exit code does not change.
 
-- Dynamic imports, `require` and mocks: `(await import("./lib")).fn()`, `const { fn } = require("./lib")`, `vi.mock("./lib", () => ({ fn }))`, `typeof import("./lib").fn`, `vi.spyOn(L, "fn")`. After `const { fn } = await import("./lib")` the later uses of `fn` are listed too. They stay right if you write `{ newName: fn }`.
+- Dynamic imports, `require` and mocks: `(await import("./lib")).fn()`, `import lib = require("./lib"); lib.fn()`, `const { fn } = require("./lib")`, `vi.mock("./lib", () => ({ fn }))`, `vi.spyOn(L, "fn")`. After `const { fn } = await import("./lib")` the later uses of `fn` are listed too. They stay right if you write `{ newName: fn }`. Without `define_in`, that variable has the old name too: it becomes `{ newName }` with all its uses if `./lib` is certain to have the symbol, and stays as it is otherwise.
 - Members behind a nested namespace (`export * as core from "./lib"`, then `z.core.fn`), and other spellings of a namespace member (`L!.fn`, `L .fn`, `wrap(L).fn`).
 - The place where a module object is stored, like `{ users }` or `[L]` with `import * as users from "./users"`. Uses such as `api.users.fn()` can't be followed from there.
 - Imports and re-exports of the project's own packages that do not lead to their source, when that package can export the name. They lead to a build whose source isn't certain (`./dist/bundle.js`), to a copy in `node_modules`, or they do not resolve (not built yet, or a custom condition in `exports`). Later uses of the imported name are listed too, and so are imports through a barrel that re-exports such a package.
 - `declare module "./lib" { interface T {} }` when `T` is renamed.
 - Uses of a name that a file without imports and exports declares for the whole project (`interface Env` in a `.d.ts` file).
-- Types and parameter names in JSDoc comments (`@param {T} name`) of edited files.
+- Types and parameter names in JSDoc comments (`@param {T} name`) of edited files, and `import("./lib").T` in the JSDoc of any JavaScript file.
 - Places that `in_file`, `include_tests` or `include_re_exports` left out.
-- Lines with the name in a file that has a syntax error or can't be read.
+- Lines with the name in a file that has a syntax error.
+- Files that can't be read, on line 1 and with a `reason`, when other files can see the symbol.
 - Lines with the name in `.vue`, `.svelte`, `.astro` and `.mdx` files, when other files can see the symbol. Codemap reads only the imports of these files, so it doesn't edit them: a renamed import would leave the template with the old name.
 
 ## What v1 does not cover

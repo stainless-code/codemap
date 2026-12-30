@@ -62,7 +62,8 @@ fn read_code(text: &str) -> &str {
     let mut from = 0;
     while let Some((line_break, next)) = blank_line(text, from) {
         let code = &text[..line_break];
-        let is_complete = with_stack(code, || parse_as(&arena, code, Lang::Jsx).errors.is_empty());
+        let is_complete =
+            with_stack(code, Lang::Jsx, || parse_as(&arena, code, Lang::Jsx).errors.is_empty());
         if is_complete == Some(true) {
             return code;
         }

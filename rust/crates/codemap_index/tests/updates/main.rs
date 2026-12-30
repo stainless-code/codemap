@@ -13,7 +13,8 @@ use std::{fs, thread};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::FromSql;
 use codemap_index::{
-    Freshness, Mode, Need, Opened, Part, open_current, open_part, run_files, run_full, run_update,
+    Extent, Freshness, Mode, Need, Opened, Part, open_current, open_imports, open_only_imports,
+    open_part, run_files, run_full, run_update,
 };
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal};
@@ -57,7 +58,7 @@ impl Project {
             let state_dir = top.join(name);
             fs::create_dir(&state_dir).unwrap();
             // So few that there are copies in files this small.
-            let copies = r#"{"clones":{"enabled":true,"minTokens":4}}"#;
+            let copies = r#"{"python":true,"clones":{"enabled":true,"minTokens":4}}"#;
             fs::write(state_dir.join("config.json"), copies).unwrap();
             Config::load(&root, &state_dir, None, &Overrides::default(), &mut |_| ()).unwrap()
         };
@@ -462,6 +463,39 @@ fn an_install_brings_the_commands_of_a_package() {
     project.assert_is_like_new("another one");
 }
 
+/// Whoever is further away knows it only by what it is passed on as.
+#[test]
+fn a_class_comes_that_others_know_by_another_name() {
+    const BASE: &str = "packages/core/src/base.ts";
+    let variants = variants();
+    let base = &variants[BASE][6];
+    for (path, text) in [
+        ("packages/core/src/index.ts", "export { Base as Store, helper } from \"./base\";"),
+        (
+            "app/child.ts",
+            "import { Base as Parent } from \"../packages/core/src/base\";
+             export class Child extends Parent {}",
+        ),
+        (
+            "app/child.ts",
+            "import * as all from \"../packages/core/src/base\";
+             export class Child extends all.Base {}",
+        ),
+    ] {
+        let project = Project::new();
+        project.write(path, text);
+        project.write("packages/core/src/store.ts", "");
+        for before in ["", &base.replace("export class", "class"), &base.replace("Base", "Gone")] {
+            project.write(BASE, before);
+            project.run(Way::Update);
+            project.assert_is_like_new(&format!("{text}, before"));
+            project.write(BASE, base);
+            project.run(Way::Update);
+            project.assert_is_like_new(&format!("{text}, after {before}"));
+        }
+    }
+}
+
 #[test]
 fn a_package_is_named_in_a_file_that_did_not_change() {
     const SETUP: &str = "packages/ui/setup.ts";
@@ -565,7 +599,7 @@ fn a_question_reads_only_the_files_that_it_needs() {
     assert!(project.ask::<bool>(leads_to), "the import leads to the file that came later");
 
     let coverage = Freshness::read(&open(&project.updated), &project.updated).unwrap().coverage;
-    assert_eq!((coverage.coverage, coverage.indexed_files), ("partial", 2));
+    assert_eq!((coverage.coverage, coverage.indexed_files), (Extent::Partial, 2));
     assert_eq!(coverage.include_set_files, 3);
     assert_eq!(coverage.anchors, ["none", "b", "a"]);
 
@@ -623,6 +657,31 @@ fn a_question_that_must_not_update_needs_all_its_files() {
         "The index is partial — 1 of 2 files (scoped to a) and does not cover this run's files (b.ts) — and automatic indexing is off, so this run would answer from incomplete data. Run `codemap --full` for a complete index, or drop `--no-auto-index`."
     );
     assert!(open_current(&project.updated, &need, &mut |_| ()).is_err());
+}
+
+#[test]
+fn a_question_about_imports_needs_no_index() {
+    let project = Project::empty();
+    for (path, texts) in variants() {
+        project.write(&path, &texts[0]);
+    }
+    project.write("late.ts", "export const load = () => import(\"./early\");");
+    project.write("early.test.ts", "describe(\"early\", () => {});");
+    project.write("early.ts", "");
+    assert!(open_only_imports(&project.updated, &|| true).unwrap().is_none());
+    let Opened { db, freshness } = open_imports(&project.updated, &NEED, &mut |_| ()).unwrap();
+    assert_eq!(freshness.unwrap().auto_indexed.unwrap().mode, Mode::Imports);
+    assert!(!project.updated.database.exists());
+    let links = rows::read(&db);
+
+    run_full(&project.new, false, &mut |_| ()).unwrap();
+    let Opened { db, freshness } = open_imports(&project.new, &NEED, &mut |_| ()).unwrap();
+    assert!(freshness.is_none());
+    let all = rows::read(&db);
+    for table in ["imports", "exports", "dynamic_imports", "test_suites", "dependencies"] {
+        assert_eq!(links[table], all[table], "{table}");
+        assert!(!all[table].is_empty(), "{table}");
+    }
 }
 
 /// Both share the tokens of their text. In `a.ts` a parser gives up on it.

@@ -5,7 +5,9 @@ mod collisions;
 pub(crate) mod exports;
 pub(crate) mod modules;
 pub(crate) mod skipped;
+mod taken_out;
 mod uses;
+mod words;
 
 use std::path::Path;
 
@@ -16,7 +18,7 @@ use rusqlite::Connection;
 use rusqlite::types::Value;
 use rustc_hash::FxHashSet;
 
-pub(crate) use check::{RESERVED_WORDS, is_member};
+pub(crate) use check::{RESERVED_WORDS, cant_follow, is_member};
 
 use crate::ask::Ask;
 use crate::rows::{Row, text, whole_number};
@@ -24,7 +26,8 @@ use crate::sources::Sources;
 use crate::{Place, Problem};
 use check::{Check, Checked};
 use modules::Lookup;
-use skipped::{Search, broken_files, in_order};
+use skipped::{Search, Unseen, broken_files, in_order};
+use taken_out::TakenOut;
 
 pub(crate) const RECIPE: &str = "rename-preview";
 
@@ -94,6 +97,7 @@ pub(crate) struct Site<'a> {
     /// `location_kind`
     pub(crate) kind: &'a str,
     before: &'a str,
+    after: &'a str,
 }
 
 impl<'a> Site<'a> {
@@ -105,6 +109,7 @@ impl<'a> Site<'a> {
             column: number("column_start").unwrap_or_default(),
             kind: text(row, "location_kind").unwrap_or_default(),
             before: text(row, "before_pattern").unwrap_or_default(),
+            after: text(row, "after_pattern").unwrap_or_default(),
         })
     }
 
@@ -130,25 +135,26 @@ pub(crate) struct Project<'a> {
 impl Project<'_> {
     /// Why this rename is refused, without looking at any rows.
     pub(crate) fn refusal(&self, rename: &Rename) -> Result<Option<String>, Problem> {
-        self.open(&rename.old_name, |parts| Ok(parts.check(rename, &[]).err()))
+        self.open(&rename.old_name, |parts| {
+            Ok(parts.check(rename, &[]).err().map(|reason| said(&reason)))
+        })
     }
 
-    /// `rows` are those of the recipe. `all_rows` gives those without the
-    /// filters, and `unread` lists the files with scripts in them, such as Vue.
+    /// `rows` are those of the recipe, and `all_rows` gives those without the
+    /// filters.
     pub(crate) fn rename(
         &self,
         rename: &Rename,
         rows: &[Row],
         all_rows: impl FnOnce() -> Result<Vec<Row>, Problem>,
-        unread: impl FnOnce() -> Result<Vec<String>, Problem>,
+        unseen: impl FnOnce() -> Result<Unseen, Problem>,
     ) -> Result<Renamed, Problem> {
         self.open(&rename.old_name, |parts| {
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
             let Checked { exports, meant } =
-                parts.check(rename, &sites).map_err(Problem::Refused)?;
+                parts.check(rename, &sites).map_err(|reason| Problem::Refused(said(&reason)))?;
             let is_meant =
                 |site: &Site| meant.has(parts.sources, site.file, site.line, site.column);
-            let sites: Vec<Site> = sites.iter().copied().filter(is_meant).collect();
             let search = Search {
                 ask: parts.ask,
                 sources: parts.sources,
@@ -156,7 +162,16 @@ impl Project<'_> {
                 exports: &exports,
                 old_name: &rename.old_name,
             };
-            let mut skipped = search.find(&sites, &parts.broken, &unread()?);
+            let through_modules = search.uses_through_modules();
+            let taken_out = TakenOut::new(&through_modules, &exports)
+                .map_err(|reason| Problem::Refused(said(&reason)))?;
+            let rows: Vec<Row> = rows
+                .iter()
+                .filter(|row| Site::of(row).is_some_and(|site| is_meant(&site)))
+                .filter_map(|row| taken_out.correct(row, rename))
+                .collect();
+            let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
+            let mut skipped = search.find(&sites, &through_modules, &parts.broken, &unseen()?);
             if rename.leaves_places_out() {
                 let all = all_rows()?;
                 let all = all.iter().filter_map(Site::of).filter(is_meant);
@@ -171,8 +186,7 @@ impl Project<'_> {
                     .collect();
                 skipped.extend(in_order(left_out));
             }
-            let rows = rows.iter().filter(|row| Site::of(row).is_some_and(|site| is_meant(&site)));
-            Ok(Renamed { rows: rows.cloned().collect(), skipped })
+            Ok(Renamed { rows, skipped })
         })
     }
 
@@ -203,8 +217,10 @@ struct Parts<'a, 's> {
 impl<'a> Parts<'a, '_> {
     fn check(&'a self, rename: &'a Rename, sites: &[Site]) -> Result<Checked<'a>, String> {
         let Self { ask, sources, lookup, broken } = self;
-        Check { rename, ask, sources, lookup, broken }
-            .run(sites)
-            .map_err(|reason| format!("codemap rename: {reason}"))
+        Check { rename, ask, sources, lookup, broken }.run(sites)
     }
+}
+
+fn said(reason: &str) -> String {
+    format!("codemap rename: {reason}")
 }

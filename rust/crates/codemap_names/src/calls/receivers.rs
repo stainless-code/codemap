@@ -280,9 +280,10 @@ impl<'a> Receivers<'a> {
 
     /// Two `var s` can stand in one scope, and nobody knows which value counts.
     fn only_declaration(&self, symbol: &Symbol) -> Option<&'a Symbol> {
+        let &Symbol { file, name, scope, .. } = symbol;
         let mut declarations =
-            self.index.symbols.named(symbol.file, symbol.name).iter().filter(|other| {
-                other.scope == symbol.scope
+            self.index.symbols.named_in(file, name, scope).iter().filter(|other| {
+                other.scope == scope
                     && (is_variable(other.kind)
                         || matches!(other.kind, Kind::Function | Kind::Class))
             });

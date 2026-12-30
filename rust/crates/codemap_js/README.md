@@ -57,7 +57,7 @@ oxc reads nothing of a file with a fatal error, so most broken files prove littl
 
 - **A JSX name with an escape,** `<\u{61}b />`: npm's `oxc-parser` writes JSON that can't be read, and the whole file has no rows. Here it has them.
 - **Half of a surrogate pair in JSON:** in `e["\ud800"]` or `enum E { "\ud800" = 1 }`, the key is U+FFFD here, as in the columns without JSON. The TypeScript version writes `\ud800` into `taken_members`, `members`, `value_type` and `callee_name`.
-- **How deep is too deep.** Both answer `nested too deeply to parse`. The TypeScript version does as soon as the stack of a thread is full, this one above 1 GiB of stack, which is about half a million open tokens. Text counts too, because nothing can tell it from code before parsing: a single string with that many punctuation marks isn't read either.
+- **How deep is too deep.** Both answer `nested too deeply to parse`. The TypeScript version does as soon as the stack of a thread is full, this one above 1 GiB of stack, which is about half a million open tokens. If a quick count finds that many, an exact one follows, which knows comments, texts and JSX from code. It gives up on a few places that could mean two things, such as `/'/` behind an object. Then a file with half a million tokens and hardly a `;` isn't read either.
 - **Whether a regular expression is valid** is decided by oxc, not by the engine that runs codemap. Bun accepts `/\é/u`, the standard doesn't: here the `value` of such a constant is `null`.
 
 ## Different on purpose

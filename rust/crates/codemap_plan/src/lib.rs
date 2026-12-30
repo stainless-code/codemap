@@ -13,7 +13,8 @@ use codemap_db::rusqlite;
 use codemap_project::{Config, Refusal};
 use codemap_recipes::{Anchor, Recipe, Resolved, Scope, Values};
 use codemap_text::js;
-use serde_json::{Value, json};
+use schemars::JsonSchema;
+use serde::Serialize;
 
 pub use index::Unusable;
 
@@ -28,6 +29,8 @@ pub struct Plan<'a> {
     pub notes: Vec<Note>,
     /// Why the answer comes from the files on the disk and not from the index.
     pub unusable: Option<Unusable>,
+    /// All files of the project, if it had to look for them.
+    project: Option<Vec<String>>,
 }
 
 /// Why only the whole project is enough.
@@ -61,6 +64,24 @@ pub enum BadPath {
     StartsNoFile,
 }
 
+/// Which files a recipe needs.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct PlanAnswer<'a> {
+    anchor: Anchor,
+    mode: PlanMode,
+    /// Empty when it needs the whole project.
+    files: &'a [String],
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum PlanMode {
+    /// Only `files`.
+    Scoped,
+    /// The whole project.
+    Full,
+}
+
 #[derive(Debug)]
 pub enum Problem {
     Refusal(Refusal),
@@ -72,28 +93,42 @@ impl<'a> Plan<'a> {
     /// Reads the index if it is good enough, and the files on the disk
     /// otherwise. Writes nothing.
     pub fn make(config: &Config, recipe: &'a Recipe, resolved: &Resolved) -> Result<Self, Problem> {
-        let values = resolved.by_name(recipe.params());
-        let anchor = recipe.anchor();
-        let mut plan =
-            Self { recipe, values, anchor, files: Ok(vec![]), notes: vec![], unusable: None };
-        plan.files = match anchor {
-            Anchor::Global => Err(NeedsAll::Always),
-            Anchor::File => plan.files_of_paths(config)?,
-            Anchor::Symbol => plan.files_of_names(config)?,
-        };
-        if let Ok(files) = &mut plan.files {
-            files.sort_unstable_by(|a, b| js::compare(a, b));
-            files.dedup();
-        }
+        let mut plan = Self::empty(recipe, resolved);
+        plan.choose(config)?;
         Ok(plan)
     }
 
-    pub fn to_json(&self) -> Value {
-        json!({
-            "anchor": self.anchor.name(),
-            "mode": if self.files.is_ok() { "scoped" } else { "full" },
-            "files": self.files.as_deref().unwrap_or_default(),
-        })
+    fn empty(recipe: &'a Recipe, resolved: &Resolved) -> Self {
+        Self {
+            recipe,
+            values: resolved.by_name(recipe.params()),
+            anchor: recipe.anchor(),
+            files: Ok(vec![]),
+            notes: vec![],
+            unusable: None,
+            project: None,
+        }
+    }
+
+    fn choose(&mut self, config: &Config) -> Result<(), Problem> {
+        self.files = match self.anchor {
+            Anchor::Global => Err(NeedsAll::Always),
+            Anchor::File => self.files_of_paths(config)?,
+            Anchor::Symbol => self.files_of_names(config)?,
+        };
+        if let Ok(files) = &mut self.files {
+            files.sort_unstable_by(|a, b| js::compare(a, b));
+            files.dedup();
+        }
+        Ok(())
+    }
+
+    pub fn answer(&self) -> PlanAnswer<'_> {
+        PlanAnswer {
+            anchor: self.anchor,
+            mode: if self.files.is_ok() { PlanMode::Scoped } else { PlanMode::Full },
+            files: self.files.as_deref().unwrap_or_default(),
+        }
     }
 
     fn scope(&self) -> Scope {

@@ -108,6 +108,19 @@ fn difference(expected: &Value, found: &Value) -> Option<String> {
     })
 }
 
+/// What a function returns is written out with the names inside of it.
+#[test]
+fn a_type_that_doubles_with_each_step_stays_short() {
+    let steps: Vec<_> =
+        (0..40).map(|n| format!("const v{} = {{ a: v{n}, b: v{n} }};", n + 1)).collect();
+    let doubles = format!("function f() {{ const v0 = outer; {} return v40; }}", steps.join(" "));
+    let chain = format!("start(){};", ".next()".repeat(1000));
+    for source in [doubles, chain] {
+        let rows = rows_of("x.ts", &source).to_string();
+        assert!(rows.len() < 400_000, "{} bytes", rows.len());
+    }
+}
+
 /// Each of these levels takes stack, in oxc and in the walk.
 #[test]
 fn survives_a_million_levels() {

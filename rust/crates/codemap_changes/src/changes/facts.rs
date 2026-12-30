@@ -2,7 +2,7 @@ use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::rc::Rc;
 
-use codemap_commits::{BaseIndex, ChangedFile, Place as ProjectPlace, changed_to_working_tree};
+use codemap_commits::{BaseIndex, Changed, ChangedFile};
 use codemap_db::rusqlite::{self, Connection};
 use codemap_impact::Place;
 use codemap_modules::Modules;
@@ -10,6 +10,7 @@ use codemap_project::Config;
 use codemap_text::js;
 use indexmap::IndexSet;
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::compare::{Change, Changes, Kind, Side, compare_declarations};
@@ -31,8 +32,9 @@ use super::{
 use crate::cycles::{GrownCycle, ImportCycle, compare_import_cycles};
 use crate::sql::{list, rows};
 
-/// Everything about a change, in the order in which it is written as JSON.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// Everything about a change.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "ChangesAnswer")]
 pub struct ChangeFacts {
     pub base: BaseCommit,
     pub files: Files,
@@ -50,7 +52,7 @@ pub struct ChangeFacts {
     pub unknown: Unknown,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct BaseCommit {
     /// As it was asked for.
     #[serde(rename = "ref")]
@@ -58,7 +60,8 @@ pub struct BaseCommit {
     pub commit: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "ChangedFiles")]
 pub struct Files {
     pub changed: usize,
     pub compared: usize,
@@ -66,7 +69,8 @@ pub struct Files {
     pub without_changed_declarations: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "DeclarationCounts")]
 pub struct Declarations {
     pub changed: usize,
     pub added: usize,
@@ -75,7 +79,7 @@ pub struct Declarations {
     pub only_comments: usize,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct DeclarationFacts {
     pub change: Kind,
     pub name: String,
@@ -99,7 +103,7 @@ pub struct DeclarationFacts {
     pub methods: Option<Vec<Self>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExportChange {
     Added,
@@ -108,7 +112,8 @@ pub enum ExportChange {
     Removed,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "MeasuredChange")]
 pub struct Measured {
     pub base: Option<i64>,
     pub now: Option<i64>,
@@ -116,7 +121,8 @@ pub struct Measured {
     pub position_pct: Option<f64>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "ComplexityChange")]
 pub struct Complexity {
     #[serde(flatten)]
     pub measured: Measured,
@@ -125,13 +131,13 @@ pub struct Complexity {
     pub now_function: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct PossibleUses {
     pub count: usize,
     pub first: Vec<Place>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct RemovedDeclaration {
     pub name: String,
     pub file_path: String,
@@ -139,7 +145,8 @@ pub struct RemovedDeclaration {
     pub methods: Option<Vec<String>>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "UnknownFacts")]
 pub struct Unknown {
     pub settings: Option<String>,
     pub not_indexed: Vec<String>,
@@ -151,7 +158,7 @@ pub struct Unknown {
     pub is_coverage_measured: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct UnresolvedImport {
     pub file_path: String,
     pub source: String,
@@ -164,13 +171,12 @@ pub(super) fn describe_change(
     now: &Connection,
     base: &BaseIndex,
     commit: BaseCommit,
+    changed: &Changed,
     settings: SettingsOfChange,
     limit: Option<usize>,
 ) -> Result<ChangeFacts, Problem> {
     let now = Side::read(now, config.root.clone())?;
     let before = Side::read(&base.db, base.config.root.clone())?;
-    let place = ProjectPlace { root: &config.root, state_dir: &config.state_dir };
-    let changed = changed_to_working_tree(place, &commit.commit)?;
     let files = &changed.files;
     let paths: IndexSet<String> =
         files.iter().flat_map(|file| [&file.before, &file.after]).flatten().cloned().collect();

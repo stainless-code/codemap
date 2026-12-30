@@ -5,19 +5,19 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
+use codemap_db::{Erased, FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{
     ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
 };
 use codemap_names::Names;
-use codemap_project::config::DEFAULT_INCLUDE;
+use codemap_project::config::is_default_include;
 use codemap_project::{
     Config, Files as ProjectFiles, Included, Refusal, find_files, find_files_of_commit, git,
     no_match_message, state,
 };
 use codemap_text::js;
 
-use crate::churn::Churn;
+use crate::churn::{Churn, Stored};
 use crate::commit::CommitToIndex;
 use crate::files::read_files;
 use crate::part::Part;
@@ -93,8 +93,17 @@ fn rebuild(
     let mut db = codemap_db::open(&config.database)?;
     db.busy_timeout(Duration::from_secs(1))?;
     let config = settings::with_stored(&db, config);
-    if codemap_db::is_outdated(&db)? && !codemap_db::erase(&mut db)? {
-        return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
+    if codemap_db::is_outdated(&db)? || codemap_db::is_of_unknown_version(&db)? {
+        let Erased { is_gone, lost } = codemap_db::erase(&mut db)?;
+        if !lost.is_empty() {
+            session.say(Line::Note(format!(
+                "Warning: the index of an older version was made anew, but this version can't read what it had saved in {}.",
+                lost.join(", ")
+            )));
+        }
+        if !is_gone {
+            return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
+        }
     }
     let run = Run::prepare(&config, named, listed_at, session)?;
     codemap_db::rebuild(&mut db, |db| run.write(db, session))
@@ -102,7 +111,7 @@ fn rebuild(
 
 fn collect(config: &Config, session: &mut Session) -> Result<ProjectFiles, Refusal> {
     let files = find_files(config)?;
-    if files.paths.is_empty() && files.bundled == 0 && config.include != DEFAULT_INCLUDE {
+    if files.paths.is_empty() && files.bundled == 0 && !is_default_include(&config.include) {
         session.detail(no_match_message(&config.include));
     }
     if files.bundled > 0 {
@@ -241,7 +250,10 @@ impl<'a> Run<'a> {
         let coverage = modules.write_meta(db, &self.inputs, self.listed_at)?;
         session.phases.enter(Phase::Churn);
         let is_churn_read = match self.churn {
-            Some(churn) => churn.store(db, self.config, &mut |line| session.say(line))?,
+            Some(churn) => {
+                let stored = churn.store(db, self.config, &mut |line| session.say(line))?;
+                stored == Stored::AsWanted
+            }
             None => true,
         };
         let mut fingerprint = self.fingerprint;

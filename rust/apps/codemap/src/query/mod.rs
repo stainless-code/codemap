@@ -31,7 +31,9 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     match asked {
         Asked::Help => print(HELP),
         Asked::Run(mut run) => {
-            read_typed(&mut run.params, &TypedPaths::new(&project.root));
+            let typed = TypedPaths::new(&project.root);
+            read_typed(&mut run.params, &typed);
+            run.search.in_path = run.search.in_path.map(|path| typed.in_project(&path));
             if let Some(recipe) = &run.recipe {
                 catalog.notes(Some(&recipe.id)).iter().for_each(note);
             }

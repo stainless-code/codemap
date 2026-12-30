@@ -286,7 +286,7 @@ CREATE TABLE IF NOT EXISTS files (
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','pytest','unittest','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
@@ -408,7 +408,7 @@ CREATE TABLE IF NOT EXISTS files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       target_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
-      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor')),
+      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor','function')),
       name TEXT NOT NULL,
       line INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
@@ -554,7 +554,8 @@ CREATE TABLE IF NOT EXISTS files (
     WITH sources(file_path, line_number, source, is_type_only, is_resolved) AS (
       SELECT file_path, line_number, source, is_type_only, resolved_path IS NOT NULL
       FROM imports
-      WHERE resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0
+      WHERE (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
+        AND file_path NOT IN (SELECT path FROM structure_only_files)
       UNION ALL
       SELECT file_path, line_start, re_export_source, 0, NULL
       FROM exports
@@ -564,6 +565,7 @@ CREATE TABLE IF NOT EXISTS files (
       FROM dynamic_imports
       WHERE source_kind = 'literal'
         AND (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
+        AND file_path NOT IN (SELECT path FROM structure_only_files)
     ),
     named AS (
       SELECT *, substr(source, 1, instr(source || '/', '/') - 1) AS first_part
@@ -773,6 +775,12 @@ built_in(path) AS (
       OR '/' || f.path GLOB '*.spec.*'
       OR '/' || f.path GLOB '*.e2e.*'
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
+
+    -- Nobody follows their imports and names yet, so what they use is unknown.
+    CREATE VIEW IF NOT EXISTS structure_only_files AS
+    SELECT path FROM files WHERE language = 'python';
+    -- Every question asks for them, and most projects have none.
+    CREATE INDEX IF NOT EXISTS idx_files_structure_only ON files(language, path) WHERE language = 'python';
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue');

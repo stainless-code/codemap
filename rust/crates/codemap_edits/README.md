@@ -29,6 +29,8 @@ Then `replace.rs` writes each new text beside its file, waits until the disk has
 
 - **A power cut** leaves the old or the new text, on every disk that can say when it has written something. A rename in 425 files of cal.com takes about 0.2 s longer for it on an Apple SSD. macOS empties the cache of the disk only once, because once for each file took 2 s.
 
+`apply --rows` writes to every file of the project that the rows name, also to one that Git ignores. Rows of a recipe never name such a file, because the index doesn't have it.
+
 Not kept: hard links, extended attributes and ACLs of a changed file.
 
 ## Rename
@@ -37,9 +39,22 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`rename/check.rs`** refuses names that aren't valid, class members and other symbols of which codemap can't see all uses.
 - **`rename/collisions.rs`** refuses a new name that already means something at one of the places.
 - **`rename/skipped.rs`** and **`uses.rs`** list places that may mean the symbol and that no row changes, such as `(await import("./lib")).fn()`. They follow module objects through the tree of the file.
+- **`rename/taken_out.rs`** decides about `const { fn } = require("./lib")`, where a variable has the name only because it comes out of its module.
+- **`rename/words.rs`** refuses a new name that is a word of the language at one of the places, such as `async` in `for (async of list)`. For these 26 names it parses each changed file again before anything is written.
 
 ## Differences
 
+- **`const { fn } = require("./lib")`** and `await import("./lib")` become `{ go }` when `./lib` is certain to have the symbol. If codemap can't say, as in `{ fn } = lib` or `require("./nowhere")`, it leaves the variable alone and lists it. The TypeScript version writes `{ fn: go }`, and `go` is `undefined`. With `--define-in`, both versions only list these places.
+- **`export { fn as fn }`** becomes `export { go as go }`. The TypeScript version writes `export { go as fn }` and `go` into the files that import it.
+- **`import lib = require("./lib")`** counts as a module object: `lib.fn()`, `const { fn } = lib` and `import inner = lib.fn` are listed. The TypeScript version says nothing.
+- **A file that can't be read** is listed with the reason: `b.ts:1 (could not be read: permission denied)`, in JSON as `reason`. The TypeScript version only warns while it indexes.
+- **`migrate-deprecated` with `Date.now`** leaves a file alone that has a `Date` of its own, and lists its uses. An imported `clock` in `clock.now` is fine if the file of the deprecated symbol imports the same one. The TypeScript version writes `Date.now()` of the wrong `Date`.
+- **`migrate-deprecated` with the name of a type for a value**, or of a value for a type, changes nothing and lists the uses. The TypeScript version writes code that doesn't compile.
+- **`migrate-import-source`** lists `import("old").T` in a type too, not only in code.
+- **`in_file` (`--in-file`)** is a file or a folder, as typed: `src/a_b` is not `src/axb`, and `src` is not `src2`. The recipes changed for this, so it holds wherever they run. In 0.18.1 it is the start of a path in which `_` and `%` stand for anything.
+- **`summary.rows` after `--until-empty`** counts the rows that were changed, as in a dry run. The TypeScript version says 0.
+- **A new name that is a word only in some places** is refused where it would not compile or mean something else: `async` in `for (async of list)`, a type `readonly` or `keyof`. The TypeScript version writes it.
+- **`import("./lib").T` in the JSDoc of a JavaScript file** is listed, also if nothing else in the file changes. The TypeScript version lists it only in edited files.
 - **All files or none.** If somebody saves a file while `apply` runs, the TypeScript version writes the other files and exits with 1. Here nothing is written. Only `--until-empty` keeps what earlier passes wrote, and says so.
 - **A file that can't be written** changes nothing either. The TypeScript version keeps the files before it.
 - **A later pass of `--until-empty` that is refused** always names the files that are written already, not only with `--commit`.

@@ -8,6 +8,7 @@ use codemap_project::paths::{self, LinkFree};
 use codemap_text::js::{first_units, utf16_len};
 use indexmap::IndexMap;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::line_code::hash_of;
@@ -16,7 +17,7 @@ use crate::sql::{is_false, rows};
 use crate::walk::looks_like_directory;
 
 /// A definition.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct SymbolMatch {
     pub name: String,
     pub kind: String,
@@ -35,7 +36,7 @@ pub struct SymbolMatch {
 }
 
 /// A definition with its code.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct Snippet {
     #[serde(flatten)]
     pub symbol: SymbolMatch,
@@ -273,6 +274,56 @@ mod tests {
         assert_eq!(cut_to_json_length("a\nb", 3.0), "a\n");
         assert_eq!(cut_to_json_length("a😀b", 2.0), "a");
         assert_eq!(cut_to_json_length("ab", -1.0), "");
+    }
+
+    #[test]
+    fn a_large_project_gets_less_code() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE files (path)").unwrap();
+        let mut budget_with = |files: u32| {
+            db.execute_batch("DELETE FROM files").unwrap();
+            let add = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+                       INSERT INTO files SELECT i FROM n";
+            db.execute(add, [files]).unwrap();
+            snippet_budget(&db).unwrap()
+        };
+        assert_eq!([500, 501, 5000, 5001].map(&mut budget_with), [15_000, 10_000, 10_000, 6_000]);
+    }
+
+    #[test]
+    fn only_the_first_code_is_cut() {
+        let snippet = |source: &str| Snippet {
+            symbol: SymbolMatch {
+                name: String::new(),
+                kind: String::new(),
+                file_path: String::new(),
+                line_start: 1,
+                line_end: 1,
+                signature: String::new(),
+                name_line: 1,
+                name_column_start: 0,
+                name_column_end: 0,
+                is_exported: 0,
+                parent_name: None,
+                visibility: None,
+            },
+            source: Some(source.to_owned()),
+            stale: false,
+            missing: false,
+            source_truncated: false,
+        };
+        let within = |sources: &[&str], budget| {
+            let all = sources.iter().map(|source| snippet(source)).collect();
+            let (taken, truncated) = within_source_budget(all, budget);
+            let taken = taken.into_iter().map(|one| (one.source.unwrap(), one.source_truncated));
+            (taken.collect::<Vec<_>>(), truncated)
+        };
+        let whole = |text: &str| (text.to_owned(), false);
+        assert_eq!(within(&["abc", "de"], 5), (vec![whole("abc"), whole("de")], false));
+        assert_eq!(within(&["aaaa", "bbbb", "c"], 6), (vec![whole("aaaa")], true));
+        assert_eq!(within(&["abcdef"], 4), (vec![("abcd".to_owned(), true)], true));
+        // Half of a character is none.
+        assert_eq!(within(&["ab😀cd"], 3), (vec![("ab".to_owned(), true)], true));
     }
 
     #[test]

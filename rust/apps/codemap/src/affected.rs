@@ -4,20 +4,19 @@ use std::io::Read;
 use std::process::ExitCode;
 
 use codemap_commits::{Place, changed_since};
-use codemap_db::rusqlite::Connection;
 use codemap_impact::{
     Affected, AffectedProject, AffectedQuestion, TestFilter, affected, changed_paths,
     nothing_affected,
 };
-use codemap_index::Need;
+use codemap_index::{Need, count_files};
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, TypedPaths};
+use codemap_project::{Refusal, TypedPaths};
 use codemap_text::js;
 
 use crate::Project;
 use crate::args::whole_number;
-use crate::open::open_index;
-use crate::output::{fail, json, note, print};
+use crate::open::open_imports;
+use crate::output::{fail, note, print};
 
 const USAGE: &str = include_str!("help/affected.txt");
 
@@ -78,12 +77,12 @@ fn show(found: &Affected, request: &Request) {
     }
     found.warning.iter().chain(&found.general_warning).for_each(note);
     match request.output {
-        Output::Everything => return print(json(found)),
+        Output::Everything => return print(js::stringify(found)),
         Output::Rows => {
             if !found.actions.is_empty() {
-                note(format!("@codemap/actions {}", json(&found.actions)));
+                note(format!("@codemap/actions {}", js::stringify(&found.actions)));
             }
-            return print(json(&found.matches));
+            return print(js::stringify(&found.matches));
         }
         Output::Text => {}
     }
@@ -111,7 +110,11 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
     };
     let changed = changed_paths(&config.root, written);
     if changed.is_empty() {
-        return Ok(nothing_affected(&config.root, &config.test_reads, indexed_files(&config)));
+        return Ok(nothing_affected(
+            &config.root,
+            &config.test_reads,
+            count_files(&config.database),
+        ));
     }
     if request.no_auto_index && !config.database.exists() {
         return Err(Refusal(format!(
@@ -120,7 +123,7 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         )));
     }
     let need = Need { reader: "This query", churn: false, no_update: request.no_auto_index };
-    let db = open_index(&config, &need)?;
+    let db = open_imports(&config, &need)?;
     let test_glob = request
         .test_glob
         .as_ref()
@@ -133,12 +136,6 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: request.test_glob_only };
     let question = AffectedQuestion { changed: &changed, filter, max_depth: request.max_depth };
     affected(&db, &project, &question).map_err(|error| Refusal(error.to_string()))
-}
-
-/// Without a new index: there is nothing to look up in it.
-fn indexed_files(config: &Config) -> usize {
-    let count = |db: Connection| db.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0));
-    codemap_db::open_read_only(&config.database).and_then(count).unwrap_or(0)
 }
 
 fn read_stdin() -> Result<Vec<String>, Refusal> {

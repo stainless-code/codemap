@@ -1,0 +1,32 @@
+[package]
+name = "codemap_types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+codemap_answers.workspace = true
+codemap_changes.workspace = true
+codemap_coverage.workspace = true
+codemap_edits.workspace = true
+codemap_impact.workspace = true
+codemap_plan.workspace = true
+codemap_project.workspace = true
+codemap_query.workspace = true
+codemap_recipes.workspace = true
+codemap_search.workspace = true
+codemap_serve.workspace = true
+schemars.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+codemap_text.workspace = true

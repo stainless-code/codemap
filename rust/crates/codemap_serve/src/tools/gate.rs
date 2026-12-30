@@ -1,10 +1,12 @@
 use codemap_changes::gate::{Format, Limits, run_gates};
 use codemap_index::{Freshness, Need, has_index};
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::search::MOST_HITS;
 use super::{Opened, read};
-use crate::answer::{Answer, Failure, PLAIN, SARIF, to_json};
+use crate::answer::{Answer, Failure, PLAIN, SARIF};
 use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
@@ -29,7 +31,7 @@ enum Wanted {
 pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Args { base, format } = read(args)?;
     let config = &call.config;
-    let limits = match &base {
+    let mut limits = match &base {
         None => Limits::of_project(config),
         Some(name) => {
             let location = server.settings.place.location();
@@ -41,18 +43,15 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     if let Some(base) = limits.base_index(config) {
         server.index.prepare_base(&base, call)?;
     }
+    limits.search_bounds = Some(call.stop.bounds(MOST_HITS));
     let mut opened = Opened::default();
-    let found = run_gates(
-        &limits,
-        config,
-        || opened.take(open(server, limits.need_churn(), call)),
-        &mut |line| log(line),
-    );
+    let open = || opened.take(open(server, limits.need_churn(), call));
+    let found = run_gates(&limits, config, open, &mut |line| log(line));
     let result = opened.found(found)?;
     // The result says everything else, so there is nothing to add if all is well.
     opened.freshness.take_if(|(_, has_news)| !*has_news);
     Ok(opened.describe(match format {
-        Wanted::Json => Answer::json(to_json(&result)),
+        Wanted::Json => Answer::json(js::stringify(&result)),
         Wanted::Sarif => Answer::text(result.to_format(Format::Sarif), SARIF),
         Wanted::Annotations => Answer::text(result.to_format(Format::Annotations), PLAIN),
         Wanted::Markdown => Answer::text(result.to_format(Format::Markdown), PLAIN),

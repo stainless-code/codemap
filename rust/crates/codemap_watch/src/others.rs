@@ -1,0 +1,39 @@
+//! macOS and Windows report a whole tree, however many folders it has.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use notify::event::ModifyKind;
+use notify::{Event, EventKind, RecursiveMode, Watcher, recommended_watcher};
+
+use crate::Bell;
+use crate::places::Places;
+
+pub(crate) fn watch(places: Arc<Places>, bell: Arc<Bell>) -> Result<(), String> {
+    let root = places.root.clone();
+    let beside: Vec<_> = places.beside().filter(|folder| folder.is_dir()).collect();
+    let on_event = move |event: notify::Result<Event>| match event {
+        // The system had more to say than it could hold.
+        Ok(event) if event.need_rescan() => bell.ring_for_all(),
+        Ok(Event { kind: EventKind::Access(_), .. }) => {}
+        Ok(event) => {
+            // Windows also reports the folder of a file that comes or goes, even
+            // if Git ignores the file. A folder with another name isn't `Any`.
+            let may_be_only_a_folder =
+                cfg!(windows) && event.kind == EventKind::Modify(ModifyKind::Any);
+            let counts =
+                |path: &&Path| places.matters(path) && !(may_be_only_a_folder && path.is_dir());
+            event.paths.iter().map(|path| &**path).filter(counts).for_each(|path| bell.ring(path));
+        }
+        Err(error) => bell.fail(error.to_string()),
+    };
+    let watcher = recommended_watcher(on_event).map_err(|error| error.to_string())?;
+    // It ends when it is dropped.
+    let watcher = Box::leak(Box::new(watcher));
+    watcher.watch(&root, RecursiveMode::Recursive).map_err(|error| error.to_string())?;
+    for folder in beside {
+        // Without them, only the next question notices.
+        drop(watcher.watch(&folder, RecursiveMode::NonRecursive));
+    }
+    Ok(())
+}

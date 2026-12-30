@@ -16,7 +16,6 @@ mod heritage;
 mod imports_walk;
 mod jsdoc;
 mod jsx;
-mod lines;
 mod members;
 mod metrics;
 mod module_record;
@@ -55,8 +54,7 @@ use script_parts::PartKind;
 use this_class::ThisClasses;
 use walk::Walk;
 
-pub use clone_tokens::CloneTokens;
-pub use lines::{Lines, Position};
+pub use codemap_text::{CloneTokens, Lines, Position};
 pub use outline::{Outline, outline};
 pub use oxc;
 pub use oxc::allocator::Allocator;
@@ -93,7 +91,7 @@ fn extract_and<'a, T>(
         let more = read_more(parsed, &walk.cx.lines);
         (finish(walk.cx), more)
     };
-    with_stack(source, || read(&parse::parse(arena, source, lang)))
+    with_stack(source, lang, || read(&parse::parse(arena, source, lang)))
         .unwrap_or_else(|| read(&Parsed::too_deep(arena, lang)))
 }
 
@@ -116,7 +114,7 @@ pub fn extract_script_parts<'a>(
         walk.visit_program(parsed.program);
         walk.cx.rows
     };
-    let mut rows = with_stack(code, || read(&parse::parse(arena, code, script.lang)))
+    let mut rows = with_stack(code, script.lang, || read(&parse::parse(arena, code, script.lang)))
         .unwrap_or_else(|| read(&Parsed::too_deep(arena, script.lang)));
     rows.exports.retain(|row| row.is_re_export);
     rows.dynamic_imports.retain(|row| row.source_kind == SourceKind::Literal);

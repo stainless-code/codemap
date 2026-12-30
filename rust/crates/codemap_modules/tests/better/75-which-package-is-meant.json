@@ -1,0 +1,10 @@
+{
+  "import_folders": [
+    "apps/deep/web",
+    "apps/deep",
+    "packages/self",
+    "packages/dep",
+    "packages",
+    "solo"
+  ]
+}

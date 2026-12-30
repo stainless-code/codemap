@@ -7,15 +7,16 @@ use std::time::{Duration, Instant};
 use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
-    AutoIndexed, Freshness, Need, Opened, Problem, Running, open_current, open_if_current,
+    AutoIndexed, Choose, Freshness, Need, Opened, Part, Problem, Running, has_index,
+    has_whole_index, open_current, open_if_current, open_only_imports, open_part,
 };
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
 use crate::answer::Failure;
 use crate::helper::{Done, Helper, Work};
-use crate::log;
 use crate::server::Call;
+use crate::watch::Watch;
 
 /// Clients of MCP often give up after 60 s.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
@@ -47,11 +48,12 @@ pub(crate) struct Index {
     run: Helper,
     /// For the index of another commit
     base_run: Helper,
+    pub(crate) watch: Watch,
 }
 
 impl Index {
-    pub(crate) const fn new() -> Self {
-        Self { run: Helper::new(), base_run: Helper::new() }
+    pub(crate) fn new() -> Self {
+        Self { run: Helper::new(), base_run: Helper::new(), watch: Watch::default() }
     }
 
     /// The index for an answer, up to date unless the config forbids that.
@@ -61,8 +63,60 @@ impl Index {
         need: &Need,
         call: &Call,
     ) -> Refusable<Open> {
+        self.open_with(config, need, None, call)
+    }
+
+    /// As [`Self::open`], for a question that needs only some files as long as
+    /// there is no index of all. If a run for all is going on, it waits for that.
+    pub(crate) fn open_part(
+        &'static self,
+        config: &Config,
+        need: &Need,
+        choose: Choose,
+        call: &Call,
+    ) -> Refusable<Open> {
+        // Such an index has no churn.
+        self.open_with(config, need, (!need.churn).then_some(choose), call)
+    }
+
+    /// As [`Self::open`], for a question that only follows imports. Without an index
+    /// of the whole project it reads just these, as the command does.
+    ///
+    /// Nothing of that is left for the next call. So if it takes too long, a run
+    /// for the whole index begins, which goes on after this call.
+    pub(crate) fn open_imports(
+        &'static self,
+        config: &Config,
+        need: &Need,
+        call: &Call,
+    ) -> Refusable<Open> {
+        let failed = |problem| failure_of(&problem);
+        if config.auto_index && !has_whole_index(config).map_err(failed)? {
+            let is_over = || call.stop.is_set() || Instant::now() >= call.deadline;
+            let opened = open_only_imports(config, &is_over).map_err(failed)?;
+            if let Some(Opened { mut db, freshness: Some(mut freshness) }) = opened {
+                let broken = |error: rusqlite::Error| failure_of(&error.into());
+                call.stop.ends_queries_of(&mut db).map_err(broken)?;
+                self.watch.describe(&mut freshness, config.auto_index);
+                return Ok(Open { db, freshness, has_news: true });
+            }
+            if call.stop.is_set() {
+                return Err(Failure::cancelled());
+            }
+        }
+        self.open(config, need, call)
+    }
+
+    fn open_with(
+        &'static self,
+        config: &Config,
+        need: &Need,
+        choose: Option<Choose>,
+        call: &Call,
+    ) -> Refusable<Open> {
         let mut auto_indexed = None;
         let mut need = *need;
+        let mut part: Option<Part> = None;
         loop {
             if let Some(newer) = newer_version(config) {
                 return Err(newer);
@@ -72,10 +126,14 @@ impl Index {
                     .map_err(|problem| why_unreadable(config, need, &problem))?;
                 db.map(|db| Opened { db, freshness: None })
             } else {
-                Some(
-                    open_current(config, &need, &mut |_| {})
-                        .map_err(|problem| failure_of(&problem))?,
-                )
+                // A run of this call has stored what was chosen for it.
+                let chosen = || Ok(part.clone());
+                let choose = if part.is_some() { Some(&chosen as Choose) } else { choose };
+                let opened = match choose {
+                    Some(choose) => open_part(config, &need, choose, &mut |_| {}),
+                    None => open_current(config, &need, &mut |_| {}),
+                };
+                Some(opened.map_err(|problem| failure_of(&problem))?)
             };
             if let Some(Opened { mut db, freshness }) = opened {
                 let broken = |error: rusqlite::Error| failure_of(&error.into());
@@ -85,16 +143,26 @@ impl Index {
                     Some(freshness) => freshness,
                     None => Freshness::read(&db, config).map_err(broken)?,
                 };
-                let freshness = Freshness { auto_indexed, ..freshness };
+                let mut freshness = Freshness { auto_indexed, ..freshness };
+                self.watch.describe(&mut freshness, config.auto_index);
                 return Ok(Open { db, freshness, has_news });
             }
             let started = Instant::now();
-            let work = Work { command: &[INDEX], config };
+            if part.is_none()
+                && let Some(choose) = choose
+                && !has_whole_index(config).map_err(|problem| failure_of(&problem))?
+            {
+                part = choose().map_err(|refusal| failure_of(&refusal.into()))?;
+            }
+            let work = Work { command: &[INDEX], config, part: part.as_ref() };
             let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
             // A run that was going on may have read a file before its last edit,
-            // or work with other settings.
+            // or work with other settings, or have failed because of them.
             need.no_update = is_own;
-            let said = said.map_err(|reason| Failure::new(500, reason))?;
+            let said = match said {
+                Err(reason) if is_own => return Err(Failure::new(500, reason)),
+                said => said.unwrap_or_default(),
+            };
             auto_indexed = read_report(&said)
                 .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
         }
@@ -115,7 +183,8 @@ impl Index {
         match open_current(config, &need, &mut |_| {}) {
             Ok(Opened { db, freshness }) => {
                 let freshness = freshness.map_or_else(|| Freshness::read(&db, config), Ok);
-                let freshness = freshness.map_err(|error| failure_of(&error.into()))?;
+                let mut freshness = freshness.map_err(|error| failure_of(&error.into()))?;
+                self.watch.describe(&mut freshness, false);
                 Ok(Open { db, freshness, has_news: false })
             }
             Err(Problem::Refusal(_)) if config.auto_index => {
@@ -125,21 +194,34 @@ impl Index {
         }
     }
 
-    /// Brings the index up to date before somebody asks.
-    pub(crate) fn prepare(&'static self, config: &Config) {
-        if !config.auto_index || newer_version(config).is_some() {
-            return;
+    /// Brings the index up to date, also if questions don't. Gives what the run
+    /// did, if there was anything to do.
+    pub(crate) fn update(&'static self, config: &Config) -> Refusable<Option<AutoIndexed>> {
+        if let Some(newer) = newer_version(config) {
+            return Err(newer);
         }
-        let started = self.run.begin(Work { command: &[INDEX], config });
-        if let Err(Failure { message, .. }) = started {
-            log(format!("codemap: {message}"));
+        if !config.auto_index && !has_index(&config.database) {
+            return Ok(None);
+        }
+        let user = config.user.clone().with_auto_index();
+        let config = &Config { user, ..config.clone() };
+        let work = Work { command: &[INDEX], config, part: None };
+        loop {
+            let Done { said, is_own } =
+                self.run.run(work, &Call::without_end(config), String::new)?;
+            // Another run may have begun before the change.
+            if is_own {
+                return said
+                    .map(|report| read_report(&report))
+                    .map_err(|reason| Failure::new(500, reason));
+            }
         }
     }
 
     /// Makes the index of another commit, unless it is there. If that is not
     /// possible, whoever opens it gets the reason.
     pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
-        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config };
+        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config, part: None };
         let not_yet = || {
             "The index of the base commit is being built. Repeat the same call in a few seconds."
                 .to_owned()

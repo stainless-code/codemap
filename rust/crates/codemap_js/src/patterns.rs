@@ -11,7 +11,7 @@ use oxc::ast::ast::{
 use oxc::span::{GetSpan, SPAN, Span};
 
 use crate::ast::{Param, Params, annotation, binding_name, pattern_span};
-use crate::context::Context;
+use crate::context::{Context, columns};
 use crate::rows::{FunctionParamRow, OwnerKind, SymbolKind, SymbolRow};
 use crate::value_type::{Step, ValueType};
 use crate::value_types::{Names, annotated_type, value_type_of};
@@ -256,7 +256,7 @@ impl<'a> Context<'a> {
             let mut signature = String::new();
             self.write_type_parameter(parameter, &mut signature);
             let name = parameter.name.name.as_str();
-            let (start, column_end) = self.lines.columns(parameter.name.span);
+            let (start, column_end) = columns(&self.lines, parameter.name.span);
             self.rows.symbols.push(SymbolRow {
                 signature: self.keep(&signature),
                 parent_name,

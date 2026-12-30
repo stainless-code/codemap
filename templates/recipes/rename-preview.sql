@@ -4,7 +4,7 @@ WITH RECURSIVE params(old_name, new_name, kind_filter, in_file, include_tests, i
   SELECT ?, ?, ?, ?, ?, ?, ?, ?
 ),
 -- matched_symbols intentionally does NOT filter by `in_file`. `in_file` narrows
--- the OUTPUT rows (sites whose own `file_path` is under the prefix), so when a
+-- the OUTPUT rows (sites in this file or folder), so when a
 -- symbol is defined outside the scope but imported inside it the import rows
 -- still surface for review.
 matched_symbols AS (
@@ -12,6 +12,8 @@ matched_symbols AS (
   FROM symbols s, params p
   WHERE s.name = p.old_name
     AND s.name != 'this'
+    -- Without their uses, the rename would be half a rename.
+    AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND (p.define_in IS NULL OR s.file_path = p.define_in)
     AND (p.define_line IS NULL OR s.name_line = p.define_line)
     AND (p.kind_filter IS NULL OR s.kind = p.kind_filter)
@@ -184,6 +186,48 @@ namespace_member_rows AS (
       OR m.is_optional_member = 1
     )
 ),
+-- `import("./lib").Fn` in a type. The name is no binding, but `type_taken` says
+-- that one is taken, and it is the first name behind the import. The next import
+-- ends the search: `import("./lib")["Fn"]` has no such name.
+import_type_rows AS (
+  SELECT
+    3,
+    r.file_path,
+    r.line_start,
+    r.line_start,
+    r.column_start,
+    'import_type',
+    pub.hops,
+    ''
+  FROM published pub
+  CROSS JOIN dynamic_imports d
+    ON d.resolved_path = pub.file_path AND d.source_kind = 'type'
+  CROSS JOIN params p
+  CROSS JOIN "references" r
+    ON r.file_path = d.file_path
+   AND r.name = p.old_name
+   AND r.scope_local_id = d.scope_local_id
+   AND r.unindexed_scope_local_id = r.scope_local_id
+   AND r.kind != 'member'
+  WHERE (d.type_taken = p.old_name OR substr(d.type_taken, 1, length(p.old_name) + 1) = p.old_name || '.')
+    AND (r.line_start, r.column_start) > (d.line_start, d.column_start)
+    AND NOT EXISTS (
+      SELECT 1
+      FROM dynamic_imports other
+      WHERE other.file_path = d.file_path
+        AND (other.line_start, other.column_start) > (d.line_start, d.column_start)
+        AND (other.line_start, other.column_start) < (r.line_start, r.column_start)
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM "references" before
+      WHERE before.file_path = d.file_path
+        AND before.name = r.name
+        AND before.kind != 'member'
+        AND (before.line_start, before.column_start) > (d.line_start, d.column_start)
+        AND (before.line_start, before.column_start) < (r.line_start, r.column_start)
+    )
+),
 -- `r.name = s.name` keeps aliased bindings alone: `import { fn as g }` renames
 -- the import specifier (`fn`) and leaves every `g` use byte-identical. A use
 -- behind an import follows only when that import is renamed: with
@@ -223,6 +267,16 @@ reference_rows AS (
         AND isp.imported_name = p.old_name
         AND isp.local_name = p.old_name
     )
+  UNION ALL
+  -- `export { fn as fn }`: the second name. No binding knows it.
+  SELECT 4, e.file_path, e.line_start, e.line_start, e.column_start, 'reference', 0, ''
+  FROM published pub
+  JOIN exports e ON e.file_path = pub.file_path
+  JOIN params p ON e.name = p.old_name
+  WHERE pub.hops = 0
+    AND e.is_re_export = 0
+    AND e.re_export_imported_name IS NULL
+    AND (e.local_line, e.local_column) != (e.line_start, e.column_start)
 ),
 -- One row per token: a loop variable is a definition and a reference, a name
 -- that a file imports and exports is an import, an export and a reference.
@@ -236,6 +290,8 @@ tokens AS (
     SELECT * FROM re_export_rows
     UNION ALL
     SELECT * FROM namespace_member_rows
+    UNION ALL
+    SELECT * FROM import_type_rows
     UNION ALL
     SELECT * FROM reference_rows
   )
@@ -263,7 +319,7 @@ SELECT
   t.column_start
 FROM tokens t
 CROSS JOIN params p
-WHERE (p.in_file IS NULL OR t.file_path LIKE p.in_file || '%')
+WHERE (COALESCE(p.in_file, '') = '' OR instr(t.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
   AND (
     p.include_tests
     OR (t.file_path NOT LIKE '%test.%' AND t.file_path NOT LIKE '%spec.%')

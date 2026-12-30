@@ -1,13 +1,16 @@
+use codemap_answers::{ANSWER_FORMAT, ErrorAnswer};
 use codemap_db::open_read_only;
 use codemap_index::Freshness;
 use codemap_project::VERSION;
 use codemap_text::{js, removed_message};
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::access::Access;
 use super::request::Request;
-use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, to_json, with_member};
-use crate::resources::{self, unknown};
+use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, with_member};
+use crate::resources::{self, percent_decoded, unknown};
 use crate::server::Server;
 use crate::stop::Stop;
 use crate::tools::{Tool, check};
@@ -24,11 +27,16 @@ pub(super) struct Response {
 
 impl Response {
     fn new(status: u16, content_type: &str, body: String) -> Self {
-        let headers = vec![
-            ("Content-Type", content_type.to_owned()),
-            ("X-Codemap-Version", VERSION.to_owned()),
-        ];
+        let headers = vec![("Content-Type", content_type.to_owned())];
         Self { status, headers, body: body.into_bytes() }
+    }
+
+    /// Only for who may know it.
+    pub(super) fn with_version(mut self, may_know: bool) -> Self {
+        if may_know {
+            self.headers.push(("X-Codemap-Version", VERSION.to_owned()));
+        }
+        self
     }
 
     fn json(body: &Value) -> Self {
@@ -36,7 +44,8 @@ impl Response {
     }
 
     pub(super) fn error(status: u16, message: impl Into<String>) -> Self {
-        let mut response = Self::new(status, JSON, json!({ "error": message.into() }).to_string());
+        let mut response =
+            Self::new(status, JSON, js::stringify(&ErrorAnswer { error: message.into() }));
         if status == 503 {
             response.headers.push(("Retry-After", RETRY_AFTER.to_owned()));
         }
@@ -64,14 +73,27 @@ pub(super) fn answer(
     body: Result<Vec<u8>, usize>,
     stop: &Stop,
 ) -> Response {
+    let has_token = access.has_token(request);
+    route(server, access, has_token, request, body, stop).with_version(has_token)
+}
+
+fn route(
+    server: &'static Server,
+    access: &Access,
+    has_token: bool,
+    request: &Request,
+    body: Result<Vec<u8>, usize>,
+    stop: &Stop,
+) -> Response {
     if let Some(reason) = access.refuse(request) {
         return Response::error(403, format!("codemap serve: {reason}"));
     }
     let Request { method, path, .. } = request;
     if (&**method, &**path) == ("GET", "/health") {
-        return health(server);
+        // For whoever looks whether the server is up, without its token.
+        return if has_token { health(server) } else { Response::json(&json!({ "ok": true })) };
     }
-    if !access.has_token(request) {
+    if !has_token {
         return Response::error(
             401,
             "codemap serve: missing or invalid Authorization: Bearer <token>.",
@@ -95,17 +117,33 @@ pub(super) fn answer(
 
 fn freshness_of(server: &Server) -> Option<Freshness> {
     let config = server.settings.without_running().ok()?;
-    Freshness::read(&open_read_only(&config.database).ok()?, &config).ok()
+    let mut freshness = Freshness::read(&open_read_only(&config.database).ok()?, &config).ok()?;
+    server.index.watch.describe(&mut freshness, false);
+    Some(freshness)
+}
+
+/// Whether the server is there, and how its index stands to the files.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct Health {
+    ok: bool,
+    /// Of codemap.
+    version: &'static str,
+    /// Of the JSON that it sends.
+    answer_format: u32,
+    /// Not without an index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index_freshness: Option<Freshness>,
 }
 
 fn health(server: &Server) -> Response {
-    let mut health = json!({ "ok": true, "version": VERSION });
-    let freshness = freshness_of(server);
-    if let Some(freshness) = &freshness {
-        health["index_freshness"] = serde_json::to_value(freshness).expect("plain values");
-    }
-    let mut response = Response::json(&health);
-    response.headers.extend(freshness.iter().flat_map(freshness_headers));
+    let health = Health {
+        ok: true,
+        version: VERSION,
+        answer_format: ANSWER_FORMAT,
+        index_freshness: freshness_of(server),
+    };
+    let mut response = Response::new(200, JSON, js::stringify(&health));
+    response.headers.extend(health.index_freshness.iter().flat_map(freshness_headers));
     response
 }
 
@@ -122,21 +160,6 @@ fn resource(server: &'static Server, encoded: &str, stop: &Stop) -> Response {
         ),
         Err(failure) => failure.into(),
     }
-}
-
-/// `decodeURIComponent`
-fn percent_decoded(text: &str) -> Option<String> {
-    let mut parts = text.split('%');
-    let mut bytes = parts.next()?.as_bytes().to_vec();
-    for part in parts {
-        let (digits, rest) = part.split_at_checked(2)?;
-        if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return None;
-        }
-        bytes.push(u8::from_str_radix(digits, 16).ok()?);
-        bytes.extend(rest.as_bytes());
-    }
-    String::from_utf8(bytes).ok()
 }
 
 fn tool(
@@ -184,10 +207,9 @@ fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
         Body::Text { text, content_type } => Response::new(200, content_type, text),
         Body::Whole(json) => Response::new(200, JSON, json),
         Body::Json(json) => {
-            let merged = freshness
-                .as_ref()
-                .filter(|_| has_news)
-                .and_then(|freshness| with_member(&json, "index_freshness", &to_json(freshness)));
+            let merged = freshness.as_ref().filter(|_| has_news).and_then(|freshness| {
+                with_member(&json, "index_freshness", &js::stringify(freshness))
+            });
             Response::new(200, JSON, merged.unwrap_or(json))
         }
     };
@@ -213,15 +235,6 @@ mod tests {
         };
         assert!(has_retry(503));
         assert!(!has_retry(500));
-    }
-
-    #[test]
-    fn decodes_as_a_browser_does() {
-        assert_eq!(percent_decoded("codemap%3A%2F%2Fa b").as_deref(), Some("codemap://a b"));
-        assert_eq!(percent_decoded("%C3%BC").as_deref(), Some("ü"));
-        for broken in ["%", "%4", "%zz", "%+1", "%C3", "%ü"] {
-            assert_eq!(percent_decoded(broken), None, "{broken}");
-        }
     }
 
     #[test]

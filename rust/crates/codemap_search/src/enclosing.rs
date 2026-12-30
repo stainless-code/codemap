@@ -5,13 +5,15 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use codemap_db::rusqlite::{self, CachedStatement, Connection, OptionalExtension};
+use codemap_db::unfollowed;
 use codemap_js::{Allocator, ScopeKind};
 use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct EnclosingSymbol {
     pub name: String,
     /// `Store.save` for a function in `save`.
@@ -25,7 +27,7 @@ pub struct EnclosingSymbol {
 }
 
 /// What the index knows instead of a function.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(untagged)]
 pub enum EntryAround {
     /// `null`: nothing but the module.
@@ -41,7 +43,15 @@ pub struct Enclosing<'db> {
 
 /// What is declared in one file.
 #[derive(Debug, Default)]
-pub struct Containers(Vec<Container>);
+pub struct Containers {
+    /// By the line where they start, those around others first.
+    all: Vec<Container>,
+    /// Where the last one in each [`GROUP`] ends. Most groups end before a line,
+    /// and a large file has thousands of them.
+    last_lines: Vec<u32>,
+}
+
+const GROUP: usize = 64;
 
 #[derive(Debug)]
 struct Container {
@@ -85,9 +95,12 @@ struct Declarations {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Broken;
 
-pub(crate) fn has_functions(path: &str) -> bool {
-    let ending = Path::new(path).extension().unwrap_or_default().to_ascii_lowercase();
-    ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].iter().any(|one| ending == *one)
+/// Whose functions are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Language {
+    Script,
+    /// If the index has files of it.
+    Python,
 }
 
 impl<'db> Enclosing<'db> {
@@ -95,13 +108,29 @@ impl<'db> Enclosing<'db> {
         Self { db }
     }
 
+    fn language_of(&self, path: &str) -> rusqlite::Result<Option<Language>> {
+        let ending = Path::new(path).extension().unwrap_or_default().to_ascii_lowercase();
+        if ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].iter().any(|one| ending == *one) {
+            return Ok(Some(Language::Script));
+        }
+        let name = self.db.map(|db| unfollowed::language_of(db, path)).transpose()?.flatten();
+        Ok((name == Some("Python")).then_some(Language::Python))
+    }
+
+    pub fn has_functions(&self, path: &str) -> rusqlite::Result<bool> {
+        Ok(self.language_of(path)?.is_some())
+    }
+
     /// `text` is what the file holds now. Without an index it is parsed.
     pub fn read(&self, path: &str, text: &str) -> rusqlite::Result<Result<Containers, Broken>> {
-        if !has_functions(path) {
+        let Some(language) = self.language_of(path)? else {
             return Ok(Ok(Containers::default()));
-        }
-        let indexed = self.db.map(|db| from_index(db, path, text)).transpose()?.flatten();
-        let declarations = indexed.unwrap_or_else(|| from_text(path, text));
+        };
+        let indexed = self.db.map(|db| from_index(db, path, text, language)).transpose()?.flatten();
+        let declarations = indexed.unwrap_or_else(|| match language {
+            Language::Script => from_text(path, text),
+            Language::Python => from_python(path, text),
+        });
         Ok(declarations.map(|declarations| Containers::new(declarations, text)))
     }
 }
@@ -111,9 +140,11 @@ fn from_index(
     db: &Connection,
     path: &str,
     text: &str,
+    language: Language,
 ) -> rusqlite::Result<Option<Result<Declarations, Broken>>> {
     // One state for all questions, also if somebody updates the index meanwhile.
-    let _snapshot = db.unchecked_transaction()?;
+    // A query has one already.
+    let _snapshot = db.is_autocommit().then(|| db.unchecked_transaction()).transpose()?;
     let is_broken: Option<bool> = db
         .prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM parse_errors WHERE file_path = path)
@@ -127,18 +158,26 @@ fn from_index(
     }
     let symbols = db
         .prepare_cached(
-            "SELECT name, kind, line_start, line_end, name_column_start, scope_local_id, body_line_count
+            "SELECT name, kind, line_start, line_end, name_column_start, scope_local_id,
+                    body_line_count, name_line
              FROM symbols WHERE file_path = ? ORDER BY id",
         )?
         .query_map([path], |row| {
+            let declared = declared(row)?;
+            let column = row.get::<_, Option<u32>>(4)?.unwrap_or(0);
+            let is_decorated = language == Language::Python
+                && row.get::<_, Option<u32>>(7)? != Some(declared.line_start);
             Ok(Symbol {
-                declared: declared(row)?,
-                column: row.get::<_, Option<u32>>(4)?.unwrap_or(0),
+                declared,
+                column: if is_decorated { 0 } else { column },
                 is_in_scope: row.get::<_, Option<u32>>(5)?.is_some_and(|scope| scope != 0),
                 has_body: row.get::<_, Option<u32>>(6)?.is_some(),
             })
         })?
         .collect::<Result<_, _>>()?;
+    if language == Language::Python {
+        return Ok(Some(Ok(Declarations { symbols, tests: Vec::new(), functions: Vec::new() })));
+    }
     let read = |mut query: CachedStatement<'_>| {
         query.query_map([path], declared)?.collect::<Result<Vec<_>, _>>()
     };
@@ -206,6 +245,23 @@ fn from_text(path: &str, text: &str) -> Result<Declarations, Broken> {
     })
 }
 
+/// Its tests are functions and classes with a name, so they are symbols too.
+fn from_python(path: &str, text: &str) -> Result<Declarations, Broken> {
+    let symbols = codemap_python::outline(text, path).ok_or(Broken)?;
+    let symbols = symbols.into_iter().map(|found| Symbol {
+        column: if found.name_line == found.line_start { found.name_column } else { 0 },
+        is_in_scope: found.is_in_scope,
+        has_body: found.has_body,
+        declared: Declared {
+            name: found.name,
+            kind: found.kind.to_owned(),
+            line_start: found.line_start,
+            line_end: found.line_end,
+        },
+    });
+    Ok(Declarations { symbols: symbols.collect(), tests: Vec::new(), functions: Vec::new() })
+}
+
 impl Containers {
     fn new(declarations: Declarations, text: &str) -> Self {
         let unindexed = without_entry(&declarations, text);
@@ -225,13 +281,22 @@ impl Containers {
             let lines = a.line_start.cmp(&b.line_start).then(b.line_end.cmp(&a.line_end));
             lines.then(a.column.cmp(&b.column))
         });
-        Self(all)
+        let last_line = |group: &[Container]| group.iter().map(|one| one.line_end).max();
+        let last_lines = all.chunks(GROUP).filter_map(last_line).collect();
+        Self { all, last_lines }
+    }
+
+    /// At least all that have this line.
+    fn near(&self, line: u32) -> impl Iterator<Item = &Container> {
+        let started = self.all.partition_point(|one| one.line_start <= line);
+        let groups = self.all[..started].chunks(GROUP).zip(&self.last_lines);
+        groups.filter(move |(_, last_line)| **last_line >= line).flat_map(|(group, _)| group)
     }
 
     /// `line` counts from 1, `column` in UTF-16 units.
     pub fn at(&self, line: u32, text: &str, column: u32) -> Option<EnclosingSymbol> {
         let around: Vec<_> =
-            self.0.iter().filter(|one| one.is_around(line, text, column)).collect();
+            self.near(line).filter(|one| one.is_around(line, text, column)).collect();
         let innermost = innermost(&around)?;
         let mut symbol = describe(&innermost);
         if !innermost.0.has_entry {
@@ -346,7 +411,7 @@ impl Container {
             let pattern = concat!(
                 "^[*#",
                 spaces!(),
-                "]*(?:(?:abstract|async|class|const|declare|default|enum|export|function|get|\
+                "]*(?:(?:abstract|async|class|const|declare|def|default|enum|export|function|get|\
                  interface|let|namespace|override|private|protected|public|readonly|set|static|\
                  type|var)[*#",
                 spaces!(),

@@ -12,6 +12,20 @@ use scan::{ImportName, LineStarts};
 
 pub use rows::{CssClass, CssImport, CssKeyframes, CssVariable, Stylesheet};
 
+/// The parser goes one call deeper with each bracket. In 128 MB of stack there is
+/// room for a few more than this.
+const MAX_DEPTH: usize = 4000;
+
+/// Whether [`extract`] could need more stack than there is, which would end the
+/// whole process.
+pub fn is_too_deep(source: &str) -> bool {
+    let is_deep = |text: &str| scan::depth_of(text) > MAX_DEPTH;
+    // Mostly, the first look is enough. Brackets in comments and strings aren't
+    // deep.
+    is_deep(source) && is_deep(&scan::blank_comments_strings_and_urls(source))
+}
+
+/// Not for a stylesheet that [`is_too_deep`].
 pub fn extract(source: &str, path: &str) -> Stylesheet {
     let lines = LineStarts::of(source);
     let is_module = path.ends_with(".module.css");
@@ -133,6 +147,38 @@ fn read_by_pattern(source: &str, is_module: bool, reader: &mut parse::Reader) {
                 .sheet
                 .keyframes
                 .push(CssKeyframes { name: keyframes[1].to_owned(), line_number: line });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_deep_from_long() {
+        let is_deep = |part: &str| is_too_deep(&part.repeat(MAX_DEPTH + 1));
+        for part in [
+            "@media x {\n",
+            "a { b: c(; }\n",
+            "([{ ] } )",
+            "a:not(",
+            "url( 'a' (",
+            "\"\n(",
+            "/**/(",
+            "\\\\(",
+        ] {
+            assert!(is_deep(part), "{part}");
+        }
+        for part in [
+            "a:not(.b) { c: d(e) }\n",
+            "/* it's ((( */\n",
+            "a { b: '(((' }\n",
+            "a { b: \"{\\\"{\" }\n",
+            "a { b: url(data:image/svg+xml,[[{) }\n",
+            ".a\\( { b: c }\n",
+        ] {
+            assert!(!is_deep(part), "{part}");
         }
     }
 }

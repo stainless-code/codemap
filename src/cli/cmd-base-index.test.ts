@@ -56,7 +56,7 @@ function indexBothSides(
   const databases = readdirSync(cache, {
     recursive: true,
     encoding: "utf8",
-  }).filter((path) => path.endsWith(join(".codemap", "index.db")));
+  }).filter((path) => path.endsWith("index.db"));
   expect(databases).toHaveLength(1);
   const reader =
     (path: string): Read =>

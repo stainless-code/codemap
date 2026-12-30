@@ -19,6 +19,7 @@ codemap_project.workspace = true
 codemap_text.workspace = true
 percent-encoding.workspace = true
 rustc-hash.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 

@@ -4,11 +4,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_project::{Config, Refusal};
+use codemap_project::{Config, Refusal, find_files};
 
 use crate::coverage::{self, IndexCoverage};
+use crate::database::{check_database, check_link};
+use crate::draft::Draft;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
+use crate::imports_only::read_imports_until;
 use crate::inspect::{State, inspect};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
@@ -76,7 +79,10 @@ fn open_with(
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need, choose);
     }
-    let seen = Seen::now(config, need)?;
+    let seen = Seen::now(config, need).or_else(|error| {
+        check_database(config)?;
+        Err(Problem::from(error))
+    })?;
     if let Some(Seen { state: State::Current, db }) = seen {
         return Ok(Opened { db, freshness: None });
     }
@@ -95,6 +101,36 @@ fn open_with(
     Ok(Opened { db, freshness })
 }
 
+/// As [`open_current`], for a question that only follows imports. Without a
+/// complete index it doesn't wait for one: it reads just these rows of all files,
+/// into memory.
+pub fn open_imports(
+    config: &Config,
+    need: &Need,
+    report: &mut dyn FnMut(Line),
+) -> Result<Opened, Problem> {
+    if need.no_update || !config.auto_index || has_all(config)? {
+        return open_current(config, need, report);
+    }
+    Ok(open_only_imports(config, &|| false)?.expect("nothing ends it"))
+}
+
+/// The part of [`open_imports`] without a complete index. Nothing if `is_over`
+/// says so on the way, for a server, whose clients come and go.
+pub fn open_only_imports(
+    config: &Config,
+    is_over: &dyn Fn() -> bool,
+) -> Result<Option<Opened>, Problem> {
+    let started = Instant::now();
+    let paths = find_files(config)?.paths;
+    let files = paths.len();
+    let Some(db) = read_imports_until(config, paths, is_over)? else { return Ok(None) };
+    let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
+    let auto_indexed = Some(AutoIndexed { mode: Mode::Imports, files, elapsed_ms });
+    let freshness = Freshness { auto_indexed, ..Freshness::read(&db, config)? };
+    Ok(Some(Opened { db, freshness: Some(freshness) }))
+}
+
 /// The index if it is up to date. This waits for nobody and changes nothing,
 /// for a server, whose runs are programs of their own.
 pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection>, Problem> {
@@ -102,11 +138,25 @@ pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection
     Ok(seen.filter(|seen| matches!(seen.state, State::Current)).map(|seen| seen.db))
 }
 
+/// Whether there is an index of the whole project, also one that is out of date.
+pub fn has_whole_index(config: &Config) -> Result<bool, Problem> {
+    Ok(has_all(config)?)
+}
+
 /// Whether there is an index at all, also one that is out of date.
 pub fn has_index(database: &Path) -> bool {
     let look = || codemap_db::open_read_only(database)?.table_exists(None, "files");
     // What can't be read has a reason, which whoever opens it gets.
     database.exists() && look().unwrap_or(true)
+}
+
+/// How many files the index has, whatever its state. 0 without one.
+pub fn count_files(database: &Path) -> usize {
+    let count = |db: Connection| -> rusqlite::Result<i64> {
+        db.query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+    };
+    let count = codemap_db::open_read_only(database).and_then(count).unwrap_or(0);
+    usize::try_from(count).unwrap_or(0)
 }
 
 /// A look without a lock, and the index as it was then.
@@ -148,24 +198,34 @@ fn update(
     choose: Option<Choose>,
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
-    let mut session = Session::wait(&config.state_dir, report)?;
-    let has_all = has_all(config)? || worktree::start(config, &mut session)?;
+    let mut session = Session::wait(config, report)?;
+    let mut has_all = has_all(config)?;
+    let copy = if has_all { None } else { worktree::start(config, &mut session) };
+    has_all |= copy.is_some();
     if has_all {
+        let config = copy.as_ref().map_or(config, Draft::config);
         let db = codemap_db::open(&config.database)?;
         db.busy_timeout(Duration::from_secs(1))?;
         let config = settings::with_stored(&db, config);
         let state = match seen {
-            Some(seen) if seen.is_still_true(&db)? => seen.state,
+            Some(seen) if !session.has_waited() && seen.is_still_true(&db)? => seen.state,
             _ => inspect(&db, &config, need.churn)?,
         };
-        match state {
-            State::Current => return Ok(None),
-            State::Unusable => {}
+        let done = match state {
+            State::Unusable => None,
+            State::Current => {
+                drop(db);
+                Some(None)
+            }
             State::Behind(snapshot) => {
                 let plan = Plan::new(*snapshot, !need.churn);
                 let indexed = write_changes(db, &config, plan, &mut session)?;
-                return Ok(Some((indexed.mode, indexed.files)));
+                Some(Some((indexed.mode, indexed.files)))
             }
+        };
+        if let Some(done) = done {
+            copy.map_or(Ok(()), Draft::finish)?;
+            return Ok(done);
         }
     }
     if let Some(choose) = choose.filter(|_| !has_all)
@@ -197,6 +257,7 @@ fn open_as_it_is(config: &Config, need: &Need, choose: Option<Choose>) -> Result
             codemap_db::message(&error)
         ))
     };
+    check_link(config)?;
     if !config.database.exists() {
         return refuse(ABSENT);
     }
@@ -220,8 +281,11 @@ fn open_as_it_is(config: &Config, need: &Need, choose: Option<Choose>) -> Result
     }
     if coverage.is_partial() {
         let part = choose.map_or(Ok(None), |choose| choose())?;
-        let missing =
-            part.map(|part| coverage::missing(&db, &part.files)).transpose().map_err(unreadable)?;
+        let compare_with = (!need.no_update).then_some(config);
+        let missing = part
+            .map(|part| coverage::missing(&db, &part.files, compare_with))
+            .transpose()
+            .map_err(unreadable)?;
         if missing.as_ref().is_none_or(|missing| !missing.is_empty()) {
             let missing = missing.unwrap_or_default();
             return refuse(&refuse_partial(&coverage, &missing, config, need));
@@ -261,12 +325,12 @@ fn refuse_partial(
         );
     }
     format!(
-        "{reader} reads the whole index, but the index is partial — {share} — so the answer would be incomplete. Run `codemap --full` for a complete index."
+        "{reader} reads the whole index, but the index is partial — {share} — so the answer would be incomplete. Run `codemap --full` for a complete index, or turn on `autoIndex` in your codemap config."
     )
 }
 
 /// In a transaction that has already begun to read.
-fn open(database: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open(database: &Path) -> rusqlite::Result<Connection> {
     let db = codemap_db::open_read_only(database)?;
     db.execute_batch("PRAGMA query_only = 1; BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
     Ok(db)

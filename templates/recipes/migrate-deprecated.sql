@@ -21,6 +21,7 @@ targets AS MATERIALIZED (
   FROM symbols s
   JOIN wanted w ON s.name = w.symbol
   WHERE s.scope_local_id = 0
+    AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
     AND CASE
       WHEN w.require_deprecated = 0 THEN
@@ -36,6 +37,45 @@ targets AS MATERIALIZED (
       )
     END
 ),
+-- What a plain replacement is in the files that know it, by the kind of its
+-- declarations.
+replacement_kinds(file_path, kind) AS (
+  SELECT s.file_path, s.kind
+  FROM symbols s
+  JOIN wanted w ON s.name = w.replacement
+  WHERE s.scope_local_id = 0
+  UNION
+  SELECT rec.from_file, s.kind
+  FROM wanted w
+  JOIN re_export_chains rec ON rec.from_name = w.replacement
+  JOIN symbols s
+    ON s.file_path = rec.to_file
+   AND s.name = rec.to_name
+   AND s.scope_local_id = 0
+  UNION
+  SELECT r.file_path, s.kind
+  FROM wanted w
+  JOIN "references" r ON r.name = w.replacement
+  JOIN bindings b ON b.reference_id = r.id AND b.resolution_kind = 'imported'
+  JOIN symbols s ON s.id = b.resolved_symbol_id
+  WHERE r.file_path IN (SELECT file_path FROM targets)
+),
+-- Files in which a value would get the name of a type, or a type the one of a
+-- value.
+unfit AS MATERIALIZED (
+  SELECT k.file_path
+  FROM replacement_kinds k
+  CROSS JOIN (
+    SELECT
+      MAX(s.kind NOT IN ('interface', 'type')) AS is_value,
+      MAX(s.kind IN ('interface', 'type')) AS is_type
+    FROM targets t
+    JOIN symbols s ON s.id = t.id
+  ) needed
+  GROUP BY k.file_path
+  HAVING MAX(k.kind NOT IN ('interface', 'type')) < needed.is_value
+    OR MAX(k.kind IN ('interface', 'type', 'class', 'enum')) < needed.is_type
+),
 -- Files to import the symbol from under its own name: its own file and the
 -- barrels that lead to it. For a plain name a barrel must export the
 -- replacement too, or its importers would lose the import.
@@ -45,11 +85,13 @@ published(file_path, hops) AS (
   JOIN exports e ON e.file_path = t.file_path AND e.name = t.name
   WHERE e.is_re_export = 0
     AND COALESCE(e.re_export_imported_name, e.name) = t.name
+    AND e.file_path NOT IN (SELECT file_path FROM unfit)
   UNION
   SELECT rec.from_file, rec.hops
   FROM re_export_chains rec
   JOIN wanted w ON rec.from_name = w.symbol AND rec.to_name = w.symbol
   WHERE rec.to_file IN (SELECT file_path FROM targets)
+    AND rec.from_file NOT IN (SELECT file_path FROM unfit)
     AND (
       w.is_path
       OR EXISTS (
@@ -134,7 +176,29 @@ blocked AS MATERIALIZED (
   WHERE s.kind NOT IN ('method', 'property', 'getter', 'setter')
     AND (
       s.scope_local_id != 0
+      OR w.is_path
       OR s.file_path NOT IN (SELECT file_path FROM targets)
+    )
+  UNION
+  -- An imported `Date` is another one, unless the file of the symbol imports the
+  -- same: then that is the one `Date.now` means.
+  SELECT isp.file_path
+  FROM wanted w
+  JOIN import_specifiers isp ON isp.local_name = w.root
+  JOIN imports i ON i.id = isp.import_id
+  WHERE w.is_path
+    AND NOT EXISTS (
+      SELECT 1
+      FROM import_specifiers known
+      JOIN imports k ON k.id = known.import_id
+      WHERE known.local_name = w.root
+        AND known.file_path IN (SELECT file_path FROM targets)
+        AND known.imported_name = isp.imported_name
+        AND known.kind = isp.kind
+        AND (
+          k.resolved_path = i.resolved_path
+          OR (k.source = i.source AND i.source NOT LIKE '.%')
+        )
     )
   UNION
   SELECT r.file_path
@@ -317,6 +381,7 @@ use_rows AS (
             AND s.scope_local_id = 0
             AND r.line_start BETWEEN s.line_start AND s.line_end
         )
+        AND r.file_path NOT IN (SELECT file_path FROM unfit)
         AND (
           w.is_path
           OR EXISTS (
@@ -362,7 +427,7 @@ SELECT
   e.column_start
 FROM edits e
 CROSS JOIN params p
-WHERE (p.in_file IS NULL OR e.file_path LIKE p.in_file || '%')
+WHERE (COALESCE(p.in_file, '') = '' OR instr(e.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
   AND NOT EXISTS (
     SELECT 1 FROM import_only_files f WHERE f.path = e.file_path
   )

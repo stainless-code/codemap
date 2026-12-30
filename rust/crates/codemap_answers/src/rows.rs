@@ -1,13 +1,39 @@
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use codemap_db::rusqlite::types::{Value, ValueRef};
 use codemap_db::rusqlite::{self, Connection};
 use codemap_text::js;
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::table;
 
 /// A row as a JSON object, for all that looks at single values.
 pub type Row = serde_json::Map<String, serde_json::Value>;
+
+/// The names are the columns of the SQL, so no type can know them.
+#[derive(JsonSchema)]
+#[schemars(rename = "Row")]
+#[expect(dead_code, reason = "it only describes a `Row`")]
+pub struct RowSchema(BTreeMap<String, Cell>);
+
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[expect(dead_code, reason = "it only describes a value of a `Row`")]
+enum Cell {
+    Null,
+    Number(f64),
+    Text(String),
+    Bytes(Bytes),
+}
+
+/// A `BLOB`, as `Buffer` in Node.js writes it.
+#[derive(JsonSchema, Serialize)]
+struct Bytes {
+    r#type: &'static str,
+    data: Vec<u8>,
+}
 
 /// The rows of an answer, with the columns in the order of a JavaScript object.
 #[derive(Clone, Debug, Default)]
@@ -139,7 +165,8 @@ fn value_of_json(value: &Value) -> serde_json::Value {
         Value::Integer(whole) => number(*whole as f64),
         Value::Real(real) => number(*real),
         Value::Text(text) => text.as_str().into(),
-        Value::Blob(bytes) => serde_json::json!({ "type": "Buffer", "data": bytes }),
+        Value::Blob(bytes) => serde_json::to_value(Bytes { r#type: "Buffer", data: bytes.clone() })
+            .expect("a text and numbers"),
     }
 }
 
@@ -196,7 +223,7 @@ mod tests {
             rows.to_json(),
             r#"[{"9":null,"10":3,"b":4,"a":2,"c":1e+21,"d":"a\"\n\u0007","e":{"type":"Buffer","data":[104,105]},"f":null}]"#
         );
-        let objects = rows.to_objects().into_iter().map(serde_json::Value::Object).collect();
+        let objects = rows.to_objects();
         assert_eq!(js::stringify(&objects), rows.to_json());
     }
 

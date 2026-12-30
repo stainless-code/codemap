@@ -1,0 +1,27 @@
+[package]
+name = "codemap_watch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+codemap_project.workspace = true
+rustc-hash.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
+notify.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

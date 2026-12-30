@@ -1166,5 +1166,366 @@
     },
     "is": "Codemap config: gates.1.name (gate \"a\"): Duplicate gate name \"a\" (also at gates.0); names must be unique. gates.2.name (gate \"a\"): Duplicate gate name \"a\" (also at gates.0); names must be unique.",
     "warnings": []
+  },
+  {
+    "config": "x",
+    "is": "Codemap config: (root): Invalid input: expected object, received string.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "include": ["**/*.ts"],
+      "extra": 1
+    },
+    "is": "Codemap config: \"extra\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "include": ["**/*.ts", 1]
+    },
+    "is": "Codemap config: include.1: Invalid input: expected string, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "clones": {
+        "mode": "renamed"
+      }
+    },
+    "is": "Codemap config: clones.mode: Invalid input: expected \"strict\".",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "same",
+          "recipe": "fan-in",
+          "level": "error"
+        },
+        {
+          "name": "same",
+          "recipe": "fan-in",
+          "level": "error"
+        }
+      ]
+    },
+    "is": "Codemap config: gates.1.name (gate \"same\"): Duplicate gate name \"same\" (also at gates.0); names must be unique.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": [
+        {
+          "name": "same",
+          "from_glob": "a/**",
+          "to_glob": "b/**"
+        },
+        {
+          "name": "same",
+          "from_glob": "c/**",
+          "to_glob": "d/**"
+        }
+      ]
+    },
+    "is": "Codemap config: boundaries.1.name: Duplicate boundary rule name \"same\" (also at boundaries.0); names must be unique.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "tsconfigPath": "nope.json"
+    },
+    "is": "Codemap config: tsconfigPath \"nope.json\" does not exist (looked for /project/nope.json). Fix the path or remove the setting.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "tsconfigPath": "tsconfig-dir"
+    },
+    "is": "Codemap config: tsconfigPath \"tsconfig-dir\" does not exist (looked for /project/tsconfig-dir). Fix the path or remove the setting.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "tsconfigPath": "tsconfig.json"
+    },
+    "is": "Codemap config: tsconfigPath \"tsconfig.json\" does not exist (looked for /project/tsconfig.json). Fix the path or remove the setting.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "tsconfigPath": "tsconfig.app.json"
+    },
+    "is": "Codemap config: tsconfigPath \"tsconfig.app.json\" does not exist (looked for /project/tsconfig.app.json). Fix the path or remove the setting.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [
+        {
+          "kind": "banned-call",
+          "name": "x",
+          "callee": "eval",
+          "extra": true
+        }
+      ]
+    },
+    "is": "Codemap config: \"rules.0.extra\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [
+        {
+          "kind": "banned-import",
+          "name": "no-lodash",
+          "source": "lodash"
+        },
+        {
+          "kind": "banned-import",
+          "name": "no-lodash",
+          "source": "lodash/fp"
+        }
+      ]
+    },
+    "is": "Codemap config: rules.1.name: Duplicate banned-import rule name \"no-lodash\" (also at rules.0); names must be unique within a kind.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "databasePath": "data.db",
+      "include": ["**/*.ts"]
+    },
+    "is": {
+      "database": "data.db",
+      "include": ["**/*.ts"],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "excludeDirNames": ["custom"]
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": ["custom"],
+      "excludeTracked": ["custom"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "excludeDirNames": ["Deep", ".hidden"],
+      "skipBundledFiles": false
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": ["Deep", ".hidden"],
+      "excludeTracked": ["Deep", ".hidden"],
+      "skipBundledFiles": false,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "excludeDirNames": ["Deep", ".hidden"],
+      "skipBundledFiles": false,
+      "include": ["**/*.ts"]
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": ["**/*.ts"],
+      "exclude": ["Deep", ".hidden"],
+      "excludeTracked": ["Deep", ".hidden"],
+      "skipBundledFiles": false,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "include": ["**/*.ts"],
+      "rules": [
+        {
+          "kind": "banned-import",
+          "name": "no-lodash",
+          "from": "src/**",
+          "source": "lodash"
+        }
+      ]
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": ["**/*.ts"],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [["banned-import", "no-lodash", "src/**", "lodash", null]],
+      "entryFiles": []
+    },
+    "warnings": []
   }
 ]

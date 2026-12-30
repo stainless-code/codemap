@@ -11,6 +11,7 @@ mod section;
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
@@ -19,11 +20,12 @@ use codemap_project::{Config, DiskSpelling, Refusal, git, is_bundled_text, paths
 use codemap_text::{count, js};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use format::{Style, describe_gaps, to_text};
 
-use crate::enclosing::{Enclosing, EnclosingSymbol, has_functions};
+use crate::enclosing::{Enclosing, EnclosingSymbol};
 use crate::files::{self, Problem, Wanted};
 use pattern::{Clock, Pattern, TooSlow};
 
@@ -48,8 +50,16 @@ pub struct Request {
     pub may_have_no_files: bool,
     /// Lines aren't cut, and the answer has [`Answer::hashes`].
     pub as_rows: bool,
-    /// For a server, which has to send the answer.
-    pub most: Option<Most>,
+    /// On a server, which has other questions to answer too.
+    pub bounds: Option<Bounds>,
+}
+
+/// How far a search may go.
+#[derive(Clone, Debug)]
+pub struct Bounds {
+    pub most: Most,
+    /// Set when nobody waits for the answer any more.
+    pub stop: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,7 +79,7 @@ pub struct Most {
     pub units: Option<usize>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Section {
     Code,
@@ -89,7 +99,8 @@ impl Section {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchAnswer")]
 pub struct Answer {
     /// In the sections that were asked for.
     #[serde(flatten)]
@@ -104,19 +115,21 @@ pub struct Answer {
     pub hashes: Vec<(String, String)>,
     pub languages_without_functions: Vec<String>,
     pub searched_files: usize,
-    /// If there is no hit, but one with [`Request::ignore_case`].
+    /// If there is no hit, but there would be one in another case.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_case: Option<Count>,
     pub left_out: LeftOut,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "SearchCount")]
 pub struct Count {
     pub lines: usize,
     pub files: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchSection")]
 pub struct SectionCount {
     pub section: Section,
     #[serde(flatten)]
@@ -124,21 +137,24 @@ pub struct SectionCount {
     pub not_shown: NotShown,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchNotShown")]
 pub struct NotShown {
     #[serde(flatten)]
     pub count: Count,
     pub folders: Vec<Folder>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchFolder")]
 pub struct Folder {
     pub folder: String,
     #[serde(flatten)]
     pub count: Count,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchHit")]
 pub struct Hit {
     pub file_path: String,
     pub line_start: u32,
@@ -158,20 +174,22 @@ pub struct Hit {
 }
 
 /// Which part of a long line `text` is.
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchCut")]
 pub struct Cut {
     pub column_start: u32,
     pub line_length: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct MoreInSymbol {
     pub lines: usize,
     pub first_lines: Vec<u32>,
 }
 
 /// What wasn't searched, and why.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, JsonSchema, Serialize)]
+#[schemars(rename = "SearchLeftOut")]
 pub struct LeftOut {
     pub binary: usize,
     pub repositories: Vec<String>,
@@ -279,6 +297,7 @@ const MOST_SLOW_FILES: usize = 3;
 
 struct Scanner<'a> {
     config: &'a Config,
+    stop: Option<&'a AtomicBool>,
     pattern: &'a Pattern,
     /// The same in any case, for an answer without a hit.
     any_case: Option<Pattern>,
@@ -291,7 +310,11 @@ type Looked = Vec<(String, Result<Seen, Problem>)>;
 impl Scanner<'_> {
     fn look(&self, paths: Vec<String>) -> Looked {
         let look = |(bytes, link_free): &mut (Vec<u8>, paths::LinkFree), path: String| {
-            let seen = self.look_into(&path, bytes, link_free);
+            let seen = if is_set(self.stop) {
+                Err(Problem::Missing)
+            } else {
+                self.look_into(&path, bytes, link_free)
+            };
             (path, seen)
         };
         paths.into_par_iter().map_init(Default::default, look).collect()
@@ -356,8 +379,10 @@ impl Scanner<'_> {
 fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, Refusal> {
     let has_other_case = !(request.regex || request.ignore_case || request.as_rows);
     let in_any_case = || Pattern::new(&Request { ignore_case: true, ..request.clone() });
+    let stop = request.bounds.as_ref().map(|bounds| &*bounds.stop);
     let scanner = Scanner {
         config,
+        stop,
         pattern,
         any_case: has_other_case.then(in_any_case).transpose()?,
         has_hit: AtomicBool::new(false),
@@ -370,6 +395,9 @@ fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, R
         }
         None => scanner.look_into_all(&wanted)?,
     };
+    if is_set(stop) {
+        return Err(Refusal("Stopped, because nobody waits for the answer any more.".to_owned()));
+    }
     if let Some(asked) = request.in_path.as_ref().filter(|_| looked.is_empty())
         && !request.may_have_no_files
     {
@@ -384,6 +412,10 @@ fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, R
         )));
     }
     Ok(scan)
+}
+
+fn is_set(stop: Option<&AtomicBool>) -> bool {
+    stop.is_some_and(|stop| stop.load(Ordering::Acquire))
 }
 
 fn sum_up(config: &Config, looked: Looked, is_beyond_ascii: bool) -> Scan {
@@ -486,7 +518,7 @@ fn choose_and_name(
         count,
         shown: hits.len(),
         sections: choice::count_sections(&files, &hits),
-        languages_without_functions: without_functions(&hits),
+        languages_without_functions: without_functions(&Enclosing::new(index), &hits)?,
         hits,
         unparsed,
         hashes,
@@ -500,20 +532,23 @@ fn indexed_tests(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     db.prepare("SELECT path FROM test_files")?.query_map([], |row| row.get(0))?.collect()
 }
 
-fn without_functions(hits: &[Hit]) -> Vec<String> {
-    let mut endings: Vec<_> = hits
-        .iter()
-        .map(|hit| &hit.file_path)
-        .filter(|path| section::is_code(path) && !has_functions(path))
-        .filter_map(|path| section::ending(path))
-        .collect();
+fn without_functions(enclosing: &Enclosing, hits: &[Hit]) -> rusqlite::Result<Vec<String>> {
+    let mut endings = Vec::new();
+    for Hit { file_path, .. } in hits {
+        if let Some(ending) = section::ending(file_path)
+            && section::is_code(file_path)
+            && !endings.contains(&ending)
+            && !enclosing.has_functions(file_path)?
+        {
+            endings.push(ending);
+        }
+    }
     endings.sort_unstable_by(|a, b| js::compare(a, b));
-    endings.dedup();
-    endings.into_iter().map(|ending| format!(".{ending}")).collect()
+    Ok(endings.into_iter().map(|ending| format!(".{ending}")).collect())
 }
 
 fn check_size(found: usize, request: &Request) -> Result<(), Refusal> {
-    let Some(most) = request.most else { return Ok(()) };
+    let Some(Bounds { most, .. }) = &request.bounds else { return Ok(()) };
     let asked = match request.limit {
         Limit::All => found,
         Limit::Most(limit) => limit.min(found),
@@ -623,14 +658,14 @@ impl<'a> Reader<'a> {
             });
         }
         self.read.insert(file.path.clone(), hits.len());
-        if self.request.as_rows && !hits.is_empty() && has_functions(&file.path) {
+        if self.request.as_rows && !hits.is_empty() && self.enclosing.has_functions(&file.path)? {
             self.hashes.push((file.path.clone(), codemap_text::hash(text)));
         }
         Ok(hits)
     }
 
     fn check_units(&self) -> Result<(), Refusal> {
-        let most = self.request.most.and_then(|most| most.units);
+        let most = self.request.bounds.as_ref().and_then(|bounds| bounds.most.units);
         if most.is_none_or(|most| self.units <= most) {
             return Ok(());
         }
@@ -671,4 +706,28 @@ fn cut_line(line: &str, column: u32) -> (String, Option<Cut>) {
 fn cut_end(line: &str) -> String {
     let end = js::byte_at(line, LINE_UNITS);
     if end == line.len() { line.to_owned() } else { format!("{}…", &line[..end]) }
+}
+
+#[cfg(test)]
+mod tests {
+    use codemap_project::config::Overrides;
+
+    use super::*;
+
+    #[test]
+    fn a_search_ends_when_nobody_waits_for_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::write(root.join("a.txt"), "HIT").unwrap();
+        let state = root.join(".codemap");
+        let config = Config::load(root, &state, None, &Overrides::default(), &mut |_| {}).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let bounds = Bounds { most: Most { lines: 1, units: None }, stop: Arc::clone(&stop) };
+        let request =
+            Request { texts: vec!["HIT".to_owned()], bounds: Some(bounds), ..Request::default() };
+        assert_eq!(search(&config, None, &request).unwrap().searched_files, 1);
+        stop.store(true, Ordering::Release);
+        let refusal = search(&config, None, &request).unwrap_err();
+        assert_eq!(refusal.0, "Stopped, because nobody waits for the answer any more.");
+    }
 }

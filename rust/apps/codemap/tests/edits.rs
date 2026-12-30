@@ -118,9 +118,431 @@ fn a_recipe_runs_until_it_finds_nothing() {
     fs::write(recipes.join("steps.md"), about).unwrap();
     fs::write(root.join("a.ts"), "export const one = 1;\n").unwrap();
 
-    let output = codemap(root, &["apply", "steps", "--until-empty", "--yes"]).output().unwrap();
+    let run = |more: &[&str]| {
+        let args = [&["apply", "steps", "--until-empty", "--yes"], more].concat();
+        text(&codemap(root, &args).output().unwrap())
+    };
 
-    let text = text(&output);
-    assert!(text.contains("loop finished (3 passes, terminated_by=empty)"), "{text}");
+    let said = run(&[]);
+    assert!(said.contains("loop finished (3 passes, terminated_by=empty)"), "{said}");
     assert_eq!(read(root, "a.ts"), "export const three = 1;\n");
+    // Both count the rows that were changed.
+    for (more, rows) in [(&["--json"][..], 2), (&["--json", "--max-passes", "1"], 1)] {
+        fs::write(root.join("a.ts"), "export const one = 1;\n").unwrap();
+        let said = run(more);
+        assert!(said.contains(&format!(r#""rows":{rows},"rows_applied":{rows},"#)), "{said}");
+    }
+}
+
+fn write(root: &Path, files: &[(&str, &str)]) {
+    for (path, code) in files {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, code).unwrap();
+    }
+}
+
+/// What the compiler says, where the packages of the TypeScript version are
+/// installed.
+fn compile(root: &Path, files: &[(&str, &str)]) -> String {
+    let tsc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/.bin/tsc");
+    if !tsc.exists() || cfg!(windows) {
+        return String::new();
+    }
+    let options = "--noEmit --strict --allowJs --checkJs --target esnext --module nodenext";
+    let paths = files.iter().map(|(path, _)| path);
+    let output =
+        Command::new(tsc).current_dir(root).args(options.split(' ')).args(paths).output().unwrap();
+    text(&output)
+}
+
+/// A project with these files, and what `rename <args>` says.
+fn rename(files: &[(&str, &str)], args: &[&str]) -> (tempfile::TempDir, String) {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), files);
+    let args = [&["rename"], args, &["--yes"]].concat();
+    let output = codemap(folder.path(), &args).output().unwrap();
+    (folder, text(&output))
+}
+
+#[test]
+fn a_rename_follows_imports_in_types() {
+    let uses = "import type { Other } from './other';
+export type A = import('./lib').Bar;
+export type B = import(\"./index\").Bar<import('./lib').Bar<1>[]> & import('./other').Bar;
+export type C = import('./lib')[\"Bar\"] | import(
+  './index'
+).Bar;
+export type D = typeof import('./lib').Bar.key | import('./index').Renamed;
+";
+    let files = [
+        ("lib.ts", "export interface Bar<T = 1> { key: T }\nexport const Bar = { key: 1 };\n"),
+        ("index.ts", "export * from './lib';\nexport { Bar as Renamed } from './lib';\n"),
+        ("other.ts", "export interface Bar { a: 1 }\nexport type Other = Bar;\n"),
+        ("uses.ts", uses),
+        ("docs.js", "/** @param {import('./index').Bar} a */\nexport const f = (a) => a;\n"),
+        ("far.js", "/** @param {import('./other').Bar} a */\nexport const g = (a) => a;\n"),
+    ];
+    let (folder, said) = rename(&files, &["Bar", "Baz", "--define-in", "lib.ts"]);
+    let expected =
+        uses.replace(").Bar", ").Baz").replace("import('./other').Baz", "import('./other').Bar");
+    assert_eq!(read(folder.path(), "uses.ts"), expected, "{said}");
+    // An index with a text, and a comment: people look at them.
+    assert!(said.contains("check by hand:\n  - docs.js:1\n  - uses.ts:4\n"), "{said}");
+}
+
+#[test]
+fn a_rename_refuses_a_name_that_is_a_word_in_one_place() {
+    let words = "is a word of the language at a.ts:2";
+    let cases = [
+        ("let old;\nfor (old of []) {}", "async", words),
+        ("type old = 1;\nlet a: old[];", "readonly", words),
+        ("type old = 1;\nlet a: 1 | old;", "keyof", words),
+        ("interface Old { a: 1 }\ntype B = Old;", "intrinsic", words),
+        ("let a;\nfunction f<old extends 1>(b: old) {}", "declare", words),
+        ("const old = 1;\nold as number;", "type", words),
+        (
+            "let old;\nfor (const a of old) async () => { for await (old of a); }",
+            "async",
+            "applied",
+        ),
+        ("const old = 1;\nexport { old as b };", "type", "applied"),
+        ("const old = { a: 1 };\nfor (const b of [old]) ({ old });", "of", "applied"),
+        ("function old() {}\nold();", "async", "applied"),
+    ];
+    for (code, name, expected) in cases {
+        let old = if code.contains("Old") { "Old" } else { "old" };
+        let (folder, said) = rename(&[("a.ts", code)], &[old, name]);
+        assert!(said.contains(expected), "{code}: {said}");
+        let is_changed = read(folder.path(), "a.ts") != code;
+        assert_eq!(is_changed, expected == "applied", "{code}");
+    }
+}
+
+#[test]
+fn a_rename_leaves_no_old_name_in_an_export() {
+    let files = [
+        ("a.ts", "const foo = 1;\nexport { foo as foo };\nexport { foo as other };\n"),
+        ("b.ts", "import { foo } from './a.js';\nexport { foo as foo };\n"),
+        ("c.ts", "import { foo, other } from './a.js';\nfoo + other;\nexport * from './b.js';\n"),
+        ("d.ts", "import { foo } from './c.js';\nfoo;\n"),
+    ];
+    let (folder, said) = rename(&files, &["foo", "bar"]);
+    for (path, code) in files {
+        let expected = code.replace("foo", "bar");
+        assert_eq!(read(folder.path(), path), expected, "{said}");
+    }
+    assert_eq!(compile(folder.path(), &files), "");
+}
+
+#[test]
+fn a_rename_lists_uses_behind_an_import_with_require() {
+    let uses = "import a = require('./a.cjs');
+a.foo();
+const { foo } = a;
+foo();
+export let t: typeof a.foo;
+import inner = a.foo;
+export function f(a: { foo: 1 }) { return a.foo; }
+export import b = require('./other.cjs');
+b.foo();
+inner();
+";
+    let files = [
+        ("a.cts", "export function foo() {}\n"),
+        ("other.cts", "export function foo() {}\n"),
+        ("b.cts", uses),
+        (
+            "c.cts",
+            "import { b } from './b.cjs';\nimport { d } from './d.cjs';\nb.foo(); d.foo();\n",
+        ),
+        ("d.cts", "export import d = require('./a.cjs');\n"),
+    ];
+    assert_eq!(compile_new(&files), "");
+    let (folder, said) = rename(&files, &["foo", "bar", "--define-in", "a.cts"]);
+    assert_eq!(read(folder.path(), "b.cts"), uses);
+    let expected = "6 possible uses not renamed — check by hand:
+  - b.cts:2\n  - b.cts:3\n  - b.cts:4\n  - b.cts:5\n  - b.cts:6\n  - c.cts:3\n";
+    assert!(said.contains(expected), "{said}");
+}
+
+fn compile_new(files: &[(&str, &str)]) -> String {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), files);
+    compile(folder.path(), files)
+}
+
+#[test]
+fn a_rename_follows_a_name_out_of_a_loaded_module() {
+    let files = [
+        ("a.cts", "export function foo() { return 1; }\n"),
+        ("b.cjs", "const { foo } = require('./a.cjs');\nfoo();\nmodule.exports = { foo };\n"),
+        (
+            "c.mts",
+            "export async function x() {\n  const { foo } = await import('./a.cjs');\n  return { foo };\n}\n",
+        ),
+        ("d.mts", "import('./a.cjs').then(({ foo = () => 2 }) => foo());\n"),
+        ("e.mts", "let foo;\n({ foo } = await import('./a.cjs'));\nfoo();\nexport {};\n"),
+    ];
+    assert_eq!(compile_new(&files), "");
+    let (folder, said) = rename(&files, &["foo", "bar"]);
+    let root = folder.path();
+    assert!(!said.contains("check by hand"), "{said}");
+    assert_eq!(compile(root, &files), "");
+    assert_eq!(
+        read(root, "b.cjs"),
+        "const { bar } = require('./a.cjs');\nbar();\nmodule.exports = { foo: bar };\n"
+    );
+    assert_eq!(
+        read(root, "c.mts"),
+        files[2].1.replace("{ foo };", "{ foo: bar };").replace("{ foo } ", "{ bar } ")
+    );
+    assert_eq!(read(root, "d.mts"), files[3].1.replace("foo", "bar"));
+    assert_eq!(read(root, "e.mts"), files[4].1.replace("foo", "bar"));
+}
+
+#[test]
+fn a_rename_leaves_a_name_alone_that_may_come_from_the_symbol() {
+    let lib = "export function foo() {}\n";
+    let cases = [
+        ("const { foo } = require('./nowhere');\nfoo();\n", "2 possible uses"),
+        ("const a = require('./a');\nconst { foo } = a;\nfoo();\n", "2 possible uses"),
+        ("const { foo: foo } = require('./a');\nfoo();\n", "2 possible uses"),
+    ];
+    for (code, expected) in cases {
+        let (folder, said) = rename(&[("a.ts", lib), ("b.js", code)], &["foo", "bar"]);
+        assert!(said.contains(expected), "{code}: {said}");
+        assert_eq!(read(folder.path(), "b.js"), code);
+        assert_eq!(read(folder.path(), "a.ts"), lib.replace("foo", "bar"));
+    }
+    // Nobody but this file has the name.
+    let own = "const { foo } = require('./nowhere');\nfoo();\n";
+    let (folder, said) = rename(&[("b.js", own)], &["foo", "bar"]);
+    assert_eq!(
+        read(folder.path(), "b.js"),
+        "const { foo: bar } = require('./nowhere');\nbar();\n",
+        "{said}"
+    );
+    // Other files take it from here, so it can't be left alone.
+    let passed_on = "export const { foo } = require('./nowhere');\n";
+    let files =
+        [("a.ts", lib), ("b.ts", passed_on), ("c.ts", "import { foo } from './b';\nfoo;\n")];
+    let (folder, said) = rename(&files, &["foo", "bar"]);
+    assert!(said.contains("b.ts:1") && said.contains("--define-in"), "{said}");
+    assert_eq!(read(folder.path(), "a.ts"), lib);
+}
+
+/// A project with these files, and what `apply <recipe>` says.
+fn apply(files: &[(&str, &str)], recipe: &str, params: &str) -> (tempfile::TempDir, String) {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), files);
+    let args = ["apply", recipe, "--params", params, "--yes", "--force"];
+    let output = codemap(folder.path(), &args).output().unwrap();
+    (folder, text(&output))
+}
+
+#[test]
+fn a_migration_leaves_a_file_with_another_date_alone() {
+    let old = "/** @deprecated */\nexport function now() { return 1; }\n";
+    let own = "class Date { static now() { return 'x'; } }\nnow() + 1;\nexport { Date };\n";
+    let files = [
+        ("old.ts", &*format!("{old}{own}")),
+        ("d.ts", "export class Date { static now() { return 'x'; } }\n"),
+        (
+            "a.ts",
+            "import { Date } from './d.js';\nimport { now } from './old.js';\nnow() + 1; Date;\n",
+        ),
+        (
+            "b.ts",
+            "import * as Date from './d.js';\nimport * as old from './old.js';\nold.now() + 1; Date;\n",
+        ),
+        ("c.ts", "import { now } from './old.js';\nnow() + 1;\n"),
+    ];
+    assert_eq!(compile_new(&files), "");
+    let (folder, said) = apply(&files, "migrate-deprecated", "symbol=now,replacement=Date.now");
+    let root = folder.path();
+    for (path, code) in &files[..4] {
+        assert_eq!(read(root, path), *code, "{said}");
+    }
+    assert_eq!(read(root, "c.ts"), "import { now } from './old.js';\nDate.now() + 1;\n");
+    for place in ["a.ts:3", "b.ts:3", "old.ts:4"] {
+        assert!(said.contains(place), "{said}");
+    }
+    assert_eq!(compile(root, &files), "");
+}
+
+#[test]
+fn a_migration_follows_an_object_that_the_file_of_the_symbol_imports_too() {
+    let files = [
+        ("clock.ts", "export const clock = { now: () => 1 };\n"),
+        (
+            "old.ts",
+            "import { clock } from './clock.js';\n/** @deprecated */\nexport const now = () => clock.now();\nnow();\n",
+        ),
+        (
+            "a.ts",
+            "import { clock } from './clock.js';\nimport { now } from './old.js';\nnow(); clock;\n",
+        ),
+    ];
+    let (folder, said) = apply(&files, "migrate-deprecated", "symbol=now,replacement=clock.now");
+    assert_eq!(
+        read(folder.path(), "old.ts"),
+        files[1].1.replace("\nnow();", "\nclock.now();"),
+        "{said}"
+    );
+    assert_eq!(read(folder.path(), "a.ts"), files[2].1.replace("\nnow();", "\nclock.now();"));
+    assert_eq!(compile(folder.path(), &files), "");
+}
+
+#[test]
+fn a_migration_needs_a_value_for_a_value_and_a_type_for_a_type() {
+    let user =
+        "import { now } from './index.js';\nimport { now as n } from './old.js';\nnow(); n();\n";
+    let old =
+        "/** @deprecated */\nexport function now() {}\nnow();\nexport interface later { a: 1 }\n";
+    let index = "export { now, type later } from './old.js';\n";
+    let files = [("old.ts", old), ("index.ts", index), ("a.ts", user)];
+    let types = "/** @deprecated */\nexport interface Now { a: 1 }\nexport const Later = 1;\n";
+    let user_of_types = "import type { Now } from './old.js';\nexport type A = Now;\n";
+    let cases = [
+        (&files[..], "symbol=now,replacement=later", ["a.ts:3", "old.ts:3"]),
+        (
+            &[("old.ts", types), ("a.ts", user_of_types)],
+            "symbol=Now,replacement=Later",
+            ["a.ts:1", "a.ts:2"],
+        ),
+    ];
+    for (files, params, places) in cases {
+        let (folder, said) = apply(files, "migrate-deprecated", params);
+        for (path, code) in files {
+            assert_eq!(read(folder.path(), path), *code, "{said}");
+        }
+        assert!(places.iter().all(|place| said.contains(place)), "{said}");
+    }
+    let both = old.replace("export interface", "export function later() {}\nexport interface");
+    let files = [("old.ts", &*both), ("a.ts", "import { now } from './old.js';\nnow();\n")];
+    let (folder, said) = apply(&files, "migrate-deprecated", "symbol=now,replacement=later");
+    assert_eq!(
+        read(folder.path(), "a.ts"),
+        "import { later } from './old.js';\nlater();\n",
+        "{said}"
+    );
+    assert_eq!(compile(folder.path(), &files), "");
+}
+
+#[test]
+fn a_moved_module_is_listed_where_a_type_imports_it() {
+    let code = "import { X } from 'old-lib';
+export type A = import('old-lib').X;
+export const b = () => import('old-lib');
+import c = require('old-lib');
+X; c;
+";
+    let params = "old_source=old-lib,new_source=new-lib";
+    let (folder, said) = apply(&[("a.ts", code)], "migrate-import-source", params);
+    let expected = code.replace("from 'old", "from 'new").replace("require('old", "require('new");
+    assert_eq!(read(folder.path(), "a.ts"), expected);
+    assert!(said.contains("check by hand:\n  - a.ts:2\n  - a.ts:3\n"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_nobody_can_read_is_listed_with_the_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let old = "/** @deprecated */\nexport function old() {}\n";
+    write(root, &[("a.ts", old), ("b.ts", "import { old } from './a';\nold();\n")]);
+    fs::set_permissions(root.join("b.ts"), fs::Permissions::from_mode(0o000)).unwrap();
+    // Nobody stops an administrator.
+    if fs::read(root.join("b.ts")).is_ok() {
+        return;
+    }
+    let commands = [
+        &["rename", "old", "fresh", "--dry-run"][..],
+        &["apply", "migrate-deprecated", "--params", "symbol=old,replacement=a.b", "--dry-run"],
+    ];
+    for args in commands {
+        let said = text(&codemap(root, args).output().unwrap());
+        let expected = "  - b.ts:1 (could not be read: permission denied)\n";
+        assert!(said.contains(expected), "{said}");
+    }
+}
+
+#[test]
+fn in_file_means_this_file_or_this_folder() {
+    const FILES: [&str; 4] = ["src/a_b/x.tsx", "src/axb/x.tsx", "src2/x.tsx", "src/a_b.tsx"];
+    let cases = [
+        ("src/a_b", &FILES[..1]),
+        ("src/a_b/", &FILES[..1]),
+        ("src2/x.tsx", &FILES[2..3]),
+        ("src2/x", &[]),
+        ("src", &[FILES[0], FILES[1], FILES[3]]),
+    ];
+    let code = "import { old } from 'lib';\nexport const a = <i title=\"\" />;\n";
+    let recipes = [
+        ("rename-preview", "old=a,new=fresh"),
+        ("unused-imports", "include_type_only=1"),
+        ("migrate-import-source", "old_source=lib,new_source=new-lib"),
+        ("migrate-jsx-prop", "old_name=title,new_name=alt"),
+        ("migrate-deprecated", "symbol=a,replacement=b.c,require_deprecated=false"),
+    ];
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let deprecated = format!("{code}a;\n");
+    write(root, &FILES.map(|path| (path, &*deprecated)));
+    for (recipe, params) in recipes {
+        for (in_file, expected) in cases {
+            let params = format!("{params},in_file={in_file}");
+            let args = ["apply", recipe, "--params", &params, "--dry-run", "--force", "--json"];
+            let output = codemap(root, &args).output().unwrap();
+            let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            let files = answer["files"].as_array().unwrap().iter();
+            let mut files: Vec<_> = files.map(|it| it["file_path"].as_str().unwrap()).collect();
+            files.sort_unstable();
+            let mut expected = expected.to_vec();
+            expected.sort_unstable();
+            assert_eq!(files, expected, "{recipe} {in_file}: {answer}");
+        }
+    }
+}
+
+#[test]
+fn a_commit_has_only_the_files_of_the_run() {
+    // Git would take this name for a pattern that fits `other.ts` too.
+    let changed = if cfg!(windows) { "src/[a].ts" } else { "src/*.ts" };
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let git = |args: &[&str]| {
+        let mut command = Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            command.env_remove(name);
+        }
+        let output = command.current_dir(root).args(args).output().unwrap();
+        assert!(output.status.success(), "git {args:?}: {}", text(&output));
+        text(&output)
+    };
+    git(&["init", "-q"]);
+    for (name, value) in [("user.name", "a"), ("user.email", "a@b.c"), ("commit.gpgsign", "false")]
+    {
+        git(&["config", name, value]);
+    }
+    write(root, &[(changed, "export const old = 1;\n"), (".gitignore", ".codemap/\n")]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "first"]);
+    write(root, &[("src/other.ts", "staged\n")]);
+    git(&["add", "src/other.ts"]);
+    write(root, &[("src/other.ts", "not staged\n")]);
+
+    let output = codemap(root, &["rename", "old", "fresh", "--yes", "--commit", "second"])
+        .env("GIT_DIR", root.join("nowhere"))
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{}", text(&output));
+    let files = ["show", "--name-only", "--format=%s", "-z", "HEAD"];
+    assert_eq!(git(&files), format!("second\0\n{changed}\0"));
+    assert_eq!(git(&["diff", "--cached", "--name-only"]), "src/other.ts\n");
+    assert_eq!(git(&["show", ":src/other.ts"]), "staged\n");
+    assert_eq!(read(root, "src/other.ts"), "not staged\n");
 }

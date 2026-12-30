@@ -2,6 +2,7 @@
 
 use std::fs::{self, File, FileTimes};
 use std::path::Path;
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 use codemap_project::state::OwnFiles;
@@ -101,9 +102,15 @@ pub fn changed_to_working_tree(place: Place, commit: &str) -> Result<Changed, Re
     listed.tracked.retain(|path| !own.has(path));
     listed.untracked.retain(|path| !own.has(path));
     let folder = project_folder(root);
-    let records = read_differences(root, commit, &folder, &listed.untracked)?;
-
     let spell = |path: &str| spelled(spelling.as_ref(), path);
+    // Reading the names of all folders takes about as long as Git does.
+    let (records, on_disk) = thread::scope(|scope| {
+        let records = scope.spawn(|| read_differences(root, commit, &folder, &listed.untracked));
+        let on_disk: Vec<String> = listed.tracked.iter().map(|path| spell(path)).collect();
+        (records.join().expect("it doesn't panic"), on_disk)
+    });
+    let records = records?;
+
     let repositories = listed.untracked.iter().filter(|path| path.ends_with('/'));
     let mut changed = Changed {
         files: repositories
@@ -139,7 +146,6 @@ pub fn changed_to_working_tree(place: Place, commit: &str) -> Result<Changed, Re
         return Ok(changed);
     }
 
-    let on_disk: Vec<String> = listed.tracked.iter().map(|path| spell(path)).collect();
     let may_be_respelled = on_disk != listed.tracked
         || changed.files.iter().any(|file| file.before.is_some() && file.before != file.after);
     if may_be_respelled {

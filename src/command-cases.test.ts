@@ -14,9 +14,15 @@ const FOLDER = join(import.meta.dir, "../rust/apps/codemap/tests/commands");
 
 const AT_THE_SAME_TIME = 8;
 
+interface BetterInRust {
+  before: string;
+  after: string;
+}
+
 interface Run {
   args: string[];
   is?: Answer;
+  better?: BetterInRust[];
 }
 
 interface CommandStep extends Step {
@@ -39,10 +45,10 @@ async function run(one: CommandCase): Promise<CommandCase> {
   const shown = (text: string) =>
     text
       .replaceAll(root, "<root>")
+      .replaceAll(top, "<top>")
       .replaceAll(`"${CODEMAP_VERSION}"`, '"<version>"')
-      .replace(/("schema_version": ?)\d+/g, "$1<schema>")
-      .replace(/("map_id": ?)"\w+"/g, "$1<hash with the schema>")
-      .replaceAll(/ in \d+ms\./g, " in <time>.");
+      .replaceAll(/ in \d+ms\b/g, " in <time>")
+      .replaceAll(/"created_at":\d+/g, '"created_at":0');
   const steps: CommandStep[] = [];
   for (const step of one.steps) {
     applyStep(top, step);
@@ -54,9 +60,10 @@ async function run(one: CommandCase): Promise<CommandCase> {
     const runs: Run[] = [];
     for (let at = 0; at < step.runs.length; at += AT_THE_SAME_TIME) {
       const some = step.runs.slice(at, at + AT_THE_SAME_TIME);
-      const answers = some.map(async ({ args }) => {
+      const answers = some.map(async ({ args, ...others }) => {
         const { code, out, err } = await startCodemap(root, args);
-        return { args, is: { code, out: shown(out), err: shown(err) } };
+        const is = { code, out: shown(out), err: shown(err) };
+        return { ...others, args, is };
       });
       runs.push(...(await Promise.all(answers)));
     }

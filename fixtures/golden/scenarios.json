@@ -781,7 +781,7 @@
       "prompt": "Unused sole-specifier import lines (import_specifiers vs references)",
       "recipe": "unused-imports",
       "params": {
-        "in_file": "src/components/shop/ProductCard"
+        "in_file": "src/components/shop/ProductCard.tsx"
       }
     },
     {
@@ -789,7 +789,7 @@
       "prompt": "Strip one unused name from a multi-specifier import line",
       "recipe": "unused-imports",
       "params": {
-        "in_file": "src/bench/stale-multi-import"
+        "in_file": "src/bench/stale-multi-import.ts"
       }
     },
     {
@@ -808,7 +808,7 @@
       "params": {
         "old": "UiPanel",
         "new": "TilePanel",
-        "in_file": "src/bench/jsx-member"
+        "in_file": "src/bench/jsx-member-gap.tsx"
       }
     },
     {
@@ -874,7 +874,7 @@
       "params": {
         "old_name": "data-id",
         "new_name": "data-testid",
-        "in_file": "src/components/shop/ProductCard"
+        "in_file": "src/components/shop/ProductCard.tsx"
       }
     }
   ]

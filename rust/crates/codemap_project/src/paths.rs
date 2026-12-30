@@ -82,9 +82,9 @@ pub fn in_project(root: &Path, path: &str) -> String {
     let written = Path::new(&typed);
     // Node takes `/a` for a full path on Windows too, `is_absolute` doesn't.
     if written.has_root() {
-        let found = below(root, &resolve(root, written))
-            .or_else(|| below(&canonical(root), &canonical(written)));
-        return found.unwrap_or_else(|| format!("../{path}"));
+        let written = resolve(root, written);
+        let found = below(root, &written).or_else(|| below(&canonical(root), &canonical(&written)));
+        return found.unwrap_or_else(|| way(root, &written));
     }
     let candidate = normal(&typed);
     let prefix = git::find_top(root).and_then(|top| below(&top, root)).unwrap_or_default();
@@ -251,6 +251,47 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(in_project_or_as_written(&root, r"src\new.ts"), "src/new.ts");
             assert_eq!(resolve(&root, format!(r"\\?\{full}\src")), root.join("src"));
+        }
+    }
+
+    /// What Git, a stack trace or a coverage report says counts from there.
+    #[test]
+    fn a_path_may_count_from_the_top_of_the_repository() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = canonical(folder.path());
+        let web = top.join("apps/web");
+        for file in [".git/HEAD", "apps/web/src/main.ts", "apps/web/apps/web/twin.ts"] {
+            let file = top.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "").unwrap();
+        }
+        for (typed, path, as_written) in [
+            ("src/main.ts", "src/main.ts", "src/main.ts"),
+            ("./src//main.ts", "src/main.ts", "./src//main.ts"),
+            ("src/", "src", "src/"),
+            ("apps/web/src/main.ts", "src/main.ts", "src/main.ts"),
+            ("apps/web/src/gone.ts", "src/gone.ts", "src/gone.ts"),
+            ("apps/web/src/", "src", "src/"),
+            // The project has it at this very place.
+            ("apps/web/twin.ts", "apps/web/twin.ts", "apps/web/twin.ts"),
+            ("apps/web2/a.ts", "apps/web2/a.ts", "apps/web2/a.ts"),
+            ("../api/a.ts", "../api/a.ts", "../api/a.ts"),
+            ("https://a//b", "https:/a/b", "https://a//b"),
+        ] {
+            assert_eq!(in_project(&web, typed), path, "{typed}");
+            assert_eq!(in_project_or_as_written(&web, typed), as_written, "{typed}");
+        }
+        assert_eq!(in_project(&top, "apps/web/src/main.ts"), "apps/web/src/main.ts");
+    }
+
+    #[test]
+    fn a_full_path_outside_is_named_from_the_project() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = canonical(folder.path());
+        let root = top.join("app");
+        fs::create_dir(&root).unwrap();
+        for (path, expected) in [("application/x.ts", "../application/x.ts"), ("", "..")] {
+            assert_eq!(in_project(&root, top.join(path).to_str().unwrap()), expected);
         }
     }
 

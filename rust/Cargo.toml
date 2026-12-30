@@ -28,12 +28,16 @@ codemap_mentions = { path = "crates/codemap_mentions" }
 codemap_modules = { path = "crates/codemap_modules" }
 codemap_names = { path = "crates/codemap_names" }
 codemap_plan = { path = "crates/codemap_plan" }
+codemap_pin = { path = "crates/codemap_pin" }
 codemap_project = { path = "crates/codemap_project" }
 codemap_serve = { path = "crates/codemap_serve" }
+codemap_python = { path = "crates/codemap_python" }
 codemap_query = { path = "crates/codemap_query" }
 codemap_recipes = { path = "crates/codemap_recipes" }
 codemap_search = { path = "crates/codemap_search" }
 codemap_text = { path = "crates/codemap_text" }
+codemap_types = { path = "crates/codemap_types" }
+codemap_watch = { path = "crates/codemap_watch" }
 
 cssparser = "0.37"
 dunce = "1"
@@ -46,6 +50,7 @@ junction = "2"
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor"] }
 memchr = "2"
 memory-stats = { version = "1", features = ["always_use_statm"] }
+notify = "9"
 # The version that oxc-parser 0.155.0 on npm is built from. Raise them together.
 oxc = { version = "=0.155.0", features = ["ast_visit", "serialize"] }
 oxc_data_structures = { version = "=0.155.0", features = ["code_buffer"] }
@@ -59,7 +64,11 @@ regex-automata = "0.4"
 regex-syntax = "0.8"
 # Reads the patterns of the TypeScript version as they are.
 regress = "0.12"
-rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
+# Internal crates of ruff: any version may change them, so raise all together.
+ruff_python_ast = "=0.0.25"
+ruff_python_parser = "=0.0.25"
+ruff_text_size = "=0.0.25"
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 rustc-hash = "2"
 rustix = { version = "1", default-features = false, features = [
   "fs",
@@ -67,6 +76,7 @@ rustix = { version = "1", default-features = false, features = [
   "std",
 ] }
 ryu-js = "1"
+schemars = { version = "1", features = ["indexmap2", "preserve_order"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"

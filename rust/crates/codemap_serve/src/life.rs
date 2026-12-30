@@ -77,9 +77,14 @@ impl Life {
         }
         self.wait_for_calls(LAST_CALLS);
         let _no_writes = self.writes.write();
-        // Other threads still wait for input that never comes.
-        process::exit(0);
+        leave();
     }
+}
+
+/// Other threads still wait for something that never comes.
+#[expect(clippy::exit, reason = "nothing is left to do")]
+pub(crate) fn leave() -> ! {
+    process::exit(0)
 }
 
 #[must_use]

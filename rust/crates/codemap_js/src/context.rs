@@ -1,4 +1,4 @@
-use codemap_text::js;
+use codemap_text::{Lines, Position, js};
 use oxc::allocator::{Address, Allocator};
 use oxc::ast::Comment;
 use oxc::span::Span;
@@ -6,7 +6,6 @@ use oxc::str::JSStr;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::jsdoc::JsDocs;
-use crate::lines::{Lines, Position};
 use crate::rows::{CallRow, FileRows, Provenance, ScopeKind, SymbolRow};
 use crate::scopes::Scopes;
 use crate::test_loaders::Mock;
@@ -85,7 +84,7 @@ impl<'a> Context<'a> {
             let start = self.lines.position(span.start);
             return (start, start.column + js::utf16_len(name));
         }
-        self.lines.columns(span)
+        columns(&self.lines, span)
     }
 
     pub(crate) fn text(&self, span: Span) -> &'a str {
@@ -162,4 +161,9 @@ impl<'a> Context<'a> {
         };
         self.rows.calls.push(call);
     }
+}
+
+/// The first line of a span, with the columns of both ends in it.
+pub(crate) fn columns(lines: &Lines, span: Span) -> (Position, u32) {
+    lines.columns(span.start, span.end)
 }

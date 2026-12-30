@@ -27,6 +27,23 @@ struct Graph {
     edges: Vec<Vec<Edge>>,
 }
 
+/// What a search for a cycle writes down for each file. All of them share it,
+/// because a large cycle has one search for each of its files.
+struct Search {
+    /// Valid if the file was seen from the start of this search. No two searches
+    /// have the same start.
+    came_by: Vec<(usize, Edge)>,
+    seen_from: Vec<usize>,
+    queue: Vec<usize>,
+}
+
+impl Search {
+    fn new(files: usize) -> Self {
+        let nowhere = (0, Edge { to: 0, strength: Strength::Static });
+        Self { came_by: vec![nowhere; files], seen_from: vec![usize::MAX; files], queue: vec![] }
+    }
+}
+
 impl Strength {
     const ALL: [Self; 3] = [Self::Static, Self::Lazy, Self::Type];
 
@@ -61,6 +78,7 @@ pub(crate) fn write_cycles(
          VALUES (?, ?, ?, ?, ?)",
     )?;
     let mut is_listed = vec![false; graph.files.len()];
+    let mut search = Search::new(graph.files.len());
     let mut cycle = 0;
     for strength in Strength::ALL {
         for members in graph.components(strength) {
@@ -77,7 +95,7 @@ pub(crate) fn write_cycles(
                     cycle,
                     count(members.len()),
                     strength.name(),
-                    graph.path_of(&graph.shortest_cycle(file, strength), file),
+                    graph.path_of(&graph.shortest_cycle(file, strength, &mut search), file),
                 ])?;
             }
         }
@@ -218,26 +236,29 @@ impl Graph {
     }
 
     /// The edges from `start` back to it.
-    fn shortest_cycle(&self, start: usize, weakest: Strength) -> Vec<Edge> {
-        let mut came_by: FxHashMap<usize, (usize, Edge)> = FxHashMap::default();
-        let mut queue = vec![start];
+    fn shortest_cycle(&self, start: usize, weakest: Strength, search: &mut Search) -> Vec<Edge> {
+        let Search { came_by, seen_from, queue } = search;
+        queue.clear();
+        queue.push(start);
         let mut next = 0;
         while let Some(from) = queue.get(next).copied() {
             next += 1;
             for edge in self.edges[from].iter().filter(|edge| edge.strength <= weakest) {
-                if came_by.contains_key(&edge.to) {
+                if seen_from[edge.to] == start {
                     continue;
                 }
-                came_by.insert(edge.to, (from, *edge));
+                seen_from[edge.to] = start;
+                came_by[edge.to] = (from, *edge);
                 if edge.to != start {
                     queue.push(edge.to);
                     continue;
                 }
                 let mut steps = Vec::new();
                 let mut at = start;
-                while let Some((from, edge)) = came_by.get(&at) {
-                    steps.push(*edge);
-                    at = *from;
+                loop {
+                    let (from, edge) = came_by[at];
+                    steps.push(edge);
+                    at = from;
                     if at == start {
                         break;
                     }

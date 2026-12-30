@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -55,7 +56,8 @@ function check({ tool, args }: Case): Case {
 }
 
 async function ask(...methods: string[]): Promise<unknown[]> {
-  const server = createMcpServer({ version: "0", root: CRATE, env: {} });
+  const project = mkdtempSync(join(tmpdir(), "codemap-serve-cases-"));
+  const server = createMcpServer({ version: "0", root: project, env: {} });
   const [client, side] = InMemoryTransport.createLinkedPair();
   const answers: unknown[] = [];
   client.onmessage = (message: JSONRPCMessage) => {
@@ -67,6 +69,7 @@ async function ask(...methods: string[]): Promise<unknown[]> {
   }
   while (answers.filter(Boolean).length < methods.length) await Bun.sleep(1);
   await server.close();
+  rmSync(project, { recursive: true, force: true });
   return answers;
 }
 

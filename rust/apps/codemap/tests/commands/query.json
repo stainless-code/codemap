@@ -1,0 +1,2720 @@
+[
+  {
+    "name": "formats of rows",
+    "steps": [
+      {
+        "write": { "src/a.ts": "export const a = 1;\n" },
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--format", "sarif", "SELECT 1 AS n WHERE 0"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "SELECT 'a.ts' AS \"file_path\", 'foo' AS \"name\", NULL AS \"kind\", NULL AS \"count\" UNION ALL SELECT NULL AS \"file_path\", NULL AS \"name\", 'TODO' AS \"kind\", 5 AS \"count\" UNION ALL SELECT 'b.ts' AS \"file_path\", 'bar' AS \"name\", NULL AS \"kind\", NULL AS \"count\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": [\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"bar\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"b.ts\"\n                }\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "SELECT 'a.ts' AS \"file_path\", 5 AS \"line_start\", 'foo' AS \"name\", NULL AS \"line_end\" UNION ALL SELECT 'b.ts' AS \"file_path\", 10 AS \"line_start\", 'bar' AS \"name\", 12 AS \"line_end\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": [\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 5\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"bar\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"b.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 10,\n                  \"endLine\": 12\n                }\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "SELECT 'foo' AS \"name\", 'function' AS \"kind\", 'a.ts' AS \"file_path\", 'foo(): void' AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", 'x.ts' AS \"path\", 'y.ts' AS \"to_path\", 'z.ts' AS \"from_path\", 1 AS \"line_start\", 5 AS \"line_end\", 'v' AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", 'v' AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 5 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", 'line1' || char(10) || 'line2' || char(10) || 'line3' AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", 'line1' || char(13) || 'line2' || char(10) || 'line3' AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", 'C:\\a,b.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'loadAt50%' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 5 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", 'mine' AS \"signal_id\", 'h' AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 0 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", 'src/ui/App.tsx' AS \"from_path\", 3 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'ui-cant-touch-server' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'src/ui/App.tsx' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'src/server/a.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'rule-a' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'src/ui/App.tsx' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'src/server/b.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'rule-b' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'only/to.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", '' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", 'app/[slug]/page.tsx' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", 'my dir/a#b%.ts' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", 17 AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", 1.5 AS \"ratio\", 10000000000000000 AS \"big\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": [\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo (function): signature=foo(): void\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"extra=v\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"endLine\": 5\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"a.ts\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo: ok=v\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo: doc_comment=line1\\nline2\\nline3\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 5\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"x: extra=line1\\rline2\\nline3\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"x\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"C%3A%5Ca%2Cb.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"loadAt50%\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo: signal_id=mine, evidence_hash=h\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 5\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"rule_name=ui-cant-touch-server\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/ui/App.tsx\"\n                },\n                \"region\": {\n                  \"startLine\": 3\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"rule_name=rule-a\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/ui/App.tsx\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"rule_name=rule-b\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/ui/App.tsx\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"only/to.ts\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"only/to.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"x\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"app/%5Bslug%5D/page.tsx\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"x\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"my%20dir/a%23b%25.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"fan_in=17\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"ratio=1.5, big=10000000000000000\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                }\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "SELECT 1 AS n WHERE 0"
+            ],
+            "is": { "code": 0, "out": "", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "SELECT 'a.ts' AS \"file_path\", 'foo' AS \"name\", NULL AS \"kind\", NULL AS \"count\" UNION ALL SELECT NULL AS \"file_path\", NULL AS \"name\", 'TODO' AS \"kind\", 5 AS \"count\" UNION ALL SELECT 'b.ts' AS \"file_path\", 'bar' AS \"name\", NULL AS \"kind\", NULL AS \"count\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "::notice file=a.ts::foo\n::notice file=b.ts::bar\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "SELECT 'a.ts' AS \"file_path\", 5 AS \"line_start\", 'foo' AS \"name\", NULL AS \"line_end\" UNION ALL SELECT 'b.ts' AS \"file_path\", 10 AS \"line_start\", 'bar' AS \"name\", 12 AS \"line_end\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "::notice file=a.ts,line=5::foo\n::notice file=b.ts,line=10::bar\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "SELECT 'foo' AS \"name\", 'function' AS \"kind\", 'a.ts' AS \"file_path\", 'foo(): void' AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", 'x.ts' AS \"path\", 'y.ts' AS \"to_path\", 'z.ts' AS \"from_path\", 1 AS \"line_start\", 5 AS \"line_end\", 'v' AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", 'v' AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 5 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", 'line1' || char(10) || 'line2' || char(10) || 'line3' AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", 'line1' || char(13) || 'line2' || char(10) || 'line3' AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", 'C:\\a,b.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'loadAt50%' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 5 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", 'mine' AS \"signal_id\", 'h' AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 0 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", 'src/ui/App.tsx' AS \"from_path\", 3 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'ui-cant-touch-server' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'src/ui/App.tsx' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'src/server/a.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'rule-a' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'src/ui/App.tsx' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'src/server/b.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'rule-b' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'only/to.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", '' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", 'app/[slug]/page.tsx' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", 'my dir/a#b%.ts' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", 17 AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", 1.5 AS \"ratio\", 10000000000000000 AS \"big\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "::notice file=a.ts::foo (function): signature=foo(): void\n::notice file=a.ts,line=1::extra=v\n::notice file=a.ts::a.ts\n::notice file=a.ts::foo: ok=v\n::notice file=a.ts,line=5::foo: doc_comment=line1 line2 line3\n::notice file=a.ts,line=1::x: extra=line1 line2 line3\n::notice file=C%3A\\a%2Cb.ts,line=1::x\n::notice file=a.ts,line=1::loadAt50%25\n::notice file=a.ts,line=5::foo: signal_id=mine, evidence_hash=h\n::notice file=a.ts::foo\n::notice file=src/ui/App.tsx,line=3::rule_name=ui-cant-touch-server\n::notice file=src/ui/App.tsx::rule_name=rule-a\n::notice file=src/ui/App.tsx::rule_name=rule-b\n::notice file=only/to.ts::only/to.ts\n::notice file=app/[slug]/page.tsx::x\n::notice file=my dir/a#b%25.ts::x\n::notice file=a.ts::fan_in=17\n::notice file=a.ts::ratio=1.5, big=10000000000000000\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "SELECT 1 AS n WHERE 0"
+            ],
+            "is": { "code": 0, "out": "[]\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "SELECT 'a.ts' AS \"file_path\", 'foo' AS \"name\", NULL AS \"kind\", NULL AS \"count\" UNION ALL SELECT NULL AS \"file_path\", NULL AS \"name\", 'TODO' AS \"kind\", 5 AS \"count\" UNION ALL SELECT 'b.ts' AS \"file_path\", 'bar' AS \"name\", NULL AS \"kind\", NULL AS \"count\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "[\n  {\n    \"description\": \"foo\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"40355fb6c73318a5\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"bar\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"7c723b912150b990\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"b.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  }\n]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "SELECT 'a.ts' AS \"file_path\", 5 AS \"line_start\", 'foo' AS \"name\", NULL AS \"line_end\" UNION ALL SELECT 'b.ts' AS \"file_path\", 10 AS \"line_start\", 'bar' AS \"name\", 12 AS \"line_end\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "[\n  {\n    \"description\": \"foo\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"1259392174a921ca\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 5\n      }\n    }\n  },\n  {\n    \"description\": \"bar\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"9c59b518f3512e3e\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"b.ts\",\n      \"lines\": {\n        \"begin\": 10\n      }\n    }\n  }\n]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "SELECT 'foo' AS \"name\", 'function' AS \"kind\", 'a.ts' AS \"file_path\", 'foo(): void' AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", 'x.ts' AS \"path\", 'y.ts' AS \"to_path\", 'z.ts' AS \"from_path\", 1 AS \"line_start\", 5 AS \"line_end\", 'v' AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", 'v' AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 5 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", 'line1' || char(10) || 'line2' || char(10) || 'line3' AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", 'line1' || char(13) || 'line2' || char(10) || 'line3' AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", 'C:\\a,b.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'loadAt50%' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 1 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 5 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", 'mine' AS \"signal_id\", 'h' AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'foo' AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", 0 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", 'src/ui/App.tsx' AS \"from_path\", 3 AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'ui-cant-touch-server' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'src/ui/App.tsx' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'src/server/a.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'rule-a' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'src/ui/App.tsx' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'src/server/b.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", 'rule-b' AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", 'only/to.ts' AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", '' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", 'app/[slug]/page.tsx' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT 'x' AS \"name\", NULL AS \"kind\", NULL AS \"file_path\", NULL AS \"signature\", 'my dir/a#b%.ts' AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", 17 AS \"fan_in\", NULL AS \"ratio\", NULL AS \"big\" UNION ALL SELECT NULL AS \"name\", NULL AS \"kind\", 'a.ts' AS \"file_path\", NULL AS \"signature\", NULL AS \"path\", NULL AS \"to_path\", NULL AS \"from_path\", NULL AS \"line_start\", NULL AS \"line_end\", NULL AS \"extra\", NULL AS \"nullCol\", NULL AS \"ok\", NULL AS \"doc_comment\", NULL AS \"signal_id\", NULL AS \"evidence_hash\", NULL AS \"rule_name\", NULL AS \"fan_in\", 1.5 AS \"ratio\", 10000000000000000 AS \"big\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "[\n  {\n    \"description\": \"foo (function): signature=foo(): void\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"bf977d06fbcab4d1\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"extra=v\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"6a846355f9c68cf9\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"a.ts\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"2f5ddacd64442648\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"foo: ok=v\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"c14e08b5434957a3\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"foo: doc_comment=line1\\nline2\\nline3\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"37c52b09d07b8f01\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 5\n      }\n    }\n  },\n  {\n    \"description\": \"x: extra=line1\\rline2\\nline3\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"6cabc8490a756ed7\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"x\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"1e4bd83090dd284a\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"C:\\\\a,b.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"loadAt50%\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"1e340ae4fd25e421\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"foo: signal_id=mine, evidence_hash=h\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"e1b12c227b6ce455\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 5\n      }\n    }\n  },\n  {\n    \"description\": \"foo\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"40355fb6c73318a5\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"rule_name=ui-cant-touch-server\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"8745cc84b5246c52\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/ui/App.tsx\",\n      \"lines\": {\n        \"begin\": 3\n      }\n    }\n  },\n  {\n    \"description\": \"rule_name=rule-a\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"bf1e693dab41b9d1\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/ui/App.tsx\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"rule_name=rule-b\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"5ef87022cf8bae39\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/ui/App.tsx\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"only/to.ts\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"f23dd009e20ff0f1\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"only/to.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"x\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"11abbd69566b7cdb\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"app/[slug]/page.tsx\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"x\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"92de36b73d31dc08\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"my dir/a#b%.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"fan_in=17\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"350b5243f5bdd699\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"ratio=1.5, big=10000000000000000\",\n    \"check_name\": \"adhoc\",\n    \"fingerprint\": \"ae09f30608e9b242\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  }\n]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--format", "sarif", "SELECT 5 AS \"count\""],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": "codemap: --format sarif: recipe / SQL emitted 1 row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to sarif v1.)\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "codeclimate",
+              "SELECT 5 AS \"count\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "codemap: --format codeclimate: recipe / SQL emitted 1 row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to codeclimate v1.)\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "annotations",
+              "SELECT 5 AS \"count\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "",
+              "err": "codemap: --format annotations: recipe / SQL emitted 1 row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to annotations v1.)\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "mermaid", "SELECT 5 AS \"count\""],
+            "is": {
+              "code": 0,
+              "out": "flowchart LR\n",
+              "err": "codemap: --format mermaid: 1 row(s) have no from/to columns — these aren't edges, skipping. Mermaid needs rows shaped as {from, to, label?, kind?}.\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "diff", "SELECT 5 AS \"count\""],
+            "is": {
+              "code": 0,
+              "out": "\n",
+              "err": "codemap: --format diff: recipe / SQL emitted 1 row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to diff v1.)\ncodemap: --format diff: 1 row(s) have no file_path/line_start/before_pattern/after_pattern columns — these aren't edits, skipping.\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "badge", "SELECT 5 AS \"count\""],
+            "is": { "code": 0, "out": "codemap: 1 found\n", "err": "" }
+          },
+          {
+            "args": ["query", "--format", "diff-json", "SELECT 5 AS \"count\""],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 0\n  }\n}\n",
+              "err": "codemap: --format diff-json: recipe / SQL emitted 1 row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to diff-json v1.)\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "sarif",
+              "--ci",
+              "SELECT 5 AS \"count\""
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--ci",
+              "SELECT 'a.ts' AS \"file_path\", 5 AS \"line_start\", 'foo' AS \"name\", NULL AS \"line_end\" UNION ALL SELECT 'b.ts' AS \"file_path\", 10 AS \"line_start\", 'bar' AS \"name\", 12 AS \"line_end\""
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": [\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"foo\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"a.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 5\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"codemap.adhoc\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"bar\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"b.ts\"\n                },\n                \"region\": {\n                  \"startLine\": 10,\n                  \"endLine\": 12\n                }\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--ci", "SELECT 1 AS n WHERE 0"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.adhoc\",\n              \"name\": \"adhoc\",\n              \"shortDescription\": {\n                \"text\": \"Ad-hoc SQL query\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "SELECT 'a.ts' AS \"file_path\", 'foo' AS \"name\", NULL AS \"kind\", NULL AS \"count\" UNION ALL SELECT NULL AS \"file_path\", NULL AS \"name\", 'TODO' AS \"kind\", 5 AS \"count\" UNION ALL SELECT 'b.ts' AS \"file_path\", 'bar' AS \"name\", NULL AS \"kind\", NULL AS \"count\""
+            ],
+            "is": { "code": 0, "out": "codemap: 3 found\n", "err": "" }
+          },
+          {
+            "args": ["query", "--format", "badge", "SELECT 1 AS n WHERE 0"],
+            "is": { "code": 0, "out": "codemap: 0 found\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--badge-style",
+              "json",
+              "SELECT 'a.ts' AS \"file_path\", 'foo' AS \"name\", NULL AS \"kind\", NULL AS \"count\" UNION ALL SELECT NULL AS \"file_path\", NULL AS \"name\", 'TODO' AS \"kind\", 5 AS \"count\" UNION ALL SELECT 'b.ts' AS \"file_path\", 'bar' AS \"name\", NULL AS \"kind\", NULL AS \"count\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"schemaVersion\": 1,\n  \"label\": \"codemap\",\n  \"message\": \"3 found\",\n  \"color\": \"blue\",\n  \"count\": 3\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "badge",
+              "--badge-style",
+              "json",
+              "SELECT 1 AS n WHERE 0"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"schemaVersion\": 1,\n  \"label\": \"codemap\",\n  \"message\": \"0 found\",\n  \"color\": \"blue\",\n  \"count\": 0\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--format", "sarif", "-r", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"$schema\": \"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json\",\n  \"version\": \"2.1.0\",\n  \"runs\": [\n    {\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"codemap\",\n          \"informationUri\": \"https://github.com/stainless-code/codemap\",\n          \"version\": \"<version>\",\n          \"rules\": [\n            {\n              \"id\": \"codemap.fan-in\",\n              \"name\": \"fan-in\",\n              \"shortDescription\": {\n                \"text\": \"Files by how many files import them, highest first, with their measured coverage; top 15 by default.\"\n              },\n              \"defaultConfiguration\": {\n                \"level\": \"note\"\n              },\n              \"fullDescription\": {\n                \"text\": \"\\nFiles by how many files import them, highest first, with their measured coverage; top 15 by default.\\n\\n`fan_in` counts static imports, `export … from` re-exports, and dynamic `import()` with a known target. A change to such a file can reach all its importers.\\n\\n- **`coverage_pct`** is the share of covered statements in the file's measured functions. It is `null` without coverage for the file: run `codemap ingest-coverage` first.\\n- **`without_barrels=true`** leaves out files that only re-export, which often lead the list.\\n\\n```bash\\ncodemap query --recipe fan-in --params without_barrels=true\\n```\\n\\nProvenance is on `dependencies.kind` (`static` / `dynamic`). A static edge wins when a file both imports and dynamically imports the same target. Scope the ranking to sync-only consumers with `WHERE kind = 'static'`.\\n\\n`--position` adds where `fan_in` stands among all files that are imported at least once in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.\\n\\n```bash\\ncodemap query --recipe fan-in --position --base main\\n```\\n\"\n              }\n            }\n          ]\n        }\n      },\n      \"results\": []\n    }\n  ]\n}\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "codeclimate", "-r", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "annotations", "-r", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["query", "--format", "badge", "-r", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "codemap: 0 found\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "mermaid",
+              "SELECT 'a.ts' AS \"from\", 'b.ts' AS \"to\" UNION ALL SELECT 'b.ts' AS \"from\", 'c.ts' AS \"to\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "flowchart LR\n  n0[\"a.ts\"]\n  n1[\"b.ts\"]\n  n0 -->  n1\n  n2[\"c.ts\"]\n  n1 -->  n2\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "mermaid",
+              "SELECT 'a' AS \"from\", 'b' AS \"to\", 'calls' AS \"label\", NULL AS \"kind\" UNION ALL SELECT 'a' AS \"from\", 'c' AS \"to\", NULL AS \"label\", 'x' AS \"kind\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "flowchart LR\n  n0[\"a\"]\n  n1[\"b\"]\n  n0 --> |\"calls\"| n1\n  n2[\"c\"]\n  n0 -->  n2\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "mermaid",
+              "SELECT 'a\"b' AS \"from\", 'c' || char(10) || 'd' AS \"to\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "flowchart LR\n  n0[\"a\\\"b\"]\n  n1[\"c\nd\"]\n  n0 -->  n1\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "mermaid",
+              "SELECT 'a' AS \"from\", 'b' AS \"to\" UNION ALL SELECT 'c' AS \"from\", NULL AS \"to\" UNION ALL SELECT NULL AS \"from\", 'e' AS \"to\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "flowchart LR\n  n0[\"a\"]\n  n1[\"b\"]\n  n0 -->  n1\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--format", "mermaid", "SELECT 1 AS n WHERE 0"],
+            "is": { "code": 0, "out": "flowchart LR\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "mermaid",
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) SELECT 'a' || i AS \"from\", 'b' || i AS \"to\" FROM n"
+            ],
+            "is": {
+              "code": 0,
+              "out": "flowchart LR\n  n0[\"a1\"]\n  n1[\"b1\"]\n  n0 -->  n1\n  n2[\"a2\"]\n  n3[\"b2\"]\n  n2 -->  n3\n  n4[\"a3\"]\n  n5[\"b3\"]\n  n4 -->  n5\n  n6[\"a4\"]\n  n7[\"b4\"]\n  n6 -->  n7\n  n8[\"a5\"]\n  n9[\"b5\"]\n  n8 -->  n9\n  n10[\"a6\"]\n  n11[\"b6\"]\n  n10 -->  n11\n  n12[\"a7\"]\n  n13[\"b7\"]\n  n12 -->  n13\n  n14[\"a8\"]\n  n15[\"b8\"]\n  n14 -->  n15\n  n16[\"a9\"]\n  n17[\"b9\"]\n  n16 -->  n17\n  n18[\"a10\"]\n  n19[\"b10\"]\n  n18 -->  n19\n  n20[\"a11\"]\n  n21[\"b11\"]\n  n20 -->  n21\n  n22[\"a12\"]\n  n23[\"b12\"]\n  n22 -->  n23\n  n24[\"a13\"]\n  n25[\"b13\"]\n  n24 -->  n25\n  n26[\"a14\"]\n  n27[\"b14\"]\n  n26 -->  n27\n  n28[\"a15\"]\n  n29[\"b15\"]\n  n28 -->  n29\n  n30[\"a16\"]\n  n31[\"b16\"]\n  n30 -->  n31\n  n32[\"a17\"]\n  n33[\"b17\"]\n  n32 -->  n33\n  n34[\"a18\"]\n  n35[\"b18\"]\n  n34 -->  n35\n  n36[\"a19\"]\n  n37[\"b19\"]\n  n36 -->  n37\n  n38[\"a20\"]\n  n39[\"b20\"]\n  n38 -->  n39\n  n40[\"a21\"]\n  n41[\"b21\"]\n  n40 -->  n41\n  n42[\"a22\"]\n  n43[\"b22\"]\n  n42 -->  n43\n  n44[\"a23\"]\n  n45[\"b23\"]\n  n44 -->  n45\n  n46[\"a24\"]\n  n47[\"b24\"]\n  n46 -->  n47\n  n48[\"a25\"]\n  n49[\"b25\"]\n  n48 -->  n49\n  n50[\"a26\"]\n  n51[\"b26\"]\n  n50 -->  n51\n  n52[\"a27\"]\n  n53[\"b27\"]\n  n52 -->  n53\n  n54[\"a28\"]\n  n55[\"b28\"]\n  n54 -->  n55\n  n56[\"a29\"]\n  n57[\"b29\"]\n  n56 -->  n57\n  n58[\"a30\"]\n  n59[\"b30\"]\n  n58 -->  n59\n  n60[\"a31\"]\n  n61[\"b31\"]\n  n60 -->  n61\n  n62[\"a32\"]\n  n63[\"b32\"]\n  n62 -->  n63\n  n64[\"a33\"]\n  n65[\"b33\"]\n  n64 -->  n65\n  n66[\"a34\"]\n  n67[\"b34\"]\n  n66 -->  n67\n  n68[\"a35\"]\n  n69[\"b35\"]\n  n68 -->  n69\n  n70[\"a36\"]\n  n71[\"b36\"]\n  n70 -->  n71\n  n72[\"a37\"]\n  n73[\"b37\"]\n  n72 -->  n73\n  n74[\"a38\"]\n  n75[\"b38\"]\n  n74 -->  n75\n  n76[\"a39\"]\n  n77[\"b39\"]\n  n76 -->  n77\n  n78[\"a40\"]\n  n79[\"b40\"]\n  n78 -->  n79\n  n80[\"a41\"]\n  n81[\"b41\"]\n  n80 -->  n81\n  n82[\"a42\"]\n  n83[\"b42\"]\n  n82 -->  n83\n  n84[\"a43\"]\n  n85[\"b43\"]\n  n84 -->  n85\n  n86[\"a44\"]\n  n87[\"b44\"]\n  n86 -->  n87\n  n88[\"a45\"]\n  n89[\"b45\"]\n  n88 -->  n89\n  n90[\"a46\"]\n  n91[\"b46\"]\n  n90 -->  n91\n  n92[\"a47\"]\n  n93[\"b47\"]\n  n92 -->  n93\n  n94[\"a48\"]\n  n95[\"b48\"]\n  n94 -->  n95\n  n96[\"a49\"]\n  n97[\"b49\"]\n  n96 -->  n97\n  n98[\"a50\"]\n  n99[\"b50\"]\n  n98 -->  n99\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "mermaid",
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 51) SELECT 'a' || i AS \"from\", 'b' || i AS \"to\" FROM n"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"[mermaid] (ad-hoc SQL) produced 51 edges (> 50). Auto-truncation is out of scope (would be a verdict, not an output mode). Scope the input via 'LIMIT 50', '--via <backend>' (impact), or 'WHERE from_path LIKE …' (recipe / ad-hoc).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "mermaid",
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100) SELECT 'a' || i AS \"from\", 'b' || i AS \"to\" FROM n"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"[mermaid] (ad-hoc SQL) produced 100 edges (> 50). Auto-truncation is out of scope (would be a verdict, not an output mode). Scope the input via 'LIMIT 50', '--via <backend>' (impact), or 'WHERE from_path LIKE …' (recipe / ad-hoc).\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "edits as a diff",
+    "steps": [
+      {
+        "write": {
+          "src/one.ts": "const oldName = inject(token);\n",
+          "src/two.ts": "oldName();\noldName(1);\n",
+          "src/current.ts": "const currentName = 1;\n",
+          "src/words.ts": "alpha\nbeta\n",
+          "src/fixme.ts": "FIXME(team): todo\n",
+          "src/ambig.ts": "const foo = foo();\n",
+          "src/same-line.ts": "import { foo } from \"./m\"; foo();\n",
+          "src/cols.ts": "mine.fn() + theirs.fn();\n",
+          "src/stale.ts": "baz(); bar();\n",
+          "src/dup.ts": "const foo = 1;\n",
+          "src/order.ts": "foo(foo);\nfoo(foo);\n",
+          "src/span.ts": "L.fn(fn);\n",
+          "src/crlf.ts": "a\r\nb\r\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/one.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/one.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"const oldName = inject(token);\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"const newName = inject(token);\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/two.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\" UNION ALL SELECT 'src/two.ts' AS \"file_path\", 2 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/two.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"oldName();\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"newName();\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        },\n        {\n          \"old_start\": 2,\n          \"old_count\": 1,\n          \"new_start\": 2,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"oldName(1);\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"newName(1);\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 2,\n    \"insertions\": 2,\n    \"deletions\": 2,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/current.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/current.ts\",\n      \"hunks\": [],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/current.ts:1: stale line range\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/current.ts:1: stale line range\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/one.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", '$inject' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/one.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"const oldName = inject(token);\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"const $inject = inject(token);\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/one.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", '$&' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/one.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"const oldName = inject(token);\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"const $& = inject(token);\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/stale-module.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/stale-module.ts\",\n      \"hunks\": [],\n      \"missing\": true,\n      \"warnings\": [\n        \"src/stale-module.ts: missing or unreadable\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/stale-module.ts: missing or unreadable\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/words.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\" UNION ALL SELECT 'src/words.ts' AS \"file_path\", 2 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/words.ts\",\n      \"hunks\": [],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/words.ts:1: stale line range\",\n        \"src/words.ts:2: stale line range\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/words.ts:1: stale line range\",\n    \"src/words.ts:2: stale line range\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT '../outside.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'PWNED' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"../outside.ts\",\n      \"hunks\": [],\n      \"missing\": true,\n      \"warnings\": [\n        \"../outside.ts: path escapes project root\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"../outside.ts: path escapes project root\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT '/etc/hosts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'PWNED' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"/etc/hosts\",\n      \"hunks\": [],\n      \"missing\": true,\n      \"warnings\": [\n        \"/etc/hosts: path escapes project root\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"/etc/hosts: path escapes project root\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/fixme.ts' AS \"file_path\", 1 AS \"line_start\", 'FIXME(team): ' AS \"before_pattern\", '' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/fixme.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"FIXME(team): todo\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"todo\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/ambig.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'bar' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/ambig.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"const foo = foo();\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"const bar = foo();\"\n            }\n          ],\n          \"ambiguity_count\": 1\n        }\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/ambig.ts:1: before_pattern appears 2 times on line; 1 unaddressed (rows edit their addressed occurrences only)\"\n  ],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/same-line.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'barbar' AS \"after_pattern\" UNION ALL SELECT 'src/same-line.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'barbar' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/same-line.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"import { foo } from \\\"./m\\\"; foo();\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"import { barbar } from \\\"./m\\\"; barbar();\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", 19 AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/cols.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"mine.fn() + theirs.fn();\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"mine.fn() + theirs.run();\"\n            }\n          ],\n          \"ambiguity_count\": 1\n        }\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/cols.ts:1: before_pattern appears 2 times on line; 1 unaddressed (rows edit their addressed occurrences only)\"\n  ],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/stale.ts' AS \"file_path\", 1 AS \"line_start\", 'bar' AS \"before_pattern\", 'qux' AS \"after_pattern\", 0 AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/stale.ts\",\n      \"hunks\": [],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/stale.ts:1: stale line range\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/stale.ts:1: stale line range\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", 1.5 AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/cols.ts\",\n      \"hunks\": [],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/cols.ts:1: stale line range\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/cols.ts:1: stale line range\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", -1 AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/cols.ts\",\n      \"hunks\": [],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/cols.ts:1: stale line range\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/cols.ts:1: stale line range\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", '5' AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/cols.ts\",\n      \"hunks\": [],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/cols.ts:1: stale line range\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/cols.ts:1: stale line range\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/dup.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'bar' AS \"after_pattern\" UNION ALL SELECT 'src/dup.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'baz' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/dup.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"const foo = 1;\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"const bar = 1;\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/dup.ts:1: duplicate edit on same line (every \\\"foo\\\" occurrence is already claimed)\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/dup.ts:1: duplicate edit on same line (every \\\"foo\\\" occurrence is already claimed)\"\n  ],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/order.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'unhinted' AS \"after_pattern\", NULL AS \"column_start\" UNION ALL SELECT 'src/order.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'hinted' AS \"after_pattern\", 0 AS \"column_start\" UNION ALL SELECT 'src/order.ts' AS \"file_path\", 2 AS \"line_start\", 'foo' AS \"before_pattern\", 'unhinted' AS \"after_pattern\", NULL AS \"column_start\" UNION ALL SELECT 'src/order.ts' AS \"file_path\", 2 AS \"line_start\", 'foo' AS \"before_pattern\", 'hinted' AS \"after_pattern\", 0 AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/order.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"foo(foo);\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"hinted(unhinted);\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        },\n        {\n          \"old_start\": 2,\n          \"old_count\": 1,\n          \"new_start\": 2,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"foo(foo);\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"hinted(unhinted);\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 2,\n    \"insertions\": 2,\n    \"deletions\": 2,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/span.ts' AS \"file_path\", 1 AS \"line_start\", 'L.fn' AS \"before_pattern\", 'L.run' AS \"after_pattern\", 0 AS \"column_start\" UNION ALL SELECT 'src/span.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", 5 AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/span.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 1,\n          \"old_count\": 1,\n          \"new_start\": 1,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"L.fn(fn);\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"L.run(run);\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/words.ts' AS \"file_path\", 9 AS \"line_start\", 'gone' AS \"before_pattern\", 'x' AS \"after_pattern\", NULL AS \"column_start\" UNION ALL SELECT 'src/words.ts' AS \"file_path\", 1 AS \"line_start\", 'gone' AS \"before_pattern\", 'x' AS \"after_pattern\", 0 AS \"column_start\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/words.ts\",\n      \"hunks\": [],\n      \"stale\": true,\n      \"warnings\": [\n        \"src/words.ts:9: stale line range\",\n        \"src/words.ts:1: stale line range\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/words.ts:9: stale line range\",\n    \"src/words.ts:1: stale line range\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/missing.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/missing.ts\",\n      \"hunks\": [],\n      \"missing\": true,\n      \"warnings\": [\n        \"src/missing.ts: missing or unreadable\"\n      ]\n    }\n  ],\n  \"warnings\": [\n    \"src/missing.ts: missing or unreadable\"\n  ],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 1\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/one.ts' AS \"file_path\", NULL AS \"line_start\", 'oldName' AS \"before_pattern\", 'x' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'src/crlf.ts' AS \"file_path\", 2 AS \"line_start\", 'b' AS \"before_pattern\", 'c' AS \"after_pattern\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [\n    {\n      \"file_path\": \"src/crlf.ts\",\n      \"hunks\": [\n        {\n          \"old_start\": 2,\n          \"old_count\": 1,\n          \"new_start\": 2,\n          \"new_count\": 1,\n          \"lines\": [\n            {\n              \"type\": \"remove\",\n              \"text\": \"b\"\n            },\n            {\n              \"type\": \"add\",\n              \"text\": \"c\"\n            }\n          ],\n          \"ambiguity_count\": 0\n        }\n      ]\n    }\n  ],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 1,\n    \"hunks\": 1,\n    \"insertions\": 1,\n    \"deletions\": 1,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff-json",
+              "SELECT 'oldThing' AS \"name\", 'a.ts' AS \"file_path\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--format",
+              "diff",
+              "SELECT 'src/one.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/two.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/two.ts' AS \"file_path\", 2 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/current.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/one.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", '$inject' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/one.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", '$&' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/stale-module.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/words.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/words.ts' AS \"file_path\", 2 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT '../outside.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'PWNED' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT '/etc/hosts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'PWNED' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/fixme.ts' AS \"file_path\", 1 AS \"line_start\", 'FIXME(team): ' AS \"before_pattern\", '' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/ambig.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'bar' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/same-line.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'barbar' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/same-line.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'barbar' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", 19 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/stale.ts' AS \"file_path\", 1 AS \"line_start\", 'bar' AS \"before_pattern\", 'qux' AS \"after_pattern\", 0 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", 1.5 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", -1 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/cols.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", '5' AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/dup.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'bar' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/dup.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'baz' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/order.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'unhinted' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/order.ts' AS \"file_path\", 1 AS \"line_start\", 'foo' AS \"before_pattern\", 'hinted' AS \"after_pattern\", 0 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/order.ts' AS \"file_path\", 2 AS \"line_start\", 'foo' AS \"before_pattern\", 'unhinted' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/order.ts' AS \"file_path\", 2 AS \"line_start\", 'foo' AS \"before_pattern\", 'hinted' AS \"after_pattern\", 0 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/span.ts' AS \"file_path\", 1 AS \"line_start\", 'L.fn' AS \"before_pattern\", 'L.run' AS \"after_pattern\", 0 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/span.ts' AS \"file_path\", 1 AS \"line_start\", 'fn' AS \"before_pattern\", 'run' AS \"after_pattern\", 5 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/words.ts' AS \"file_path\", 9 AS \"line_start\", 'gone' AS \"before_pattern\", 'x' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/words.ts' AS \"file_path\", 1 AS \"line_start\", 'gone' AS \"before_pattern\", 'x' AS \"after_pattern\", 0 AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/missing.ts' AS \"file_path\", 1 AS \"line_start\", 'oldName' AS \"before_pattern\", 'newName' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/one.ts' AS \"file_path\", NULL AS \"line_start\", 'oldName' AS \"before_pattern\", 'x' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'src/crlf.ts' AS \"file_path\", 2 AS \"line_start\", 'b' AS \"before_pattern\", 'c' AS \"after_pattern\", NULL AS \"column_start\", NULL AS \"name\" UNION ALL SELECT 'a.ts' AS \"file_path\", NULL AS \"line_start\", NULL AS \"before_pattern\", NULL AS \"after_pattern\", NULL AS \"column_start\", 'oldThing' AS \"name\""
+            ],
+            "is": {
+              "code": 0,
+              "out": "# WARNING: ../outside.ts: path escapes project root\n# WARNING: /etc/hosts: path escapes project root\n# WARNING: src/one.ts:1: duplicate edit on same line (every \"oldName\" occurrence is already claimed)\n# WARNING: src/one.ts:1: duplicate edit on same line (every \"oldName\" occurrence is already claimed)\n# WARNING: src/current.ts:1: stale line range\n# WARNING: src/stale-module.ts: missing or unreadable\n# WARNING: src/words.ts:1: stale line range\n# WARNING: src/words.ts:2: stale line range\n# WARNING: src/words.ts:9: stale line range\n# WARNING: src/words.ts:1: stale line range\n# WARNING: src/ambig.ts:1: before_pattern appears 2 times on line; 1 unaddressed (rows edit their addressed occurrences only)\n# WARNING: src/cols.ts:1: stale line range\n# WARNING: src/cols.ts:1: stale line range\n# WARNING: src/cols.ts:1: stale line range\n# WARNING: src/cols.ts:1: before_pattern appears 2 times on line; 1 unaddressed (rows edit their addressed occurrences only)\n# WARNING: src/stale.ts:1: stale line range\n# WARNING: src/dup.ts:1: duplicate edit on same line (every \"foo\" occurrence is already claimed)\n# WARNING: src/missing.ts: missing or unreadable\n--- a/src/one.ts\n+++ b/src/one.ts\n@@ -1,1 +1,1 @@\n-const oldName = inject(token);\n+const newName = inject(token);\n--- a/src/two.ts\n+++ b/src/two.ts\n@@ -1,1 +1,1 @@\n-oldName();\n+newName();\n@@ -2,1 +2,1 @@\n-oldName(1);\n+newName(1);\n--- a/src/fixme.ts\n+++ b/src/fixme.ts\n@@ -1,1 +1,1 @@\n-FIXME(team): todo\n+todo\n--- a/src/ambig.ts\n+++ b/src/ambig.ts\n@@ -1,1 +1,1 @@\n-const foo = foo();\n+const bar = foo();\n--- a/src/same-line.ts\n+++ b/src/same-line.ts\n@@ -1,1 +1,1 @@\n-import { foo } from \"./m\"; foo();\n+import { barbar } from \"./m\"; barbar();\n--- a/src/cols.ts\n+++ b/src/cols.ts\n@@ -1,1 +1,1 @@\n-mine.fn() + theirs.fn();\n+mine.fn() + theirs.run();\n--- a/src/dup.ts\n+++ b/src/dup.ts\n@@ -1,1 +1,1 @@\n-const foo = 1;\n+const bar = 1;\n--- a/src/order.ts\n+++ b/src/order.ts\n@@ -1,1 +1,1 @@\n-foo(foo);\n+hinted(unhinted);\n@@ -2,1 +2,1 @@\n-foo(foo);\n+hinted(unhinted);\n--- a/src/span.ts\n+++ b/src/span.ts\n@@ -1,1 +1,1 @@\n-L.fn(fn);\n+L.run(run);\n--- a/src/crlf.ts\n+++ b/src/crlf.ts\n@@ -2,1 +2,1 @@\n-b\n+c\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--format", "diff", "SELECT 1 AS n WHERE 0"],
+            "is": { "code": 0, "out": "\n", "err": "" }
+          },
+          {
+            "args": ["query", "--format", "diff-json", "SELECT 1 AS n WHERE 0"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"files\": [],\n  \"warnings\": [],\n  \"summary\": {\n    \"files\": 0,\n    \"hunks\": 0,\n    \"insertions\": 0,\n    \"deletions\": 0,\n    \"skipped\": 0\n  }\n}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "rows by owner",
+    "steps": [
+      {
+        "write": { "a.ts": "export const a = 1;\n" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/a.ts' AS path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"--group-by owner: no CODEOWNERS file found (looked in <root>/.github/CODEOWNERS, <root>/CODEOWNERS, <root>/docs/CODEOWNERS).\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "* @0\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'a.js' AS path UNION ALL SELECT 'docs/a/b.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@0\",\"count\":2,\"rows\":[{\"path\":\"a.js\"},{\"path\":\"docs/a/b.md\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "*.js @1\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'a.js' AS path UNION ALL SELECT 'src/deep/a.js' AS path UNION ALL SELECT 'a.jsx' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@1\",\"count\":2,\"rows\":[{\"path\":\"a.js\"},{\"path\":\"src/deep/a.js\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"a.jsx\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "docs/* @2\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'docs/a.md' AS path UNION ALL SELECT 'docs/build/a.md' AS path UNION ALL SELECT 'pkg/docs/a.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"<no-owner>\",\"count\":2,\"rows\":[{\"path\":\"docs/build/a.md\"},{\"path\":\"pkg/docs/a.md\"}]},{\"key\":\"@2\",\"count\":1,\"rows\":[{\"path\":\"docs/a.md\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "docs/*.md @3\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'docs/a.md' AS path UNION ALL SELECT 'docs/build/a.md' AS path UNION ALL SELECT 'pkg/docs/a.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"<no-owner>\",\"count\":2,\"rows\":[{\"path\":\"docs/build/a.md\"},{\"path\":\"pkg/docs/a.md\"}]},{\"key\":\"@3\",\"count\":1,\"rows\":[{\"path\":\"docs/a.md\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "docs/api/ @4\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'docs/api/v1/a.md' AS path UNION ALL SELECT 'docs/api' AS path UNION ALL SELECT 'pkg/docs/api/a.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"<no-owner>\",\"count\":2,\"rows\":[{\"path\":\"docs/api\"},{\"path\":\"pkg/docs/api/a.md\"}]},{\"key\":\"@4\",\"count\":1,\"rows\":[{\"path\":\"docs/api/v1/a.md\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "src/**/gen @5\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/gen/a.ts' AS path UNION ALL SELECT 'src/x/y/gen/a.ts' AS path UNION ALL SELECT 'pkg/src/gen/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@5\",\"count\":2,\"rows\":[{\"path\":\"src/gen/a.ts\"},{\"path\":\"src/x/y/gen/a.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"pkg/src/gen/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "apps/ @6\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'apps/web/a.ts' AS path UNION ALL SELECT 'pkg/apps/a.ts' AS path UNION ALL SELECT 'myapps/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@6\",\"count\":2,\"rows\":[{\"path\":\"apps/web/a.ts\"},{\"path\":\"pkg/apps/a.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"myapps/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "apps @7\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'apps/web/a.ts' AS path UNION ALL SELECT 'pkg/apps/a.ts' AS path UNION ALL SELECT 'myapps/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@7\",\"count\":2,\"rows\":[{\"path\":\"apps/web/a.ts\"},{\"path\":\"pkg/apps/a.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"myapps/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "/apps/github @8\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'apps/github' AS path UNION ALL SELECT 'apps/github/x/a.ts' AS path UNION ALL SELECT 'apps/github2/a.ts' AS path UNION ALL SELECT 'pkg/apps/github/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@8\",\"count\":2,\"rows\":[{\"path\":\"apps/github\"},{\"path\":\"apps/github/x/a.ts\"}]},{\"key\":\"<no-owner>\",\"count\":2,\"rows\":[{\"path\":\"apps/github2/a.ts\"},{\"path\":\"pkg/apps/github/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "/packages/*/src @9\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'packages/a/src/i.ts' AS path UNION ALL SELECT 'packages/a/b/src/i.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@9\",\"count\":1,\"rows\":[{\"path\":\"packages/a/src/i.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"packages/a/b/src/i.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "/packages/a* @10\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'packages/ab.ts' AS path UNION ALL SELECT 'packages/ab/i.ts' AS path UNION ALL SELECT 'packages/b.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@10\",\"count\":2,\"rows\":[{\"path\":\"packages/ab.ts\"},{\"path\":\"packages/ab/i.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"packages/b.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "**/logs @11\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'logs/a.md' AS path UNION ALL SELECT 'deeply/nested/logs/x/a.md' AS path UNION ALL SELECT 'mylogs/a.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@11\",\"count\":2,\"rows\":[{\"path\":\"logs/a.md\"},{\"path\":\"deeply/nested/logs/x/a.md\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"mylogs/a.md\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "docs/**.md @12\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'docs/a.md' AS path UNION ALL SELECT 'docs/build/a.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@12\",\"count\":1,\"rows\":[{\"path\":\"docs/a.md\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"docs/build/a.md\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "src/** @13\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/a.ts' AS path UNION ALL SELECT 'src/x/y/a.ts' AS path UNION ALL SELECT 'pkg/src/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@13\",\"count\":2,\"rows\":[{\"path\":\"src/a.ts\"},{\"path\":\"src/x/y/a.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"pkg/src/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "a/**/**/b.ts @14\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'a/b.ts' AS path UNION ALL SELECT 'a/x/y/b.ts' AS path UNION ALL SELECT 'b.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@14\",\"count\":2,\"rows\":[{\"path\":\"a/b.ts\"},{\"path\":\"a/x/y/b.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"b.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "file?.ts @15\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'file1.ts' AS path UNION ALL SELECT 'file12.ts' AS path UNION ALL SELECT 'file.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"<no-owner>\",\"count\":2,\"rows\":[{\"path\":\"file12.ts\"},{\"path\":\"file.ts\"}]},{\"key\":\"@15\",\"count\":1,\"rows\":[{\"path\":\"file1.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "/docs/** @16\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'docs' AS path UNION ALL SELECT 'docs/plans/x.md' AS path UNION ALL SELECT 'docs.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@16\",\"count\":2,\"rows\":[{\"path\":\"docs\"},{\"path\":\"docs/plans/x.md\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"docs.md\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "/src/**/*.test.ts @17\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/cli/foo.test.ts' AS path UNION ALL SELECT 'src/foo.test.ts' AS path UNION ALL SELECT 'docs/cli/foo.test.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@17\",\"count\":2,\"rows\":[{\"path\":\"src/cli/foo.test.ts\"},{\"path\":\"src/foo.test.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"docs/cli/foo.test.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "*.md @18\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'README.md' AS path UNION ALL SELECT 'docs/x.md' AS path UNION ALL SELECT 'docs.txt' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@18\",\"count\":2,\"rows\":[{\"path\":\"README.md\"},{\"path\":\"docs/x.md\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"docs.txt\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "/apps/ @octocat\n/apps/github\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'apps/github/a.ts' AS path UNION ALL SELECT 'apps/web/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@octocat\",\"count\":1,\"rows\":[{\"path\":\"apps/web/a.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"apps/github/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "/apps/ @octocat\n/apps/github # nobody\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'apps/github/a.ts' AS path UNION ALL SELECT 'apps/web/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@octocat\",\"count\":1,\"rows\":[{\"path\":\"apps/web/a.ts\"}]},{\"key\":\"<no-owner>\",\"count\":1,\"rows\":[{\"path\":\"apps/github/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "CODEOWNERS": "# Default catch-all\n* @core\n/src/cli/ @cli-team @core\n*.md @docs\n"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/cli/foo.ts' AS path UNION ALL SELECT 'README.md' AS path UNION ALL SELECT 'src/db.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@cli-team\",\"count\":1,\"rows\":[{\"path\":\"src/cli/foo.ts\"}]},{\"key\":\"@core\",\"count\":1,\"rows\":[{\"path\":\"src/db.ts\"}]},{\"key\":\"@docs\",\"count\":1,\"rows\":[{\"path\":\"README.md\"}]}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "--summary",
+              "SELECT 'src/cli/foo.ts' AS path UNION ALL SELECT 'README.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@cli-team\",\"count\":1},{\"key\":\"@docs\",\"count\":1}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--group-by", "owner", "SELECT 1 AS n"],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"<unknown>\",\"count\":1,\"rows\":[{\"n\":1}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "docs/CODEOWNERS": "* @docs\n" },
+        "delete": ["CODEOWNERS"],
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@docs\",\"count\":1,\"rows\":[{\"path\":\"a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "CODEOWNERS": "* @root\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@root\",\"count\":1,\"rows\":[{\"path\":\"a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { ".github/CODEOWNERS": "* @github" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@github\",\"count\":1,\"rows\":[{\"path\":\"a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "owners of a project in a folder of the repository",
+    "projectFolder": "packages/app",
+    "steps": [
+      {
+        "write": { "packages/app/src/a.ts": "export const a = 1;\n" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/a.ts' AS path"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"--group-by owner: no CODEOWNERS file found (looked in <root>/.github/CODEOWNERS, <root>/CODEOWNERS, <root>/docs/CODEOWNERS, <top>/.github/CODEOWNERS, <top>/CODEOWNERS, <top>/docs/CODEOWNERS).\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "CODEOWNERS": "* @everyone\n/packages/app/src/ @app-team\n"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/a.ts' AS path UNION ALL SELECT 'other.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@app-team\",\"count\":1,\"rows\":[{\"path\":\"src/a.ts\"}]},{\"key\":\"@everyone\",\"count\":1,\"rows\":[{\"path\":\"other.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { ".github/CODEOWNERS": "* @github\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@github\",\"count\":1,\"rows\":[{\"path\":\"src/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "packages/app/CODEOWNERS": "* @project\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "owner",
+              "SELECT 'src/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"owner\",\"groups\":[{\"key\":\"@project\",\"count\":1,\"rows\":[{\"path\":\"src/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "rows by folder and package",
+    "steps": [
+      {
+        "write": { "package.json": "{}", "src/a.ts": "export const a = 1;\n" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "directory",
+              "SELECT 'src/a.ts' AS path UNION ALL SELECT 'src/b.ts' AS path UNION ALL SELECT 'docs/x.md' AS path UNION ALL SELECT 'src/c.ts' AS path UNION ALL SELECT 'top.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"directory\",\"groups\":[{\"key\":\"src\",\"count\":3,\"rows\":[{\"path\":\"src/a.ts\"},{\"path\":\"src/b.ts\"},{\"path\":\"src/c.ts\"}]},{\"key\":\"docs\",\"count\":1,\"rows\":[{\"path\":\"docs/x.md\"}]},{\"key\":\"top.ts\",\"count\":1,\"rows\":[{\"path\":\"top.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "directory",
+              "--summary",
+              "SELECT 'src/a.ts' AS path UNION ALL SELECT 'b/c.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"directory\",\"groups\":[{\"key\":\"b\",\"count\":1},{\"key\":\"src\",\"count\":1}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "directory",
+              "SELECT 5 AS count UNION ALL SELECT 9"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"directory\",\"groups\":[{\"key\":\"<unknown>\",\"count\":2,\"rows\":[{\"count\":5},{\"count\":9}]}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "directory",
+              "SELECT 'src/a.ts' AS from_path, 'docs/b.md' AS to_path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"directory\",\"groups\":[{\"key\":\"src\",\"count\":1,\"rows\":[{\"from_path\":\"src/a.ts\",\"to_path\":\"docs/b.md\"}]}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--group-by", "nonsense", "SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown --group-by mode \\\"nonsense\\\". Known modes: owner, directory, package.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "package",
+              "SELECT 'src/a.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"package\",\"groups\":[{\"key\":\"<root>\",\"count\":1,\"rows\":[{\"path\":\"src/a.ts\"}]}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"workspaces\":[\"packages/*\",\"packages/api/plugins/*\"]}",
+          "packages/api/package.json": "{}",
+          "packages/api/plugins/auth/package.json": "{}",
+          "packages/api-core/package.json": "{}",
+          "packages/web/index.ts": ""
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "package",
+              "SELECT 'packages/api/src/x.ts' AS path UNION ALL SELECT 'packages/api/plugins/auth/x.ts' AS path UNION ALL SELECT 'packages/api-core/src/x.ts' AS path UNION ALL SELECT 'packages/web/index.ts' AS path UNION ALL SELECT 'README.md' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"package\",\"groups\":[{\"key\":\"<root>\",\"count\":1,\"rows\":[{\"path\":\"README.md\"}]},{\"key\":\"packages/api\",\"count\":1,\"rows\":[{\"path\":\"packages/api/src/x.ts\"}]},{\"key\":\"packages/api-core\",\"count\":1,\"rows\":[{\"path\":\"packages/api-core/src/x.ts\"}]},{\"key\":\"packages/api/plugins/auth\",\"count\":1,\"rows\":[{\"path\":\"packages/api/plugins/auth/x.ts\"}]},{\"key\":\"packages/web\",\"count\":1,\"rows\":[{\"path\":\"packages/web/index.ts\"}]}]}\n",
+              "err": "Auto-indexed (full) 6 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"workspaces\":[\"!**/fixtures/**\",\"./libs/**/\",\"!libs/none\"]}",
+          "libs/a/package.json": "{}",
+          "libs/b/c/package.json": "{}",
+          "libs/b/fixtures/d/package.json": "{}",
+          "libs/a/node_modules/e/package.json": "{}",
+          "libs/no-manifest/index.ts": ""
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "package",
+              "SELECT 'libs/a/x.ts' AS path UNION ALL SELECT 'libs/b/c/x.ts' AS path UNION ALL SELECT 'libs/b/fixtures/d/x.ts' AS path UNION ALL SELECT 'libs/a/node_modules/e/x.ts' AS path UNION ALL SELECT 'libs/no-manifest/index.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"package\",\"groups\":[{\"key\":\"<root>\",\"count\":2,\"rows\":[{\"path\":\"libs/b/fixtures/d/x.ts\"},{\"path\":\"libs/no-manifest/index.ts\"}]},{\"key\":\"libs/a\",\"count\":2,\"rows\":[{\"path\":\"libs/a/x.ts\"},{\"path\":\"libs/a/node_modules/e/x.ts\"}]},{\"key\":\"libs/b/c\",\"count\":1,\"rows\":[{\"path\":\"libs/b/c/x.ts\"}]}]}\n",
+              "err": "Auto-indexed (full) 10 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{}",
+          "pnpm-workspace.yaml": "packages:\n  - \"apps/*\"\n  - libs/shared\n  - \"packages/core#legacy\"\n",
+          "apps/web/package.json": "{}",
+          "libs/shared/package.json": "{}",
+          "packages/core#legacy/package.json": "{}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--group-by",
+              "package",
+              "SELECT 'apps/web/x.ts' AS path UNION ALL SELECT 'libs/shared/x.ts' AS path UNION ALL SELECT 'packages/core#legacy/x.ts' AS path UNION ALL SELECT 'libs/a/x.ts' AS path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"group_by\":\"package\",\"groups\":[{\"key\":\"<root>\",\"count\":1,\"rows\":[{\"path\":\"libs/a/x.ts\"}]},{\"key\":\"apps/web\",\"count\":1,\"rows\":[{\"path\":\"apps/web/x.ts\"}]},{\"key\":\"libs/shared\",\"count\":1,\"rows\":[{\"path\":\"libs/shared/x.ts\"}]},{\"key\":\"packages/core#legacy\",\"count\":1,\"rows\":[{\"path\":\"packages/core#legacy/x.ts\"}]}]}\n",
+              "err": "Auto-indexed (full) 14 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "what may be asked, and what may not",
+    "steps": [
+      {
+        "write": { "src/a.ts": "export const a = 1;\n" },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT 1"],
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT 1;"],
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--json", "SELECT 'it''s; still a literal'"],
+            "is": {
+              "code": 0,
+              "out": "[{\"'it''s; still a literal'\":\"it's; still a literal\"}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT \"a\"\";b\""],
+            "is": {
+              "code": 0,
+              "out": "[{\"\\\"a\\\"\\\";b\\\"\":\"a\\\";b\"}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT `a``;b`"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"no such column: a`;b. Use `codemap schema` to list columns.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT [a;b]"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"no such column: a;b. Use `codemap schema` to list columns.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT 1 -- ; SELECT 2\n + 3"],
+            "is": {
+              "code": 0,
+              "out": "[{\"1 -- ; SELECT 2\\n + 3\":4}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT 1 /* ; SELECT 2 */ + 3"],
+            "is": {
+              "code": 0,
+              "out": "[{\"1 /* ; SELECT 2 */ + 3\":4}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT 1; \t -- trailing ; comment\n /* trailing ; comment */ ;; "
+            ],
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--json", "; ; SELECT 1;"],
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--json", "SELECT 1; /* comment to end of input"],
+            "is": { "code": 0, "out": "[{\"1\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--json", "SELECT 1; SELECT 2"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT ';'; -- comment\n ; /* comment */ SELECT 2;"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT \"a\"; SELECT 2"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "ATTACH DATABASE 'x.db' AS x"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"ATTACH is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "VACUUM INTO 'x.db'"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"VACUUM is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT 1 -- /*\n; ATTACH 'x.db' AS x --*/"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "; ATTACH 'x.db' AS x"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"ATTACH is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "-- a\n/* b */ SELECT 1 AS n"],
+            "is": { "code": 0, "out": "[{\"n\":1}]\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "WITH x AS (SELECT 1) DELETE FROM files"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "PRAGMA user_version = 5"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"attempt to write a readonly database\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "PRAGMA user_version"],
+            "is": { "code": 0, "out": "[{\"user_version\":0}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--json", "DELETE FROM files"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"DELETE is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "DROP TABLE files"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"DROP is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "INSERT INTO files (path) VALUES ('x')"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"INSERT is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT nope FROM files"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"no such column: nope. Use `codemap schema` to list columns.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELEC 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"SELEC is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", ""],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \\\"<SQL>\\\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "   "],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \\\"<SQL>\\\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "-- only"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown option \\\"-- only\\\". To pass it as SQL: codemap query -- \\\"<SQL>\\\". The SQL after a \\\"--\\\" comment starts on a new line.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "EXPLAIN QUERY PLAN SELECT path FROM files"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"id\":2,\"parent\":0,\"notused\":11,\"detail\":\"SCAN files USING COVERING INDEX sqlite_autoindex_files_1\"}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "BEGIN; SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"BEGIN is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT 9007199254740993 AS big, 1e999 AS inf, x'00ff' AS blob, 1.0 AS real, NULL AS nothing"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"near \\\"nothing\\\": syntax error\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT 1 AS a, 2 AS a"],
+            "is": { "code": 0, "out": "[{\"a\":2}]\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT path FROM files WHERE path = ?"
+            ],
+            "is": { "code": 0, "out": "[]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--json", "--summary", "SELECT path FROM files"],
+            "is": { "code": 0, "out": "{\"count\":1}\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "batch",
+              "--json",
+              "SELECT 1 AS n",
+              "DELETE FROM files",
+              "SELECT nope",
+              "SELECT count(*) AS n FROM files"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query batch: unknown option \\\"--json\\\". Run codemap query batch --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "batch",
+              "--summary",
+              "--json",
+              "SELECT 1 AS n",
+              "SELECT 2"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query batch: unknown option \\\"--json\\\". Run codemap query batch --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "SELECT path FROM files"],
+            "is": { "code": 0, "out": "[{\"path\":\"src/a.ts\"}]\n", "err": "" }
+          }
+        ]
+      },
+      {
+        "write": { "src/b.ts": "export const b = 1;\n" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--changed-since",
+              "HEAD",
+              "SELECT path FROM files ORDER BY 1"
+            ],
+            "is": { "code": 0, "out": "[{\"path\":\"src/b.ts\"}]\n", "err": "" }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--changed-since",
+              "HEAD",
+              "SELECT 1 AS n"
+            ],
+            "is": { "code": 0, "out": "[{\"n\":1}]\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--changed-since",
+              "nope",
+              "SELECT 1 AS n"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"--changed-since: cannot resolve \\\"nope\\\" to a commit (fatal: Needed a single revision)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--summary",
+              "--changed-since",
+              "HEAD",
+              "SELECT path FROM files"
+            ],
+            "is": { "code": 0, "out": "{\"count\":1}\n", "err": "" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "comparing with saved rows",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export const a = 1;\nexport const gone = 1;\n",
+          ".codemap/recipes/names.sql": "SELECT name, kind, file_path FROM symbols ORDER BY name\n",
+          ".codemap/recipes/names.md": "---\nactions:\n  - type: look\n    description: Look at it.\n---\n\nNames.\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--save-baseline=pre",
+              "SELECT name, kind, file_path FROM symbols ORDER BY name"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"saved\":\"pre\",\"recipe_id\":null,\"row_count\":2,\"git_ref\":\"19175d94e3b73b736c5b9315d468411f1f56197c\",\"created_at\":0}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--save-baseline", "-r", "names"],
+            "is": {
+              "code": 0,
+              "out": "{\"saved\":\"names\",\"recipe_id\":\"names\",\"row_count\":2,\"git_ref\":\"19175d94e3b73b736c5b9315d468411f1f56197c\",\"created_at\":0}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/a.ts": "export const a = 1;\nexport function b() {}\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--baseline=pre",
+              "SELECT name, kind, file_path FROM symbols ORDER BY name"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"baseline\":{\"name\":\"pre\",\"recipe_id\":null,\"row_count\":2,\"git_ref\":\"19175d94e3b73b736c5b9315d468411f1f56197c\",\"created_at\":0},\"current_row_count\":2,\"added\":[{\"name\":\"b\",\"kind\":\"function\",\"file_path\":\"src/a.ts\"}],\"removed\":[{\"name\":\"gone\",\"kind\":\"const\",\"file_path\":\"src/a.ts\"}]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "--baseline=pre",
+              "--summary",
+              "SELECT name, kind, file_path FROM symbols ORDER BY name"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"baseline\":{\"name\":\"pre\",\"recipe_id\":null,\"row_count\":2,\"git_ref\":\"19175d94e3b73b736c5b9315d468411f1f56197c\",\"created_at\":0},\"current_row_count\":2,\"added\":1,\"removed\":1}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--baseline", "-r", "names"],
+            "is": {
+              "code": 0,
+              "out": "{\"baseline\":{\"name\":\"names\",\"recipe_id\":\"names\",\"row_count\":2,\"git_ref\":\"19175d94e3b73b736c5b9315d468411f1f56197c\",\"created_at\":0},\"current_row_count\":2,\"actions\":[{\"type\":\"look\",\"description\":\"Look at it.\"}],\"added\":[{\"name\":\"b\",\"kind\":\"function\",\"file_path\":\"src/a.ts\"}],\"removed\":[{\"name\":\"gone\",\"kind\":\"const\",\"file_path\":\"src/a.ts\"}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--baseline=none",
+              "SELECT name, kind, file_path FROM symbols ORDER BY name"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: no baseline named \\\"none\\\". List saved baselines via `codemap query --baselines` or the `list_baselines` tool.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--baseline=pre",
+              "SELECT nope FROM files"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"no such column: nope. Use `codemap schema` to list columns.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--baseline=pre", "ATTACH 'x.db' AS x"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"ATTACH is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--baseline=pre",
+              "--changed-since",
+              "HEAD",
+              "SELECT name, kind, file_path FROM symbols ORDER BY name"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"baseline\":{\"name\":\"pre\",\"recipe_id\":null,\"row_count\":2,\"git_ref\":\"19175d94e3b73b736c5b9315d468411f1f56197c\",\"created_at\":0},\"current_row_count\":2,\"added\":[{\"name\":\"b\",\"kind\":\"function\",\"file_path\":\"src/a.ts\"}],\"removed\":[{\"name\":\"gone\",\"kind\":\"const\",\"file_path\":\"src/a.ts\"}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--baseline=pre",
+              "--format",
+              "sarif",
+              "SELECT name, kind, file_path FROM symbols ORDER BY name"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: --format sarif cannot be combined with --baseline (different output shapes — formatted outputs only support flat row lists).\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--baseline=pre",
+              "--group-by",
+              "owner",
+              "SELECT name, kind, file_path FROM symbols ORDER BY name"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: --group-by cannot be combined with --save-baseline or --baseline (different output shapes).\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--drop-baseline", "pre"],
+            "is": { "code": 0, "out": "{\"dropped\":\"pre\"}\n", "err": "" }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "--drop-baseline", "pre"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: no baseline named \\\"pre\\\". Use --baselines to list saved baselines.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a decorator belongs to what it stands on",
+    "steps": [
+      {
+        "write": {
+          "merged.ts": "function dec(_t: unknown) {}\nnamespace C { @dec export class C {} }\n",
+          "merged-inside.ts": "function dec(_t: unknown) {}\nnamespace C { @dec class C {} }\n",
+          "one-line.ts": "function dec(_t: unknown) {}\nnamespace N { @dec export class C {} }\n",
+          "lines.ts": "function dec(..._a: unknown[]) {}\n@dec\nexport class A {}\n@dec\nclass B {\n  @dec\n  method(x: number) {}\n  @dec\n  x = 1;\n  @dec\n  get g() { return 1 } set g(v) {}\n  get h() { return 1 }\n  @dec\n  set h(v) {}\n}\n",
+          "computed.ts": "function dec(..._a: unknown[]) {}\nclass B { @dec [Symbol(\"g\")]() {} }\nclass C { @dec [\"a\" + \"b\"]() {} other() {} }\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT d.file_path, d.line, d.target_kind, s.kind, s.name, s.line_start FROM decorators d LEFT JOIN symbols s ON s.id = d.target_symbol_id ORDER BY d.file_path, d.line"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"computed.ts\",\"line\":2,\"target_kind\":\"method\",\"kind\":null,\"name\":null,\"line_start\":null},{\"file_path\":\"computed.ts\",\"line\":3,\"target_kind\":\"method\",\"kind\":null,\"name\":null,\"line_start\":null},{\"file_path\":\"lines.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"A\",\"line_start\":3},{\"file_path\":\"lines.ts\",\"line\":4,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"B\",\"line_start\":4},{\"file_path\":\"lines.ts\",\"line\":6,\"target_kind\":\"method\",\"kind\":\"method\",\"name\":\"method\",\"line_start\":6},{\"file_path\":\"lines.ts\",\"line\":8,\"target_kind\":\"property\",\"kind\":\"property\",\"name\":\"x\",\"line_start\":8},{\"file_path\":\"lines.ts\",\"line\":10,\"target_kind\":\"accessor\",\"kind\":\"getter\",\"name\":\"g\",\"line_start\":10},{\"file_path\":\"lines.ts\",\"line\":13,\"target_kind\":\"accessor\",\"kind\":\"setter\",\"name\":\"h\",\"line_start\":13},{\"file_path\":\"merged-inside.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"C\",\"line_start\":2},{\"file_path\":\"merged.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"C\",\"line_start\":2},{\"file_path\":\"one-line.ts\",\"line\":2,\"target_kind\":\"class\",\"kind\":\"class\",\"name\":\"C\",\"line_start\":2}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import leads elsewhere when a tsconfig or a manifest changes",
+    "steps": [
+      {
+        "write": {
+          "source.ts": "import \"@local/target\";\nimport \"#target\";\n",
+          "tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"./old/*\"]}}}",
+          "tsconfig.json": "{\"extends\":\"./tsconfig.base.json\"}",
+          "package.json": "{\"name\":\"fixture\",\"imports\":{\"#target\":\"./a.ts\"}}",
+          "old/target.ts": "",
+          "new/target.ts": "",
+          "a.ts": "",
+          "b.ts": ""
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"old/target.ts\"},{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"./new/*\"]}}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"new/target.ts\"},{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": "Auto-indexed (full) 8 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"fixture\",\"imports\":{\"#target\":\"./b.ts\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"new/target.ts\"},{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"b.ts\"}]\n",
+              "err": "Auto-indexed (full) 8 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "the source of an own package comes and goes",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\"]}",
+          "packages/foo/package.json": "{\"name\":\"@local/foo\",\"version\":\"1.0.0\",\"main\":\"./dist/index.js\"}",
+          "packages/app/package.json": "{\"name\":\"app\",\"dependencies\":{\"@local/foo\":\"^1.0.0\"}}",
+          "packages/app/a.ts": "import \"@local/foo\";\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "packages/foo/src/index.ts": "" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"packages/foo/src/index.ts\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "delete": ["packages/foo/src/index.ts"],
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":null}]\n",
+              "err": "Auto-indexed (incremental) 0 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": { "packages/foo/src/index.ts": "" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"packages/foo/src/index.ts\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an own package is installed as a link or as a copy",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\"]}",
+          "packages/foo/package.json": "{\"name\":\"@local/foo\",\"version\":\"1.0.0\",\"main\":\"./dist/index.js\"}",
+          "packages/app/package.json": "{\"name\":\"app\",\"dependencies\":{\"@local/foo\":\"^1.0.0\"}}",
+          "packages/app/a.ts": "import \"@local/foo\";\n",
+          "packages/foo/src/index.ts": ""
+        },
+        "link": { "node_modules/@local/foo": "../../packages/foo" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"packages/foo/src/index.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      { "delete": ["node_modules/@local/foo"] },
+      {
+        "write": {
+          "node_modules/@local/foo/package.json": "{\"name\":\"@local/foo\",\"version\":\"1.0.0\",\"main\":\"./dist/index.js\"}",
+          "node_modules/@local/foo/dist/index.js": ""
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/app/a.ts\",\"source\":\"@local/foo\",\"resolved_path\":\"node_modules/@local/foo/dist/index.js\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a tsconfig from the settings goes without its references",
+    "steps": [
+      {
+        "write": {
+          "tsconfig.json": "{\"references\":[{\"path\":\"./tsconfig.app.json\"}],\"files\":[]}",
+          "tsconfig.app.json": "{\"compilerOptions\":{\"paths\":{\"@ref/*\":[\"./lib/*\"]}}}",
+          "lib/x.ts": "",
+          "app/a.ts": "import \"@ref/x\";\n",
+          ".codemap/config.json": "{\"tsconfigPath\":\"tsconfig.json\"}"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"app/a.ts\",\"source\":\"@ref/x\",\"resolved_path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"tsconfigPath\":\"tsconfig.app.json\"}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"app/a.ts\",\"source\":\"@ref/x\",\"resolved_path\":\"lib/x.ts\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "only TypeScript reads a .ts file for a .js one",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"type\":\"module\"}",
+          "worker.js": "",
+          "worker.ts": "",
+          "consumer.js": "import \"./worker.js\";\n",
+          "consumer.ts": "import \"./worker.js\";\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"consumer.js\",\"source\":\"./worker.js\",\"resolved_path\":\"worker.js\"},{\"file_path\":\"consumer.ts\",\"source\":\"./worker.js\",\"resolved_path\":\"worker.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "no import leads through a link out of the project",
+    "projectFolder": "project",
+    "steps": [
+      {
+        "write": {
+          "project/package.json": "{}",
+          "project/index.ts": "",
+          "project/consumer.ts": "import \"./index\";\nimport \"./escape\";\n",
+          "outside.ts": "",
+          "project/.codemap/config.json": "{}"
+        },
+        "link": { "project/escape.ts": "../outside.ts" },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"consumer.ts\",\"source\":\"./index\",\"resolved_path\":\"index.ts\"},{\"file_path\":\"consumer.ts\",\"source\":\"./escape\",\"resolved_path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an own package leads to the one source behind its build",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"name\":\"root\",\"exports\":\"./root.ts\",\"workspaces\":[\"packages/*\"]}",
+          "root.ts": "",
+          "packages/one/package.json": "{\"name\":\"one\",\"exports\":{\".\":{\"import\":\"./dist/esm/index.js\",\"default\":\"./dist/default.js\"}}}",
+          "packages/one/src/index.ts": "",
+          "packages/unsure/package.json": "{\"name\":\"unsure\",\"exports\":{\".\":{\"import\":\"./dist/esm/index.js\",\"default\":\"./dist/default.js\"}}}",
+          "packages/unsure/src/index.ts": "",
+          "packages/unsure/src/index.tsx": "",
+          "packages/both/package.json": "{\"name\":\"both\",\"exports\":{\".\":{\"import\":\"./dist/esm/index.js\",\"default\":\"./dist/default.js\"}}}",
+          "packages/both/src/index.js": "",
+          "packages/both/src/index.ts": "",
+          "packages/both/esm/package.json": "{\"type\":\"module\"}",
+          "packages/both/esm/deep/self.ts": "import \"both\";\nimport \"root\";\n",
+          "packages/broken/package.json": "{",
+          "packages/broken/use.ts": "import \"root\";\n",
+          "use.ts": "import \"one\";\nimport \"unsure\";\nimport \"both\";\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"packages/both/esm/deep/self.ts\",\"source\":\"both\",\"resolved_path\":\"packages/both/src/index.ts\"},{\"file_path\":\"packages/both/esm/deep/self.ts\",\"source\":\"root\",\"resolved_path\":null},{\"file_path\":\"packages/broken/use.ts\",\"source\":\"root\",\"resolved_path\":\"root.ts\"},{\"file_path\":\"use.ts\",\"source\":\"one\",\"resolved_path\":\"packages/one/src/index.ts\"},{\"file_path\":\"use.ts\",\"source\":\"unsure\",\"resolved_path\":null},{\"file_path\":\"use.ts\",\"source\":\"both\",\"resolved_path\":\"packages/both/src/index.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a file that Git tracks counts in a folder that is left out",
+    "steps": [
+      {
+        "write": {
+          ".gitignore": ".codemap/\nignored/\n",
+          "src/a.ts": "import { b } from \"./build/b\";\nexport const a = b;\n",
+          "src/build/b.ts": "export const b = 1;\n",
+          "src/build/package.json": "{ \"name\": \"nested\" }",
+          "src/build/tsconfig.json": "{}",
+          "packages/x/dist/app.min.js": "var a=1;",
+          "node_modules/x/index.js": "module.exports = 1;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "write": {
+          "build/out.ts": "export const out = 1;\n",
+          "src/build/new.ts": "export const fresh = 1;\n",
+          "ignored/build/i.ts": "export const i = 1;\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT path, (SELECT group_concat(name) FROM symbols WHERE file_path = path) AS names FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\",\"names\":\"a\"},{\"path\":\"src/build/b.ts\",\"names\":\"b\"},{\"path\":\"src/build/package.json\",\"names\":null},{\"path\":\"src/build/tsconfig.json\",\"names\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": { "src/build/b.ts": "export const other = 1;\n" },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT path, (SELECT group_concat(name) FROM symbols WHERE file_path = path) AS names FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\",\"names\":\"a\"},{\"path\":\"src/build/b.ts\",\"names\":\"other\"},{\"path\":\"src/build/package.json\",\"names\":null},{\"path\":\"src/build/tsconfig.json\",\"names\":null}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "git": ["add", "src/build/new.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/b.ts\"},{\"path\":\"src/build/new.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "git": ["rm", "-q", "--cached", "-f", "src/build/b.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/new.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (incremental) 0 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "delete": ["src/build/new.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (incremental) 0 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": { "src/build/package.json": "{ \"name\": \"other\" }" },
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"},{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (full) 3 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"include\":[\"src/{build,lib}/**/*.json\"]}"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/build/package.json\"},{\"path\":\"src/build/tsconfig.json\"}]\n",
+              "err": "Auto-indexed (full) 2 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"excludeDirNames\":[\"build\",\"node_modules\"]}"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"src/a.ts\"}]\n",
+              "err": "Auto-indexed (full) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "query refuses an empty name for a baseline",
+    "steps": [
+      {
+        "write": { "src/a.ts": "export const a = 1;\n" },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "--save-baseline", "", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--save-baseline=<name>\\\" requires a non-empty name. Drop the \\\"=\\\" to use the recipe id as the default name.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--baseline", "", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--baseline=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name.\n"
+            }
+          },
+          {
+            "args": ["query", "--save-baseline=", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--save-baseline=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name.\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--save-baseline=a b", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--save-baseline=a b\\\" has a space in the name of the baseline. Use a name without spaces.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--baselines"],
+            "is": { "code": 0, "out": "[]\n", "err": "" }
+          }
+        ]
+      }
+    ]
+  }
+]

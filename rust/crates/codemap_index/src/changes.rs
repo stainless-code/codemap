@@ -101,13 +101,15 @@ pub(crate) fn find(
     };
     let Listed { files, mut candidates, unwatched } = listed;
 
+    let former_scripts = former_scripts(db, config, &included)?;
     let mut deleted = Vec::new();
     let mut touched_at = FxHashMap::default();
     for Seen { path, modified, modified_now } in &look.files {
         let may_be_behind_link =
             unwatched.as_ref().is_none_or(|unwatched| unwatched.contains(path));
         let Some(modified_now) = modified_now
-            .filter(|_| files.contains(path) && (!may_be_behind_link || included.is_there(path)))
+            .filter(|_| files.contains(path) && !former_scripts.contains(path))
+            .filter(|_| !may_be_behind_link || included.is_there(path))
         else {
             deleted.push(path.clone());
             candidates.remove(path);
@@ -145,6 +147,25 @@ pub(crate) fn find(
     Ok(Some(changes))
 }
 
+/// Scripts without an ending that lost the first line, which says that they are
+/// Python.
+fn former_scripts(
+    db: &Connection,
+    config: &Config,
+    included: &Included,
+) -> rusqlite::Result<FxHashSet<String>> {
+    if !config.python {
+        return Ok(FxHashSet::default());
+    }
+    let mut scripts = db.prepare("SELECT path FROM files WHERE language = ?")?;
+    let scripts = scripts.query_map([codemap_python::LANGUAGE], |row| row.get(0))?;
+    scripts
+        .filter(|path: &rusqlite::Result<String>| {
+            path.as_ref().map_or(true, |path| included.is_former_script(path))
+        })
+        .collect()
+}
+
 /// Of the files that somebody named, those that differ.
 pub(crate) fn find_among(
     db: &Connection,
@@ -157,8 +178,11 @@ pub(crate) fn find_among(
         .collect::<rusqlite::Result<FxHashSet<String>>>()?;
     let indexed: FxHashSet<&str> = indexed.iter().map(String::as_str).collect();
     let mut included = Included::new(config);
-    let (readable, gone): (Vec<String>, Vec<String>) =
-        paths.iter().cloned().partition(|path| included.is_readable(path));
+    let former_scripts = former_scripts(db, config, &included)?;
+    let (readable, gone): (Vec<String>, Vec<String>) = paths
+        .iter()
+        .cloned()
+        .partition(|path| !former_scripts.contains(path) && included.is_readable(path));
     let mut deleted: Vec<String> =
         gone.into_iter().filter(|path| indexed.contains(path.as_str())).collect();
     if DiskSpelling::of(&config.root).is_some() {
@@ -375,7 +399,10 @@ impl<'a> Folders<'a> {
     }
 }
 
-fn known_hashes(db: &Connection, paths: &[String]) -> rusqlite::Result<FxHashMap<String, String>> {
+pub(crate) fn known_hashes(
+    db: &Connection,
+    paths: &[String],
+) -> rusqlite::Result<FxHashMap<String, String>> {
     let paths = serde_json::Value::from(paths).to_string();
     db.prepare(
         "SELECT f.path, f.content_hash FROM json_each(?) p CROSS JOIN files f ON f.path = p.value",
@@ -408,4 +435,26 @@ pub(crate) fn is_new_index_faster<'a>(
     let new_bytes = (count - known) * (bytes / files.max(1.0));
     let share = (20.0 / files.sqrt()).min(MAX_SHARE);
     Ok(known_bytes + new_bytes >= bytes * share)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_project_is_made_again_after_a_smaller_part() {
+        for (count, limit) in [(1000, 400), (10_000, 2000), (40_000, 4000)] {
+            let paths: Vec<String> = (0..count).map(|index| format!("{index}.ts")).collect();
+            let db = Connection::open_in_memory().unwrap();
+            codemap_db::create_tables(&db).unwrap();
+            db.execute(
+                "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+                 SELECT value, '', 100, 1, 'ts', 0, 0 FROM json_each(?)",
+                [serde_json::Value::from(paths.clone()).to_string()],
+            )
+            .unwrap();
+            assert!(!is_new_index_faster(&db, paths[1..limit].iter()).unwrap(), "{count}");
+            assert!(is_new_index_faster(&db, paths[..limit].iter()).unwrap(), "{count}");
+        }
+    }
 }

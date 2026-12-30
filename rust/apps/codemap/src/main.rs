@@ -26,12 +26,15 @@ mod unlock;
 mod verify;
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use args::Args;
+use codemap_answers::{ANSWER_FORMAT, VersionAnswer};
+use codemap_index::remove_old_bases;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, TypedPaths, VERSION, choose_root, paths, state};
+use codemap_text::js;
 use output::{note, print};
 
 fn main() -> ExitCode {
@@ -62,9 +65,18 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
             root.path.display()
         ));
     }
+    let is_for_server = matches!(command, Some(codemap_serve::INDEX | codemap_serve::BASE_INDEX));
+    if !is_for_server {
+        codemap_pin::follow(&root.path, args.state_dir.as_deref())?;
+    }
     let project = Project { args, root: root.path, is_above_here: root.is_above_here };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
+        Some("--version" | "-V" | "version")
+            if args.rest[1..].iter().any(|arg| arg == "--json") =>
+        {
+            print(js::stringify(&VersionAnswer { version: VERSION, answer_format: ANSWER_FORMAT }));
+        }
         Some("--version" | "-V" | "version") => print(VERSION),
         Some("context") => return Ok(context::run(&project)),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
@@ -82,6 +94,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("explore") => return Ok(explore::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
         Some("serve") => return servers::serve(&project),
+        Some("watch") => return servers::watch(&project),
         Some("skill") => return skill::run_skill(&args.rest[1..], &project.state_dir()),
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
@@ -102,6 +115,15 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Every command that writes to the state folder starts with this, so the first
+/// one of a new version removes what others left. That costs one look into a
+/// folder.
+fn prepare(state_dir: &Path) -> Result<(), Refusal> {
+    state::prepare(state_dir)?;
+    remove_old_bases(state_dir);
+    Ok(())
 }
 
 struct Project<'a> {
@@ -127,9 +149,11 @@ impl Location {
 }
 
 impl Project<'_> {
-    /// Reads the config.
+    /// Reads the config, and creates the state folder if nothing is wrong with it.
     fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
-        self.location()?.config(overrides)
+        let config = self.find_location()?.config(overrides)?;
+        prepare(&config.state_dir)?;
+        Ok(config)
     }
 
     /// For a command that writes nothing.
@@ -137,10 +161,10 @@ impl Project<'_> {
         self.find_location()?.config(&Overrides::default())
     }
 
-    /// The state folder is created with it, because every command writes to it.
+    /// The state folder is created with it, because a server writes to it.
     fn location(&self) -> Result<Location, Refusal> {
         let location = self.find_location()?;
-        state::prepare(&paths::canonical(&location.state_dir))?;
+        prepare(&paths::canonical(&location.state_dir))?;
         Ok(location)
     }
 
@@ -155,6 +179,7 @@ impl Project<'_> {
             return Err(Refusal(format!("Codemap: project folder {root} is not a folder.")));
         }
         let state_dir = state::folder(&root, self.args.state_dir.as_deref());
+        state::check_folder(&state_dir)?;
         let config_file =
             self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
         Ok(Location { root, state_dir, config_file })

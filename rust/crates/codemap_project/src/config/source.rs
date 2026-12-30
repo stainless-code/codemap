@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 
 use super::{UserConfig, check, text};
-use crate::{Refusal, state};
+use crate::{PINNED, Refusal, state};
 
 /// Where settings come from, for the messages.
 #[derive(Clone, Copy, Debug)]
@@ -163,6 +163,7 @@ fn run(file: &Path, here: &Path) -> Result<Value, String> {
         let ended = Command::new(runtime)
             .args([&script, file, &answer])
             .current_dir(here)
+            .env_remove(PINNED)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .output();

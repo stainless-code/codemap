@@ -8,8 +8,8 @@ use codemap_glob::Globs;
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
-use crate::config::{Config, DEFAULT_INCLUDE, FileSettings, UserConfig};
-use crate::{DiskSpelling, Refusal, bundled, fold, git, paths};
+use crate::config::{Config, FileSettings, UserConfig, is_default_include};
+use crate::{DiskSpelling, Refusal, bundled, fold, git, paths, scripts};
 
 #[derive(Debug)]
 pub struct Files {
@@ -64,23 +64,34 @@ pub fn find_files_of_commit(config: &Config) -> Files {
 /// Which of these files an index reads, by their names alone. `true` in the
 /// place of each that it may read.
 pub fn pick_files(user: &UserConfig, files: &[&str]) -> Vec<bool> {
-    let FileSettings { include, exclude_dir_names, skip_bundled_files } =
-        user.file_settings(|folder| {
+    let FileSettings { include, exclude_dir_names, skip_bundled_files, python } = user
+        .file_settings(|folder| {
             let folder = paths::in_folder(folder);
             files.iter().any(|path| path.starts_with(&folder))
         });
     let globs = globs(&include, "", &exclude_dir_names);
-    // A disk that ignores case finds the folder of a pattern in any spelling.
-    let folded: Vec<String> = include.iter().map(|pattern| fold(pattern)).collect();
-    let globs_folded = self::globs(&folded, "", &exclude_dir_names);
+    let finds_scripts = finds_scripts(python, &include);
+    let takes = |path: &str| {
+        let may_be_script = finds_scripts && scripts::has_no_ending(path);
+        (may_be_script || globs.takes(path))
+            && !paths::is_excluded(path, &exclude_dir_names)
+            && !(skip_bundled_files && bundled::has_bundled_name(path))
+    };
     files
         .iter()
         .map(|path| {
-            (globs.takes(path) || globs_folded.takes(&fold(path)))
-                && !paths::is_excluded(path, &exclude_dir_names)
-                && !(skip_bundled_files && bundled::has_bundled_name(path))
+            takes(path) || in_other_spelling(path, globs.start()).is_some_and(|path| takes(&path))
         })
         .collect()
+}
+
+/// The path as the search gives it, if it starts in `folder` on a disk that
+/// ignores case and `folder` has another name there.
+fn in_other_spelling(path: &str, folder: &str) -> Option<String> {
+    let depth = folder.split('/').count();
+    let (end, _) = path.match_indices('/').nth(depth - 1)?;
+    let (start, rest) = path.split_at(end);
+    (start != folder && fold(start) == fold(folder)).then(|| format!("{folder}{rest}"))
 }
 
 pub fn no_match_message(patterns: &[String]) -> String {
@@ -108,21 +119,26 @@ fn below(folders: &[String]) -> Vec<String> {
 #[derive(Debug)]
 pub struct Included<'a> {
     config: &'a Config,
-    globs: Globs,
+    wanted: Wanted<'a>,
     link_free: paths::LinkFree,
 }
 
 impl<'a> Included<'a> {
     pub fn new(config: &'a Config) -> Self {
-        let root = config.root.to_string_lossy();
-        let globs = globs(&config.include, &root, &config.exclude_tracked_dir_names);
-        Self { config, globs, link_free: paths::LinkFree::default() }
+        let wanted = Wanted::new(config, &config.exclude_tracked_dir_names);
+        Self { config, wanted, link_free: paths::LinkFree::default() }
     }
 
     /// Whether the settings ask for a file with this name. Folders such as
     /// `build` don't count here, because Git may track files in them.
     pub fn takes(&self, path: &str) -> bool {
-        self.globs.takes(path)
+        self.wanted.takes(path)
+    }
+
+    /// Whether this Python file of the index was a script without an ending, and
+    /// is none any more.
+    pub fn is_former_script(&self, path: &str) -> bool {
+        self.wanted.with_scripts.is_some() && scripts::has_no_ending(path) && !self.takes(path)
     }
 
     /// Whether it can be read: it is a file, no link leads to it, and no tool
@@ -143,7 +159,10 @@ impl<'a> Included<'a> {
 
 /// For names that may be spelled in another way. It rather takes too many.
 #[derive(Debug)]
-pub struct IncludedInAnyCase(Option<Globs>);
+pub struct IncludedInAnyCase {
+    globs: Option<Globs>,
+    finds_scripts: bool,
+}
 
 impl IncludedInAnyCase {
     pub fn new(config: &Config) -> Self {
@@ -151,14 +170,63 @@ impl IncludedInAnyCase {
         let is_plain = |pattern: &String| !pattern.contains(['[', '\\', '!']);
         let patterns: Vec<String> =
             config.include.iter().filter(|pattern| !pattern.starts_with('!')).cloned().collect();
-        Self(patterns.iter().all(is_plain).then(|| {
+        let globs = patterns.iter().all(is_plain).then(|| {
             let patterns: Vec<String> = patterns.iter().map(|one| in_any_case(one)).collect();
             Globs::new(&patterns, &[])
-        }))
+        });
+        Self { globs, finds_scripts: finds_scripts(config.python, &config.include) }
     }
 
     pub fn takes(&self, path: &str) -> bool {
-        self.0.as_ref().is_none_or(|globs| globs.takes(path))
+        self.finds_scripts && scripts::has_no_ending(path)
+            || self.globs.as_ref().is_none_or(|globs| globs.takes(path))
+    }
+}
+
+/// A list of one's own names all files.
+fn finds_scripts(python: bool, include: &[String]) -> bool {
+    python && is_default_include(include)
+}
+
+/// The files that `include` asks for.
+#[derive(Debug)]
+struct Wanted<'a> {
+    root: &'a Path,
+    globs: Globs,
+    /// The same with all names that a script can have. Only for Python.
+    with_scripts: Option<Globs>,
+}
+
+impl<'a> Wanted<'a> {
+    fn new(config: &'a Config, excluded: &[String]) -> Self {
+        let root = config.root.to_string_lossy();
+        let with_scripts = finds_scripts(config.python, &config.include).then(|| {
+            let mut include = config.include.clone();
+            include.push(scripts::PATTERN.to_owned());
+            globs(&include, &root, excluded)
+        });
+        let globs = globs(&config.include, &root, excluded);
+        Self { root: &config.root, globs, with_scripts }
+    }
+
+    fn takes(&self, path: &str) -> bool {
+        self.globs.takes(path)
+            || self.with_scripts.as_ref().is_some_and(|globs| {
+                scripts::has_no_ending(path) && globs.takes(path) && self.is_script(path)
+            })
+    }
+
+    fn is_script(&self, path: &str) -> bool {
+        scripts::runs_python(&self.root.join(path))
+    }
+
+    fn find(&self) -> Vec<String> {
+        let Some(globs) = &self.with_scripts else { return self.globs.find(self.root) };
+        let mut paths = globs.find(self.root);
+        paths.retain(|path| {
+            !scripts::has_no_ending(path) || self.globs.takes(path) || self.is_script(path)
+        });
+        paths
     }
 }
 
@@ -166,7 +234,7 @@ impl IncludedInAnyCase {
 fn globs(include: &[String], root: &str, excluded: &[String]) -> Globs {
     let below = below(excluded);
     let root = format!("{}/", paths::with_slashes(root));
-    let is_default = include == DEFAULT_INCLUDE;
+    let is_default = is_default_include(include);
     let patterns: Vec<String> = include
         .iter()
         .map(|pattern| match pattern {
@@ -201,8 +269,7 @@ fn in_any_case(pattern: &str) -> String {
 }
 
 fn find_on_disk(config: &Config, excluded: &[String]) -> Vec<String> {
-    let mut paths =
-        globs(&config.include, &config.root.to_string_lossy(), excluded).find(&config.root);
+    let mut paths = Wanted::new(config, excluded).find();
     if is_shared_folder_linked(&config.root, &paths) {
         return Vec::new();
     }
@@ -253,9 +320,9 @@ fn tracked_exceptions(config: &Config, listed: &FxHashSet<String>) -> Vec<String
             *path = spelling.spell(path);
         }
     }
-    let globs = globs(&config.include, &config.root.to_string_lossy(), always_excluded);
+    let wanted = Wanted::new(config, always_excluded);
     let mut link_free = paths::LinkFree::default();
-    paths.retain(|path| globs.takes(path) && link_free.is_file(&config.root, path));
+    paths.retain(|path| wanted.takes(path) && link_free.is_file(&config.root, path));
     paths
 }
 

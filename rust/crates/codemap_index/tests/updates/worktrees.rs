@@ -99,15 +99,7 @@ impl Repository {
     /// from nothing. Gives the notes.
     #[track_caller]
     fn update(&self, root: &Path) -> Vec<String> {
-        let mut notes = Vec::new();
-        run_update(&config(root), false, &mut |line| {
-            if let Line::Note(line) = line
-                && !line.contains("Parse error")
-            {
-                notes.push(line);
-            }
-        })
-        .unwrap();
+        let notes = notes_of_update(root);
         let state_dir = self.beside.join("state");
         if let Ok(settings) = fs::read_to_string(root.join(SETTINGS)) {
             write(&state_dir, "config.json", &settings);
@@ -118,6 +110,21 @@ impl Repository {
         assert_same(&is, &should, &format!("{notes:?}"));
         notes
     }
+}
+
+/// Brings the index of a project up to date.
+#[track_caller]
+fn notes_of_update(root: &Path) -> Vec<String> {
+    let mut notes = Vec::new();
+    run_update(&config(root), false, &mut |line| {
+        if let Line::Note(line) = line
+            && !line.contains("Parse error")
+        {
+            notes.push(line);
+        }
+    })
+    .unwrap();
+    notes
 }
 
 fn change(config: &Config, sql: &str) {
@@ -238,17 +245,46 @@ fn an_index_of_a_few_files_is_replaced_by_a_copy() {
     run_files(&config(&worktree), &["a.ts".to_owned()], &mut |_| ()).unwrap();
     assert_eq!(repository.update(&worktree), repository.copied());
 
-    // Unless somebody saved something in it.
-    let worktree = repository.worktree("two", "HEAD");
+    // It keeps what somebody saved there, and gets nothing that was saved in the other.
+    let saved = [
+        ("coverage", "INSERT INTO coverage VALUES ('a.ts', 'a', 1, 50, 1, 2)"),
+        ("recipe_recency", "INSERT INTO recipe_recency VALUES ('fan-out', 2, 2)"),
+        (
+            "query_baselines",
+            "INSERT INTO query_baselines VALUES ('mine', NULL, '', '[]', 0, NULL, 1)",
+        ),
+    ];
+    change(&config(&repository.main), "INSERT INTO recipe_recency VALUES ('fan-in', 1, 1)");
+    for (table, insert) in saved {
+        let worktree = repository.worktree(table, "HEAD");
+        run_files(&config(&worktree), &["a.ts".to_owned()], &mut |_| ()).unwrap();
+        change(&config(&worktree), insert);
+        assert_eq!(notes_of_update(&worktree), repository.copied(), "{table}");
+        let db = open(&config(&worktree));
+        let count = |table: &str| -> i64 {
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0)).unwrap()
+        };
+        let counts = saved.map(|(other, _)| (other, count(other)));
+        assert_eq!(counts, saved.map(|(other, _)| (other, i64::from(other == table))));
+    }
+}
+
+/// It says so, whichever way the new index is made.
+#[test]
+fn what_an_older_version_saved_does_not_fit() {
+    let repository = Repository::small();
+    let worktree = repository.worktree("one", "HEAD");
     run_files(&config(&worktree), &["a.ts".to_owned()], &mut |_| ()).unwrap();
-    change(&config(&worktree), "INSERT INTO coverage VALUES ('a.ts', 'a', 1, 50, 1, 2)");
-    run_update(&config(&worktree), false, &mut |line| {
-        assert!(!matches!(line, Line::Note(_)), "{line:?}");
-    })
-    .unwrap();
-    let kept = "SELECT count(*) FROM coverage";
-    let kept: i64 = open(&config(&worktree)).query_row(kept, [], |row| row.get(0)).unwrap();
-    assert_eq!(kept, 1);
+    change(
+        &config(&worktree),
+        "DROP TABLE recipe_recency; CREATE TABLE recipe_recency (recipe_id TEXT);
+         INSERT INTO recipe_recency VALUES ('fan-in');
+         UPDATE meta SET value = '45' WHERE key = 'schema_version'",
+    );
+    let reason = "what is saved in recipe_recency doesn't fit into the copy";
+    let notes = notes_of_update(&worktree);
+    assert_eq!(notes[..1], repository.not_copied(reason));
+    assert!(notes[1].ends_with("can't read what it had saved in recipe_recency."), "{notes:?}");
 }
 
 #[test]
@@ -267,9 +303,9 @@ fn a_question_copies_the_whole_index() {
 fn the_project_is_in_a_subfolder() {
     let repository = Repository::new();
     repository.commit(&[("packages/app/a.ts", "export const a = 1;"), ("b.ts", "")]);
-    let main = config(&repository.main.join("packages/app"));
+    let main = config(&repository.main.join("packages").join("app"));
     run_full(&main, false, &mut |_| ()).unwrap();
-    let worktree = repository.worktree("one", "HEAD").join("packages/app");
+    let worktree = repository.worktree("one", "HEAD").join("packages").join("app");
     let copied = format!("Started from a copy of {}.", main.database.display());
     assert_eq!(repository.update(&worktree), [copied]);
 }
@@ -297,6 +333,33 @@ fn an_index_that_does_not_fit_is_not_copied() {
         let worktree = repository.worktree("one", "HEAD");
         assert_eq!(repository.update(&worktree), repository.not_copied(reason));
     }
+}
+
+#[test]
+fn an_index_with_a_setting_of_its_own_is_not_copied() {
+    let repository = Repository::small();
+    write(&repository.main, SETTINGS, r#"{ "excludeDirNames": ["hide"] }"#);
+    run_update(&config(&repository.main), false, &mut |_| ()).unwrap();
+    let worktree = repository.worktree("one", "HEAD");
+    let reason = "it was made with other settings";
+    assert_eq!(repository.update(&worktree), repository.not_copied(reason));
+}
+
+#[test]
+fn an_index_with_too_many_other_files_is_not_copied() {
+    let repository = Repository::new();
+    let commit_files = |text: &str, count: usize| {
+        for index in 0..count {
+            write(&repository.main, &format!("many/{index}.ts"), text);
+        }
+        repository.commit(&[]);
+    };
+    commit_files("export const one = 1;", 90);
+    commit_files("export const two = 2;", 60);
+    run_full(&config(&repository.main), false, &mut |_| ()).unwrap();
+    let worktree = repository.worktree("one", "HEAD~1");
+    let reason = "60 files differ, so a new index is faster";
+    assert_eq!(repository.update(&worktree), repository.not_copied(reason));
 }
 
 #[test]
@@ -366,25 +429,47 @@ fn a_link_out_of_the_other_worktree_is_not_followed() {
 
 /// It keeps what was recorded, because it is the same project.
 #[test]
-fn a_project_is_moved_with_its_index() {
+fn a_project_is_moved_or_copied_with_its_index() {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir(to).unwrap();
+        for entry in fs::read_dir(from).unwrap().flatten() {
+            let to = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &to);
+            } else {
+                fs::copy(entry.path(), to).unwrap();
+            }
+        }
+    }
+    for put in [copy, |from: &Path, to: &Path| fs::rename(from, to).unwrap()] {
+        let repository = Repository::new();
+        repository.commit(&[("a.ts", "import \"./dist/out.js\";")]);
+        write(&repository.main, "dist/out.js", "");
+        run_full(&config(&repository.main), false, &mut |_| ()).unwrap();
+        change(&config(&repository.main), "INSERT INTO recipe_recency VALUES ('fan-in', 1, 1)");
+        let folder = repository.beside.join("elsewhere");
+        put(&repository.main, &folder);
+        fs::remove_dir_all(folder.join("dist")).unwrap();
+
+        assert_eq!(notes_of_update(&folder), Vec::<String>::new());
+
+        let db = open(&config(&folder));
+        let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM recipe_recency"), 1);
+        assert_eq!(count("SELECT count(resolved_path) FROM imports"), 0);
+    }
+}
+
+#[test]
+fn a_moved_project_is_read_as_a_whole_although_a_file_is_named() {
     let repository = Repository::new();
-    repository.commit(&[("a.ts", "import \"./dist/out.js\";")]);
-    write(&repository.main, "dist/out.js", "");
+    repository.commit(&[("a.ts", "export const a = 1;"), ("b.ts", "export const b = 1;")]);
     run_full(&config(&repository.main), false, &mut |_| ()).unwrap();
-    change(&config(&repository.main), "INSERT INTO recipe_recency VALUES ('fan-in', 1, 1)");
     let moved = repository.beside.join("moved");
     fs::rename(&repository.main, &moved).unwrap();
-    fs::remove_dir_all(moved.join("dist")).unwrap();
-
-    run_update(&config(&moved), false, &mut |line| {
-        assert!(!matches!(line, Line::Note(_)), "{line:?}");
-    })
-    .unwrap();
-
-    let db = open(&config(&moved));
-    let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
-    assert_eq!(count("SELECT count(*) FROM recipe_recency"), 1);
-    assert_eq!(count("SELECT count(resolved_path) FROM imports"), 0);
+    write(&moved, "b.ts", "export const c = 1;");
+    run_files(&config(&moved), &["a.ts".to_owned()], &mut |_| ()).unwrap();
+    assert_eq!(symbols(&moved), "a c");
 }
 
 /// Some clones leave out the contents of old files, so nobody can count lines.

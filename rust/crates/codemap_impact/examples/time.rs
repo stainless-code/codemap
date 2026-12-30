@@ -14,6 +14,7 @@ use codemap_impact::{
 use codemap_modules::{Modules, Tsconfig};
 use codemap_project::Config;
 use codemap_project::config::Overrides;
+use codemap_recipes::Catalog;
 use serde::Deserialize;
 
 /// The options of all commands, named as in the TypeScript version.
@@ -99,7 +100,7 @@ impl Question {
                     }),
                     budget_chars: self.budget_chars,
                 };
-                serde_json::to_string(&trace(db, config, &question)?)?
+                serde_json::to_string(&trace(db, config, &Catalog::default(), &question)?)?
             }
             "explore" => {
                 let question = ExploreQuestion {

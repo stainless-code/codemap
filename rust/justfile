@@ -46,6 +46,10 @@ hygiene:
 cases:
   cd .. && UPDATE_CASES=1 bun test src/*-cases.test.ts && bunx oxfmt rust/apps rust/crates
 
+# The types and schemas of the npm package, from the types in Rust
+types:
+  UPDATE_TYPES=1 cargo test -p codemap_types --locked --test files
+
 # Tests of the TypeScript version that start codemap as a program, with this one
 outside *files: fast
   cd .. && bun test --preload ./rust/tasks/against-rust.ts {{files}}

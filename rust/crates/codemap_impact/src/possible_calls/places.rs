@@ -2,6 +2,7 @@ use codemap_text::js::utf16_len;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::names::{FEW, MAX_COUNTED, UsesOfNames};
@@ -14,7 +15,7 @@ const MAX_CHARS_OF_MORE_PLACES: u32 = 4500;
 /// How many functions one place names that it may call.
 const MAX_FUNCTIONS: usize = 3;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct PossibleCalls {
     pub total: usize,
     /// Those that may call the target itself.
@@ -24,7 +25,8 @@ pub struct PossibleCalls {
     pub more_places: Vec<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// A function whose calls may be calls of the target.
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct PossibleCallPlace {
     pub caller_name: String,
     pub callee_name: String,

@@ -8,7 +8,9 @@ pub use citations::{Citations, is_signal_id};
 use codemap_db::rusqlite::Connection;
 use codemap_project::Config;
 use codemap_recipes::{Catalog, Recipe, Resolved};
+use codemap_search::text::Bounds;
 pub use recorded::Surface;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -19,7 +21,8 @@ use crate::signals::{Asked, FileHashes, SURFACE_VERSION, evidence_hash};
 
 const AGAIN: &str = "Regenerate it with `codemap query --surface`.";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "CitationStatus")]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Valid,
@@ -28,7 +31,7 @@ pub enum Status {
     Unknown,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WhyUnknown {
     Malformed,
@@ -37,7 +40,8 @@ pub enum WhyUnknown {
     Missing,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "Citation")]
 pub struct Verified {
     pub signal_id: String,
     pub status: Status,
@@ -50,13 +54,16 @@ pub struct Verified {
     pub sources: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct CitedRow {
+    /// `null` for SQL that somebody wrote.
+    #[schemars(extend("x-can-be-null" = true))]
     pub recipe_id: Option<String>,
     pub row_key: String,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, JsonSchema, Serialize)]
+#[schemars(rename = "CitationCounts")]
 pub struct Counts {
     pub total: usize,
     pub valid: usize,
@@ -64,7 +71,8 @@ pub struct Counts {
     pub unknown: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "VerifyAnswer")]
 pub struct Report {
     /// How the surface is called.
     pub surface: String,
@@ -85,10 +93,18 @@ pub fn verify(
     catalog: &Catalog,
     db: &Connection,
     config: &Config,
+    search_bounds: Option<&Bounds>,
 ) -> Result<Report, String> {
     let recipe = surface.recipe_id.as_ref().and_then(|id| catalog.find(id));
     let (recipe, values) = bind(surface, recipe)?;
-    let now = ask_again(surface, recipe.as_ref(), &values, db, config).map_err(|reason| {
+    let question = Question {
+        sql: &surface.sql,
+        recipe: recipe.as_ref(),
+        values: &values.0,
+        search_bounds,
+        ..Question::default()
+    };
+    let now = ask_again(surface, question, db, config).map_err(|reason| {
         format!("codemap verify: re-running the surface's recipe failed: {reason}")
     })?;
     let recorded = surface.evidence();
@@ -129,12 +145,10 @@ pub fn verify(
 
 fn ask_again(
     surface: &Surface,
-    recipe: Option<&Recipe>,
-    values: &Resolved,
+    question: Question,
     db: &Connection,
     config: &Config,
 ) -> Result<Evidence, String> {
-    let question = Question { sql: &surface.sql, recipe, values: &values.0, ..Question::default() };
     let asked =
         Asked { recipe: surface.recipe_id.as_deref(), sql: &surface.sql, params: &surface.params };
     let mut files = FileHashes::new(db);

@@ -42,6 +42,10 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 ## Differences
 
+- **`affected` without an index reads the imports of all files** and makes no index. The TypeScript version makes one of some files, and misses tests: `apps/web/playwright/trial.e2e.ts` of cal.com for a change of `packages/lib/perf.ts`. `summary.coverage` says `full`, because every file was looked at. In n8n it took 36 s instead of 600 s.
+
+  It parses every file of the project and keeps the imports, exports and tests in memory until the answer is there. The next `affected` does the same again. Whoever asks often makes an index first, with `codemap`: all later answers come from that.
+
 - **A function that code replaces (#816).** `api.run()` may reach another function if a file writes to `api.run` or gives `api` to `Object.assign` as the target:
 
   ```ts
@@ -56,7 +60,20 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   If `api` is only handed on, as in `register(api)`, the caller stays certain. Else every `console.log(api)` would cast doubt on all of them.
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
+
+- **`affected` says when the index is behind.** With `"autoIndex": false` nothing updates it before the answer. After an edit of `a.ts`, the TypeScript version answers from the old index and doesn't mention it. Here a line on stderr comes first:
+
+  ```text
+  $ codemap affected
+  Working tree has 1 unindexed change(s); run `codemap` or enable watch before trusting structural queries.
+  1 test file imports `a.ts`, directly or through other files. …
+  a.test.ts	(depth 1)
+  ```
+
 - **The order of the fields in JSON.** Rows of `matches` have one order here; in the TypeScript version it depends on the kind of the row.
+- `trace` prints the six fields of a hop, also when a project has its own recipe
+  `call-path`. TypeScript prints every column of that recipe, which no published
+  type could name.
 
 ## Not better yet
 

@@ -1,16 +1,19 @@
 //! What a run changed, or would change.
 
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "ApplyMode")]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
     DryRun,
     Apply,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ApplyAnswer")]
 pub struct Answer {
     pub mode: Mode,
     pub applied: bool,
@@ -28,13 +31,15 @@ pub struct Answer {
     pub terminated_by: Option<StoppedBy>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "AppliedFile")]
 pub struct ChangedFile {
     pub file_path: String,
     pub rows_applied: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "ApplyConflict")]
 pub struct Conflict {
     pub file_path: String,
     pub line_start: u64,
@@ -45,13 +50,19 @@ pub struct Conflict {
     pub signal_id: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "SkippedUse")]
 pub struct Place {
     pub file_path: String,
+    /// 1 if the file could not be read.
     pub line_start: u64,
+    /// Why codemap can't say more about this file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "ApplySummary")]
 pub struct Summary {
     pub files: usize,
     pub files_modified: usize,
@@ -62,7 +73,8 @@ pub struct Summary {
 }
 
 /// Why `--until-empty` ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "ApplyEnd")]
 #[serde(rename_all = "kebab-case")]
 pub enum StoppedBy {
     Empty,
@@ -82,54 +94,46 @@ impl StoppedBy {
     }
 }
 
-/// Why a row can't be applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    FileMissing,
-    LineOutOfRange,
-    LineDrifted,
-    OutsideOfProject,
-    Symlink,
-    GitMetadata,
-    FileChanged,
-    NotUtf8,
-    InvalidIfHash,
-    InvalidColumn,
-    Duplicate,
-    EvidenceStale,
-    EvidenceUnverifiable,
-    InvalidEvidence,
+macro_rules! reasons {
+    ($($name:ident = $text:literal,)*) => {
+        /// Why a row can't be applied.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+        #[schemars(rename = "ConflictReason")]
+        pub enum Reason {
+            $(#[serde(rename = $text)] $name,)*
+        }
+
+        impl Reason {
+            pub const fn text(self) -> &'static str {
+                match self {
+                    $(Self::$name => $text,)*
+                }
+            }
+        }
+    };
+}
+
+reasons! {
+    FileMissing = "file missing",
+    LineOutOfRange = "line out of range",
+    LineDrifted = "line content drifted",
+    OutsideOfProject = "path escapes project root",
+    Symlink = "path is a symlink",
+    GitMetadata = "path targets Git metadata",
+    FileChanged = "file content changed since rows were computed",
+    NotUtf8 = "file is not valid UTF-8",
+    InvalidIfHash = "invalid if_hash",
+    InvalidColumn = "invalid column_start",
+    Duplicate = "duplicate edit on same line",
+    EvidenceStale = "evidence stale",
+    EvidenceUnverifiable = "evidence unverifiable",
+    InvalidEvidence = "invalid evidence_hash",
 }
 
 impl Reason {
-    pub const fn text(self) -> &'static str {
-        match self {
-            Self::FileMissing => "file missing",
-            Self::LineOutOfRange => "line out of range",
-            Self::LineDrifted => "line content drifted",
-            Self::OutsideOfProject => "path escapes project root",
-            Self::Symlink => "path is a symlink",
-            Self::GitMetadata => "path targets Git metadata",
-            Self::FileChanged => "file content changed since rows were computed",
-            Self::NotUtf8 => "file is not valid UTF-8",
-            Self::InvalidIfHash => "invalid if_hash",
-            Self::InvalidColumn => "invalid column_start",
-            Self::Duplicate => "duplicate edit on same line",
-            Self::EvidenceStale => "evidence stale",
-            Self::EvidenceUnverifiable => "evidence unverifiable",
-            Self::InvalidEvidence => "invalid evidence_hash",
-        }
-    }
-
     /// The row was found in another state of the code than the one of the index.
     pub const fn is_about_evidence(self) -> bool {
         matches!(self, Self::EvidenceStale | Self::EvidenceUnverifiable)
-    }
-}
-
-impl Serialize for Reason {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.text())
     }
 }
 

@@ -1,0 +1,167 @@
+//! Keeps the index up to date while nobody asks, so that the next question
+//! finds nothing to do. A question still looks at the files itself: a system
+//! can report a change late, or not at all.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use codemap_index::{AutoIndexed, Freshness};
+use codemap_project::{Refusal, git};
+use codemap_watch::{Bell, Pace, Watcher};
+
+use crate::index::Index;
+use crate::life;
+use crate::log;
+use crate::settings::{Place, Settings};
+
+/// After a look that found nothing, the pause is this many times as long.
+const REST: u32 = 10;
+const LONGEST_REST: Duration = Duration::from_secs(5);
+/// After a look that failed. It doubles each time, for what stays broken.
+const FIRST_PAUSE: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE: Duration = Duration::from_mins(5);
+
+/// What the watcher of a program does right now.
+#[derive(Debug, Default)]
+pub(crate) struct Watch {
+    bell: Arc<Bell>,
+    is_active: AtomicBool,
+    is_updating: AtomicBool,
+}
+
+impl Watch {
+    /// `has_looked` says that the answer comes from the files as they are now,
+    /// whatever the watcher still has to do.
+    pub(crate) fn describe(&self, freshness: &mut Freshness, has_looked: bool) {
+        freshness.watch_active = self.is_active.load(Ordering::Acquire);
+        if has_looked || !freshness.watch_active {
+            return;
+        }
+        let (files, is_waiting) = self.bell.pending();
+        freshness.pending_paths = files;
+        freshness.reindex_in_flight = self.is_updating.load(Ordering::Acquire);
+        freshness.pending_sync = is_waiting || freshness.reindex_in_flight;
+        if freshness.pending_sync {
+            freshness.warn();
+        }
+    }
+
+    /// Goes on until the program ends, or nobody can watch any more.
+    pub(crate) fn follow(
+        &self,
+        index: &'static Index,
+        settings: &Settings,
+        quiet: Duration,
+        label: &str,
+        is_silent: bool,
+    ) {
+        let say = |line: String| {
+            if !is_silent {
+                log(format!("{label}: {line}"));
+            }
+        };
+        let mut problem = None;
+        let mut pause = FIRST_PAUSE;
+        let mut update = |watcher: Option<&Watcher>, first: bool| {
+            let started = Instant::now();
+            // Nobody has asked, so the config of a new branch doesn't run.
+            let done = settings
+                .without_running()
+                .map_err(|Refusal(reason)| reason)
+                .and_then(|config| index.update(&config).map_err(|failure| failure.message));
+            let took = started.elapsed();
+            match done {
+                Ok(done) => {
+                    problem = None;
+                    pause = FIRST_PAUSE;
+                    match done {
+                        _ if first => {
+                            say(format!("prime catch-up indexed in {}ms", took.as_millis()));
+                        }
+                        Some(AutoIndexed { files, .. }) => {
+                            say(format!("reindex {files} file(s) in {}ms", took.as_millis()));
+                        }
+                        None => {
+                            if let Some(watcher) = watcher {
+                                watcher.learn_what_is_ignored();
+                            }
+                            self.bell.rest((took * REST).min(LONGEST_REST));
+                        }
+                    }
+                }
+                Err(reason) => {
+                    // It stays the same until somebody does something about it.
+                    if problem.as_ref() != Some(&reason) {
+                        log(format!("{label}: reindex failed — {reason}"));
+                    }
+                    problem = Some(reason);
+                    self.bell.rest(LONGEST_REST);
+                    self.bell.ring_again_after((took * REST).clamp(pause, LONGEST_PAUSE));
+                    pause = (pause * 2).min(LONGEST_PAUSE);
+                }
+            }
+        };
+
+        let config = match settings.without_running() {
+            Ok(config) => config,
+            Err(Refusal(reason)) => return log(format!("{label}: {reason}")),
+        };
+        let watching = codemap_watch::watch(&config, &self.bell);
+        self.update_with(|| update(watching.as_ref().ok(), true));
+        let lock = git::folder_of_repository(&config.root).map(|folder| folder.join("index.lock"));
+        let is_git_at_work = || lock.as_ref().is_some_and(|lock| lock.exists());
+        let reason = watching.map_or_else(
+            |reason| reason,
+            |watcher| {
+                self.is_active.store(true, Ordering::Release);
+                loop {
+                    if let Err(reason) = self.bell.wait(Pace::after(quiet), is_git_at_work) {
+                        break reason;
+                    }
+                    self.update_with(|| update(Some(&watcher), false));
+                }
+            },
+        );
+        self.is_active.store(false, Ordering::Release);
+        log(format!(
+            "{label}: the file watcher failed: {reason}. Changes may no longer be picked up in the background, as with --no-watch. Restart codemap to watch again."
+        ));
+    }
+
+    fn update_with(&self, update: impl FnOnce()) {
+        self.is_updating.store(true, Ordering::Release);
+        update();
+        self.is_updating.store(false, Ordering::Release);
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WatchOptions {
+    /// Waits this long until the files are quiet.
+    pub quiet: Duration,
+    pub is_silent: bool,
+}
+
+/// `codemap watch`: goes on until somebody ends it.
+pub fn run(place: Place, options: WatchOptions) -> Result<(), Refusal> {
+    const LABEL: &str = "codemap watch";
+    let WatchOptions { quiet, is_silent } = options;
+    let settings = Settings::load(place)?;
+    let index: &'static Index = Box::leak(Box::new(Index::new()));
+    if !is_silent {
+        let root = settings.place.root.display();
+        log(format!("{LABEL}: watching {root} (debounce {}ms)", quiet.as_millis()));
+    }
+    let state_dir = settings.place.state_dir.clone();
+    life::on_signal(move |signal| {
+        if !is_silent {
+            log(format!("{LABEL}: {signal} received, shutting down..."));
+        }
+        // An update is one transaction. The next look does what is left.
+        index.stop(&state_dir);
+        life::leave();
+    });
+    index.watch.follow(index, &settings, quiet, LABEL, is_silent);
+    Err(Refusal(format!("{LABEL}: nothing is watched any more.")))
+}

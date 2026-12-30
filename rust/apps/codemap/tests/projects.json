@@ -155,6 +155,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -308,6 +312,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -368,6 +376,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -472,6 +484,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -564,6 +580,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -664,6 +684,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -727,6 +751,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -938,6 +966,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -1199,6 +1231,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -1440,6 +1476,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -1517,6 +1557,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -1579,6 +1623,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -1673,6 +1721,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -1836,6 +1888,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -1947,6 +2003,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -2043,6 +2103,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -2107,6 +2171,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -2195,6 +2263,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -2299,6 +2371,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -2372,6 +2448,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -2482,6 +2562,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -2582,6 +2666,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -3516,6 +3604,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":11,\\\"resolved\\\":8,\\\"external\\\":2,\\\"not_indexed\\\":0,\\\"unresolved\\\":1,\\\"unresolved_ratio\\\":0.111,\\\"top_unresolved\\\":[{\\\"specifier\\\":\\\"./gone\\\",\\\"count\\\":1}],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -5076,6 +5168,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -5363,6 +5459,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":0,\\\"external\\\":1,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -5915,6 +6015,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -6442,6 +6546,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -6679,6 +6787,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -7073,6 +7185,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":0,\\\"external\\\":1,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -7656,6 +7772,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":6,\\\"resolved\\\":5,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":1,\\\"unresolved_ratio\\\":0.167,\\\"top_unresolved\\\":[{\\\"specifier\\\":\\\"kinds/none\\\",\\\"count\\\":1}],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -8286,6 +8406,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":1,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -9104,6 +9228,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -9653,6 +9781,10 @@
         },
         {
           "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"tracked_manifests\",\"[]\"]"
         },
         {
@@ -9768,6 +9900,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",
@@ -9983,6 +10119,10 @@
         {
           "table": "meta",
           "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":1,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"55\"]"
         },
         {
           "table": "meta",

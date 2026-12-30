@@ -1,9 +1,13 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
 mod copy;
+mod erase;
 mod insert;
+mod own;
 pub mod rows;
+pub mod saved;
 mod store;
+pub mod unfollowed;
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
@@ -11,8 +15,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
-pub use copy::{copy, delete, forget_recorded};
+pub use copy::{copy, delete};
+pub use erase::{Erased, erase};
 pub use insert::{Insert, Values};
+pub use own::{NotAnIndex, find_foreign, find_link};
 pub use rusqlite;
 use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
@@ -53,10 +59,15 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
 }
 
+const UNFINISHED: &str = ".codemap-new";
+
 /// How long to wait for another program that writes.
 const BUSY: Duration = Duration::from_millis(600);
 
+/// Creates a file that is missing. One that isn't an index stays as it is: even
+/// these settings would change it.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    own::refuse_foreign(path)?;
     let db = Connection::open(path)?;
     db.busy_timeout(BUSY)?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
@@ -65,6 +76,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+    own::refuse_link(path)?;
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(BUSY)?;
     if !can_share(&db) && !has_wal(path) {
@@ -101,16 +113,14 @@ fn immutable(path: &Path) -> String {
     format!("file://{start}{path}?immutable=1")
 }
 
-/// These hold what people and commands wrote, so a rebuild keeps them.
-const KEPT: &str = "'query_baselines', 'coverage', 'recipe_recency'";
-
 /// Deletes the index, so that [`create_tables`] can start anew.
 pub fn drop_index(db: &Connection) -> rusqlite::Result<()> {
+    let saved = saved::TABLES.map(|table| format!("'{table}'")).join(", ");
     let drops: Vec<String> = db
         .prepare(&format!(
             "SELECT format('DROP %s \"%w\"', type, name) FROM sqlite_schema
              WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
-               AND name NOT IN ({KEPT})
+               AND name NOT IN ({saved})
              ORDER BY type DESC"
         ))?
         .query_map([], |row| row.get(0))?
@@ -125,22 +135,11 @@ pub fn is_outdated(db: &Connection) -> rusqlite::Result<bool> {
     Ok(version.is_some_and(|version| version != SCHEMA_VERSION))
 }
 
-/// Deletes the index of another version, also from the free pages of the file.
-/// Gives `false` if another program is still reading it.
-pub fn erase(db: &mut Connection) -> rusqlite::Result<bool> {
-    db.busy_timeout(Duration::from_secs(2))?;
-    rebuild(db, |db| {
-        drop_index(db)?;
-        db.execute_batch(
-            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT) STRICT, WITHOUT ROWID",
-        )?;
-        // If this run stops now, the next one starts anew too.
-        set_meta(db, "schema_version", "0")
-    })?;
-    db.execute_batch("VACUUM")?;
-    let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-    db.busy_timeout(BUSY)?;
-    Ok(busy == 0)
+/// Whether there are tables, and nothing says that this version made them.
+pub fn is_of_unknown_version(db: &Connection) -> rusqlite::Result<bool> {
+    let has_meta = db.table_exists(None, "meta")?;
+    let version = if has_meta { meta(db, "schema_version")? } else { None };
+    Ok(version.as_deref() != Some(SCHEMA_VERSION) && db.table_exists(None, "files")?)
 }
 
 /// What SQLite says, without what `rusqlite` adds.
@@ -158,6 +157,7 @@ pub fn message(error: &rusqlite::Error) -> String {
 }
 
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {
+    own::mark(db)?;
     db.execute_batch(TABLES)
 }
 
@@ -195,7 +195,10 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
     if let Some(path) = db.path().map(PathBuf::from).filter(|path| !path.as_os_str().is_empty()) {
         sort_in_files(db, &path)?;
     }
-    let result = replace(db, write);
+    let result = replace(db, write).and_then(|written| {
+        count_values(db)?;
+        Ok(written)
+    });
     db.execute_batch(
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;
          PRAGMA ignore_check_constraints = OFF;",
@@ -215,7 +218,17 @@ pub fn update<T, E: From<rusqlite::Error>>(
     db.execute_batch(CONDITIONS_OFF)?;
     let result = replace(db, write);
     db.execute_batch("PRAGMA ignore_check_constraints = OFF")?;
-    result
+    let written = result?;
+    // Only a table that has grown or shrunk a lot is counted again.
+    db.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize;")?;
+    Ok(written)
+}
+
+/// Lets SQLite count how often the values of each index repeat. Without that it
+/// guesses, and some questions take eight times as long.
+fn count_values(db: &Connection) -> rusqlite::Result<()> {
+    // All tables, also those that nobody has asked yet.
+    db.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize = 0x10002;")
 }
 
 fn replace<T, E: From<rusqlite::Error>>(
@@ -237,17 +250,28 @@ pub fn create<T, E: From<rusqlite::Error> + From<io::Error>>(
     path: &Path,
     write: impl FnOnce(&Transaction) -> Result<T, E>,
 ) -> Result<T, E> {
-    let unfinished = beside(path, ".new");
-    remove(&unfinished)?;
+    let unfinished = unfinished(path);
+    delete(&unfinished)?;
     let result = write_new(&unfinished, write);
     if result.is_err() {
         delete(&unfinished)?;
         return result;
     }
+    put_in_place(&unfinished, path)?;
+    result
+}
+
+/// Where the next index at `path` is written before it is complete. Nobody else
+/// has a file with such a name, so what a killed run left there can go.
+pub fn unfinished(path: &Path) -> PathBuf {
+    beside(path, UNFINISHED)
+}
+
+/// Gives a complete index its name. Whoever calls this holds the lock.
+pub fn put_in_place(unfinished: &Path, path: &Path) -> io::Result<()> {
     // SQLite would replay the log of a deleted index into the new one.
     delete(path)?;
-    fs::rename(&unfinished, path)?;
-    result
+    fs::rename(unfinished, path)
 }
 
 fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
@@ -258,6 +282,7 @@ fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
     prepare_new(&db)?;
     sort_in_files(&db, path)?;
     let written = replace(&mut db, write)?;
+    count_values(&db)?;
     // Later, this would need the file for itself for a moment.
     db.execute_batch("PRAGMA journal_mode = WAL;")?;
     db.close().map_err(|(_, error)| error)?;
@@ -273,6 +298,7 @@ pub fn create_in_memory<T, E: From<rusqlite::Error>>(
     let mut db = Connection::open_in_memory()?;
     prepare_new(&db)?;
     let written = replace(&mut db, write)?;
+    count_values(&db)?;
     db.execute_batch("PRAGMA query_only = 1;")?;
     Ok((db, written))
 }
@@ -360,6 +386,7 @@ mod tests {
         let db = open(&path).unwrap();
         db.execute_batch(
             "PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 20;
+             PRAGMA application_id = 0x63646d70;
              CREATE TABLE t (n INTEGER, filler TEXT);
              WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 400)
              INSERT INTO t SELECT 0, printf('%400d', i) FROM c;",
@@ -379,7 +406,6 @@ mod tests {
                 let source = open_read_only(&path).unwrap();
                 source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema;").unwrap();
                 copy(&source, &to).unwrap();
-                drop(source);
                 let copied = open(&to).unwrap();
                 let read = |row: &rusqlite::Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?));
                 let (least, most, rows): (i64, i64, i64) =
@@ -391,6 +417,49 @@ mod tests {
             is_done.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         assert_eq!(states.into_iter().collect::<Vec<_>>(), [(true, 400, "ok".to_owned())]);
+    }
+
+    #[test]
+    fn a_copy_knows_whether_somebody_wrote_meanwhile() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.db");
+        let to = unfinished(&path);
+        let writer = open(&path).unwrap();
+        writer.execute_batch("CREATE TABLE t (n)").unwrap();
+        let read = || {
+            let source = open_read_only(&path).unwrap();
+            source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema;").unwrap();
+            source
+        };
+        assert!(copy(&read(), &to).unwrap());
+        let before = read();
+        writer.execute("INSERT INTO t VALUES (1)", []).unwrap();
+        assert!(!copy(&before, &to).unwrap());
+        assert!(copy(&read(), &to).unwrap());
+    }
+
+    #[test]
+    fn sqlite_knows_how_often_values_repeat() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.db");
+        let write = |db: &Transaction| -> Result<(), Box<dyn std::error::Error>> {
+            drop_index(db)?;
+            create_tables(db)?;
+            create_indexes(db)?;
+            let row = "INSERT INTO files VALUES (?, '', 0, 0, 'ts', 0, 0, 0, 0)";
+            for name in ["a.ts", "b.ts"] {
+                db.execute(row, [name])?;
+            }
+            Ok(())
+        };
+        let counted = || {
+            let sql = "SELECT count(*) FROM sqlite_stat1 WHERE tbl = 'files'";
+            open(&path).unwrap().query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap()
+        };
+        create(&path, write).unwrap();
+        assert!(counted() > 0, "after a first index");
+        rebuild(&mut open(&path).unwrap(), write).unwrap();
+        assert!(counted() > 0, "after another one");
     }
 
     /// Without a log, the file alone is complete, but not while somebody writes.
@@ -471,35 +540,5 @@ mod tests {
 
         assert!(failed.is_err());
         assert_eq!(meta(&db, "schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
-    }
-
-    #[test]
-    fn a_new_index_keeps_what_people_saved() {
-        let folder = tempfile::tempdir().unwrap();
-        let mut db = open(&folder.path().join("index.db")).unwrap();
-        create_tables(&db).unwrap();
-        create_indexes(&db).unwrap();
-        db.execute_batch(
-            "CREATE TABLE evented_calls (a);
-             INSERT INTO recipe_recency (recipe_id, last_run_at) VALUES ('fan-in', 1);",
-        )
-        .unwrap();
-        set_meta(&db, "schema_version", "12").unwrap();
-        assert!(is_outdated(&db).unwrap());
-
-        assert!(erase(&mut db).unwrap());
-
-        let left: String = db
-            .query_row(
-                "SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_schema
-                 WHERE type = 'table' AND name NOT LIKE 'sqlite%' ORDER BY name)",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(left, "coverage meta query_baselines recipe_recency");
-        let kept: i64 =
-            db.query_row("SELECT count(*) FROM recipe_recency", [], |row| row.get(0)).unwrap();
-        assert_eq!(kept, 1);
     }
 }

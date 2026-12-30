@@ -1,0 +1,81 @@
+[
+  {
+    "name": "the language of a file comes from its ending",
+    "steps": [
+      {
+        "write": {
+          "x0.ts": "a: 1\n",
+          "x1.tsx": "a: 1\n",
+          "x2.js": "a: 1\n",
+          "x3.jsx": "a: 1\n",
+          "x4.mjs": "a: 1\n",
+          "x5.cjs": "a: 1\n",
+          "x6.mts": "a: 1\n",
+          "x7.cts": "a: 1\n",
+          "x8.vue": "a: 1\n",
+          "x9.svelte": "a: 1\n",
+          "x10.astro": "a: 1\n",
+          "x11.css": "a: 1\n",
+          "x12.scss": "a: 1\n",
+          "x13.md": "a: 1\n",
+          "x14.mdx": "a: 1\n",
+          "x15.mdc": "a: 1\n",
+          "x16.json": "a: 1\n",
+          "x17.jsonc": "a: 1\n",
+          "x18.yml": "a: 1\n",
+          "x19.yaml": "a: 1\n",
+          "x20.toml": "a: 1\n",
+          "x21.prisma": "a: 1\n",
+          "x22.sh": "a: 1\n",
+          "x23.html": "a: 1\n",
+          "x24.txt": "a: 1\n",
+          "x25.py": "a: 1\n",
+          "x26.go": "a: 1\n",
+          "x27.rs": "a: 1\n",
+          "x28.rb": "a: 1\n",
+          "x29.graphql": "a: 1\n",
+          "x30.sql": "a: 1\n",
+          "x31.xml": "a: 1\n",
+          "x32.lock": "a: 1\n",
+          "x33.env": "a: 1\n",
+          "x34.TS": "a: 1\n",
+          "x35.Js": "a: 1\n",
+          "x36.d.ts": "a: 1\n",
+          "x37.d.mts": "a: 1\n",
+          "x38.test.ts": "a: 1\n",
+          "x39.spec.jsx": "a: 1\n",
+          "Dockerfile": "x\n",
+          "Dockerfile.dev": "x\n",
+          "Makefile": "x\n",
+          ".eslintrc": "x\n",
+          ".npmrc": "x\n",
+          ".husky/pre-commit": "x\n",
+          "a/pre-push": "x\n",
+          "LICENSE": "x\n",
+          ".bashrc": "x\n",
+          "credentials.toml": "x\n",
+          "x.min.js": "x\n",
+          "x.map": "x\n",
+          "pnpm-lock.yaml": "x\n",
+          "package-lock.json": "x\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT path, language FROM files ORDER BY path"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\".eslintrc\",\"language\":\"text\"},{\"path\":\".husky/pre-commit\",\"language\":\"text\"},{\"path\":\"Dockerfile\",\"language\":\"text\"},{\"path\":\"Dockerfile.dev\",\"language\":\"text\"},{\"path\":\"Makefile\",\"language\":\"text\"},{\"path\":\"a/pre-push\",\"language\":\"text\"},{\"path\":\"package-lock.json\",\"language\":\"json\"},{\"path\":\"pnpm-lock.yaml\",\"language\":\"yaml\"},{\"path\":\"x0.ts\",\"language\":\"ts\"},{\"path\":\"x1.tsx\",\"language\":\"tsx\"},{\"path\":\"x10.astro\",\"language\":\"astro\"},{\"path\":\"x11.css\",\"language\":\"css\"},{\"path\":\"x13.md\",\"language\":\"md\"},{\"path\":\"x14.mdx\",\"language\":\"mdx\"},{\"path\":\"x15.mdc\",\"language\":\"mdc\"},{\"path\":\"x16.json\",\"language\":\"json\"},{\"path\":\"x18.yml\",\"language\":\"yaml\"},{\"path\":\"x19.yaml\",\"language\":\"yaml\"},{\"path\":\"x2.js\",\"language\":\"js\"},{\"path\":\"x20.toml\",\"language\":\"toml\"},{\"path\":\"x21.prisma\",\"language\":\"prisma\"},{\"path\":\"x22.sh\",\"language\":\"sh\"},{\"path\":\"x3.jsx\",\"language\":\"jsx\"},{\"path\":\"x34.TS\",\"language\":\"ts\"},{\"path\":\"x35.Js\",\"language\":\"js\"},{\"path\":\"x36.d.ts\",\"language\":\"ts\"},{\"path\":\"x37.d.mts\",\"language\":\"mts\"},{\"path\":\"x38.test.ts\",\"language\":\"ts\"},{\"path\":\"x39.spec.jsx\",\"language\":\"jsx\"},{\"path\":\"x4.mjs\",\"language\":\"mjs\"},{\"path\":\"x5.cjs\",\"language\":\"cjs\"},{\"path\":\"x6.mts\",\"language\":\"mts\"},{\"path\":\"x7.cts\",\"language\":\"cts\"},{\"path\":\"x8.vue\",\"language\":\"vue\"},{\"path\":\"x9.svelte\",\"language\":\"svelte\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

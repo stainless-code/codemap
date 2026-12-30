@@ -10,12 +10,13 @@ use codemap_project::{Refusal, git, git::LocalHistory};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::git::{Answer, Given, cannot_start, missing_files_message, records, run};
+use crate::links::{self, Link};
 
 /// A checkout would let git-lfs download files that an index never reads.
 /// `lfs.skipSmudge` leaves the pointers of a real git-lfs as they are, `cat`
 /// stands in for one that is missing. `filter.lfs.process` can't be emptied,
 /// because Git fails then.
-const CHECKOUT_OPTIONS: [&str; 8] = [
+const CHECKOUT_OPTIONS: [&str; 10] = [
     "-c",
     "lfs.skipSmudge=true",
     "-c",
@@ -24,6 +25,9 @@ const CHECKOUT_OPTIONS: [&str; 8] = [
     "filter.lfs.clean=cat",
     "-c",
     "core.longpaths=true",
+    // A link then is a file with its target.
+    "-c",
+    "core.symlinks=false",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +55,22 @@ pub struct Commit {
     pub files: Vec<CommitFile>,
 }
 
+/// What became of files that had to be written.
+#[derive(Default)]
+pub(crate) struct Written<'a> {
+    /// Those that the system doesn't allow to write.
+    pub(crate) forbidden: Vec<&'a CommitFile>,
+    /// None of them is made yet.
+    pub(crate) links: Vec<Link>,
+}
+
 impl CommitFile {
+    /// The name of its content in the repository.
+    pub(crate) fn object(&self) -> &[u8] {
+        let words = self.record.split(|byte| matches!(byte, b' ' | b'\t'));
+        words.into_iter().nth(2).unwrap_or_default()
+    }
+
     fn name(&self) -> &[u8] {
         let tab = self.record.iter().position(|byte| *byte == b'\t');
         tab.map_or(&[], |tab| &self.record[tab + 1..])
@@ -65,7 +84,7 @@ impl Commit {
         if !answer.is_success {
             return Err(failure(sha, "ls-tree", &answer));
         }
-        let files = records(&answer.stdout)
+        let files: Vec<CommitFile> = records(&answer.stdout)
             .map(|record| {
                 let mut file = CommitFile {
                     path: String::new(),
@@ -80,6 +99,12 @@ impl Commit {
                 file
             })
             .collect();
+        if let Some(file) = files.iter().find(|file| !is_safe(&file.path)) {
+            return Err(Refusal(format!(
+                "the commit {sha} has a file {:?}, and Git doesn't write files with such a name.",
+                file.path
+            )));
+        }
         Ok(Self { top: top.to_owned(), sha: sha.to_owned(), files })
     }
 
@@ -95,15 +120,15 @@ impl Commit {
         self.files.iter().filter_map(|file| Some((inside(&file.path)?, file))).collect()
     }
 
-    /// Writes files of this commit into a folder. Gives back those that the
-    /// system doesn't allow to write.
-    pub fn write<'a>(
+    /// Writes files of this commit into a folder, but no links: `links::make`
+    /// makes them, when nothing can be written through them any more.
+    pub(crate) fn write<'a>(
         &self,
         files: &[&'a CommitFile],
         folder: &Path,
-    ) -> Result<Vec<&'a CommitFile>, Refusal> {
+    ) -> Result<Written<'a>, Refusal> {
         if files.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Written::default());
         }
         let index = beside(folder, ".index");
         let written = self.write_with(&index, files, folder);
@@ -119,7 +144,7 @@ impl Commit {
         index: &Path,
         files: &[&'a CommitFile],
         folder: &Path,
-    ) -> Result<Vec<&'a CommitFile>, Refusal> {
+    ) -> Result<Written<'a>, Refusal> {
         let ask = |args: &[OsString], input: &[u8]| {
             run(&self.top, args, Given { index: Some(index), input })
                 .map_err(|error| cannot_start(&error))
@@ -155,9 +180,10 @@ impl Commit {
             }
         }
 
-        let mut checkout = check_out(files)?;
+        let (links, files) = self.without_links(files)?;
+        let mut checkout = check_out(&files)?;
         if checkout.is_success {
-            return Ok(Vec::new());
+            return Ok(Written { links, ..Written::default() });
         }
         let missing: Vec<_> = files
             .iter()
@@ -175,11 +201,42 @@ impl Commit {
             checkout = check_out(&allowed)?;
         }
         if checkout.is_success {
-            Ok(forbidden)
+            Ok(Written { forbidden, links })
         } else {
             Err(failure(&self.sha, "checkout-index", &checkout))
         }
     }
+
+    /// Where links are files in the project too, they are files here.
+    fn without_links<'a>(
+        &self,
+        files: &[&'a CommitFile],
+    ) -> Result<(Vec<Link>, Vec<&'a CommitFile>), Refusal> {
+        let (links, others): (Vec<_>, Vec<_>) =
+            files.iter().copied().partition(|file| file.kind == FileKind::Link);
+        let has_links = || {
+            let answer = git::ask(&self.top, &["config", "--type=bool", "core.symlinks"]);
+            answer.is_none_or(|answer| answer.trim_ascii() != "false")
+        };
+        if links.is_empty() || !has_links() {
+            return Ok((Vec::new(), files.to_vec()));
+        }
+        let links = links::read(&self.top, &links)?.ok_or_else(|| {
+            Refusal(format!("git cat-file doesn't have all links of the commit {}.", self.sha))
+        })?;
+        Ok((links, others))
+    }
+}
+
+/// Git refuses these names too, but it doesn't see the files that are written
+/// empty.
+fn is_safe(path: &str) -> bool {
+    let is_forbidden = |part: &str| {
+        matches!(part, "" | "." | "..")
+            || part.eq_ignore_ascii_case(".git")
+            || (cfg!(windows) && part.contains(['\\', ':']))
+    };
+    !path.split('/').any(is_forbidden)
 }
 
 fn lines<'a>(records: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
@@ -252,6 +309,6 @@ pub(crate) fn write_empty_files<'a>(root: &Path, paths: &[&'a str]) -> io::Resul
     Ok(forbidden)
 }
 
-fn is_forbidden(error: &io::Error) -> bool {
+pub(crate) fn is_forbidden(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem)
 }

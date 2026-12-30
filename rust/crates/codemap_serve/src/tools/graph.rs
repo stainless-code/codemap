@@ -1,17 +1,19 @@
 //! `affected`, `impact`, `trace` and `explore`: what hangs together with what
 
 use codemap_impact::{
-    AffectedProject, AffectedQuestion, Directions, ExploreQuestion, ImpactQuestion, PathVia,
-    Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore, find_impact, trace,
+    Affected, AffectedProject, AffectedQuestion, Directions, ExploreQuestion, ImpactQuestion,
+    PathVia, Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore,
+    find_impact, nothing_affected, trace,
 };
-use codemap_index::Need;
+use codemap_index::{Need, count_files};
 use codemap_project::paths;
 use codemap_query::files_changed_since;
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Format, read, whole_number};
-use crate::answer::{Answer, Failure, Notes, PLAIN, to_json};
+use crate::answer::{Answer, Failure, Notes, PLAIN};
 use crate::index::Open;
 use crate::server::{Call, Server};
 
@@ -71,7 +73,7 @@ pub(super) fn answer_impact(
     };
     let impact = find_impact(&open.db, Some(&call.config), &question).map_err(failure)?;
     let answer = match args.format {
-        Format::Json => Answer::json(to_json(&impact)),
+        Format::Json => Answer::json(js::stringify(&impact)),
         Format::Text => Answer::text(impact.to_string(), PLAIN),
     };
     Ok(answer.with(open))
@@ -96,10 +98,10 @@ pub(super) fn answer_trace(
     let TraceArgs { from, to, max_depth, via, budget_chars } = read(args)?;
     let open = open(server, "codemap trace", call)?;
     let question = TraceQuestion { from: &from, to: &to, max_depth, via, budget_chars };
-    let found = trace(&open.db, &call.config, &question).map_err(failure)?;
+    let found = trace(&open.db, &call.config, &server.catalog(), &question).map_err(failure)?;
     // It is the recipe `call-path` with more around it.
     Server::remember_run(&call.config, "call-path");
-    Ok(Answer::json(to_json(&found)).with(open))
+    Ok(Answer::json(js::stringify(&found)).with(open))
 }
 
 #[derive(Deserialize)]
@@ -129,7 +131,7 @@ pub(super) fn answer_explore(
         budget_chars,
     };
     let found = explore(&open.db, &call.config, &question).map_err(failure)?;
-    Ok(Answer::json(to_json(&found)).with(open))
+    Ok(Answer::json(js::stringify(&found)).with(open))
 }
 
 #[derive(Deserialize)]
@@ -160,9 +162,11 @@ pub(super) fn answer_affected(
             .collect(),
     };
     let changed = changed_paths(&config.root, written);
-    let open = if changed.is_empty() {
-        server.index.open_any(config, "affected", call)?
-    } else if !config.auto_index && !config.database.exists() {
+    if changed.is_empty() {
+        let files = count_files(&config.database);
+        return Ok(answer_of_affected(nothing_affected(&config.root, &config.test_reads, files)));
+    }
+    let open = if !config.auto_index && !config.database.exists() {
         return Err(Failure::new(
             400,
             format!(
@@ -171,7 +175,8 @@ pub(super) fn answer_affected(
             ),
         ));
     } else {
-        open(server, "codemap affected", call)?
+        let need = Need { reader: "codemap affected", churn: false, no_update: false };
+        server.index.open_imports(config, &need, call)?
     };
     let project = AffectedProject {
         root: &config.root,
@@ -181,6 +186,10 @@ pub(super) fn answer_affected(
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: test_glob_only };
     let question = AffectedQuestion { changed: &changed, filter, max_depth };
     let found = affected(&open.db, &project, &question).map_err(failure)?;
+    Ok(answer_of_affected(found).with(open))
+}
+
+fn answer_of_affected(found: Affected) -> Answer {
     let notes = Notes {
         actions: (!found.actions.is_empty()).then(|| json!(found.actions)),
         affected_summary: Some(json!(found.summary)),
@@ -188,5 +197,5 @@ pub(super) fn answer_affected(
         graph_warning: found.warning,
         warning: found.general_warning,
     };
-    Ok(Answer { notes, ..Answer::json(to_json(&found.matches)).with(open) })
+    Answer { notes, ..Answer::json(js::stringify(&found.matches)) }
 }

@@ -46,6 +46,8 @@ codemap_db::rebuild(&mut db, |db| {
 
 `ModuleLinks` before and after an edit, and `can_type_links_change`, tell whether the cycles have to be found again.
 
+`module_cycles.path` holds the shortest way around from each file. In a ring of thousands of files that import each other one after the other, that is a way through all of them for each, so its size grows with the square.
+
 ## The fingerprint
 
 Seven hashes with `:` between them. The next run compares them with its own.
@@ -91,9 +93,20 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 
   After a build has written `src/dist/g.ts`, an update says "Index is up to date" and `dynamic_imports.resolved_path` stays empty until the next full run.
 
+- **A `tsconfig.json` or `package.json` in a folder such as `dist` is noticed, also if Git doesn't track it.** Files that Git tracks there are in the index, and the resolver reads the config beside them. There, an update leaves this export without a target, and a full run finds `src/a.ts`:
+
+  ```sh
+  # Git tracks dist/index.d.ts, with `export { a } from "~/a"`
+  echo '{"compilerOptions":{"paths":{"~/*":["../src/*"]}}}' > dist/tsconfig.json
+  ```
+
+  `beside_tracked_files` adds these files to the fingerprint.
+
 ## Known differences
 
 - **`installed` has a fixed order,** see above. The value is the one that the TypeScript version computes at its next update, so it accepts the index.
+- **`import_folders` also has the folders with the sources of an own package,** in another order. Without a build, `@w/new` leads to `src/a.ts` only as long as there is no `src/a.tsx` beside it, so a second file there changes the answer. The TypeScript version notices that for files of the index, by the name of the package, but not for an ignored one.
+- **`#inner` leads nowhere if the package has no such entry in its `imports`.** With a `baseUrl`, oxc-resolver takes it as a place in the file that the package itself leads to. The TypeScript version stores `b.js#inner`, a file that isn't there.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.
 
 By reading, not seen in a check:

@@ -7,7 +7,7 @@ use codemap_db::rusqlite::Connection;
 use codemap_index::{Choose, Freshness, Line, Need, Opened, Part, open_current, open_part};
 use codemap_plan::Plan;
 use codemap_project::{Config, Refusal};
-use codemap_recipes::{Anchor, Recipe, Resolved, record_run};
+use codemap_recipes::{Recipe, Resolved, record_run};
 
 use crate::output::note;
 
@@ -36,6 +36,15 @@ pub(crate) fn open_part_of_index(
     choose: Choose,
 ) -> Result<Connection, Refusal> {
     let Opened { db, freshness } = open_part(config, need, choose, &mut print_note)
+        .map_err(|problem| Refusal(problem.to_string()))?;
+    freshness.iter().flat_map(Freshness::notes).for_each(note);
+    Ok(db)
+}
+
+/// Like [`open_index`], for a question about nothing but imports. Without a
+/// complete index it doesn't make one, but reads the imports of all files.
+pub(crate) fn open_imports(config: &Config, need: &Need) -> Result<Connection, Refusal> {
+    let Opened { db, freshness } = codemap_index::open_imports(config, need, &mut print_note)
         .map_err(|problem| Refusal(problem.to_string()))?;
     freshness.iter().flat_map(Freshness::notes).for_each(note);
     Ok(db)
@@ -79,10 +88,8 @@ pub(crate) fn open_index_for(
     asked: Asked,
 ) -> Result<Connection, Refusal> {
     let choose = || {
-        let part = asked.choose(config)?;
-        // An index that holds nothing would say nothing about later questions.
-        let is_about_files = asked.recipe.anchor() == Anchor::File;
-        Ok(part.filter(|part| !(part.files.is_empty() && is_about_files)))
+        Plan::part_to_keep(config, asked.recipe, asked.values)
+            .map_err(|problem| Refusal(problem.to_string()))
     };
     open_part_of_index(config, need, &choose)
 }

@@ -4,6 +4,7 @@ import * as childProcess from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { noteEachTest, noteStart } from "./note-start";
 import { useServersOf } from "./servers-in-rust";
 
 const ENTRY = resolve(import.meta.dirname, "../../src/index.ts");
@@ -17,6 +18,9 @@ const CODEMAP_VERSION = childProcess
   .trim();
 mock.module("../../src/version", () => ({ CODEMAP_VERSION }));
 useServersOf(program, CODEMAP_VERSION);
+// For the few tests that expect something else of this version.
+process.env["CODEMAP_IN_RUST"] = "1";
+noteEachTest();
 
 type Command = readonly string[];
 
@@ -24,7 +28,9 @@ type Command = readonly string[];
 function toRust(command: Command): string[] {
   const at = command.indexOf(ENTRY) - 1;
   const isCodemap = at >= 0 && command[at] === process.execPath;
-  return isCodemap ? command.toSpliced(at, 2, program) : [...command];
+  if (!isCodemap) return [...command];
+  noteStart();
+  return command.toSpliced(at, 2, program);
 }
 
 type WithFile = (file: string, ...rest: unknown[]) => unknown;

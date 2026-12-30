@@ -1,8 +1,11 @@
 //! The shortest way from one function to another.
 
+use codemap_db::unfollowed::language_of;
 use codemap_project::Config;
+use codemap_recipes::{Catalog, Resolved, Values};
 use indexmap::{IndexMap, IndexSet};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, params, params_from_iter};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::coverage::ResolutionCoverage;
@@ -12,17 +15,18 @@ use crate::snippets::{
 };
 use crate::sql::{has_rows, json, rows};
 use crate::walk::{
-    Directions, WalkOptions, WalkedNode, find_walked_impact, not_defined, resolve_target,
+    Directions, WalkOptions, WalkedNode, find_unfollowed, find_walked_impact, not_defined,
+    resolve_target,
 };
 use crate::{Problem, in_snapshot};
 
 const DEFAULT_MAX_DEPTH: u32 = 10;
 
-/// The recipe `call-path`.
-const CALL_PATH: &str = include_str!("../../../../templates/recipes/call-path.sql");
+/// Finds the path. A project can have its own.
+const CALL_PATH: &str = "call-path";
 
 /// What a path goes through.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PathVia {
     #[default]
@@ -44,7 +48,8 @@ pub struct TraceQuestion<'a> {
     pub budget_chars: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "TraceAnswer")]
 pub struct Trace {
     pub from: String,
     pub to: String,
@@ -67,12 +72,13 @@ pub struct Trace {
     pub note: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
 pub struct TraceTruncation {
     pub snippets: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "TraceHop")]
 pub struct Hop {
     pub file_path: String,
     pub caller_name: String,
@@ -93,13 +99,20 @@ impl Hop {
 pub fn trace(
     db: &Connection,
     project: &Config,
+    recipes: &Catalog,
     question: &TraceQuestion,
 ) -> Result<Trace, Problem> {
-    in_snapshot(db, || answer(db, project, question))
+    in_snapshot(db, || answer(db, project, recipes, question))
 }
 
-fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result<Trace, Problem> {
+fn answer(
+    db: &Connection,
+    project: &Config,
+    recipes: &Catalog,
+    question: &TraceQuestion,
+) -> Result<Trace, Problem> {
     let TraceQuestion { max_depth, via, budget_chars, .. } = *question;
+    refuse_unfollowed(db, &[question.from, question.to])?;
     let (from, to) = (name_of(db, question.from)?, name_of(db, question.to)?);
     let search = Search {
         from: &from,
@@ -107,7 +120,7 @@ fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result
         max_depth: max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
         via: via.unwrap_or_default(),
     };
-    let path = search.find_path(db)?;
+    let path = search.find_path(db, recipes)?;
     let has_path = !path.is_empty();
     if !has_path {
         assert_known(db, &[&from, &to])?;
@@ -146,6 +159,20 @@ fn answer(db: &Connection, project: &Config, question: &TraceQuestion) -> Result
     })
 }
 
+/// No way leads through a language whose calls lead nowhere yet, and "no path"
+/// would be a claim.
+fn refuse_unfollowed(db: &Connection, names: &[&str]) -> Result<(), Problem> {
+    for name in names {
+        let Some(target) = find_unfollowed(db, name, None)? else { continue };
+        let file = &target.matched_in[0];
+        let language = language_of(db, file)?.unwrap_or_default();
+        return Err(Problem::Refused(format!(
+            "trace can't look for a way: `{name}` is in {file}, and codemap doesn't follow the calls in {language} files yet. `impact` for `{name}` lists the calls next to it by their names."
+        )));
+    }
+    Ok(())
+}
+
 /// `save` for `Store.save`, unless something else has that name: the search
 /// goes by names alone.
 fn name_of(db: &Connection, asked: &str) -> Result<String, Problem> {
@@ -153,12 +180,17 @@ fn name_of(db: &Connection, asked: &str) -> Result<String, Problem> {
     let Some(holder) = target.member_of else { return Ok(asked.to_owned()) };
     let name = target.name;
     let file = target.matched_in.first();
-    let other = find_symbols(db, &name, None, None)?.into_iter().find(|found| {
-        found.kind != "param"
-            && (found.parent_name.as_ref() != Some(&holder) || Some(&found.file_path) != file)
-    });
-    let Some(SymbolMatch { file_path, line_start, .. }) = other else { return Ok(name) };
-    let other = Place { file_path, line_start };
+    let mut other = None;
+    for SymbolMatch { file_path, line_start, kind, parent_name, .. } in
+        find_symbols(db, &name, None, None)?
+    {
+        let is_same = parent_name.as_ref() == Some(&holder) && Some(&file_path) == file;
+        if kind != "param" && !is_same && language_of(db, &file_path)?.is_none() {
+            other = Some(Place { file_path, line_start });
+            break;
+        }
+    }
+    let Some(other) = other else { return Ok(name) };
     Err(Problem::Refused(format!(
         "trace can't pick `{asked}`: it finds functions by `{name}` alone, and {other} has another `{name}`. `impact` for `{asked}` lists its callers and what it calls."
     )))
@@ -190,22 +222,33 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    fn find_path(&self, db: &Connection) -> rusqlite::Result<Vec<Hop>> {
+    fn find_path(&self, db: &Connection, recipes: &Catalog) -> Result<Vec<Hop>, Problem> {
         let via = match self.via {
             PathVia::Calls => "calls",
             PathVia::Dependencies => "dependencies",
             PathVia::All => "all",
         };
-        rows(db, CALL_PATH, params![self.from, self.to, self.max_depth, via], |row| {
+        let recipe = recipes
+            .find(CALL_PATH)
+            .ok_or_else(|| Problem::Refused(recipes.problem(CALL_PATH).unwrap_or_default()))?;
+        let values = Values::from_iter([
+            ("from".to_owned(), self.from.into()),
+            ("to".to_owned(), self.to.into()),
+            ("max_depth".to_owned(), self.max_depth.into()),
+            ("via".to_owned(), via.into()),
+        ]);
+        let Resolved(values) = recipe.resolve(&values, None).map_err(Problem::Refused)?;
+        let path = rows(db, &recipe.sql, params_from_iter(values), |row| {
             Ok(Hop {
-                file_path: row.get(0)?,
-                caller_name: row.get(1)?,
-                callee_name: row.get(2)?,
-                line_start: row.get(3)?,
-                step: row.get(4)?,
-                via: row.get(5)?,
+                file_path: row.get("file_path")?,
+                caller_name: row.get("caller_name")?,
+                callee_name: row.get("callee_name")?,
+                line_start: row.get("line_start")?,
+                step: row.get("hop")?,
+                via: row.get("via")?,
             })
-        })
+        })?;
+        Ok(path)
     }
 
     fn no_path_note(&self, db: &Connection) -> Result<String, Problem> {

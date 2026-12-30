@@ -7,16 +7,17 @@ use codemap_changes::base_values;
 use codemap_commits::{Base, Location};
 use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
-use codemap_project::Config;
+use codemap_plan::Plan;
+use codemap_project::{Config, Refusal};
 use codemap_query::{
-    Answers, Batch, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
+    Answers, Batch, CountAnswer, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
     compare_with_baseline, files_changed_since, format, group_rows,
 };
 use codemap_recipes::{Action, Recipe, Resolved, Values};
 use codemap_search::text::Request;
 use codemap_text::js;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::search::MOST_HITS;
 use super::{Tool, check, read};
@@ -166,7 +167,9 @@ impl<'a> Statement<'a> {
         }
     }
 
-    fn answer(&self, config: &Config, open: &Open) -> Result<Found, String> {
+    fn answer(&self, call: &Call, open: &Open) -> Result<Found, String> {
+        let config = &*call.config;
+        let bounds = call.stop.bounds(MOST_HITS);
         let changed_files = self
             .options
             .changed_since
@@ -180,7 +183,7 @@ impl<'a> Statement<'a> {
             rows_sql: self.rows_sql,
             changed_files: changed_files.as_ref(),
             search: self.search,
-            most_hits: Some(MOST_HITS),
+            search_bounds: Some(&bounds),
             ..Question::default()
         }
         .prepare(&open.db, config)?;
@@ -220,7 +223,7 @@ impl<'a> Statement<'a> {
                 None => rows.len(),
             };
             let count = is_measured.then_some(count);
-            return Ok(Found::json(json!({ "count": count }).to_string()));
+            return Ok(Found::json(js::stringify(&CountAnswer { count })));
         }
         let has_use = !self.actions.is_empty() && !rows.is_empty() && !rows.has_actions();
         let actions = has_use.then(|| self.actions.iter().cloned().collect());
@@ -320,7 +323,7 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
         ..Request::default()
     });
     let statement = Statement { search: search.as_ref(), ..Statement::of_sql(&sql, &options) };
-    let found = statement.answer(&call.config, &open).map_err(failure)?;
+    let found = statement.answer(call, &open).map_err(failure)?;
     Ok(send(found, open))
 }
 
@@ -406,8 +409,19 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         }
         _ => Vec::new(),
     };
+    let need =
+        Need { reader: "This query", churn: sql::reads_churn(&recipe.sql), no_update: false };
+    let choose = || {
+        Plan::part_to_keep(&call.config, &recipe, &values)
+            .map_err(|problem| Refusal(problem.to_string()))
+    };
+    // A position needs all others to compare with.
+    let open = if measured.is_some() {
+        server.index.open(&call.config, &need, call)?
+    } else {
+        server.index.open_part(&call.config, &need, &choose, call)?
+    };
     let measured_sql = measured.map(|measured| measured.sql(has_position, base.is_some()));
-    let open = open(server, sql::reads_churn(&recipe.sql), call)?;
     let statement = Statement {
         sql: &recipe.sql,
         recipe: Some(&recipe),
@@ -417,7 +431,7 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         search: None,
         options: &options,
     };
-    let found = statement.answer(&call.config, &open).map_err(failure)?;
+    let found = statement.answer(call, &open).map_err(failure)?;
     Server::remember_run(&call.config, &recipe.id);
     Ok(send(found, open))
 }

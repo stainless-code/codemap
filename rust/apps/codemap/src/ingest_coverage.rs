@@ -5,8 +5,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use codemap_coverage::{Request, Summary, ingest};
+use codemap_index::check_database;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths};
+use codemap_text::js;
 
 use crate::Project;
 use crate::output::{fail, print};
@@ -69,7 +71,7 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
     let Asked { path, as_json, is_runtime } = read(args)?;
     Ok(match answer(project, path, is_runtime) {
         Ok(summary) if as_json => {
-            print(serde_json::to_string(&summary).expect("numbers and words"));
+            print(js::stringify(&summary));
             ExitCode::SUCCESS
         }
         Ok(summary) => {
@@ -117,6 +119,7 @@ fn answer(project: &Project, path: &str, is_runtime: bool) -> Result<Summary, Re
     if !config.database.exists() {
         return Err(codemap_coverage::no_index(&config.root));
     }
+    check_database(&config).map_err(|problem| Refusal(problem.to_string()))?;
     let sql = |error| Refusal(codemap_db::message(&error));
     let mut db = codemap_db::open(&config.database).map_err(sql)?;
     db.busy_timeout(LONGEST_WAIT).map_err(sql)?;

@@ -10,13 +10,15 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use codemap_text::js;
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{Refusal, paths, state};
+pub use check::settings_schema;
 pub use source::{Source, find};
 
-pub const DEFAULT_INCLUDE: [&str; 22] = [
+const DEFAULT_INCLUDE: [&str; 22] = [
     "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
     "**/*.{vue,svelte,astro}",
     "**/*.css",
@@ -42,6 +44,12 @@ pub const DEFAULT_INCLUDE: [&str; 22] = [
     "!**/secrets.toml",
 ];
 
+/// Only with the setting `python`.
+const PYTHON_INCLUDE: &str = "**/*.{py,pyi}";
+/// Where Python keeps installed packages and what it makes itself.
+const PYTHON_EXCLUDE: [&str; 6] =
+    ["__pycache__", ".venv", "venv", "site-packages", ".tox", ".mypy_cache"];
+
 pub const DEFAULT_EXCLUDE: [&str; 13] = [
     "node_modules",
     ".git",
@@ -66,6 +74,7 @@ const HALF_LIFE_DAYS: f64 = 90.0;
 
 /// All settings, with the defaults filled in and full paths.
 #[derive(Clone, Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "each one is a setting")]
 pub struct Config {
     pub root: PathBuf,
     pub state_dir: PathBuf,
@@ -75,6 +84,8 @@ pub struct Config {
     /// Those that also leave out files that Git tracks.
     pub exclude_tracked_dir_names: Vec<String>,
     pub skip_bundled_files: bool,
+    /// Whether Python files are read. A preview, so nobody gets it unasked.
+    pub python: bool,
     pub tsconfig: Tsconfig,
     pub clones: Clones,
     pub churn: Churn,
@@ -173,7 +184,7 @@ pub enum Rule {
 }
 
 /// A question whose rows are counted against a limit.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 pub struct Gate {
     #[serde(deserialize_with = "trimmed")]
     pub name: String,
@@ -192,7 +203,7 @@ pub struct Gate {
     pub message: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GateScope {
     #[default]
@@ -203,7 +214,7 @@ pub enum GateScope {
     Changed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GateLevel {
     Error,
@@ -261,6 +272,8 @@ pub struct UserConfig {
     include: Option<Vec<String>>,
     exclude_dir_names: Option<Vec<String>>,
     skip_bundled_files: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    python: Option<bool>,
     #[serde(skip_serializing_if = "TsconfigPath::is_not_set")]
     tsconfig_path: TsconfigPath,
     clones: UserClones,
@@ -345,7 +358,12 @@ impl Config {
         let state_dir = &paths::canonical(state_dir);
         let settings = user.clone();
         let is_custom = user.exclude_dir_names.is_some();
-        let exclude = user.exclude_dir_names.unwrap_or_else(|| owned(&DEFAULT_EXCLUDE));
+        let python = user.python == Some(true);
+        let exclude = user.exclude_dir_names.unwrap_or_else(|| {
+            let mut names = owned(&DEFAULT_EXCLUDE);
+            names.extend(python.then(|| owned(&PYTHON_EXCLUDE)).into_iter().flatten());
+            names
+        });
         let (min_tokens, mode) = (clone_tokens(user.clones.min_tokens), "strict".to_owned());
         Ok(Self {
             database: match user.database_path.filter(|path| !path.is_empty()) {
@@ -356,7 +374,7 @@ impl Config {
                 Some(patterns) => {
                     with_contents(&patterns, |folder| paths::resolve(root, folder).is_dir())
                 }
-                None => owned(&DEFAULT_INCLUDE),
+                None => default_include(python),
             },
             exclude_tracked_dir_names: if is_custom {
                 exclude.clone()
@@ -365,6 +383,7 @@ impl Config {
             },
             exclude_dir_names: exclude,
             skip_bundled_files: user.skip_bundled_files != Some(false),
+            python,
             tsconfig: tsconfig(root, user.tsconfig_path)?,
             configured: Configured {
                 clones: ConfiguredClones {
@@ -393,6 +412,23 @@ impl Config {
             state_dir: state_dir.to_owned(),
         })
     }
+}
+
+fn default_include(python: bool) -> Vec<String> {
+    let mut include = owned(&DEFAULT_INCLUDE);
+    if python {
+        include.push(PYTHON_INCLUDE.to_owned());
+    }
+    include
+}
+
+/// Whether nobody has set `include`.
+pub fn is_default_include(include: &[String]) -> bool {
+    let include = match include.split_last() {
+        Some((last, others)) if last == PYTHON_INCLUDE => others,
+        _ => include,
+    };
+    include == DEFAULT_INCLUDE
 }
 
 fn owned(texts: &[&str]) -> Vec<String> {
@@ -478,21 +514,23 @@ pub(crate) struct FileSettings {
     /// Also those that Git tracks.
     pub(crate) exclude_dir_names: Vec<String>,
     pub(crate) skip_bundled_files: bool,
+    pub(crate) python: bool,
 }
 
 impl UserConfig {
     /// `is_folder` gets paths below the project.
     pub(crate) fn file_settings(&self, is_folder: impl Fn(&str) -> bool) -> FileSettings {
         FileSettings {
-            include: self
-                .include
-                .as_ref()
-                .map_or_else(|| owned(&DEFAULT_INCLUDE), |all| with_contents(all, is_folder)),
+            include: self.include.as_ref().map_or_else(
+                || default_include(self.python == Some(true)),
+                |all| with_contents(all, is_folder),
+            ),
             exclude_dir_names: self
                 .exclude_dir_names
                 .clone()
                 .unwrap_or_else(|| owned(&ALWAYS_EXCLUDE)),
             skip_bundled_files: self.skip_bundled_files != Some(false),
+            python: self.python == Some(true),
         }
     }
 

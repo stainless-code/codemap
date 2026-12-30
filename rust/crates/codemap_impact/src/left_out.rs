@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use codemap_project::config::DEFAULT_INCLUDE;
+use codemap_project::config::is_default_include;
 use codemap_project::{Config, Refusal, find_files, git, paths};
 use codemap_text::js;
 use rusqlite::Connection;
@@ -21,7 +21,7 @@ pub fn left_out_note(
     config: &Config,
     effect: &str,
 ) -> Result<Option<String>, Problem> {
-    if config.include == DEFAULT_INCLUDE {
+    if is_default_include(&config.include) {
         return Ok(None);
     }
     let mut left_out = Vec::new();

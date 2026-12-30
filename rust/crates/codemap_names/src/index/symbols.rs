@@ -78,10 +78,16 @@ impl Symbol {
     }
 }
 
+/// Up to here, it is faster to look at all declarations of a name.
+const FEW: usize = 32;
+
 pub(crate) struct Symbols {
     /// By file, then name, then id, with the quoted modules of a name last.
     all: Vec<Symbol>,
     named: FxHashMap<(File, Name), Range<u32>>,
+    /// Only for names that a file declares often: from the first to the last
+    /// declaration in a scope, among those with the name.
+    in_scopes: FxHashMap<(File, Name, u32), Range<u32>>,
     defaults: FxHashMap<File, Vec<DefaultExport>>,
     loaded: Rc<Loaded>,
 }
@@ -107,6 +113,7 @@ impl Symbols {
         Self {
             all: Vec::new(),
             named: FxHashMap::default(),
+            in_scopes: FxHashMap::default(),
             defaults: FxHashMap::default(),
             loaded: Rc::clone(loaded),
         }
@@ -150,6 +157,12 @@ impl Symbols {
             let end = start + codemap_text::count(group.len());
             self.named.insert((group[0].file, group[0].name), start..end);
             start = end;
+            if group.len() > FEW {
+                for (at, symbol) in (0..).zip(group) {
+                    let key = (symbol.file, symbol.name, symbol.scope);
+                    self.in_scopes.entry(key).or_insert(at..at).end = at + 1;
+                }
+            }
         }
         self.all.append(&mut all);
         Ok(())
@@ -173,6 +186,17 @@ impl Symbols {
         let declared = self.declared(file, name);
         let quoted = declared.partition_point(|symbol| symbol.form != Form::QuotedModule);
         &declared[..quoted]
+    }
+
+    /// Of [`Self::named`], at least those in this scope.
+    pub(crate) fn named_in(&self, file: File, name: Name, scope: u32) -> &[Symbol] {
+        let named = self.named(file, name);
+        if named.len() <= FEW {
+            return named;
+        }
+        let Some(range) = self.in_scopes.get(&(file, name, scope)) else { return &[] };
+        let end = named.len().min(range.end as usize);
+        named.get(range.start as usize..end).unwrap_or_default()
     }
 }
 

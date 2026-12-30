@@ -135,18 +135,16 @@ impl<'a> Binding<'a> {
 
 impl Index {
     pub(crate) fn resolve(&self, site: Site) -> Binding<'_> {
-        let candidates = match site.link {
-            Some(Link::TypeImport) => &[],
-            _ => self.symbols.named(site.file, site.name),
-        };
-        if let Some(symbol) = self.declaration_around(candidates, site) {
+        let is_own = site.link != Some(Link::TypeImport);
+        if is_own && let Some(symbol) = self.declaration_around(site) {
             return Binding::SameFile(symbol);
         }
         if site.hidden_from.is_some() {
             return Binding::Unresolved;
         }
-        if site.is_qualifier
-            && let Some(namespace) = self.namespace_around(candidates, site)
+        if is_own
+            && site.is_qualifier
+            && let Some(namespace) = self.namespace_around(site)
         {
             return Binding::SameFile(namespace);
         }
@@ -184,13 +182,13 @@ impl Index {
     }
 
     fn top_level(&self, file: File, name: Name, need: Need) -> Option<&Symbol> {
-        let candidates = self.symbols.named(file, name);
+        let candidates = self.symbols.named_in(file, name, 0);
         let first = candidates.iter().find(|symbol| symbol.scope == 0)?;
         Some(best_for(need, candidates, first))
     }
 
-    fn declaration_around<'a>(&self, candidates: &'a [Symbol], site: Site) -> Option<&'a Symbol> {
-        if candidates.is_empty() {
+    fn declaration_around(&self, site: Site) -> Option<&Symbol> {
+        if self.symbols.named(site.file, site.name).is_empty() {
             return None;
         }
         let scopes = self.scopes.of(site.file);
@@ -198,20 +196,16 @@ impl Index {
         while let Some(scope) = next
             && site.hidden_from != Some(scope)
         {
-            if let Some(symbol) = self.declaration_in(candidates, scope, site) {
-                return Some(with_body(candidates, symbol));
+            if let Some(symbol) = self.declaration_in(scope, site) {
+                return Some(self.with_body(symbol));
             }
             next = if scope == 0 { None } else { scopes.parent(scope) };
         }
         None
     }
 
-    fn declaration_in<'a>(
-        &self,
-        candidates: &'a [Symbol],
-        scope: u32,
-        site: Site,
-    ) -> Option<&'a Symbol> {
+    fn declaration_in(&self, scope: u32, site: Site) -> Option<&Symbol> {
+        let candidates = self.symbols.named_in(site.file, site.name, scope);
         let find = |matches: &dyn Fn(&Symbol) -> bool| {
             let here = |symbol: &&Symbol| symbol.scope == scope && matches(symbol);
             let mut found = candidates.iter().filter(here);
@@ -225,16 +219,19 @@ impl Index {
             Some(best_for(site.need(space), candidates, first))
         });
         first.or_else(|| {
+            self.scopes.group_of(site.file, scope)?;
+            let candidates = self.symbols.named(site.file, site.name);
             self.scopes.merged_member(candidates, scope, |symbol| {
                 symbol.kind != Kind::Namespace && site.space.has(symbol.kind)
             })
         })
     }
 
-    fn namespace_around<'a>(&self, candidates: &'a [Symbol], site: Site) -> Option<&'a Symbol> {
+    fn namespace_around(&self, site: Site) -> Option<&Symbol> {
         let scopes = self.scopes.of(site.file);
         let mut next = site.scope;
         while let Some(scope) = next {
+            let candidates = self.symbols.named_in(site.file, site.name, scope);
             let namespace = candidates.iter().find(|symbol| {
                 symbol.kind == Kind::Namespace && symbol.scope == scope && !symbol.is_global()
             });
@@ -274,9 +271,24 @@ impl Index {
 
     /// The namespace that shares its name with a function or a class.
     pub(crate) fn namespace_beside(&self, symbol: &Symbol) -> Option<&Symbol> {
-        self.symbols.named(symbol.file, symbol.name).iter().find(|other| {
+        let candidates = self.symbols.named_in(symbol.file, symbol.name, symbol.scope);
+        candidates.iter().find(|other| {
             other.kind == Kind::Namespace && other.scope == symbol.scope && !other.is_global()
         })
+    }
+
+    /// An overload stands for the function with the body.
+    fn with_body<'a>(&'a self, symbol: &'a Symbol) -> &'a Symbol {
+        if symbol.kind != Kind::Function || symbol.has_body {
+            return symbol;
+        }
+        let candidates = self.symbols.named_in(symbol.file, symbol.name, symbol.scope);
+        let implementation = candidates.iter().find(|candidate| {
+            candidate.scope == symbol.scope
+                && candidate.kind == Kind::Function
+                && candidate.has_body
+        });
+        implementation.unwrap_or(symbol)
     }
 }
 
@@ -297,15 +309,4 @@ fn best_for<'a>(need: Need, candidates: &'a [Symbol], first: &'a Symbol) -> &'a 
         }
     }
     best
-}
-
-/// An overload stands for the function with the body.
-fn with_body<'a>(candidates: &'a [Symbol], symbol: &'a Symbol) -> &'a Symbol {
-    if symbol.kind != Kind::Function || symbol.has_body {
-        return symbol;
-    }
-    let implementation = candidates.iter().find(|candidate| {
-        candidate.scope == symbol.scope && candidate.kind == Kind::Function && candidate.has_body
-    });
-    implementation.unwrap_or(symbol)
 }

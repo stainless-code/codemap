@@ -47,3 +47,22 @@ fn has_very_long_lines(head: &[u8]) -> bool {
     let lines = head.split(|byte| *byte == b'\n').count() - 1 + is_open;
     head.len() > MINIFIED_MEAN_LINE * lines
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_lines_make_a_bundle_and_so_does_a_name() {
+        let lines = format!("{}\n", "x".repeat(520)).repeat(8);
+        let is = |path: &str, text: &str| is_bundled_text(path, text.as_bytes());
+        assert!(is("ends-with-break.js", &lines));
+        assert!(is("ends-without.js", &lines[..lines.len() - 1]));
+        assert!(is("LEGACY.JS", &"x".repeat(5000)));
+        assert!(!is("small.js", &"x".repeat(600)));
+        assert!(!is("data.json", &"x".repeat(5000)));
+        for name in ["lib/jquery.MIN.JS", ".yarn\\releases\\yarn.cjs", "sub\\.pnp.cjs"] {
+            assert!(is(name, ""), "{name}");
+        }
+    }
+}
