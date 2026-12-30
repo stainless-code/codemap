@@ -1,10 +1,11 @@
 //! `affected`, `impact`, `trace` and `explore`: what hangs together with what
 
 use codemap_impact::{
-    AffectedProject, AffectedQuestion, Directions, ExploreQuestion, ImpactQuestion, PathVia,
-    Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore, find_impact, trace,
+    Affected, AffectedProject, AffectedQuestion, Directions, ExploreQuestion, ImpactQuestion,
+    PathVia, Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore,
+    find_impact, nothing_affected, trace,
 };
-use codemap_index::Need;
+use codemap_index::{Need, has_index};
 use codemap_project::paths;
 use codemap_query::files_changed_since;
 use codemap_text::js;
@@ -162,6 +163,10 @@ pub(super) fn answer_affected(
     };
     let changed = changed_paths(&config.root, written);
     let open = if changed.is_empty() {
+        if !has_index(&config.database) {
+            // There is nothing to look up in one.
+            return Ok(answer_of_affected(nothing_affected(&config.root, &config.test_reads, 0)));
+        }
         server.index.open_any(config, "affected", call)?
     } else if !config.auto_index && !config.database.exists() {
         return Err(Failure::new(
@@ -172,7 +177,8 @@ pub(super) fn answer_affected(
             ),
         ));
     } else {
-        open(server, "codemap affected", call)?
+        let need = Need { reader: "codemap affected", churn: false, no_update: false };
+        server.index.open_imports(config, &need, call)?
     };
     let project = AffectedProject {
         root: &config.root,
@@ -182,6 +188,10 @@ pub(super) fn answer_affected(
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: test_glob_only };
     let question = AffectedQuestion { changed: &changed, filter, max_depth };
     let found = affected(&open.db, &project, &question).map_err(failure)?;
+    Ok(answer_of_affected(found).with(open))
+}
+
+fn answer_of_affected(found: Affected) -> Answer {
     let notes = Notes {
         actions: (!found.actions.is_empty()).then(|| json!(found.actions)),
         affected_summary: Some(json!(found.summary)),
@@ -189,5 +199,5 @@ pub(super) fn answer_affected(
         graph_warning: found.warning,
         warning: found.general_warning,
     };
-    Ok(Answer { notes, ..Answer::json(js::stringify(&found.matches)).with(open) })
+    Answer { notes, ..Answer::json(js::stringify(&found.matches)) }
 }

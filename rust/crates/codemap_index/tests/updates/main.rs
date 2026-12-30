@@ -13,8 +13,8 @@ use std::{fs, thread};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::FromSql;
 use codemap_index::{
-    Extent, Freshness, Mode, Need, Opened, Part, open_current, open_imports, open_part, run_files,
-    run_full, run_update,
+    Extent, Freshness, Mode, Need, Opened, Part, open_current, open_imports, open_only_imports,
+    open_part, run_files, run_full, run_update,
 };
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal};
@@ -635,6 +635,7 @@ fn a_question_about_imports_needs_no_index() {
     project.write("late.ts", "export const load = () => import(\"./early\");");
     project.write("early.test.ts", "describe(\"early\", () => {});");
     project.write("early.ts", "");
+    assert!(open_only_imports(&project.updated, &|| true).unwrap().is_none());
     let Opened { db, freshness } = open_imports(&project.updated, &NEED, &mut |_| ()).unwrap();
     assert_eq!(freshness.unwrap().auto_indexed.unwrap().mode, Mode::Imports);
     assert!(!project.updated.database.exists());
