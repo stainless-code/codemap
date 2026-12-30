@@ -6,6 +6,26 @@
     "app/src/plain.js": "import { util } from \"@/util\";\nexport const x = util;\n",
     ".gitignore": ".codemap/\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 2,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "app/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "7d55924b409fe0c7a9ad2312eddf1fd1b9073f6e8f40b31d05d85faf44c8d53f"
+  },
   "libraries": [],
   "rows": {
     "files": [

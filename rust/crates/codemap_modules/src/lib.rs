@@ -1,10 +1,15 @@
 //! Where imports lead, and what follows from that: packages, cycles, barrels.
 
 mod barrels;
+mod coverage;
 mod cycles;
 mod disk_spelling;
+mod disk_state;
 mod export_graph;
+mod fingerprint;
+mod import_folders;
 mod imports;
+mod inputs;
 mod json;
 mod libraries;
 mod loading_links;
@@ -24,9 +29,13 @@ mod workspaces;
 
 use std::path::{Path, PathBuf};
 
+use codemap_db::set_meta;
 use rusqlite::Connection;
 
+pub use coverage::Coverage;
 pub use export_graph::ExportGraph;
+pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
+pub use inputs::{Project, ResolverInputs};
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use tsconfig::Tsconfig;
@@ -82,5 +91,25 @@ impl Modules {
 
     pub fn write_cycles(&self, db: &Connection, exports: &ExportGraph) -> rusqlite::Result<()> {
         cycles::write_cycles(db, exports, |file| self.resolver.keeps_type_imports(file))
+    }
+
+    /// Fills `resolution_coverage`, `import_folders`, `tsconfig_files` and
+    /// `tracked_manifests` in `meta`, and returns the first, to be shown.
+    /// `listed_at` is when the run began to list the files, in milliseconds
+    /// since 1970: a folder that changed later is looked at again.
+    pub fn write_meta(
+        &self,
+        db: &Connection,
+        inputs: &ResolverInputs,
+        listed_at: i64,
+    ) -> rusqlite::Result<Coverage> {
+        let coverage = Coverage::of(db, &self.resolver, &self.libraries)?;
+        let folders = import_folders::import_folders(db, &self.resolver, listed_at)?;
+        let list = |paths: &[String]| serde_json::Value::from(paths).to_string();
+        set_meta(db, "resolution_coverage", &coverage.json())?;
+        set_meta(db, "import_folders", &folders)?;
+        set_meta(db, "tsconfig_files", &list(&inputs.tsconfig_files))?;
+        set_meta(db, "tracked_manifests", &list(&inputs.tracked_manifests))?;
+        Ok(coverage)
     }
 }

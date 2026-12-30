@@ -33,15 +33,12 @@ pub(crate) struct Exports {
     named: FxHashMap<Place, ReExport>,
     /// The targets of `export *`, each once, also when none could be resolved.
     stars: FxHashMap<File, Vec<File>>,
-    /// Where `export { name }` and `export default name` name their symbol.
-    sites: FxHashSet<(File, u32, u32)>,
     origins: RefCell<FxHashMap<(Place, Modules), Option<Place>>>,
 }
 
 const EXPORTS: &str = "
     SELECT file_path, name, is_re_export = 1 AND re_export_source <> '',
-           re_export_resolved_path, re_export_imported_name,
-           CASE is_re_export WHEN 0 THEN local_line END, local_column
+           re_export_resolved_path, re_export_imported_name
     FROM exports ORDER BY id";
 
 impl Exports {
@@ -49,7 +46,6 @@ impl Exports {
         let mut local = FxHashMap::default();
         let mut named = FxHashMap::default();
         let mut stars: FxHashMap<File, Vec<File>> = FxHashMap::default();
-        let mut sites = FxHashSet::default();
         let mut statement = db.prepare(EXPORTS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
@@ -57,9 +53,6 @@ impl Exports {
             let name = row.name(1, texts)?;
             let target = row.optional_file(3, texts)?;
             let imported = row.optional_text(4)?.map(|text| texts.name(text));
-            if let (Some(line), Some(column)) = (row.get(5)?, row.get(6)?) {
-                sites.insert((file, line, column));
-            }
             if row.get::<_, Option<bool>>(2)? != Some(true) {
                 local.insert((file, name), imported.unwrap_or(name));
             } else if name == Name::STAR {
@@ -75,7 +68,7 @@ impl Exports {
                 named.insert((file, name), ReExport { file: target, name: name_there, is_module });
             }
         }
-        Ok(Self { local, named, stars, sites, origins: RefCell::default() })
+        Ok(Self { local, named, stars, origins: RefCell::default() })
     }
 
     /// The name of the declaration that the file itself publishes as `name`.
@@ -89,10 +82,6 @@ impl Exports {
 
     pub(crate) fn has_stars(&self, file: File) -> bool {
         self.stars.contains_key(&file)
-    }
-
-    pub(crate) fn is_site(&self, file: File, line: u32, column: u32) -> bool {
-        self.sites.contains(&(file, line, column))
     }
 
     /// Follows re-exports to the file that declares the name. Nothing if they

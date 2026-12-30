@@ -33,13 +33,13 @@
 ["ns.ts",6,"class",0,11,"LocalChild"]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"consumer.ts","./ns","import","ns.ts","[\"Outer\",\"API\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"consumer.ts",1,"./ns","Outer","Outer","named"],
-[2,"consumer.ts",1,"./ns","API","API","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"consumer.ts","Child",7,13],
-[2,"ns.ts","Outer",1,17],
-[3,"ns.ts","LocalChild",11,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"consumer.ts",1,"./ns",1,9,"Outer","Outer","named"],
+[2,"consumer.ts",1,"./ns",1,16,"API","API","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"consumer.ts","Child",7,13,7,13],
+[2,"ns.ts","Outer",1,17,1,17],
+[3,"ns.ts","LocalChild",11,13,11,13]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id"], "rows": [
 [1,"consumer.ts","Outer",1,9,"value",0],
 [2,"consumer.ts","API",1,16,"value",0],

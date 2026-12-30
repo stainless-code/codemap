@@ -20,6 +20,27 @@
     "both/value.ts": "export const value = 1;",
     "self.ts": "import \"./self\";\nexport * from \"./self\";\nimport(\"./self\");"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 14,
+      "resolved": 14,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "kept/tsconfig.json",
+      "old/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "19e7fbdaba5ffc931ffa9b1df0aaf9c84594ec06c001e92ff91fa05d069782d8"
+  },
   "libraries": [],
   "rows": {
     "files": [

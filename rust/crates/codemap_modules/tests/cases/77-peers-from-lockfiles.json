@@ -14,6 +14,25 @@
     "conflict/yarn.lock": "<<<<<<< HEAD\nb@1:\n  peerDependencies:\n    vite: 1\n",
     "own/package.json": "{\"name\": \"own\", \"peerDependencies\": {\"vite\": \"1\", \"zod\": \"1\"}}"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 0,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "9ddd8189114436e86c4794d05cfe00134a8fa4005286e4a38ac739a94d2755ca"
+  },
   "libraries": [],
   "rows": {
     "files": [

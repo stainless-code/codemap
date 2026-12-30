@@ -139,20 +139,19 @@ function selectBaseSymbol(
 function selectDefaultBase(
   file: string,
   space: LookupSpace,
-  defaultExportByFile: Map<string, SymbolEntry>,
+  defaultExportsByFile: Map<string, SymbolEntry[]>,
 ): SymbolEntry | null {
-  const symbol = defaultExportByFile.get(file);
-  return symbol && spaceRank(symbol.kind, space) <= 1 ? symbol : null;
+  return selectBaseSymbol(defaultExportsByFile.get(file) ?? [], space);
 }
 
 function selectExportedBase(
   { file, name }: { file: string; name: string },
   space: LookupSpace,
   symbolsByFile: Map<string, Map<string, SymbolEntry[]>>,
-  defaultExportByFile: Map<string, SymbolEntry>,
+  defaultExportsByFile: Map<string, SymbolEntry[]>,
 ): SymbolEntry | null {
   if (name === "default")
-    return selectDefaultBase(file, space, defaultExportByFile);
+    return selectDefaultBase(file, space, defaultExportsByFile);
   const candidates = symbolsByFile.get(file)?.get(name) ?? [];
   return selectBaseSymbol(
     candidates.filter((symbol) => symbol.scope_local_id === 0),
@@ -296,7 +295,7 @@ type QualifiedBaseResolution =
 function resolveQualifiedBase(
   row: TypeHeritageRow,
   symbolsByFile: Map<string, Map<string, SymbolEntry[]>>,
-  defaultExportByFile: Map<string, SymbolEntry>,
+  defaultExportsByFile: Map<string, SymbolEntry[]>,
   scopeIndex: {
     scopeParents: Map<string, Map<number, number | null>>;
     namespaceGroups: Map<string, Map<number, number>>;
@@ -369,7 +368,7 @@ function resolveQualifiedBase(
           exported,
           space,
           symbolsByFile,
-          defaultExportByFile,
+          defaultExportsByFile,
         );
         return symbol
           ? {
@@ -447,7 +446,7 @@ function resolveQualifiedBase(
 function resolveHeritageRow(
   row: TypeHeritageRow,
   symbolsByFile: Map<string, Map<string, SymbolEntry[]>>,
-  defaultExportByFile: Map<string, SymbolEntry>,
+  defaultExportsByFile: Map<string, SymbolEntry[]>,
   scopeIndex: {
     scopeParents: Map<string, Map<number, number | null>>;
     namespaceGroups: Map<string, Map<number, number>>;
@@ -464,7 +463,7 @@ function resolveHeritageRow(
     const qualified = resolveQualifiedBase(
       row,
       symbolsByFile,
-      defaultExportByFile,
+      defaultExportsByFile,
       scopeIndex,
       importsByFile,
       depsByFile,
@@ -491,7 +490,7 @@ function resolveHeritageRow(
   const space = heritageSpace(row);
   const sameFile =
     row.base_simple_name === "default"
-      ? selectDefaultBase(row.child_file_path, space, defaultExportByFile)
+      ? selectDefaultBase(row.child_file_path, space, defaultExportsByFile)
       : findLexicalBase(
           row,
           symbolsByFile.get(row.child_file_path),
@@ -514,7 +513,12 @@ function resolveHeritageRow(
       const exported = findExport(exportGraph, targetFile, imp.imported_name);
       const symbol =
         exported &&
-        selectExportedBase(exported, space, symbolsByFile, defaultExportByFile);
+        selectExportedBase(
+          exported,
+          space,
+          symbolsByFile,
+          defaultExportsByFile,
+        );
       const baseFile = symbol
         ? exported.file
         : explicitProvider(exportGraph, targetFile, imp.imported_name);
@@ -740,11 +744,8 @@ export function resolveTypeHeritage(
     list.push(toSymbolEntry(s));
   }
 
-  const defaultExportByFile = new Map<string, SymbolEntry>();
-  // A merged `class N {}` and `namespace N {}` both carry the default flag;
-  // the class is the heritage base, so it is ordered first and the first row
-  // per file wins.
-  const defaultSuffix = " ORDER BY (kind = 'class') DESC, id";
+  const defaultExportsByFile = new Map<string, SymbolEntry[]>();
+  const defaultSuffix = " ORDER BY id";
   const defaultRows = fileScope
     ? selectIn<HeritageSymbolRow>(
         db,
@@ -758,8 +759,9 @@ export function resolveTypeHeritage(
         )
         .all();
   for (const s of defaultRows) {
-    if (defaultExportByFile.has(s.file_path)) continue;
-    defaultExportByFile.set(s.file_path, toSymbolEntry(s));
+    const symbols = defaultExportsByFile.get(s.file_path);
+    if (symbols) symbols.push(toSymbolEntry(s));
+    else defaultExportsByFile.set(s.file_path, [toSymbolEntry(s)]);
   }
 
   const { scopeParents, namespaceGroups, namespaceGroupByDeclaration } =
@@ -837,7 +839,7 @@ export function resolveTypeHeritage(
     resolveHeritageRow(
       row,
       symbolsByFile,
-      defaultExportByFile,
+      defaultExportsByFile,
       { scopeParents, namespaceGroups, namespaceGroupByDeclaration },
       importsByFile,
       depsByFile,

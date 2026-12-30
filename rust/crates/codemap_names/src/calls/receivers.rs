@@ -6,7 +6,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::class_members::{ClassMembers, Member, MemberName, Owner, Typed};
 use super::keys::KNOWN_KEY;
 use super::value_types::{Root, Span, Step, TypeId, ValueType};
-use crate::index::{Binding, Index, Kind, Site, Space, Symbol};
+use crate::index::{Binding, Index, Kind, Need, Site, Space, Symbol};
 use crate::sql::Columns;
 use crate::texts::{File, Name, Texts};
 
@@ -292,7 +292,7 @@ impl<'a> Receivers<'a> {
 
     fn export_of(&mut self, module: File, name: Name) -> Option<&'a Symbol> {
         self.members.reads.add(module);
-        let symbol = self.index.exported(module, name, Space::Value)?.symbol()?;
+        let symbol = self.index.exported(module, name, Need::Value)?.symbol()?;
         self.members.reads.add(symbol.file);
         Some(symbol)
     }

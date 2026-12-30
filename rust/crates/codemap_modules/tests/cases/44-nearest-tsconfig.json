@@ -7,6 +7,27 @@
     "apps/web/src/page.ts": "import { util } from \"@/util\";\nexport const x = util;\n",
     "apps/web/src/util.ts": "export const util = 1;\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 1,
+      "resolved": 1,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "apps/web/tsconfig.json",
+      "config/base.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "6d566ee94a2aa20e79daa53808a7df02bc3c4969a01602f3f47f1cf67e682a39"
+  },
   "libraries": [],
   "rows": {
     "files": [

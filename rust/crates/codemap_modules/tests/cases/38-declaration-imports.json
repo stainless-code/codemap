@@ -5,6 +5,25 @@
     "package.json": "{ \"dependencies\": { \"csstype\": \"1\" } }",
     "use.ts": "import type { X } from \"csstype\";\nexport type Y = X;\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 1,
+      "resolved": 0,
+      "external": 1,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a0bf84e709604e6d2ded9cae974b6206930564f42752d5bc50a1c35374d67244"
+  },
   "libraries": [
     ["use.ts","csstype"]
   ],

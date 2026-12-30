@@ -53,6 +53,43 @@
     "c7/lib/b/a.ts": "import \"p\";",
     "c7/x/a.ts": "import \"p\";"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 29,
+      "resolved": 29,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "."
+    ],
+    "tsconfig_files": [
+      "c0/tsconfig.app.json",
+      "c0/tsconfig.json",
+      "c1/tsconfig.app.json",
+      "c1/tsconfig.json",
+      "c2/tsconfig.app.json",
+      "c2/tsconfig.json",
+      "c3/tsconfig.app.json",
+      "c3/tsconfig.json",
+      "c4/tsconfig.app.json",
+      "c4/tsconfig.json",
+      "c5/tsconfig.app.json",
+      "c5/tsconfig.json",
+      "c6/tsconfig.app.json",
+      "c6/tsconfig.json",
+      "c7/tsconfig.app.json",
+      "c7/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "65c60e02f7bf3856929c696335c377f82868a83e7302da06ae9484076c6bef2a"
+  },
   "libraries": [],
   "rows": {
     "files": [

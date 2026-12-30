@@ -15,6 +15,25 @@
     "apps/c/package.json": "{\n  \"name\": \"@own/c\"\n}\n",
     "apps/b/package.json": "{\n  \"name\": \"@own/b\",\n  \"dependencies\": {\n    \"zod\": \"1.0.0\",\n    \"shared\": \"1.0.0\",\n    \"vitest\": \"1.0.0\",\n    \"lost\": \"1.0.0\"\n  },\n  \"peerDependencies\": {\n    \"lost\": \"1.0.0\",\n    \"stray\": \"1.0.0\"\n  }\n}\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 4,
+      "resolved": 0,
+      "external": 4,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "ff4869c93b656e5a469f2d7455d0f8acb5620428e062da52b3efe51140354a3f"
+  },
   "libraries": [
     ["apps/a/src/a.ts","zod"],
     ["apps/a/src/a.ts","shared"],

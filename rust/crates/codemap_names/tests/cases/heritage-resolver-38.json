@@ -15,11 +15,11 @@
 ["src/provider.ts",1,"namespace",0,1,"API"]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","is_type_only","line_number"], "rows": [
 [1,"src/consumer.ts","./barrel-far","import","src/barrel-far.ts","API",1,1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
-[1,"src/consumer.ts",1,"./barrel-far","API","API","named",1]]},
-"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","is_re_export"], "rows": [
-[1,"src/barrel-near.ts","API","./provider","src/provider.ts","API",1],
-[2,"src/barrel-far.ts","API","./barrel-near","src/barrel-near.ts","API",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"src/consumer.ts",1,"./barrel-far",1001,0,"API","API","named",1]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","line_start","column_start","is_re_export"], "rows": [
+[1,"src/barrel-near.ts","API","./provider","src/provider.ts","API",1001,0,1],
+[2,"src/barrel-far.ts","API","./barrel-near","src/barrel-near.ts","API",1002,0,1]]},
 "type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
 [1,"src/consumer.ts","Child","class",3,"extends","Base","API.Base","qualified-unresolved"]]}
 },

@@ -17,4 +17,6 @@ workspace = true
 [dependencies]
 codemap_db.workspace = true
 codemap_modules.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
 serde_json.workspace = true

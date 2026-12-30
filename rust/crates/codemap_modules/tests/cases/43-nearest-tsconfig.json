@@ -5,6 +5,26 @@
     "app/src/util.ts": "export const util = 1;\n",
     ".gitignore": ".codemap/\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 2,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "app/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "d7e85d0fdb081b41f306d53ecab1b95e330e26ac598cb4be5d91b5dc24a0eb2e"
+  },
   "libraries": [],
   "rows": {
     "files": [

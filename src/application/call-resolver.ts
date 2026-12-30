@@ -7,7 +7,7 @@ import {
 } from "../db";
 import {
   loadBindingIndexContext,
-  mergedNamespaceOfSignature,
+  mergedNamespaceOf,
   resolveExportedSymbol,
   resolveNameAtSite,
   resolveNamespaceValueMember,
@@ -15,6 +15,7 @@ import {
 import type { BindingIndexContext } from "./bindings-engine";
 import { createMemberCalls } from "./member-calls";
 import type { MemberCalls, MemberTarget } from "./member-calls";
+import type { Declaration } from "./name-lookup";
 import { createExternalImportCheck } from "./resolution-coverage";
 import { createTestGlobalCheck } from "./test-globals";
 
@@ -306,25 +307,29 @@ function resolveOneCall(
       binding.resolved_symbol_id == null
         ? undefined
         : ctx.symbolsById(binding.resolved_symbol_id);
-    const receiverSymbol =
-      boundSymbol &&
-      (mergedNamespaceOfSignature(ctx, boundSymbol) ?? boundSymbol);
-    if (receiverSymbol?.kind !== "namespace") return resolveMember();
-    ctx.ensureNamespaceIndexForFile(receiverSymbol.file_path);
-    const memberSymbol = resolveNamespaceValueMember(
-      ctx,
-      receiverSymbol,
-      member,
-    );
-    if (!memberSymbol) return UNRESOLVED;
-    return {
-      symbolId: memberSymbol.id,
-      kind:
-        binding.resolution_kind === "imported" ||
-        binding.resolution_kind === "re-exported"
-          ? binding.resolution_kind
-          : "same-file",
+    if (boundSymbol === undefined) return resolveMember();
+    const resolveInNamespace = (
+      namespace: Declaration | undefined,
+    ): CallTarget | undefined => {
+      if (namespace === undefined) return undefined;
+      ctx.ensureNamespaceIndexForFile(namespace.file_path);
+      const found = resolveNamespaceValueMember(ctx, namespace, member);
+      if (found === undefined) return undefined;
+      const { resolution_kind: kind } = binding;
+      const isImported = kind === "imported" || kind === "re-exported";
+      return { symbolId: found.id, kind: isImported ? kind : "same-file" };
     };
+    if (boundSymbol.kind === "namespace") {
+      return resolveInNamespace(boundSymbol) ?? UNRESOLVED;
+    }
+    const namespace = mergedNamespaceOf(ctx, boundSymbol);
+    if (boundSymbol.moduleSignature && namespace) {
+      return resolveInNamespace(namespace) ?? UNRESOLVED;
+    }
+    const own = resolveMember();
+    return own === UNKNOWN && boundSymbol.kind === "class"
+      ? (resolveInNamespace(namespace) ?? UNKNOWN)
+      : own;
   }
 
   const bindingName = calleeBindingName(call.callee_name);

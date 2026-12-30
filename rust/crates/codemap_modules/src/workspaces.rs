@@ -38,7 +38,7 @@ fn manifest_patterns(root: &Path) -> Vec<String> {
     patterns.and_then(json::text_list).unwrap_or_default()
 }
 
-fn pnpm_patterns(root: &Path) -> Vec<String> {
+pub(crate) fn pnpm_patterns(root: &Path) -> Vec<String> {
     let Some(text) = read(root.join("pnpm-workspace.yaml")) else {
         return Vec::new();
     };

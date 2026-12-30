@@ -16,6 +16,36 @@
   "links": {
     "node_modules/@me/lib": "packages/lib"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 5,
+      "resolved": 4,
+      "external": 0,
+      "not_indexed": 1,
+      "unresolved": 0,
+      "unresolved_ratio": 0.2,
+      "top_unresolved": [],
+      "top_not_indexed": [
+        {
+          "specifier": "@me/lib",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      "packages/lib/dist",
+      "packages/lib/src",
+      "packages/lib"
+    ],
+    "tsconfig_files": [
+      "tools/tsconfig.json",
+      "tsconfig.app.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "0e5188824df57f8fd779dca636983e5284deac1ca4daffad1e3d73f49255465b"
+  },
   "libraries": [],
   "rows": {
     "files": [

@@ -1,0 +1,238 @@
+{
+  "files": {
+    "package.json": "{\"name\": \"r\", \"workspaces\": [\"packages/*\"], \"imports\": {\"#in/*\": {\"default\": \"./src/in/*.ts\", \"node\": [\"./gone/deep/*.js\"]}}}",
+    "tsconfig.json": "{\"compilerOptions\": {\"paths\": {\"@/*\": [\"./src/../lib/*\", \"./src/*\"], \"*\": [\"./types/*\"]}, \"baseUrl\": \".\"}}",
+    "src/tsconfig.json": "{\"compilerOptions\": {\"paths\": {\"~/*\": [\"./own/*\"]}}, \"references\": [{\"path\": \"../.gen/tsconfig.json\"}]}",
+    "src/a.ts": "import \"./b\";\nimport \"./b.js\";\nimport \"./c.js\";\nimport \"./gone/x\";\nimport \"./style.scss?raw\";\nimport \"~/x\";\nimport \"@/x\";\nimport \"#in/a\";\nimport \"#in/none\";\nimport \".\";\nimport \"./\";\nimport \"../..\";\nimport \"one\";\nimport \"one/part\";\nimport \"react\";\nimport \"/abs/x\";\nimport(\"./lazy/x\");\ntype T = import(\"./typed/x\").T;\nimport(\"./lazy/\" + 1);\nexport * from \"./barrel/x\";\nimport \"@/../other/x\";\nimport \"$gen/x\";",
+    "src/b.ts": "",
+    "src/c.js": "",
+    "src/style.scss": "",
+    "src/in/a.ts": "",
+    "lib/y.ts": "",
+    "src/index.ts": "",
+    "src/a.css": "@import \"./x.css\";\n@import \"lib/x.css\";\n@import \"react/x.css\";",
+    "src/plain.js": "import \"./b.js\";\nimport \"./c.js\";\nimport \"./dir\";",
+    "src/dir/package.json": "{\"name\": \"dir\", \"main\": \"./dist/index.js\"}",
+    "src/dir/src/index.ts": "",
+    "packages/one/package.json": "{\"name\": \"one\", \"exports\": {\".\": {\"types\": \"./types/index.d.ts\", \"default\": \"./dist/esm/index.js\"}, \"./*\": \"./dist/*.js\"}}",
+    "packages/one/src/index.ts": "import \"one/part\";\nimport \"./\";",
+    "packages/one/tsconfig.json": "{\"compilerOptions\": {\"rootDir\": \"code\", \"outDir\": \"dist\"}}",
+    "packages/dep/entry.js": "import \"./\";",
+    "packages/dep/package.json": "{\"name\": \"dep\", \"main\": \"lib/main.js\"}",
+    "packages/dep/lib/main.js": "",
+    "other/keep.md": "",
+    "src/lazy/keep.md": "",
+    "src/barrel/keep.md": "",
+    "js/a.js": "import \"./sub/c.js\";\nimport \"./more/d.js\";",
+    "js/sub/c.js": "",
+    "js/more/d.ts": "",
+    "gen/keep.md": "",
+    ".gen/tsconfig.json": "{\"include\": [\"../**/*\"], \"compilerOptions\": {\"paths\": {\"$gen/*\": [\"../gen/*\"]}}}"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 29,
+      "resolved": 13,
+      "external": 3,
+      "not_indexed": 1,
+      "unresolved": 12,
+      "unresolved_ratio": 0.5,
+      "top_unresolved": [
+        {
+          "specifier": "one/part",
+          "count": 2
+        },
+        {
+          "specifier": "../..",
+          "count": 1
+        },
+        {
+          "specifier": "./dir",
+          "count": 1
+        },
+        {
+          "specifier": "./gone/x",
+          "count": 1
+        },
+        {
+          "specifier": "./x.css",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": [
+        {
+          "specifier": "./style.scss?raw",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      "js/more",
+      "packages",
+      "packages/dep/",
+      "packages/dep/lib",
+      "packages/dep",
+      ".",
+      "packages/one",
+      "packages/one/src",
+      "packages/one/src/",
+      "src",
+      "lib",
+      "src/in",
+      "src/",
+      "..",
+      "..",
+      "other",
+      "gen",
+      "src/dir",
+      "src/dir/src",
+      "src/lazy",
+      "src/barrel"
+    ],
+    "tsconfig_files": [
+      ".gen/tsconfig.json",
+      "packages/one/tsconfig.json",
+      "src/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "144cbe8307aa996873baff067956833ece46f58d2729fb6da0051e284d73c2c8"
+  },
+  "libraries": [
+    ["src/a.css","lib/x.css"],
+    ["src/a.css","react/x.css"],
+    ["src/a.ts","react"]
+  ],
+  "rows": {
+    "files": [
+      [".gen/tsconfig.json","json",0],
+      ["gen/keep.md","md",0],
+      ["js/a.js","js",0],
+      ["js/more/d.ts","ts",0],
+      ["js/sub/c.js","js",0],
+      ["lib/y.ts","ts",0],
+      ["other/keep.md","md",0],
+      ["package.json","json",0],
+      ["packages/dep/entry.js","js",0],
+      ["packages/dep/lib/main.js","js",0],
+      ["packages/dep/package.json","json",0],
+      ["packages/one/package.json","json",0],
+      ["packages/one/src/index.ts","ts",0],
+      ["packages/one/tsconfig.json","json",0],
+      ["src/a.css","css",0],
+      ["src/a.ts","ts",1],
+      ["src/b.ts","ts",0],
+      ["src/barrel/keep.md","md",0],
+      ["src/c.js","js",0],
+      ["src/dir/package.json","json",0],
+      ["src/dir/src/index.ts","ts",0],
+      ["src/in/a.ts","ts",0],
+      ["src/index.ts","ts",0],
+      ["src/lazy/keep.md","md",0],
+      ["src/plain.js","js",0],
+      ["src/tsconfig.json","json",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["src/a.ts","T","type",0]
+    ],
+    "imports": [
+      [1,"js/a.js","./sub/c.js","import",0,"js/sub/c.js"],
+      [2,"js/a.js","./more/d.js","import",0,"js/more/d.ts"],
+      [3,"packages/dep/entry.js","./","import",0,"packages/dep/lib/main.js"],
+      [4,"packages/one/src/index.ts","one/part","import",0,null],
+      [5,"packages/one/src/index.ts","./","import",0,"packages/one/src/index.ts"],
+      [6,"src/a.css","./x.css","import",0,null],
+      [7,"src/a.css","lib/x.css","import",0,null],
+      [8,"src/a.css","react/x.css","import",0,null],
+      [9,"src/a.ts","./b","import",0,"src/b.ts"],
+      [10,"src/a.ts","./b.js","import",0,"src/b.ts"],
+      [11,"src/a.ts","./c.js","import",0,"src/c.js"],
+      [12,"src/a.ts","./gone/x","import",0,null],
+      [13,"src/a.ts","./style.scss?raw","import",0,"src/style.scss"],
+      [14,"src/a.ts","~/x","import",0,null],
+      [15,"src/a.ts","@/x","import",0,null],
+      [16,"src/a.ts","#in/a","import",0,"src/in/a.ts"],
+      [17,"src/a.ts","#in/none","import",0,null],
+      [18,"src/a.ts",".","import",0,"src/index.ts"],
+      [19,"src/a.ts","./","import",0,"src/index.ts"],
+      [20,"src/a.ts","../..","import",0,null],
+      [21,"src/a.ts","one","import",0,"packages/one/src/index.ts"],
+      [22,"src/a.ts","one/part","import",0,null],
+      [23,"src/a.ts","react","import",0,null],
+      [24,"src/a.ts","/abs/x","import",0,null],
+      [25,"src/a.ts","@/../other/x","import",0,null],
+      [26,"src/a.ts","$gen/x","import",0,null],
+      [27,"src/plain.js","./b.js","import",0,"src/b.ts"],
+      [28,"src/plain.js","./c.js","import",0,"src/c.js"],
+      [29,"src/plain.js","./dir","import",0,null]
+    ],
+    "import_specifiers": [
+      ["js/a.js",1,"","","side-effect",0],
+      ["js/a.js",2,"","","side-effect",0],
+      ["packages/dep/entry.js",3,"","","side-effect",0],
+      ["packages/one/src/index.ts",4,"","","side-effect",0],
+      ["packages/one/src/index.ts",5,"","","side-effect",0],
+      ["src/a.ts",9,"","","side-effect",0],
+      ["src/a.ts",10,"","","side-effect",0],
+      ["src/a.ts",11,"","","side-effect",0],
+      ["src/a.ts",12,"","","side-effect",0],
+      ["src/a.ts",13,"","","side-effect",0],
+      ["src/a.ts",14,"","","side-effect",0],
+      ["src/a.ts",15,"","","side-effect",0],
+      ["src/a.ts",16,"","","side-effect",0],
+      ["src/a.ts",17,"","","side-effect",0],
+      ["src/a.ts",18,"","","side-effect",0],
+      ["src/a.ts",19,"","","side-effect",0],
+      ["src/a.ts",20,"","","side-effect",0],
+      ["src/a.ts",21,"","","side-effect",0],
+      ["src/a.ts",22,"","","side-effect",0],
+      ["src/a.ts",23,"","","side-effect",0],
+      ["src/a.ts",24,"","","side-effect",0],
+      ["src/a.ts",25,"","","side-effect",0],
+      ["src/a.ts",26,"","","side-effect",0],
+      ["src/plain.js",27,"","","side-effect",0],
+      ["src/plain.js",28,"","","side-effect",0],
+      ["src/plain.js",29,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"src/a.ts","*",1,0,"./barrel/x",null,null]
+    ],
+    "dynamic_imports": [
+      [1,"src/a.ts","literal","./lazy/x",null],
+      [2,"src/a.ts","type","./typed/x",null],
+      [3,"src/a.ts","template","`./lazy/${1}`",null]
+    ],
+    "dependencies": [
+      ["js/a.js","js/more/d.ts","static"],
+      ["js/a.js","js/sub/c.js","static"],
+      ["packages/dep/entry.js","packages/dep/lib/main.js","static"],
+      ["packages/one/src/index.ts","packages/one/src/index.ts","static"],
+      ["src/a.ts","packages/one/src/index.ts","static"],
+      ["src/a.ts","src/b.ts","static"],
+      ["src/a.ts","src/c.js","static"],
+      ["src/a.ts","src/in/a.ts","static"],
+      ["src/a.ts","src/index.ts","static"],
+      ["src/plain.js","src/b.ts","static"],
+      ["src/plain.js","src/c.js","static"]
+    ],
+    "package_entries": [
+      ["package.json","r",0,"package",null,null],
+      ["packages/dep/package.json","dep",0,"export",".","packages/dep/lib/main.js"],
+      ["packages/dep/package.json","dep",0,"package",null,null],
+      ["packages/one/package.json","one",0,"export","./index","packages/one/src/index.ts"],
+      ["packages/one/package.json","one",0,"export","./package.json","packages/one/package.json"],
+      ["packages/one/package.json","one",0,"export","./tsconfig.json","packages/one/tsconfig.json"],
+      ["packages/one/package.json","one",0,"package",null,null],
+      ["src/dir/package.json","dir",0,"export",".","src/dir/src/index.ts"],
+      ["src/dir/package.json","dir",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": [
+      ["src/a.ts","*","src/a.ts","*",0,1]
+    ]
+  }
+}
