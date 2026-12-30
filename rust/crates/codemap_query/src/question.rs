@@ -6,7 +6,7 @@ use codemap_recipes::Recipe;
 use rustc_hash::FxHashSet;
 
 use crate::changed::touches;
-use crate::tables::{add_tables, message};
+use crate::tables::add_tables;
 
 /// SQL that a person or an agent wrote, or a recipe.
 #[derive(Clone, Copy)]
@@ -22,7 +22,7 @@ pub struct Question<'a> {
 impl Question<'_> {
     pub fn rows(&self, db: &Connection, config: &Config) -> Result<Rows, String> {
         sql::check(self.sql)?;
-        add_tables(db, config, self.sql).map_err(|problem| message(&problem))?;
+        add_tables(db, config, self.sql)?;
         let mut rows = Rows::read(db, self.sql, self.values)
             .map_err(|error| errors::explain(&error, db, self.sql, self.recipe.is_none()))?;
         if let Some(files) = self.changed_files {

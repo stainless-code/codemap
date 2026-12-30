@@ -12,6 +12,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_project::Config;
 
 use crate::Question;
+use crate::tables::add_tables;
 
 pub use missing::why_no_base;
 
@@ -37,6 +38,8 @@ impl Question<'_> {
         config: &Config,
         gaps: &[String],
     ) -> Result<Notices, String> {
+        // Some notices ask the question again.
+        add_tables(db, config, self.sql)?;
         self.find_notices(db, config, gaps)
             .map_err(|error| errors::explain(&error, db, self.sql, self.recipe.is_none()))
     }

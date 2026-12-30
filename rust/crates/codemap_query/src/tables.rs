@@ -1,7 +1,7 @@
 //! Tables that exist only while a query reads them, because filling them takes
 //! longer than most queries.
 
-use codemap_answers::sql;
+use codemap_answers::{errors, sql};
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
 use codemap_db::{FILE_MENTIONS, MODULE_OBJECT_USES};
 use codemap_impact::all_module_object_uses;
@@ -14,7 +14,14 @@ const TABLES: [(&str, Fill); 2] =
     [("file_mentions", fill_file_mentions), ("module_object_uses", fill_module_object_uses)];
 
 /// Makes those that `sql` reads, unless this connection has them already.
-pub(crate) fn add_tables(db: &Connection, config: &Config, sql: &str) -> Result<(), Problem> {
+pub(crate) fn add_tables(db: &Connection, config: &Config, sql: &str) -> Result<(), String> {
+    try_add_tables(db, config, sql).map_err(|problem| match problem {
+        Problem::Index(error) => errors::message(&error),
+        Problem::Project(Refusal(reason)) => reason,
+    })
+}
+
+fn try_add_tables(db: &Connection, config: &Config, sql: &str) -> Result<(), Problem> {
     for (table, fill) in TABLES {
         if sql::reads(sql, table) && !is_there(db, table)? {
             let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
@@ -67,11 +74,4 @@ fn fill_module_object_uses(db: &Connection, _: &Config) -> Result<(), Problem> {
         ))?;
     }
     Ok(())
-}
-
-pub(crate) fn message(problem: &Problem) -> String {
-    match problem {
-        Problem::Index(error) => codemap_answers::errors::message(error),
-        Problem::Project(Refusal(reason)) => reason.clone(),
-    }
 }

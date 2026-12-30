@@ -176,6 +176,13 @@ impl Recipe {
         self.own_anchor.unwrap_or_else(|| frontmatter::anchor_of(self.params()))
     }
 
+    /// Whether an action says that its rows may be applied without a person.
+    /// Nothing without actions.
+    pub fn auto_fixable(&self) -> Option<bool> {
+        let actions = self.actions.as_ref().filter(|actions| !actions.is_empty())?;
+        Some(actions.iter().any(|action| action.get("auto_fixable") == Some(&Value::Bool(true))))
+    }
+
     pub fn params(&self) -> &[Param] {
         self.params.as_deref().unwrap_or_default()
     }
