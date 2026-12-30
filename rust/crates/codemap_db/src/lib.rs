@@ -422,7 +422,8 @@ mod tests {
     #[test]
     fn a_copy_knows_whether_somebody_wrote_meanwhile() {
         let folder = tempfile::tempdir().unwrap();
-        let [path, to] = ["index.db", "copy.db"].map(|name| folder.path().join(name));
+        let path = folder.path().join("index.db");
+        let to = unfinished(&path);
         let writer = open(&path).unwrap();
         writer.execute_batch("CREATE TABLE t (n)").unwrap();
         let read = || {
