@@ -171,6 +171,7 @@ fn answer(project: &Project, options: &Options) -> Result<ExitCode, Refusal> {
     if options.has_source {
         answer.add_sources(&db, &config.root).map_err(explain)?;
     }
+    answer.explain(&lookup, &config, &db);
     let is_empty = answer.matches.is_empty();
     match &lookup {
         Lookup::Name { name, kind, in_path } if is_empty => Err(Refusal(format!(

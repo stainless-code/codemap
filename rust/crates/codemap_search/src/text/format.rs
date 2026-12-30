@@ -155,12 +155,33 @@ fn nothing(answer: &Answer, request: &Request) -> String {
     if let Some(any_case) = answer.any_case {
         sentences.push(format!("In any case (-i): {}.", lines_in_files(any_case)));
     }
+    if request.regex && request.texts.iter().any(|text| has_line_break(text)) {
+        sentences.push(
+            "Each line is searched on its own, so a line break in the expression finds nothing."
+                .to_owned(),
+        );
+    }
     let is_nowhere = answer.sections.is_empty() && answer.left_out.generated.is_empty();
     if is_nowhere && answer.any_case.is_none() && !request.regex {
         let hint = "A text built from parts isn't found as a whole: try a shorter part.";
         sentences.push(hint.to_owned());
     }
     sentences.join("\n")
+}
+
+/// `\n`, but not in `[^\n]`, and not the `\\n` of a backslash and an `n`.
+fn has_line_break(expression: &str) -> bool {
+    let (mut is_escaped, mut is_in_brackets) = (false, false);
+    expression.chars().any(|c| {
+        let is_break = is_escaped && !is_in_brackets && matches!(c, 'n' | 'r');
+        match c {
+            '[' if !is_escaped => is_in_brackets = true,
+            ']' if !is_escaped => is_in_brackets = false,
+            _ => {}
+        }
+        is_escaped = c == '\\' && !is_escaped;
+        is_break
+    })
 }
 
 fn left_out(answer: &Answer) -> Vec<String> {

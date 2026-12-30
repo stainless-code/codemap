@@ -1,0 +1,33 @@
+:root {
+  --url: url(foo.png);
+  --other-url: url("a;b.png");
+  --angle: 45deg;
+  --time: 200ms;
+  --calc: calc(1px + 2px);
+  --gradient: linear-gradient(
+    red,
+    blue
+  );
+  --name: --weird;
+  --oklch: oklch(0.7 0.1 200);
+  --lab: lab(50% 10 20);
+  --both: light-dark(#fff, #000);
+  --clear: rgb(0 0 0 / 0.1);
+  --or: var(--space, 8px);
+  --parts: 1px 2px;
+  --list: a, b;
+  --percent: 10%;
+  --comment: 1px /* ; */ 2px;
+  --text: "a;  }b";
+  --block: { a: b; c: d };
+  --nothing:;
+  --twice: 1 !important; --twice: 2;
+  --\61: 1.50rem
+}
+.outer {
+  .inner { --x: 1s }
+  --x: 2s
+}
+@theme {
+  --size: 1.5rem;
+}

@@ -1,0 +1,51 @@
+{
+  "files": {
+    "package.json": "{\n  \"devDependencies\": { \"vite\": \"7\", \"tsx\": \"4\", \"oxlint\": \"1\" },\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"1\": \"tsx a.ts\",\n    \"lint\": \"oxlint\"\n  }\n}\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 0,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a0bf84e709604e6d2ded9cae974b6206930564f42752d5bc50a1c35374d67244"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","oxlint","devDependencies","1","oxlint",null,null,null],
+      ["package.json","tsx","devDependencies","4","tsx",null,null,null],
+      ["package.json","vite","devDependencies","7","vite",null,null,null]
+    ],
+    "package_mentions": [
+      ["package.json","oxlint",6,"oxlint",0],
+      ["package.json","tsx",5,"tsx",0],
+      ["package.json","vite",null,"vite",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

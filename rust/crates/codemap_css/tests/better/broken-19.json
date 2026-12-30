@@ -1,0 +1,14 @@
+[
+  {
+    "name": "content",
+    "value": "\"@import './phantom2.css'\"",
+    "scope": ":root",
+    "line_number": 1
+  },
+  {
+    "name": "--z",
+    "value": "calc(1px + 2em)",
+    "scope": ":root",
+    "line_number": 1
+  }
+]

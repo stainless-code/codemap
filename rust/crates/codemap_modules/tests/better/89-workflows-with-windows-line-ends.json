@@ -1,0 +1,9 @@
+{
+  "package_mentions": [
+    [".github/workflows/a.yml","oxlint",2,"oxlint",0],
+    [".github/workflows/a.yml","tsup",6,"tsup",0],
+    [".github/workflows/a.yml","tsx",7,"tsx",1],
+    [".github/workflows/a.yml","vite",4,"vite",0],
+    ["compose.yaml","vitest",3,"vitest",0]
+  ]
+}

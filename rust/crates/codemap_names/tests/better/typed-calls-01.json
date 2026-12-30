@@ -1,0 +1,8 @@
+{
+  "gone": [
+    "lib.Store() at src/namespace.ts:6:52 is unresolved"
+  ],
+  "new": [
+    "lib.Store() at src/namespace.ts:6:52 is unknown"
+  ]
+}

@@ -14,10 +14,15 @@ const FOLDER = join(import.meta.dir, "../rust/apps/codemap/tests/commands");
 
 const AT_THE_SAME_TIME = 8;
 
+interface BetterInRust {
+  before: string;
+  after: string;
+}
+
 interface Run {
   args: string[];
   is?: Answer;
-  whyRustDiffers?: string;
+  better?: BetterInRust[];
 }
 
 interface CommandStep extends Step {
@@ -67,13 +72,10 @@ async function run(one: CommandCase): Promise<CommandCase> {
     const runs: Run[] = [];
     for (let at = 0; at < step.runs.length; at += AT_THE_SAME_TIME) {
       const some = step.runs.slice(at, at + AT_THE_SAME_TIME);
-      const answers = some.map(async ({ args, ...rest }) => {
+      const answers = some.map(async ({ args, ...others }) => {
         const { code, out, err } = await askUntilNotLocked(root, args);
-        return {
-          args,
-          ...rest,
-          is: { code, out: shown(out), err: shown(err) },
-        };
+        const is = { code, out: shown(out), err: shown(err) };
+        return { ...others, args, is };
       });
       runs.push(...(await Promise.all(answers)));
     }

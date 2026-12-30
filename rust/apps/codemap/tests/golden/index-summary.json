@@ -1,0 +1,12 @@
+[
+  {
+    "files": 71,
+    "symbols": 185,
+    "imports": 36,
+    "components": 6,
+    "dependencies": 42,
+    "calls": 106,
+    "calls_with_target": 39,
+    "calls_unresolved": 51
+  }
+]

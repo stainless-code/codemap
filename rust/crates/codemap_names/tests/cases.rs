@@ -1,12 +1,15 @@
 //! The rows and the expected answers come from the TypeScript version, which is
-//! tested with the same files in `src/names-cases.test.ts`.
+//! tested with the same files in `src/names-cases.test.ts`. `better/` holds what
+//! this version answers better, `UPDATE_BETTER=1` writes it.
 
-use std::fs;
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
 use std::path::Path;
+use std::{env, fs};
 
 use codemap_db::rusqlite::types::Value as SqlValue;
 use codemap_db::rusqlite::{self, Connection, params_from_iter};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const ANSWERS: &str = include_str!("answers.sql");
 
@@ -74,16 +77,55 @@ fn answers(case: &Value) -> rusqlite::Result<Vec<String>> {
     db.prepare(ANSWERS)?.query_map([], |row| row.get(0))?.collect()
 }
 
+fn write_better(file: &Path, same: &[&str], actual: &[String]) {
+    let mut gone = same.to_vec();
+    let mut new = Vec::new();
+    for answer in actual {
+        match gone.iter().position(|line| line == answer) {
+            Some(at) => drop(gone.remove(at)),
+            None => new.push(answer),
+        }
+    }
+    if !(gone.is_empty() && new.is_empty()) {
+        let better = serde_json::to_string_pretty(&json!({ "gone": gone, "new": new })).unwrap();
+        fs::write(file, better + "\n").unwrap();
+    } else if file.exists() {
+        fs::remove_file(file).unwrap();
+    }
+}
+
+fn read_better(file: &Path) -> Value {
+    let text = fs::read_to_string(file).unwrap_or_else(|_| r#"{"gone":[],"new":[]}"#.to_owned());
+    serde_json::from_str(&text).unwrap()
+}
+
+fn with_better<'a>(mut same: Vec<&'a str>, better: &'a Value) -> Vec<&'a str> {
+    for gone in list(&better["gone"]) {
+        let at = same.iter().position(|line| *line == text(gone));
+        same.remove(at.expect("the TypeScript version doesn't give this answer"));
+    }
+    same.extend(list(&better["new"]).iter().map(text));
+    same
+}
+
 #[test]
 fn finds_the_names_and_calls_of_every_case_like_the_typescript_version() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let mut cases = 0;
     let mut different = Vec::new();
-    for entry in fs::read_dir(folder).unwrap() {
+    for entry in fs::read_dir(tests.join("cases")).unwrap() {
         let path = entry.unwrap().path();
         let case: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        let expected: Vec<_> = list(&case["answers"]).iter().map(text).collect();
-        let actual = answers(&case).unwrap();
+        let same: Vec<_> = list(&case["answers"]).iter().map(text).collect();
+        let mut actual = answers(&case).unwrap();
+        let file = tests.join("better").join(path.file_name().unwrap());
+        if env::var_os("UPDATE_BETTER").is_some() {
+            write_better(&file, &same, &actual);
+        }
+        let better = read_better(&file);
+        let mut expected = with_better(same, &better);
+        actual.sort_unstable();
+        expected.sort_unstable();
         if actual != expected {
             let missing = expected.iter().find(|line| !actual.iter().any(|other| other == *line));
             let extra = actual.iter().find(|line| !expected.contains(&line.as_str()));

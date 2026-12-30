@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use codemap_answers::sql;
+use codemap_coverage::OUTDATED_FILES;
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_project::config::is_default_include;
@@ -121,6 +122,9 @@ pub(super) fn find(
         missing.push(Missing { message, is_blind: true });
     }
     let mut remark = |message| missing.push(Missing { message, is_blind: false });
+    if reads(&["coverage"]) {
+        outdated_coverage(db)?.into_iter().for_each(&mut remark);
+    }
     if reads(&["framework_entry_files", "unlinked_files"]) {
         unmatched_entry_files(db)?.into_iter().for_each(&mut remark);
     }
@@ -147,6 +151,20 @@ pub(super) fn find(
     }
     missing.extend(unfollowed::find(question, db)?);
     Ok(missing)
+}
+
+fn outdated_coverage(db: &Connection) -> rusqlite::Result<Option<String>> {
+    let files: Vec<String> = db
+        .prepare(&format!("{OUTDATED_FILES} ORDER BY path"))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    let (have, their) = if files.len() == 1 { ("has", "its") } else { ("have", "their") };
+    Ok((!files.is_empty()).then(|| {
+        format!(
+            "{} {have} changed since coverage was measured, so {their} numbers may be those of older code. Run the tests with coverage again, then `codemap ingest-coverage <report>`.",
+            first_files(&files)
+        )
+    }))
 }
 
 struct Manifests {

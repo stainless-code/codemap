@@ -715,7 +715,12 @@
               "out": "lib/save.ts:1-1 [STALE] [MISSING]\n  const save\n\nsrc/cli/save.ts:1-3 [STALE]\n  save()\n// a new line\nexport function save() {\n  return 1;\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n  save(item: Item): void {\n    this.items++;\n  }\n",
               "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n\n# [STALE]: the file changed since it was indexed. Run `codemap` to update the index.\n"
             },
-            "whyRustDiffers": "The file has changed. Rust shows the code of the symbol as it is now, and TypeScript what stands in its old lines."
+            "better": [
+              {
+                "before": "src/cli/save.ts:1-3 [STALE]\n  save()\n// a new line\nexport function save() {\n  return 1;\n",
+                "after": "src/cli/save.ts:2-4 [STALE]\n  save()\nexport function save() {\n  return 1;\n}\n"
+              }
+            ]
           },
           {
             "args": ["show", "save", "--source", "--json"],
@@ -724,7 +729,16 @@
               "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"stale\":true,\"missing\":true},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"source\":\"// a new line\\nexport function save() {\\n  return 1;\",\"stale\":true,\"missing\":false},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null,\"source\":\"  save(item: Item): void {\\n    this.items++;\\n  }\",\"stale\":false,\"missing\":false}],\"disambiguation\":{\"n\":3,\"by_kind\":{\"const\":1,\"function\":1,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
               "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n"
             },
-            "whyRustDiffers": "The file has changed. Rust shows the code of the symbol as it is now, and TypeScript what stands in its old lines."
+            "better": [
+              {
+                "before": "\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,",
+                "after": "\"line_start\":2,\"line_end\":4,\"signature\":\"save()\",\"name_line\":2,"
+              },
+              {
+                "before": "\"// a new line\\nexport function save() {\\n  return 1;\"",
+                "after": "\"export function save() {\\n  return 1;\\n}\""
+              }
+            ]
           },
           {
             "args": ["show", "save"],
@@ -869,7 +883,16 @@
               "out": "src/a.ts:1-3 [STALE]\n  save(a)\n// new\nexport function save(a: string) {\n  return a;\n\nsrc/a.ts:4-4 [STALE]\n  save() (in S)\n}\n\nsrc/b.ts:1-3 [STALE] [MISSING]\n  save(a)\n\nsrc/b.ts:4-4 [STALE] [MISSING]\n  save() (in S)\n",
               "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n\n# 4 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n\n# [STALE]: the file changed since it was indexed. Run `codemap` to update the index.\n"
             },
-            "whyRustDiffers": "The file has changed. Rust shows the code of the symbol as it is now, and TypeScript what stands in its old lines."
+            "better": [
+              {
+                "before": "src/a.ts:1-3 [STALE]\n  save(a)\n// new\nexport function save(a: string) {\n  return a;\n",
+                "after": "src/a.ts:2-4 [STALE]\n  save(a)\nexport function save(a: string) {\n  return a;\n}\n"
+              },
+              {
+                "before": "src/a.ts:4-4 [STALE]\n  save() (in S)\n}\n",
+                "after": "src/a.ts:5-5 [STALE]\n  save() (in S)\nexport class S { save() {} }\n"
+              }
+            ]
           },
           {
             "args": ["show", "save", "--source", "--json"],
@@ -878,7 +901,24 @@
               "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save(a)\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"source\":\"// new\\nexport function save(a: string) {\\n  return a;\",\"stale\":true,\"missing\":false},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/a.ts\",\"line_start\":4,\"line_end\":4,\"signature\":\"save()\",\"name_line\":4,\"name_column_start\":17,\"name_column_end\":21,\"is_exported\":0,\"parent_name\":\"S\",\"visibility\":null,\"source\":\"}\",\"stale\":true,\"missing\":false},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/b.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save(a)\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"stale\":true,\"missing\":true},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/b.ts\",\"line_start\":4,\"line_end\":4,\"signature\":\"save()\",\"name_line\":4,\"name_column_start\":17,\"name_column_end\":21,\"is_exported\":0,\"parent_name\":\"S\",\"visibility\":null,\"stale\":true,\"missing\":true}],\"disambiguation\":{\"n\":4,\"by_kind\":{\"function\":2,\"method\":2},\"files\":[\"src/a.ts\",\"src/b.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
               "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n"
             },
-            "whyRustDiffers": "The file has changed. Rust shows the code of the symbol as it is now, and TypeScript what stands in its old lines."
+            "better": [
+              {
+                "before": "\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save(a)\",\"name_line\":1,",
+                "after": "\"file_path\":\"src/a.ts\",\"line_start\":2,\"line_end\":4,\"signature\":\"save(a)\",\"name_line\":2,"
+              },
+              {
+                "before": "\"// new\\nexport function save(a: string) {\\n  return a;\"",
+                "after": "\"export function save(a: string) {\\n  return a;\\n}\""
+              },
+              {
+                "before": "\"file_path\":\"src/a.ts\",\"line_start\":4,\"line_end\":4,\"signature\":\"save()\",\"name_line\":4,",
+                "after": "\"file_path\":\"src/a.ts\",\"line_start\":5,\"line_end\":5,\"signature\":\"save()\",\"name_line\":5,"
+              },
+              {
+                "before": "\"source\":\"}\"",
+                "after": "\"source\":\"export class S { save() {} }\""
+              }
+            ]
           },
           {
             "args": ["show", "save", "--query", "name:sav%", "--source"],

@@ -220,6 +220,41 @@ Codemap isn't version 1 yet, so nothing is built to let old and new work side by
 
 Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the saved baselines.
 
+### What answers better
+
+The same files give other rows than with 0.18.1. The README of each crate has the examples, under "Different on purpose". These lines go into the changelog too:
+
+**Names and calls**
+
+- **A name in a block leads to its own declaration.** With `const save` in an `if` and a function `save` outside, all uses in the function went to one of the two. Braces, a `switch` and `for (let …;;)` are now a `block` in `scopes`, and a `var` belongs to its function. In six real projects, 9,100 uses lead to another declaration.
+- **The variable of `for (const item of items)` is one symbol,** not two, so its uses are certain.
+- **`import name = require("…")` is an import.** `import console = require("./a")` counted as the global `console`.
+- **What hides `import * as api` isn't the module.** With a parameter `api: Shop`, `api.load()` leads to the method of `Shop`.
+- **A variable may be called `promise`:** `(await promise).open()` leads to the method.
+- **A default class without a name has members,** and calls in it have a caller.
+- **`as const` is no longer a use of a name `const`.**
+
+**Symbols and types**
+
+- **Types are complete** in `signature`, `return_type`, `type_members` and `type_heritage`: object types, tuples, literals and function types were missing or cut.
+- **A rest parameter has its type,** as in `...ids: string[]`.
+- **`get<T>(): T` has its type parameter,** also without parameters.
+- **`extends React.Component<Props>` has its type arguments.**
+- **A parameter with a decorator and a `?` stands at its name.** `rename` refused it before.
+- **Each component of a statement has its own hooks,** and `0` can be the name of a member.
+
+**Recipes**
+
+- **`duplicates` tells apart what does something else.** `{ x: 1 }` and `{ x: save(all) }` were the same, and so were `a && b` and `a || b`. In cal.com, it lists 1,421 places instead of 2,105. Names and plain values still don't count.
+- **`css_variables.value` is what is written.** `45deg`, `calc(…)` and `url(…)` were empty, `oklch(…)` was JSON, and `rgb(0 0 0 / 0.1)` lost its transparency.
+- **`package-mismatches` reads workflows with Windows line ends.**
+
+**Projects and files**
+
+- **A `package.json` may begin with a byte order mark,** and `pnpm-workspace.yaml` may say `packages: ["packages/*"]`. The packages of such a project weren't found.
+- **`$$` in an import of an own package means `$$`.**
+- **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
+
 ### What depends on the TypeScript version
 
 **What people use**

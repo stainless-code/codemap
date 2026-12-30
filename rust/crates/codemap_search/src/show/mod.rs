@@ -3,6 +3,7 @@
 mod member;
 mod mentions;
 mod query;
+mod written;
 
 use std::path::Path;
 use std::{error, fmt};
@@ -123,7 +124,7 @@ pub struct Source {
 #[schemars(rename = "ShowAnswer")]
 pub struct Answer {
     pub matches: Vec<Match>,
-    /// Why there is no match, if the index knows.
+    /// Why there is no match, or where else the name is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

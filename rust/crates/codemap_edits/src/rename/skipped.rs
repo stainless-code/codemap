@@ -510,17 +510,48 @@ fn imports_in_docs<'t>(line: &'t str, name: &'t str) -> impl Iterator<Item = &'t
     })
 }
 
-/// Whether JSDoc means a type or a parameter with this name.
-fn names_in_docs(line: &str, name: &str, is_parameter: bool) -> bool {
+fn is_after_tag(before: &str) -> bool {
     static TAG: LazyLock<Regex> =
         LazyLock::new(|| regex(r"@(?:see|throws|extends|augments|implements)\s+$"));
+    TAG.is_match(before)
+}
+
+/// Whether a comment of JSDoc uses a type with this name, as JavaScript does. A
+/// `{@link T}` is none, and neither is `{lib.T}`.
+pub(crate) fn uses_type_in_docs(comment: &str, name: &str) -> bool {
+    places_of(comment, name).any(|at| {
+        let before = &comment[..at];
+        let is_member = before.ends_with('.') && !before.ends_with("...");
+        !is_member && (is_after_tag(last_line(before)) || is_in_type(before))
+    })
+}
+
+fn last_line(text: &str) -> &str {
+    text.rsplit('\n').next().unwrap_or(text)
+}
+
+/// Whether a text ends within `{…}`, also when that has braces of its own.
+fn is_in_type(text: &str) -> bool {
+    let mut open = Vec::new();
+    for (at, byte) in text.bytes().enumerate() {
+        match byte {
+            b'{' => open.push(at),
+            b'}' => drop(open.pop()),
+            _ => {}
+        }
+    }
+    open.first().is_some_and(|at| !text[at + 1..].starts_with('@'))
+}
+
+/// Whether JSDoc means a type or a parameter with this name.
+fn names_in_docs(line: &str, name: &str, is_parameter: bool) -> bool {
     static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| regex(r"@template\s+(?:\{.*\}\s+)?\[?$"));
     static PARAMETER: LazyLock<Regex> = LazyLock::new(|| regex(r"@param\s+(?:\{.*\}\s+)?\[?$"));
     places_of(line, name).any(|at| {
         let before = &line[..at];
         let is_in_braces = before.rfind('{') > before.rfind('}');
         is_in_braces
-            || TAG.is_match(before)
+            || is_after_tag(before)
             || TEMPLATE.is_match(before)
             || (is_parameter && PARAMETER.is_match(before))
     })
@@ -556,6 +587,22 @@ mod tests {
         }
         assert!(names_in_docs(" * @param {x} [T=4]", "T", true));
         assert!(names_in_docs(" * @param T", "T", true));
+    }
+
+    #[test]
+    fn docs_of_javascript_use_types() {
+        for comment in [
+            "* @type {T}",
+            "* @typedef {{ a: { b: 1 },\n * c: T }} X",
+            "* @param {...T} x",
+            "* @extends T",
+            "* @returns {Map<string,\n *   T>}",
+        ] {
+            assert!(uses_type_in_docs(comment, "T"), "{comment}");
+        }
+        for comment in ["* T", "* {@link T}", "* @type {lib.T}", "* @type {a} T", "* @returns T"] {
+            assert!(!uses_type_in_docs(comment, "T"), "{comment}");
+        }
     }
 
     #[test]

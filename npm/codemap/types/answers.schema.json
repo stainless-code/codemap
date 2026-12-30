@@ -2501,6 +2501,10 @@
     "FileCoverage": {
       "type": "object",
       "properties": {
+        "is_outdated": {
+          "type": "boolean",
+          "description": "The file has changed since then, so this may be about older code."
+        },
         "measured_symbols": {
           "type": "integer",
           "format": "uint",
@@ -3748,6 +3752,13 @@
         "skipped": {
           "$ref": "#/$defs/SkippedCoverage"
         },
+        "changed_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files that have changed since the report was written, so its lines may\nbelong to other functions by now."
+        },
         "pruned_orphans": {
           "type": "integer",
           "format": "uint",
@@ -3797,6 +3808,12 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "compiled_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Files whose places are those of compiled code, without a source map."
         }
       },
       "required": [
@@ -5222,7 +5239,7 @@
         },
         "note": {
           "type": "string",
-          "description": "Why there is no match, if the index knows."
+          "description": "Why there is no match, or where else the name is."
         },
         "disambiguation": {
           "$ref": "#/$defs/Disambiguation"

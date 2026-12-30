@@ -1,0 +1,24 @@
+{
+  "gone": [
+    "value console at b.ts:1:7 is global, not in the project",
+    "value process at b.ts:2:7 is global, not in the project",
+    "value own at b.ts:3:7 is unresolved",
+    "value kinds at b.ts:4:12 is unresolved",
+    "value console at b.ts:5:0 is global, not in the project",
+    "value own at b.ts:6:0 is unresolved",
+    "value process at b.ts:7:0 is global, not in the project",
+    "type kinds at b.ts:8:7 is unresolved",
+    "console.log() at b.ts:5:8 is unknown"
+  ],
+  "new": [
+    "value console at b.ts:1:7 is imported, not in the project",
+    "value process at b.ts:2:7 is imported, not in the project",
+    "value own at b.ts:3:7 is imported, not in the project",
+    "value kinds at b.ts:4:12 is imported, not in the project",
+    "value console at b.ts:5:0 is imported, not in the project",
+    "value own at b.ts:6:0 is imported, not in the project",
+    "value process at b.ts:7:0 is imported, not in the project",
+    "type kinds at b.ts:8:7 is imported, not in the project",
+    "console.log() at b.ts:5:8 is imported, #1 function log at a.ts:1:16"
+  ]
+}

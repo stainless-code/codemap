@@ -4,20 +4,25 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use codemap_project::Refusal;
 use codemap_text::js;
-use percent_encoding::percent_decode_str;
+use rustc_hash::FxHashMap;
 use serde::Deserialize;
 
 use crate::report::{FileReport, Report, Statement};
+use crate::source_map::{Compiled, SourceMap};
 use crate::sources::confined;
-use crate::{bytes, refusal};
+use crate::{bytes, refusal, url};
 
 #[derive(Default, Deserialize)]
 struct Payload {
     #[serde(default)]
     result: Option<Vec<Script>>,
+    /// Of the scripts that aren't what their file has, such as TypeScript.
+    #[serde(default, rename = "source-map-cache")]
+    compiled: FxHashMap<String, Compiled>,
 }
 
 #[derive(Deserialize)]
@@ -43,20 +48,41 @@ struct Range {
     count: f64,
 }
 
+/// What one process ran of a file.
+struct Run {
+    ranges: Rc<[Range]>,
+    /// The way from the code that ran to the file, and which of its sources it is.
+    map: Option<(Rc<SourceMap>, usize)>,
+}
+
 pub(crate) fn read(root: &Path, folder: &Path, files: &[PathBuf]) -> Result<Report, Refusal> {
     let mut scripts = 0;
-    let mut ranges_of: BTreeMap<String, Vec<Vec<Range>>> = BTreeMap::new();
+    let mut runs_of: BTreeMap<PathBuf, Vec<Run>> = BTreeMap::new();
+    let mut report = Report::default();
     for file in files {
         let json = bytes(file)?;
-        let payload: Payload = serde_json::from_slice(&json).or_else(|error| {
+        let Payload { result, mut compiled } = serde_json::from_slice(&json).or_else(|error| {
             // Valid, but about something else.
             if error.is_data() { Ok(Payload::default()) } else { Err(not_json(file)) }
         })?;
-        for script in payload.result.unwrap_or_default() {
+        for Script { url, functions } in result.unwrap_or_default() {
             scripts += 1;
-            if script.url.starts_with("file://") {
-                let ranges = script.functions.into_iter().flat_map(|function| function.ranges);
-                ranges_of.entry(script.url).or_default().push(ranges.collect());
+            let Some(path) = url::to_path(&url) else { continue };
+            let ranges: Rc<[Range]> =
+                functions.into_iter().flat_map(|function| function.ranges).collect();
+            let Some(compiled) = compiled.remove(&url) else {
+                runs_of.entry(path).or_default().push(Run { ranges, map: None });
+                continue;
+            };
+            let Some(map) = compiled.map(&path).map(Rc::new) else {
+                report.compiled.insert(path.to_string_lossy().into_owned());
+                continue;
+            };
+            for (index, source) in map.sources.iter().enumerate() {
+                let Some(source) = source else { continue };
+                let map = Some((Rc::clone(&map), index));
+                let run = Run { ranges: Rc::clone(&ranges), map };
+                runs_of.entry(source.clone()).or_default().push(run);
             }
         }
     }
@@ -67,9 +93,7 @@ pub(crate) fn read(root: &Path, folder: &Path, files: &[PathBuf]) -> Result<Repo
             folder.display()
         )));
     }
-    let mut report = Report::default();
-    for (url, runs) in ranges_of {
-        let Some(path) = path_of(&url) else { continue };
+    for (path, runs) in runs_of {
         let Ok(confined) = confined(root, &path) else {
             report.refused.push(path.to_string_lossy().into_owned());
             continue;
@@ -77,7 +101,7 @@ pub(crate) fn read(root: &Path, folder: &Path, files: &[PathBuf]) -> Result<Repo
         let Ok(source) = fs::read(&confined) else { continue };
         report.files.push(FileReport {
             path: confined.to_string_lossy().into_owned(),
-            statements: statements(&String::from_utf8_lossy(&source), runs),
+            statements: statements(&String::from_utf8_lossy(&source), &runs),
             functions: Vec::new(),
         });
     }
@@ -89,7 +113,9 @@ fn not_json(file: &Path) -> Refusal {
 }
 
 /// The lines that V8 says something about. One that ran in any process has run.
-fn statements(source: &str, runs: Vec<Vec<Range>>) -> Vec<Statement> {
+fn statements(source: &str, runs: &[Run]) -> Vec<Statement> {
+    // V8 never sees it.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut starts = vec![0];
     let mut length = 0;
     for line in source.split_inclusive('\n') {
@@ -100,15 +126,22 @@ fn statements(source: &str, runs: Vec<Vec<Range>>) -> Vec<Statement> {
     }
     let line_at = |offset: u32| starts.partition_point(|&start| start <= offset).max(1);
     let mut has_run: Vec<Option<bool>> = vec![None; starts.len() + 1];
-    for mut ranges in runs {
+    for Run { ranges, map } in runs {
+        let mut ranges = ranges.to_vec();
         // The innermost range comes last, and wins.
         ranges.sort_by_key(|range| {
             Reverse(i64::from(range.end_offset) - i64::from(range.start_offset))
         });
         let mut lines: Vec<Option<bool>> = vec![None; has_run.len()];
         for Range { start_offset, end_offset, count } in ranges {
-            let last = line_at(end_offset.min(length).saturating_sub(1));
-            if let Some(lines) = lines.get_mut(line_at(start_offset)..=last) {
+            let (first, last) = match map {
+                None => (line_at(start_offset), line_at(end_offset.min(length).saturating_sub(1))),
+                Some((map, index)) => match map.lines(*index, start_offset, end_offset) {
+                    Some(lines) => lines,
+                    None => continue,
+                },
+            };
+            if let Some(lines) = lines.get_mut(first..=last) {
                 lines.fill(Some(count > 0.0));
             }
         }
@@ -122,26 +155,4 @@ fn statements(source: &str, runs: Vec<Vec<Range>>) -> Vec<Statement> {
             Some(Statement { line, column: None, end_line: None, is_hit: has_run? })
         })
         .collect()
-}
-
-/// `fileURLToPath` of Node
-fn path_of(url: &str) -> Option<PathBuf> {
-    let rest = url.strip_prefix("file://")?;
-    let rest = rest.split(['?', '#']).next()?;
-    let (host, path) = rest.split_at(rest.find('/')?);
-    let lower = path.to_ascii_lowercase();
-    if lower.contains("%2f") || cfg!(windows) && lower.contains("%5c") {
-        return None;
-    }
-    let path = percent_decode_str(path).decode_utf8().ok()?;
-    let is_here = host.is_empty() || host == "localhost";
-    if cfg!(windows) {
-        // `/C:/folder`, and `//server/share`
-        return Some(if is_here {
-            PathBuf::from(path.trim_start_matches('/'))
-        } else {
-            PathBuf::from(format!("//{host}{path}"))
-        });
-    }
-    is_here.then(|| PathBuf::from(&*path))
 }

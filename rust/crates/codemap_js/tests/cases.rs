@@ -1,9 +1,11 @@
 //! The expected rows come from the TypeScript version, which is tested with the
 //! same cases in `src/js-cases.test.ts`. Each line has one file: its path, its
-//! source, and the rows without what is missing, false or empty.
+//! source, and the rows without what is missing, false or empty. `better` holds
+//! the tables that this version reads better on purpose. `UPDATE_BETTER=1`
+//! writes them; `rust/tasks/wanted.ts` has to know each difference.
 
-use std::fs;
 use std::path::Path;
+use std::{env, fs};
 
 use codemap_js::Allocator;
 use codemap_text::{markers, suppressions};
@@ -16,16 +18,52 @@ fn reads_every_case_like_the_typescript_version() {
     let mut wrong = Vec::new();
     for entry in fs::read_dir(folder).unwrap() {
         let file = entry.unwrap().path();
+        let mut lines = String::new();
         for line in fs::read_to_string(&file).unwrap().split_terminator('\n') {
-            let case: Value = serde_json::from_str(line).unwrap();
+            let mut case: Value = serde_json::from_str(line).unwrap();
             let (path, source) = (case["path"].as_str().unwrap(), case["source"].as_str().unwrap());
             let found = rows_of(path, source);
             cases += 1;
-            wrong.extend(difference(&case["rows"], &found).map(|text| format!("{source}\n{text}")));
+            wrong.extend(
+                difference(&expected(&case), &found).map(|text| format!("{source}\n{text}")),
+            );
+            set_better(&mut case, &found);
+            lines += &(case.to_string() + "\n");
+        }
+        if env::var_os("UPDATE_BETTER").is_some() {
+            fs::write(&file, lines).unwrap();
+            wrong.clear();
         }
     }
     assert!(cases > 300, "only {cases} cases were found");
     assert!(wrong.is_empty(), "{} cases differ. The first:\n{}", wrong.len(), wrong[0]);
+}
+
+/// The tables of `better` take the place of those of the TypeScript version.
+fn expected(case: &Value) -> Value {
+    let mut rows = case["rows"].as_object().cloned().unwrap_or_default();
+    for (table, better) in case["better"].as_object().into_iter().flatten() {
+        rows.insert(table.clone(), better.clone());
+    }
+    rows.into()
+}
+
+/// An empty list stands for a table that has no rows any more.
+fn set_better(case: &mut Value, found: &Value) {
+    let nothing = json!([]);
+    let tables = [&case["rows"], found].map(|rows| rows.as_object().cloned().unwrap_or_default());
+    let better: Map<_, _> = tables
+        .iter()
+        .flat_map(Map::keys)
+        .filter(|table| case["rows"].get(table) != found.get(table))
+        .map(|table| (table.clone(), found.get(table).unwrap_or(&nothing).clone()))
+        .collect();
+    if let Value::Object(case) = case {
+        case.shift_remove("better");
+        if !better.is_empty() {
+            case.insert("better".to_owned(), better.into());
+        }
+    }
 }
 
 fn rows_of(path: &str, source: &str) -> Value {
