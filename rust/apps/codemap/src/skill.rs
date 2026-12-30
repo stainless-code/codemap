@@ -1,11 +1,13 @@
 //! `codemap skill` and `codemap rule`: the texts for agents.
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use codemap_agents::{Skill, rule};
 use codemap_project::Refusal;
+use codemap_recipes::Catalog;
 
-use crate::output::{print, print_text};
+use crate::output::{note, print, print_text};
 
 const SKILL_USAGE: &str = "Usage: codemap skill [<topic> | --full]
 
@@ -36,18 +38,24 @@ Examples:
   codemap rule > .agents/rules/codemap.full.md
 ";
 
-pub(crate) fn run_skill(args: &[String]) -> Result<ExitCode, Refusal> {
+/// The catalogue has the recipes of the project too.
+pub(crate) fn run_skill(args: &[String], state_dir: &Path) -> Result<ExitCode, Refusal> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let skill = Skill::default();
+    let catalog = || {
+        let catalog = Catalog::load(state_dir);
+        catalog.notes(None).iter().for_each(note);
+        catalog
+    };
     match args[..] {
         [] => print_text(skill.index()),
-        ["--full"] => print_text(skill.full(&|_| None)),
+        ["--full"] => print_text(skill.full(&catalog())),
         ["--help" | "-h"] => print(SKILL_USAGE),
         [first, "--help" | "-h", ..] if first == "--full" || !first.starts_with('-') => {
             print(SKILL_USAGE);
         }
         [first, ..] if !first.starts_with('-') => match (skill.topic(first), &args[1..]) {
-            (Some(topic), []) => print_text(topic.text(&|_| None)),
+            (Some(topic), []) => print_text(topic.text(&catalog())),
             (Some(_), rest) => return Err(too_many("skill", rest)),
             (None, _) => {
                 let ids: Vec<&str> = skill.topics.iter().map(|topic| topic.id).collect();
