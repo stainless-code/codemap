@@ -7831,7 +7831,29 @@
         }
       ],
       "answers": []
-    }
+    },
+    "better": [
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[5,null,\"unresolved\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[5,null,\"imported\",1]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[9,null,\"unresolved\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[9,null,\"imported\",1]"
+        }
+      }
+    ]
   },
   {
     "name": "calls through other files",

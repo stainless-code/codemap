@@ -61,11 +61,15 @@ bun tasks/names/shake.ts target/fast/names <index> <folder> <seed> <seconds>
 - **`tests/clear.sql`** lists the tables and columns that this crate fills.
 - **`shake.ts`** changes the rows of real indexes at random and compares both versions.
 
+## Different on purpose
+
+Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, by the same name, so a comparison reports only what else differs. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_names` writes it.
+
+- **`import name = require("…")` is an import** like `import * as name`. There, such a name is unresolved, or the global if there is one with that name: `console`, `process`, `module`.
+
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
-
-1. **`import console = require("./a")` counts as the global `console`,** because such an import has no specifier. The same goes for `process`, `module` and every other name in `GLOBALS`.
 
 1. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.
 

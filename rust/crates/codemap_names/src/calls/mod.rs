@@ -326,14 +326,12 @@ impl<'a> Resolver<'a> {
             // answer for the name, and two of them can't be told apart.
             let target = required.first()?.target;
             let is_only = required.iter().all(|other| other.target == target);
-            return (matches!(binding, Binding::Unresolved) && is_only).then_some(target);
+            return target.filter(|_| matches!(binding, Binding::Outside) && is_only);
         };
         if declaration.file != file {
             return None;
         }
-        // A formatter may put `require("…")` on the line below the name.
-        let lines = declaration.line..=declaration.line + 1;
-        required.iter().find(|module| lines.contains(&module.line)).map(|module| module.target)
+        required.iter().find(|module| module.is_held_by(declaration))?.target
     }
 }
 

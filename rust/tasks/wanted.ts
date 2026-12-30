@@ -171,6 +171,9 @@ const callsMovedName: Column = (_, after, row) => {
   return true;
 };
 
+const isImportedNow: Column = (before, after) =>
+  after === "imported" && (before === "unresolved" || before === "global");
+
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
   kind === "class" && owner_symbol_name == null;
 
@@ -317,6 +320,15 @@ export const WANTED: readonly Wanted[] = [
       "symbols.scope_local_id": movesName,
       "try_catch.containing_scope_local_id": isInNewBlock,
       "type_heritage.child_scope_local_id": isInNewBlock,
+    },
+  },
+  {
+    name: "`import name = require(…)` is an import",
+    columns: {
+      "bindings.is_external": (_, after, row) =>
+        after === 1 && row["resolution_kind"] === "imported",
+      "bindings.resolution_kind": isImportedNow,
+      "calls.callee_resolution_kind": isImportedNow,
     },
   },
   {

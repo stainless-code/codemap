@@ -158,7 +158,17 @@ impl Index {
                 .and_then(|target| self.exported(target, import.imported, need))
                 .unwrap_or(Binding::Outside);
         }
+        if self.is_import_equals(site.file, site.name) {
+            return Binding::Outside;
+        }
         if self.globals.has(site.name, site.space) { Binding::Global } else { Binding::Unresolved }
+    }
+
+    /// `import name = require("…")` has neither a specifier nor a symbol.
+    fn is_import_equals(&self, file: File, name: Name) -> bool {
+        let symbols = self.symbols.named(file, name);
+        let mut required = self.imports.required(file, name).iter();
+        required.any(|module| !symbols.iter().any(|symbol| module.is_held_by(symbol)))
     }
 
     /// What a file publishes under a name: `Imported` if it declares it itself,
