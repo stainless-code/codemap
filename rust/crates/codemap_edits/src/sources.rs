@@ -43,10 +43,6 @@ impl<'a> Sources<'a> {
         Self { arena, root, trees: RefCell::default() }
     }
 
-    pub(crate) const fn root(&self) -> &'a Path {
-        self.root
-    }
-
     pub(crate) fn text(&self, file: &str) -> Option<String> {
         read_text(self.root, file)
     }

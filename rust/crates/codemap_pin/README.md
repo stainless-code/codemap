@@ -24,3 +24,5 @@ Up to 0.18, an archive has its own Node in `lib/runtime` and the program in `lib
 - **A proxy just works.** The TypeScript version says how to make Node use it.
 - **A pinned server ends by itself** when its client is gone. The TypeScript version watches for that in its place.
 - **Errors of the network** have the words of `curl`.
+
+**A known limit on Windows:** if somebody kills the codemap that waits, the pinned one isn't killed with it. A command and an MCP server still end by themselves, but `codemap serve` stays until it is ended too. Ctrl+C reaches both.

@@ -1,0 +1,10 @@
+{
+  "module_cycles": [
+    [1,"a.ts",2,"type","a.ts -> b.ts -type-> a.ts"],
+    [1,"b.ts",2,"type","b.ts -type-> a.ts -> b.ts"],
+    [2,"c.ts",2,"type","c.ts -type-> d.ts -> c.ts"],
+    [2,"d.ts",2,"type","d.ts -> c.ts -type-> d.ts"],
+    [3,"e.ts",2,"type","e.ts -type-> f.ts -type-> e.ts"],
+    [3,"f.ts",2,"type","f.ts -type-> e.ts -type-> f.ts"]
+  ]
+}

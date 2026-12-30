@@ -2,6 +2,7 @@
 //! and export.
 
 mod ast;
+mod augmentations;
 mod behavior;
 mod body_hash;
 mod calls;
@@ -15,6 +16,7 @@ mod function_results;
 mod heritage;
 mod imports_walk;
 mod jsdoc;
+mod jsdoc_types;
 mod jsx;
 mod members;
 mod metrics;
@@ -156,6 +158,7 @@ fn context_of<'a>(
         fields_with_value: FxHashMap::default(),
         then_values: FxHashMap::default(),
         mocks: Vec::new(),
+        is_module: parsed.module_record.has_module_syntax,
     };
     cx.push_module(&parsed.module_record, parsed.program);
     cx.rows.parse_errors = parsed

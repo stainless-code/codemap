@@ -1,19 +1,19 @@
 //! Looks for paths that were never there. "No test" would be a wrong answer that
 //! looks right.
 
-use std::slice;
-
 use codemap_project::git::{self, Past};
 use codemap_text::did_you_mean;
 use rusqlite::Connection;
 
+use super::AffectedProject;
 use super::gone::GoneFiles;
-use super::{AffectedProject, TestFilter, test_reads};
+use super::test_reads::Readers;
 use crate::Problem;
 use crate::sql::{has_rows, rows};
 
+/// `/` and `0` are neighbours, so the last part is all that is in a folder.
 const IN_INDEX: &str =
-    "SELECT 1 FROM files WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'";
+    "SELECT 1 FROM files WHERE path = ?1 OR path > ?1 || '/' AND path < ?1 || '0'";
 
 /// A file that is gone is known: to Git, to who still imports it, or to
 /// `testReads`. Where nobody can tell, this gives a warning.
@@ -24,14 +24,20 @@ pub(super) fn check(
     gone: &GoneFiles,
 ) -> Result<Option<String>, Problem> {
     let AffectedProject { root, test_reads, .. } = *project;
-    let mut unclear = Vec::new();
+    let readers = Readers::of(root, test_reads);
+    let mut open = Vec::new();
     for path in changed {
         let is_known = root.join(path).symlink_metadata().is_ok()
             || gone.importers.contains_key(path)
             || has_rows(db, IN_INDEX, [path])?
-            || test_reads::assess(root, test_reads, slice::from_ref(path), &TestFilter::default())
-                .has_any;
-        match if is_known { Past::Known } else { git::past_of(root, path) } {
+            || readers.read(path);
+        if !is_known {
+            open.push(path.as_str());
+        }
+    }
+    let mut unclear = Vec::new();
+    for (path, past) in open.iter().zip(git::pasts_of(root, &open)) {
+        match past {
             Past::Known => {}
             Past::Unclear => unclear.push(path),
             Past::Unknown => {

@@ -340,5 +340,87 @@
         "says": "`@acme/internal` is an alias of the tsconfig, not an undeclared package"
       }
     ]
+  },
+  {
+    "name": "ts-prune 114: a type in JSDoc of JavaScript is used",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"allowJs\": true}, \"include\": [\"src\"]}",
+      "src/index.ts": "import \"./a\";\n",
+      "src/a.js": "/** @type {import(\"./types\").Doc} */\nexport const doc = 1;\n/** @import { Tagged } from \"./types\" */\n",
+      "src/types.ts": "export type Doc = 1;\nexport type Tagged = 1;\nexport type Unused = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name"],
+        "is": ["src/a.js doc", "src/types.ts Unused"]
+      }
+    ]
+  },
+  {
+    "name": "knip 1843: a type that only an augmentation of its module uses",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true}, \"include\": [\"src\"]}",
+      "src/index.ts": "import \"./events\";\nimport \"./augment\";\n",
+      "src/events.ts": "export interface BaseEntity {\n  id: string;\n}\nexport interface Events {}\nexport interface Unused {}\n",
+      "src/augment.ts": "declare module \"./events\" {\n  export interface Events {\n    created: BaseEntity;\n  }\n}\nexport {};\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name"],
+        "is": ["src/events.ts Unused"]
+      }
+    ]
+  },
+  {
+    "name": "knip 1354: files that only declare globals or modules",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true}, \"include\": [\"src\"]}",
+      "src/index.ts": "export const main = VERSION;\n",
+      "src/globals.ts": "import type { Shop } from \"./shop\";\ndeclare global {\n  interface Window {\n    shop: Shop;\n    cart: import(\"./cart\").Cart;\n  }\n}\nexport {};\n",
+      "src/shop.ts": "export interface Shop {}\n",
+      "src/modules.ts": "declare module \"untyped\" {\n  export const x: number;\n}\n",
+      "src/constants.ts": "declare const VERSION: string;\ndeclare function report(text: string): void;\ndeclare class Plugin {}\ninterface Options {}\n",
+      "src/value.ts": "declare const OTHER: string;\nconst value = OTHER;\n",
+      "src/calls.ts": "declare const OTHER2: () => void;\nOTHER2();\n",
+      "src/exports.ts": "declare const OTHER3: string;\nexport type Unused = typeof OTHER3;\n",
+      "src/types.ts": "interface Lonely {}\n",
+      "src/cart.ts": "export interface Cart {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/calls.ts", "src/exports.ts", "src/value.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a type in `import(\"./b\")` closes a cycle like `import type`",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/a.ts\"}",
+      "src/a.ts": "import type { B } from \"./b\";\nexport interface A {\n  b: B;\n}\n",
+      "src/b.ts": "export interface B {\n  a: import(\"./a\").A;\n}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path"],
+        "is": []
+      },
+      {
+        "recipe": "circular-imports",
+        "params": "include_type_only=true",
+        "columns": ["kind", "file_path", "path"],
+        "is": [
+          "type src/a.ts src/a.ts -type-> src/b.ts -type-> src/a.ts",
+          "type src/b.ts src/b.ts -type-> src/a.ts -type-> src/b.ts"
+        ]
+      }
+    ]
   }
 ]
