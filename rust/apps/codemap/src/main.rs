@@ -2,6 +2,7 @@ mod agents;
 mod aliases;
 mod apply;
 mod args;
+mod explore;
 mod impact;
 mod index;
 mod open;
@@ -9,11 +10,13 @@ mod output;
 mod query;
 mod recipes;
 mod schema;
+mod search;
 mod servers;
 mod skill;
+mod trace;
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use args::Args;
@@ -57,11 +60,15 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("mcp") => return servers::mcp(&project),
         Some(servers::INDEX) => return servers::index(&project),
         Some("query") => return Ok(query::run(&project)),
+        Some("impact") => return Ok(impact::run(&project)),
+        Some("trace") => return Ok(trace::run(&project)),
+        Some("explore") => return Ok(explore::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
         Some("serve") => return servers::serve(&project),
         Some("skill") => return skill::run_skill(&args.rest[1..], &project.state_dir()),
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
+        Some("search") => return Ok(search::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));
@@ -70,7 +77,6 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
                 return Ok(query::run(&Project { args: &args, ..project }));
             }
         }
-        Some("impact") => return Ok(impact::run(&project)),
         Some("apply" | "rename") => return apply::run(&project),
         _ => return index::run(&project),
     }
@@ -84,9 +90,22 @@ struct Project<'a> {
 }
 
 impl Project<'_> {
-    /// Reads the config. The state folder is created with it, because every
-    /// command writes to it.
+    /// Reads the config. The state folder is created with it, because almost
+    /// every command writes to it.
     fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
+        let (root, state_dir) = self.folders()?;
+        state::prepare(&state_dir)?;
+        self.load_config(&root, &state_dir, overrides)
+    }
+
+    /// For a command that writes nothing.
+    fn config_to_read(&self) -> Result<Config, Refusal> {
+        let (root, state_dir) = self.folders()?;
+        self.load_config(&root, &state_dir, &Overrides::default())
+    }
+
+    /// The root, and the state folder.
+    fn folders(&self) -> Result<(PathBuf, PathBuf), Refusal> {
         let root = paths::canonical(&self.root);
         if !root.exists() {
             let root = root.display();
@@ -97,10 +116,18 @@ impl Project<'_> {
             return Err(Refusal(format!("Codemap: project folder {root} is not a folder.")));
         }
         let state_dir = paths::canonical(&state::folder(&root, self.args.state_dir.as_deref()));
-        state::prepare(&state_dir)?;
+        Ok((root, state_dir))
+    }
+
+    fn load_config(
+        &self,
+        root: &Path,
+        state_dir: &Path,
+        overrides: &Overrides,
+    ) -> Result<Config, Refusal> {
         let file =
             self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
-        Config::load(&root, &state_dir, file.as_deref(), overrides, &mut |line| note(line))
+        Config::load(root, state_dir, file.as_deref(), overrides, &mut |line| note(line))
     }
 
     /// Where the recipes of the project are, also if there is no config yet.

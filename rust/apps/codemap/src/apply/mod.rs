@@ -2,7 +2,6 @@
 
 mod args;
 mod print;
-mod recipes;
 mod rename;
 
 use std::fs;
@@ -17,6 +16,7 @@ use codemap_edits::{
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, TypedPaths};
+use codemap_recipes::{Action, Catalog, read_typed};
 use codemap_text::js;
 
 use crate::Project;
@@ -35,7 +35,8 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
         print(if is_rename { RENAME_HELP } else { HELP });
         return Ok(ExitCode::SUCCESS);
     }
-    let options = if is_rename { rename::read(args)? } else { args::read(args)? };
+    let mut options = if is_rename { rename::read(args)? } else { args::read(args)? };
+    read_typed(&mut options.params, &TypedPaths::new(&project.root));
     let config = project.config(&Overrides::default())?;
     let done = match &options.source {
         Source::Recipe(id) => run_recipe(&config, &options, id),
@@ -79,8 +80,14 @@ fn refuse<T>(message: &str) -> Result<T, Problem> {
 
 /// Nothing if the person said no.
 fn run_recipe(config: &Config, options: &Options, id: &str) -> Result<Option<Answer>, Problem> {
-    let recipe = recipes::load(config, id)?;
-    let values = recipe.values(id, &options.params)?;
+    let catalog = Catalog::load(&config.state_dir);
+    catalog.notes(Some(id)).iter().for_each(note);
+    let Some(recipe) = catalog.find(id) else {
+        return Err(Problem::Refused(catalog.unknown(id, "codemap apply")));
+    };
+    let values = recipe.resolve(&options.params, Some(&config.root)).map_err(Problem::Refused)?.0;
+    let actions = recipe.actions.as_ref().filter(|actions| !actions.is_empty());
+    let is_fixable = |action: &Action| action.get("auto_fixable") == Some(&true.into());
     let is_settled = options.is_dry_run || options.is_agreed;
     if !is_settled && !can_ask() {
         return refuse(
@@ -92,8 +99,8 @@ fn run_recipe(config: &Config, options: &Options, id: &str) -> Result<Option<Ans
         recipe: Recipe {
             id,
             sql: &recipe.sql,
-            is_bundled: recipe.is_bundled,
-            auto_fixable: recipe.auto_fixable,
+            is_bundled: !recipe.is_own,
+            auto_fixable: actions.map(|actions| actions.iter().any(is_fixable)),
         },
         values: &values,
         mode: mode_of(options),

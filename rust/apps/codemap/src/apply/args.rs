@@ -1,10 +1,7 @@
 use codemap_project::Refusal;
+use codemap_recipes::{Values, parse_values};
 
 pub(super) const FOR_HELP: &str = "Run `codemap apply --help` for usage.";
-
-/// `name=value`, in the order in which they came.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Params(Vec<(String, String)>);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Source {
@@ -17,7 +14,7 @@ pub(super) enum Source {
 #[expect(clippy::struct_excessive_bools, reason = "each of them is an option")]
 pub(super) struct Options {
     pub(super) source: Source,
-    pub(super) params: Params,
+    pub(super) params: Values,
     pub(super) is_dry_run: bool,
     pub(super) is_agreed: bool,
     pub(super) is_forced: bool,
@@ -25,33 +22,6 @@ pub(super) struct Options {
     pub(super) until_empty: bool,
     pub(super) max_passes: u32,
     pub(super) commit: Option<String>,
-}
-
-impl Params {
-    pub(super) fn set(&mut self, name: &str, value: &str) {
-        match self.0.iter_mut().find(|(known, _)| known == name) {
-            Some(known) => value.clone_into(&mut known.1),
-            None => self.0.push((name.to_owned(), value.to_owned())),
-        }
-    }
-
-    pub(super) fn get(&self, name: &str) -> Option<&str> {
-        self.0.iter().find(|(known, _)| known == name).map(|(_, value)| value.as_str())
-    }
-
-    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(|(name, _)| name.as_str())
-    }
-
-    /// `old=a,new=b`
-    pub(super) fn add(&mut self, text: &str) {
-        for part in text.split(',') {
-            let (name, value) = part.split_once('=').unwrap_or((part, ""));
-            if !name.is_empty() {
-                self.set(name, value);
-            }
-        }
-    }
 }
 
 fn refuse(message: impl std::fmt::Display) -> Refusal {
@@ -64,7 +34,7 @@ pub(super) fn read(args: &[String]) -> Result<Options, Refusal> {
     let mut rows = None;
     let mut options = Options {
         source: Source::Rows(String::new()),
-        params: Params::default(),
+        params: Values::new(),
         is_dry_run: false,
         is_agreed: false,
         is_forced: false,
@@ -102,7 +72,7 @@ pub(super) fn read(args: &[String]) -> Result<Options, Refusal> {
                 let params = value(left.next());
                 let params =
                     params.ok_or_else(|| refuse("\"--params\" requires a value (k=v[,k=v])."))?;
-                options.params.add(params);
+                parse_values(params, &mut options.params);
             }
             "--diff-input" => {
                 return Err(refuse(format!(
@@ -163,10 +133,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(options.source, Source::Recipe("foo".to_owned()));
-        assert_eq!(options.params.names().collect::<Vec<_>>(), ["a", "b", "c"]);
         assert_eq!(
-            ["a", "b", "c", "d"].map(|name| options.params.get(name)),
-            [Some("2"), Some("x=y"), Some(""), None]
+            serde_json::Value::from(options.params),
+            serde_json::json!({ "a": "2", "b": "x=y", "c": "" })
         );
         assert!(options.is_agreed && options.is_forced && options.is_json && options.until_empty);
         assert_eq!((options.max_passes, options.commit.as_deref()), (3, Some("msg")));

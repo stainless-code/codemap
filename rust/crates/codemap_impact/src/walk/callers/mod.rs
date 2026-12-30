@@ -20,8 +20,8 @@ use super::{BaseMember, CallsOfCaller, Direction, Edge, Kind, Walk, WalkedNode};
 use crate::place::Place;
 use crate::possible_calls::{CallerNode, Callers as ListedCallers, Creator, OpenCalls, WalkStep};
 use crate::sql::has_rows;
-use bases::{BaseCalls, BaseMembers};
-use search::CallerSearch;
+use bases::{Base, BaseCalls, BaseMembers};
+use search::{CallerSearch, CallerStep};
 
 /// How a caller is tied to what it calls, from the strongest to the weakest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -107,56 +107,9 @@ pub(super) fn walk_callers<'db>(
     db: &'db Connection,
     walk: &Walk,
 ) -> rusqlite::Result<CallerWalk<'db>> {
-    let mut search = CallerSearch::new(db, walk)?;
-    let mut bases = BaseCalls::new(db);
-    let limits = Limits { depth: walk.depth_limit, rows: walk.row_cap };
-    let target_step = search.target_step();
-    let mut target_bases = BaseMembers::new();
-    bases.add(&mut target_bases, &target_step.members)?;
-
-    let mut bases_at: Vec<BaseMembers> = Vec::new();
-    let mut same_name = Aside::default();
-    let certain = breadth_first(&limits, [], &[], |frontier: &[Rc<Caller>], depth| {
-        let (step, of_step) = if depth == 0 {
-            (target_step.clone(), target_bases.clone())
-        } else {
-            let step = search.step_from(frontier)?;
-            let mut of_step = BaseMembers::new();
-            bases.add(&mut of_step, &step.members)?;
-            (step, of_step)
-        };
-        let mut callers = search.callers_of(&step, &of_step, &[])?;
-        callers.retain(|caller| caller.link != Link::CalledViaBase);
-        bases_at.push(of_step);
-        Ok(same_name.take_from(callers))
-    })?;
-
-    let mut callers_and_base_callers = |frontier: &[Rc<Caller>], depth, mut known: BaseMembers| {
-        let step = search.step_from(frontier)?;
-        bases.add(&mut known, &step.members)?;
-        let calls = bases.calls_through(&known)?;
-        let mut followed = FxHashSet::default();
-        for call in &calls {
-            if !bases.is_widespread(call)? {
-                followed.insert(caller_node(call));
-            }
-        }
-        let is_last_step = depth + 1 == limits.depth;
-        let mut callers = search.callers_of(&step, &known, &calls)?;
-        for caller in &mut callers {
-            caller.not_followed = caller.link == Link::CalledViaBase
-                && !followed.contains(&caller.node)
-                && !is_last_step
-                && caller.symbol_id.is_some();
-        }
-        rusqlite::Result::<_>::Ok(callers)
-    };
-    let mut same_name_behind_base = Aside::default();
-    let via_base = breadth_first(&limits, [], &certain, |frontier, depth| {
-        let known = bases_at.get_mut(depth as usize).map(std::mem::take).unwrap_or_default();
-        let callers = callers_and_base_callers(frontier, depth, known)?;
-        Ok(same_name_behind_base.take_from(callers))
-    })?;
+    let mut walker = Walker::new(db, walk)?;
+    let certain = walker.walk_certain()?;
+    let via_base = walker.walk_via_bases(&certain)?;
     let has_skipped_bases = walk.skip_via_base && !via_base.is_empty();
     let row = |via_base, by_name| move |reached| Row { reached, via_base, by_name };
     let mut linked: Vec<_> = certain.into_iter().map(row(false, false)).collect();
@@ -165,40 +118,199 @@ pub(super) fn walk_callers<'db>(
     }
     let linked = last_of_each_node(linked, Row::caller);
     let listed: Vec<_> = linked.iter().map(|row| row.reached.clone()).collect();
-    let by_name = breadth_first(&limits, [], &listed, |frontier, depth| {
-        let mut callers = callers_and_base_callers(frontier, depth, BaseMembers::new())?;
-        let mut found: Vec<_> = same_name.at(depth).collect();
-        if walk.skip_via_base {
-            callers.retain(|caller| caller.link != Link::CalledViaBase);
-        } else {
-            found.extend(same_name_behind_base.at(depth));
-        }
-        found.extend(callers);
-        Ok(found)
-    })?;
-    let by_name = by_name.into_iter().map(row(false, true));
+    let by_name = walker.walk_by_name(&listed)?.into_iter().map(row(false, true));
     let rows = last_of_each_node(linked.into_iter().chain(by_name), Row::caller);
+    walker.finish(&rows, has_skipped_bases)
+}
 
-    let ids: Vec<_> = rows.iter().filter_map(|row| row.caller().symbol_id).collect();
-    let by_id: FxHashMap<i64, Rc<Definition>> =
-        find_definitions_by_id(db, &ids)?.into_iter().map(|one| (one.id, one)).collect();
-    let definition_of = |row: &Row| row.caller().symbol_id.and_then(|id| by_id.get(&id));
-    let mut is_recursive = !search.target_calls.is_empty();
-    let mut nodes = Vec::new();
-    for row in &rows {
+struct Walker<'a, 'db> {
+    db: &'db Connection,
+    walk: &'a Walk<'a>,
+    limits: Limits,
+    search: CallerSearch<'db>,
+    bases: BaseCalls<'db>,
+    target_step: CallerStep,
+    target_bases: BaseMembers,
+    /// What the first walk found for the second one, by the step.
+    bases_at: Vec<BaseMembers>,
+    same_name: Aside,
+    same_name_behind_base: Aside,
+}
+
+impl<'a, 'db> Walker<'a, 'db> {
+    fn new(db: &'db Connection, walk: &'a Walk<'a>) -> rusqlite::Result<Self> {
+        let search = CallerSearch::new(db, walk)?;
+        let mut bases = BaseCalls::new(db);
+        let target_step = search.target_step();
+        let mut target_bases = BaseMembers::new();
+        bases.add(&mut target_bases, &target_step.members)?;
+        Ok(Self {
+            db,
+            walk,
+            limits: Limits { depth: walk.depth_limit, rows: walk.row_cap },
+            search,
+            bases,
+            target_step,
+            target_bases,
+            bases_at: Vec::new(),
+            same_name: Aside::default(),
+            same_name_behind_base: Aside::default(),
+        })
+    }
+
+    fn walk_certain(&mut self) -> rusqlite::Result<Vec<Reached<Caller>>> {
+        let limits = self.limits;
+        breadth_first(&limits, [], &[], |frontier: &[Rc<Caller>], depth| {
+            let (step, bases) = if depth == 0 {
+                (self.target_step.clone(), self.target_bases.clone())
+            } else {
+                let step = self.search.step_from(frontier)?;
+                let mut bases = BaseMembers::new();
+                self.bases.add(&mut bases, &step.members)?;
+                (step, bases)
+            };
+            let mut callers = self.search.callers_of(&step, &bases, &[])?;
+            callers.retain(|caller| caller.link != Link::CalledViaBase);
+            self.bases_at.push(bases);
+            Ok(self.same_name.take_from(callers))
+        })
+    }
+
+    fn walk_via_bases(
+        &mut self,
+        certain: &[Reached<Caller>],
+    ) -> rusqlite::Result<Vec<Reached<Caller>>> {
+        let limits = self.limits;
+        breadth_first(&limits, [], certain, |frontier, depth| {
+            let bases = self.bases_at.get_mut(depth as usize).map_or_default(std::mem::take);
+            let callers = self.callers_with_bases(frontier, depth, bases)?;
+            Ok(self.same_name_behind_base.take_from(callers))
+        })
+    }
+
+    fn walk_by_name(
+        &mut self,
+        listed: &[Reached<Caller>],
+    ) -> rusqlite::Result<Vec<Reached<Caller>>> {
+        let limits = self.limits;
+        breadth_first(&limits, [], listed, |frontier, depth| {
+            let mut callers = self.callers_with_bases(frontier, depth, BaseMembers::new())?;
+            let mut found: Vec<_> = self.same_name.at(depth).collect();
+            if self.walk.skip_via_base {
+                callers.retain(|caller| caller.link != Link::CalledViaBase);
+            } else {
+                found.extend(self.same_name_behind_base.at(depth));
+            }
+            found.extend(callers);
+            Ok(found)
+        })
+    }
+
+    /// Also those that call an interface or a base class of the last step.
+    fn callers_with_bases(
+        &mut self,
+        frontier: &[Rc<Caller>],
+        depth: u32,
+        mut bases: BaseMembers,
+    ) -> rusqlite::Result<Vec<Caller>> {
+        let step = self.search.step_from(frontier)?;
+        self.bases.add(&mut bases, &step.members)?;
+        let calls = self.bases.calls_through(&bases)?;
+        let mut followed = FxHashSet::default();
+        for call in &calls {
+            if !self.bases.is_widespread(call)? {
+                followed.insert(caller_node(call));
+            }
+        }
+        let is_last_step = depth + 1 == self.limits.depth;
+        let mut callers = self.search.callers_of(&step, &bases, &calls)?;
+        for caller in &mut callers {
+            caller.not_followed = caller.link == Link::CalledViaBase
+                && !followed.contains(&caller.node)
+                && !is_last_step
+                && caller.symbol_id.is_some();
+        }
+        Ok(callers)
+    }
+
+    fn finish(
+        mut self,
+        rows: &[Row],
+        has_skipped_bases: bool,
+    ) -> rusqlite::Result<CallerWalk<'db>> {
+        let db = self.db;
+        let ids: Vec<_> = rows.iter().filter_map(|row| row.caller().symbol_id).collect();
+        let by_id: FxHashMap<i64, Rc<Definition>> =
+            find_definitions_by_id(db, &ids)?.into_iter().map(|one| (one.id, one)).collect();
+        let definition_of = |row: &Row| row.caller().symbol_id.and_then(|id| by_id.get(&id));
+        let mut nodes = Vec::new();
+        let mut is_recursive = !self.search.target_calls.is_empty();
+        for row in rows {
+            let of_target = self.add_nodes(&mut nodes, row, definition_of(row))?;
+            is_recursive |= of_target && row.reached.depth == 1;
+        }
+
+        let (created_by, callers): (Vec<_>, Vec<_>) =
+            rows.iter().partition(|row| row.caller().link == Link::CreatedBy);
+        let creators: Vec<_> = created_by.into_iter().filter_map(definition_of).collect();
+        let listed = ListedCallers {
+            nodes: callers.iter().map(|row| row.caller().node.clone()).collect(),
+            target_ids: self.search.target_ids.iter().copied().collect(),
+        };
+        let depth_limit = self.limits.depth;
+        let walked = callers
+            .iter()
+            .filter(|row| row.reached.depth < depth_limit && !row.caller().not_followed)
+            .filter_map(|row| definition_of(row));
+        let targets = &self.search.targets;
+        let asked = if self.walk.property.is_some() { &[] } else { &targets[..] };
+        let steps = steps_of(asked.iter().chain(walked), &self.bases, &self.search.target_ids);
+        let file_of_target =
+            targets.iter().map(|target| (target.id, target.file_path.clone())).collect();
+        let own_versions = self.bases.find_own_versions(targets, &listed)?;
+        Ok(CallerWalk {
+            nodes,
+            file_of_target,
+            is_recursive,
+            base_members: self.target_bases.values().map(Base::describe).collect(),
+            has_skipped_bases,
+            ids_from_object: self.search.ids_from_object,
+            open: OpenCalls {
+                steps,
+                named_base_members: self.bases.named_members,
+                other_variables: self.search.other_variables,
+                unknown_bare_calls: self.search.unknown_bare_calls,
+                calls_of_object_functions: self.search.calls_of_object_functions,
+                module_objects: self.search.module_objects,
+                callers: listed,
+                creators: used_creators(db, &creators)?,
+                own_versions,
+            },
+        })
+    }
+
+    /// Adds the caller, or its fields that call. Gives whether the target itself
+    /// is one of them, which isn't listed.
+    fn add_nodes(
+        &self,
+        nodes: &mut Vec<WalkedNode>,
+        row: &Row,
+        definition: Option<&Rc<Definition>>,
+    ) -> rusqlite::Result<bool> {
         let calls: Vec<_> = row.caller().calls.values().cloned().collect();
-        let Some(definition) = definition_of(row) else {
+        let Some(definition) = definition else {
             nodes.push(node_of(row, calls));
-            continue;
+            return Ok(false);
         };
         let parts = if definition.kind == "class" && row.caller().link != Link::CreatedBy {
-            fields::split_by_field(db, definition, calls)?
+            fields::split_by_field(self.db, definition, calls)?
         } else {
             vec![(fields::Part::of(definition), calls)]
         };
+        let mut has_target = false;
         for (part, calls) in parts {
-            if search.target_ids.contains(&part.id) {
-                is_recursive |= row.reached.depth == 1;
+            if self.search.target_ids.contains(&part.id) {
+                has_target = true;
                 continue;
             }
             nodes.push(WalkedNode {
@@ -208,44 +320,8 @@ pub(super) fn walk_callers<'db>(
                 ..node_of(row, calls)
             });
         }
+        Ok(has_target)
     }
-
-    let (created_by, callers): (Vec<_>, Vec<_>) =
-        rows.iter().partition(|row| row.caller().link == Link::CreatedBy);
-    let listed = ListedCallers {
-        nodes: callers.iter().map(|row| row.caller().node.clone()).collect(),
-        target_ids: search.target_ids.iter().copied().collect(),
-    };
-    let is_walked =
-        |row: &&&Row| row.reached.depth < walk.depth_limit && !row.caller().not_followed;
-    let walked = callers.iter().filter(is_walked).filter_map(|row| definition_of(row));
-    let targets = if walk.property.is_some() { &[] } else { &search.targets[..] };
-    let steps = steps_of(targets.iter().chain(walked), &bases, &search.target_ids);
-    let own_versions = bases.find_own_versions(&search.targets, &listed)?;
-    let creators: Vec<_> = created_by.into_iter().filter_map(definition_of).collect();
-    Ok(CallerWalk {
-        nodes,
-        file_of_target: search
-            .targets
-            .iter()
-            .map(|target| (target.id, target.file_path.clone()))
-            .collect(),
-        is_recursive,
-        base_members: target_bases.into_values().map(|base| base.describe()).collect(),
-        has_skipped_bases,
-        ids_from_object: search.ids_from_object,
-        open: OpenCalls {
-            steps,
-            named_base_members: bases.named_members,
-            other_variables: search.other_variables,
-            unknown_bare_calls: search.unknown_bare_calls,
-            calls_of_object_functions: search.calls_of_object_functions,
-            module_objects: search.module_objects,
-            callers: listed,
-            creators: used_creators(db, &creators)?,
-            own_versions,
-        },
-    })
 }
 
 fn caller_node(call: &CallSite) -> CallerNode {

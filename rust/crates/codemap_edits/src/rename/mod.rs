@@ -16,6 +16,8 @@ use rusqlite::Connection;
 use rusqlite::types::Value;
 use rustc_hash::FxHashSet;
 
+pub(crate) use check::{RESERVED_WORDS, is_member};
+
 use crate::ask::Ask;
 use crate::rows::{Row, text, whole_number};
 use crate::sources::Sources;

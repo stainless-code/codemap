@@ -1,8 +1,9 @@
 //! `codemap rename` is `codemap apply rename-preview`, with a shorter spelling.
 
 use codemap_project::Refusal;
+use codemap_recipes::{Values, parse_values};
 
-use super::args::{self, Options, Params};
+use super::args::{self, Options};
 
 fn refuse(message: impl std::fmt::Display) -> Refusal {
     Refusal(format!("codemap rename: {message}"))
@@ -10,7 +11,10 @@ fn refuse(message: impl std::fmt::Display) -> Refusal {
 
 /// What stands behind `rename`.
 pub(super) fn read(args: &[String]) -> Result<Options, Refusal> {
-    let mut params = Params::default();
+    let mut params = Values::new();
+    let set = |params: &mut Values, name: &str, value: &str| {
+        params.insert(name.to_owned(), value.into());
+    };
     let mut names: Vec<&str> = Vec::new();
     let mut for_apply = vec!["rename-preview".to_owned()];
     let mut left = args.iter();
@@ -25,8 +29,8 @@ pub(super) fn read(args: &[String]) -> Result<Options, Refusal> {
             value.ok_or_else(|| refuse(format!("\"{option}\" requires {what}.")))
         };
         match option {
-            "--params" => params.add(value("a value (old=…,new=…)")?),
-            "--define-in" => params.set("define_in", value("a file path")?),
+            "--params" => parse_values(value("a value (old=…,new=…)")?, &mut params),
+            "--define-in" => set(&mut params, "define_in", value("a file path")?),
             "--define-line" => {
                 let line = value("a line number")?;
                 let is_number =
@@ -34,10 +38,10 @@ pub(super) fn read(args: &[String]) -> Result<Options, Refusal> {
                 if !is_number {
                     return Err(refuse("\"--define-line\" requires a line number."));
                 }
-                params.set("define_line", line);
+                set(&mut params, "define_line", line);
             }
-            "--in-file" => params.set("in_file", value("a path prefix")?),
-            "--kind" => params.set("kind", value("a symbol kind")?),
+            "--in-file" => set(&mut params, "in_file", value("a path prefix")?),
+            "--kind" => set(&mut params, "kind", value("a symbol kind")?),
             "--max-passes" => {
                 let passes = value("a positive integer")?;
                 for_apply.extend([option.to_owned(), passes.to_owned()]);
@@ -65,11 +69,11 @@ pub(super) fn read(args: &[String]) -> Result<Options, Refusal> {
     Ok(Options { params, ..args::read(&for_apply)? })
 }
 
-fn add_names(params: &mut Params, names: &[&str]) -> Result<(), Refusal> {
+fn add_names(params: &mut Values, names: &[&str]) -> Result<(), Refusal> {
     if names.iter().any(|name| name.starts_with("old=") || name.starts_with("new=")) {
         return Err(refuse("use --params old=…,new=… instead of positional key=value tokens."));
     }
-    let has_both = |params: &Params| params.get("old").is_some() && params.get("new").is_some();
+    let has_both = |params: &Values| params.contains_key("old") && params.contains_key("new");
     let missing = "requires <old> and <new> (or pass old=/new= via --params).";
     match names {
         [] if !has_both(params) => return Err(refuse(missing)),
@@ -78,8 +82,8 @@ fn add_names(params: &mut Params, names: &[&str]) -> Result<(), Refusal> {
             return Err(refuse("cannot mix --params old=/new= with positional <old> <new>."));
         }
         [old, new] => {
-            params.set("old", old);
-            params.set("new", new);
+            params.insert("old".to_owned(), (*old).into());
+            params.insert("new".to_owned(), (*new).into());
         }
         [_, _, extra, ..] => return Err(refuse(format!("unexpected argument \"{extra}\"."))),
         [extra] if has_both(params) => {
@@ -87,7 +91,7 @@ fn add_names(params: &mut Params, names: &[&str]) -> Result<(), Refusal> {
         }
         [_] => return Err(refuse(missing)),
     }
-    let is_empty = |name: &str| params.get(name) == Some("");
+    let is_empty = |name: &str| params.get(name).is_some_and(|value| value == "");
     if is_empty("old") || is_empty("new") {
         return Err(refuse("old and new must be non-empty strings."));
     }
@@ -118,11 +122,11 @@ mod tests {
             ("define_line", "12"),
             ("in_file", "src"),
         ] {
-            assert_eq!(options.params.get(name), Some(value));
+            assert_eq!(options.params[name], value);
         }
         assert!(options.is_agreed);
         assert_eq!((options.max_passes, options.commit.as_deref()), (4, Some("m")));
-        assert_eq!(read_line("--params old=a,new=b").unwrap().params.get("new"), Some("b"));
+        assert_eq!(read_line("--params old=a,new=b").unwrap().params["new"], "b");
     }
 
     #[test]

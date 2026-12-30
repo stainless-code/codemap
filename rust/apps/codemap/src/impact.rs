@@ -50,14 +50,12 @@ pub(crate) fn run(project: &Project) -> ExitCode {
 fn answer(project: &Project, request: &Request) -> Result<Impact, Refusal> {
     let config = project.config(&Overrides::default())?;
     let need = Need { reader: "codemap impact", churn: false, no_update: false };
-    let Opened { db, freshness } = find_index(&config, &need)?;
-    // As text, the answer itself says that the index may be outdated.
-    let warning = freshness.as_ref().and_then(|freshness| freshness.warning.as_deref());
-    for line in freshness.iter().flat_map(Freshness::notes) {
-        if request.is_json || Some(&*line) != warning {
-            note(line);
-        }
-    }
+    let Opened { db, mut freshness } = find_index(&config, &need)?;
+    let warning = freshness.as_mut().and_then(|freshness| {
+        // As text, the answer itself says that the index may be outdated.
+        if request.is_json { freshness.warning.clone() } else { freshness.warning.take() }
+    });
+    freshness.iter().flat_map(Freshness::notes).for_each(note);
     let typed = TypedPaths::new(&project.root);
     let in_path = request.in_path.as_ref();
     let in_path = in_path.map(|path| paths::in_project(&config.root, &typed.in_project(path)));
@@ -70,7 +68,7 @@ fn answer(project: &Project, request: &Request) -> Result<Impact, Refusal> {
         limit: request.limit,
         skip_via_base: request.skip_via_base,
         is_summary: request.is_summary,
-        index_warning: warning,
+        index_warning: warning.as_deref(),
     };
     find_impact(&db, Some(&config), &question).map_err(|error| Refusal(error.to_string()))
 }
@@ -122,7 +120,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
             "--depth" => {
                 let expected = "a non-negative integer";
                 let steps = number(arg, left.next(), expected, " (0 = unbounded)")?;
-                request.depth = Some(u32::try_from(steps).unwrap_or(u32::MAX));
+                request.depth = Some(steps);
             }
             "--limit" => {
                 let expected = "a positive integer";
@@ -130,7 +128,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
                 if rows == 0 {
                     return Err(refusal("\"--limit 0\" must be a positive integer."));
                 }
-                request.limit = Some(usize::try_from(rows).unwrap_or(usize::MAX));
+                request.limit = Some(rows as usize);
             }
             arg if arg.starts_with('-') => {
                 return Err(refusal(&format!(
@@ -158,7 +156,7 @@ fn unknown_value(option: &str, value: &str, expected: &str) -> Refusal {
     refusal(&format!("unknown {option} \"{value}\". Expected: {expected}."))
 }
 
-fn number(option: &str, value: Option<&str>, expected: &str, hint: &str) -> Result<u64, Refusal> {
+fn number(option: &str, value: Option<&str>, expected: &str, hint: &str) -> Result<u32, Refusal> {
     let value =
         value.ok_or_else(|| refusal(&format!("\"{option}\" requires {expected}{hint}.")))?;
     whole_number(value).ok_or_else(|| refusal(&format!("\"{option} {value}\" must be {expected}.")))
