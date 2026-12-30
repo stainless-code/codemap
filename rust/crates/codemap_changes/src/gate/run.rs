@@ -21,12 +21,13 @@ use crate::cycles::{CycleRow, GrownCycle, compare_cycles};
 
 pub const STARTER_HINT: &str = "`codemap gate --init` shows gates to start with.";
 
-/// `open` gives the index of the project. It only runs if there is a gate to
-/// ask.
+/// `open` gives the index of the project, up to date. It only runs if there is
+/// a gate to ask, and twice if the base has no index yet.
 pub fn run_gates(
     limits: &Limits,
     config: &Config,
-    open: impl FnOnce() -> Result<Connection, Refusal>,
+    open: impl FnMut() -> Result<Connection, Refusal>,
+    warn: &mut dyn FnMut(&str),
 ) -> Result<GateResult, Refusal> {
     if limits.base.is_some() {
         refuse_committed_index(config)?;
@@ -52,7 +53,7 @@ pub fn run_gates(
         });
     }
 
-    let run = Run::prepare(limits, config, open)?;
+    let run = Run::prepare(limits, config, open, warn)?;
     let gates: Vec<GateOutcome> =
         limits.gates.iter().map(|gate| run.ask(gate, &limits.recipes)).collect();
     Ok(GateResult {
@@ -96,13 +97,14 @@ struct Then {
 }
 
 impl Then {
-    fn open(
-        old: Base,
+    /// Together with the index of the project.
+    fn open<T>(
         config: &Config,
         limits: &Limits,
         base: &BaseLimits,
-    ) -> Result<Self, Refusal> {
-        let mut index = old.open()?;
+        open: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<(T, Result<Self, Refusal>), Refusal> {
+        let BaseLimits { commit, user, .. } = base;
         let mut introduced = limits.all().filter(|gate| gate.scope == Some(GateScope::Introduced));
         let reads_all_files = |sql: &str| Question { sql, ..Question::default() }.reads_all_files();
         let needs_all = introduced.any(|gate| {
@@ -111,8 +113,13 @@ impl Then {
             recipes.iter().flatten().any(|recipe| reads_all_files(&recipe.sql))
                 || gate.sql.as_deref().is_some_and(reads_all_files)
         });
-        let files = needs_all.then(|| index.write_all_files(config, &base.commit)).transpose()?;
-        Ok(Self { index, files })
+        let (now, index) =
+            Base { config, commit, user, with_all_files: needs_all }.open_with(open)?;
+        let then = index.and_then(|mut index| {
+            let files = needs_all.then(|| index.write_all_files(config, commit)).transpose()?;
+            Ok(Self { index, files })
+        });
+        Ok((now, then))
     }
 }
 
@@ -120,7 +127,8 @@ impl<'a> Run<'a> {
     fn prepare(
         limits: &'a Limits,
         config: &'a Config,
-        open: impl FnOnce() -> Result<Connection, Refusal>,
+        mut open: impl FnMut() -> Result<Connection, Refusal>,
+        warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
         let has = |scope| limits.all().find(|gate| gate.scope == Some(scope));
         let (introduced, changed) = (has(GateScope::Introduced), has(GateScope::Changed));
@@ -136,11 +144,16 @@ impl<'a> Run<'a> {
             changed_since(place_of(config), &base.commit, false)
                 .map_err(|Refusal(reason)| reason.replacen("--changed-since", "--base", 1))
         });
-        let index = limits.base_index(config).zip(base).map(|(old, base)| {
-            Then::open(old, config, limits, base).map_err(|reason| format!("--base: {reason}"))
-        });
-        // Last, so that it shows what was there when all else was read.
-        let db = open()?;
+        let (db, index) = match base.filter(|_| introduced.is_some()) {
+            None => (open()?, None),
+            Some(base) => {
+                let (db, then) = Then::open(config, limits, base, open)?;
+                (db, Some(then.map_err(|reason| format!("--base: {reason}"))))
+            }
+        };
+        if let Some(warning) = index.iter().flatten().find_map(|then| then.index.warning()) {
+            warn(&warning);
+        }
         Ok(Self { limits, config, db, base: index, changed_files, moved: OnceCell::new() })
     }
 

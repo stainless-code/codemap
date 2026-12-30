@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use codemap_answers::errors;
 use codemap_db::rusqlite::Connection;
 use codemap_index::{Freshness, Line, Need, Opened, open_current};
@@ -9,9 +11,34 @@ use crate::output::note;
 /// The index for an answer, up to date unless nobody wants that. It can only be
 /// read, and shows one moment. The notes about it go to stderr.
 pub(crate) fn open_index(config: &Config, need: &Need) -> Result<Connection, Refusal> {
+    open_index_again(config, need, &Said::default())
+}
+
+/// Like [`open_index`], for an answer that opens it more than once.
+pub(crate) fn open_index_again(
+    config: &Config,
+    need: &Need,
+    said: &Said,
+) -> Result<Connection, Refusal> {
     let Opened { db, freshness } = find_index(config, need)?;
-    freshness.iter().flat_map(Freshness::notes).for_each(note);
+    said.note_all(freshness.iter().flat_map(Freshness::notes));
     Ok(db)
+}
+
+/// What stands on stderr already, and isn't said again.
+#[derive(Default)]
+pub(crate) struct Said(RefCell<Vec<String>>);
+
+impl Said {
+    pub(crate) fn note_all(&self, lines: impl IntoIterator<Item = String>) {
+        let mut said = self.0.borrow_mut();
+        for line in lines {
+            if !said.contains(&line) {
+                note(&line);
+                said.push(line);
+            }
+        }
+    }
 }
 
 /// Like [`open_index`], for an answer that says itself what the index misses.

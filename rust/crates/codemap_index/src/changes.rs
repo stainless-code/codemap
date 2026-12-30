@@ -185,6 +185,32 @@ pub(crate) fn find_among(
     Ok(changes)
 }
 
+/// How the files of a commit differ, which are `paths` and are all in
+/// `config.root`. The index is the one of the project.
+pub(crate) fn find_in_folder(
+    db: &Connection,
+    config: &Config,
+    paths: Vec<String>,
+) -> rusqlite::Result<Changes> {
+    let named: FxHashSet<&str> = paths.iter().map(String::as_str).collect();
+    let indexed: Vec<String> = db
+        .prepare("SELECT path FROM files ORDER BY path")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let deleted = indexed.into_iter().filter(|path| !named.contains(path.as_str())).collect();
+    let mut changes = Changes {
+        changed: Vec::new(),
+        deleted,
+        unreadable: Vec::new(),
+        unchanged: 0,
+        touched: Vec::new(),
+        import_folders: ImportFolders::look(db, &config.root, now())?,
+    };
+    changes.compare(db, config, paths, |_| None)?;
+    changes.deleted.sort_unstable();
+    Ok(changes)
+}
+
 impl Changes {
     /// Reads these files. `written_at` is the time of those that the index has
     /// with another one.

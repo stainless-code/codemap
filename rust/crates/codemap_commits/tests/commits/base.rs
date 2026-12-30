@@ -12,7 +12,7 @@ use codemap_project::config::{Overrides, UserConfig};
 use crate::repository::{CODE, NO_FILES, NOTHING, Repository};
 
 impl Repository {
-    fn project(&self, folder: &str, settings: &str) -> Project {
+    pub(crate) fn project(&self, folder: &str, settings: &str) -> Project {
         let root = if folder.is_empty() { self.top.clone() } else { self.top.join(folder) };
         let file = self.top.join(".git").join("settings.json");
         fs::write(&file, settings).unwrap();
@@ -24,8 +24,8 @@ impl Repository {
     }
 }
 
-struct Project {
-    config: Config,
+pub(crate) struct Project {
+    pub(crate) config: Config,
 }
 
 impl Project {
@@ -33,11 +33,11 @@ impl Project {
         Base { config: &self.config, commit, user: &self.config.user, with_all_files: false }
     }
 
-    fn open(&self, commit: &str) -> BaseIndex {
+    pub(crate) fn open(&self, commit: &str) -> BaseIndex {
         self.base(commit).open().unwrap()
     }
 
-    fn cache(&self) -> PathBuf {
+    pub(crate) fn cache(&self) -> PathBuf {
         self.config.state_dir.join("audit-cache")
     }
 
