@@ -7,16 +7,13 @@ use std::thread;
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
-use crate::{Config, Included, git, paths};
+use crate::{Config, Files, Included, git, paths};
 
 /// A sentence that names them and says what to do, if there are any.
-/// `known_to_git` is for a caller who has [`git::list_files`] already.
-pub fn repositories_left_out(
-    config: &Config,
-    known_to_git: Option<&FxHashSet<String>>,
-) -> Option<String> {
+/// `listed` is for a caller who has the files already.
+pub fn repositories_left_out(config: &Config, listed: Option<&Files>) -> Option<String> {
     const NAMED: usize = 3;
-    let folders = find(config, known_to_git);
+    let folders = find(config, listed);
     let named = folders.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
     let start = match folders.len() {
         0 => return None,
@@ -35,7 +32,7 @@ pub fn repositories_left_out(
 
 /// Their folders. Not those that somebody ignores or excludes, that have no file
 /// for an index, or that are worktrees of the same repository.
-fn find(config: &Config, known_to_git: Option<&FxHashSet<String>>) -> Vec<String> {
+fn find(config: &Config, listed: Option<&Files>) -> Vec<String> {
     let root = &config.root;
     if git::find_top(root).is_none() {
         return Vec::new();
@@ -45,7 +42,7 @@ fn find(config: &Config, known_to_git: Option<&FxHashSet<String>>) -> Vec<String
     };
     let mut folders = thread::scope(|scope| {
         let submodules = scope.spawn(|| git::list_submodules(root));
-        let mut found = known_to_git.map_or_else(
+        let mut found = listed.map(|files| &files.known_to_git).map_or_else(
             || git::list_new_files(root).ok().flatten().as_ref().map_or_default(clones),
             clones,
         );
@@ -82,6 +79,7 @@ mod tests {
 
     use super::*;
     use crate::config::Overrides;
+    use crate::find_files;
 
     fn run(folder: &Path, args: &[&str]) {
         let author =
@@ -132,12 +130,12 @@ mod tests {
             repository(&root.join(name), "a.ts");
         }
         let config = load();
-        let listed = git::list_files(&config.root, &[]).unwrap();
+        let listed = find_files(&config).unwrap();
         let said = repositories_left_out(&config, None).unwrap();
         assert!(
             said.starts_with("b/clone, c, d and 1 more are repositories of their own"),
             "{said}"
         );
-        assert_eq!(repositories_left_out(&config, listed.as_ref()), Some(said));
+        assert_eq!(repositories_left_out(&config, Some(&listed)), Some(said));
     }
 }

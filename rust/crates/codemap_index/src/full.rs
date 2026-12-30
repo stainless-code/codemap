@@ -121,7 +121,7 @@ fn collect(config: &Config, session: &mut Session) -> Result<ProjectFiles, Refus
         ));
     }
     if !session.is_quiet
-        && let Some(note) = repositories_left_out(config, Some(&files.known_to_git))
+        && let Some(note) = repositories_left_out(config, Some(&files))
     {
         session.result(format!("  {note}"));
     }
