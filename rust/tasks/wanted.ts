@@ -58,6 +58,8 @@ const isCompleteType: Column = (before, after) => {
   );
 };
 
+const isLess: Column = (before, after) => Number(before) > Number(after);
+
 const hashBefore = new Map<unknown, unknown>();
 
 /** Two functions that had different hashes never get the same one. */
@@ -75,6 +77,23 @@ export const WANTED: readonly Wanted[] = [
       "symbols.signature": isCompleteType,
       "type_heritage.type_args": isCompleteType,
       "type_members.type": isCompleteType,
+    },
+  },
+  {
+    name: "The variable of a loop is one symbol",
+    columns: {
+      "file_metrics.const_count": isLess,
+      "file_metrics.let_count": isLess,
+      "file_metrics.var_count": isLess,
+    },
+    gone: {
+      symbols: ({ name, signature, parent_name, kind }, hasTwin) =>
+        hasTwin &&
+        parent_name == null &&
+        [name, `...${String(name)}`].includes(
+          String(signature).split(":")[0],
+        ) &&
+        /^(?:const|let|var|(?:await )?using)$/.test(String(kind)),
     },
   },
   {

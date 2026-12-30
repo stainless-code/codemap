@@ -344,7 +344,7 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// The names of `const { a, b } = …`, or of the variable of a loop.
+    /// The names of `const { a, b } = …`.
     pub(crate) fn push_destructured(
         &mut self,
         variable: &'a VariableDeclarator<'a>,

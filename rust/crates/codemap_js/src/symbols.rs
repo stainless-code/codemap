@@ -76,7 +76,7 @@ pub(crate) fn is_component_candidate(name: &str, has_jsx: bool) -> bool {
     has_jsx && name.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
-pub(crate) const fn variable_kind(kind: VariableDeclarationKind) -> SymbolKind {
+const fn variable_kind(kind: VariableDeclarationKind) -> SymbolKind {
     match kind {
         VariableDeclarationKind::Var => SymbolKind::Var,
         VariableDeclarationKind::Let => SymbolKind::Let,

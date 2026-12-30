@@ -14,16 +14,15 @@ use oxc::ast::ast::{
     ConditionalExpression, ContinueStatement, DebuggerStatement, Declaration, Decorator,
     DoWhileStatement, ExportAllDeclaration, ExportDeclaration, ExportFromDeclaration,
     ExportNamedDeclaration, ExportSpecifier, Expression, ForInStatement, ForOfStatement,
-    ForStatement, ForStatementLeft, FormalParameter, FormalParameters, Function, FunctionType,
-    IdentifierName, IdentifierReference, IfStatement, ImportAttribute, ImportExpression,
-    ImportSpecifier, JSXClosingElement, JSXElement, JSXElementName, JSXFragment, JSXIdentifier,
-    JSXMemberExpression, JSXMemberExpressionObject, JSXOpeningElement, LabelIdentifier,
-    LogicalExpression, MemberExpression, MethodDefinition, MethodDefinitionKind,
-    MethodDefinitionType, NewExpression, ObjectAssignmentTarget, ObjectProperty,
-    PrivateInExpression, Program, PropertyDefinition, PropertyDefinitionType, ReturnStatement,
-    SpreadElement, Statement, StaticBlock, SwitchCase, SwitchStatement, TSAsExpression,
-    TSCallSignatureDeclaration, TSClassImplements, TSConditionalType,
-    TSConstructSignatureDeclaration, TSConstructorType, TSEnumDeclaration,
+    ForStatement, FormalParameter, FormalParameters, Function, FunctionType, IdentifierName,
+    IdentifierReference, IfStatement, ImportAttribute, ImportExpression, ImportSpecifier,
+    JSXClosingElement, JSXElement, JSXElementName, JSXFragment, JSXIdentifier, JSXMemberExpression,
+    JSXMemberExpressionObject, JSXOpeningElement, LabelIdentifier, LogicalExpression,
+    MemberExpression, MethodDefinition, MethodDefinitionKind, MethodDefinitionType, NewExpression,
+    ObjectAssignmentTarget, ObjectProperty, PrivateInExpression, Program, PropertyDefinition,
+    PropertyDefinitionType, ReturnStatement, SpreadElement, Statement, StaticBlock, SwitchCase,
+    SwitchStatement, TSAsExpression, TSCallSignatureDeclaration, TSClassImplements,
+    TSConditionalType, TSConstructSignatureDeclaration, TSConstructorType, TSEnumDeclaration,
     TSExternalModuleDeclaration, TSFunctionType, TSGlobalDeclaration, TSImportEqualsDeclaration,
     TSImportType, TSImportTypeQualifiedName, TSImportTypeQualifier, TSIndexSignature,
     TSIndexSignatureName, TSIndexedAccessType, TSInferType, TSInterfaceDeclaration,
@@ -53,7 +52,7 @@ use crate::references::References;
 use crate::requires::Requires;
 use crate::rows::{OwnerKind, ScopeKind, SymbolKind};
 use crate::scopes::NewScope;
-use crate::symbols::{Symbols, variable_kind};
+use crate::symbols::Symbols;
 use crate::tests::Tests;
 use crate::unindexed::Space;
 
@@ -464,17 +463,6 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn enter_loop_scope(&mut self, span: Span, left: &'a ForStatementLeft<'a>) {
-        let lines = self.cx.line_range(span);
-        self.cx.scopes.push(ScopeKind::For, "", lines);
-        if let ForStatementLeft::VariableDeclaration(variables) = left {
-            let kind = variable_kind(variables.kind);
-            for variable in &variables.declarations {
-                self.cx.push_destructured(variable, None, kind, None, |_, _| (false, false));
-            }
-        }
-    }
-
     fn enter_loop(&mut self, span: Span, body: &Statement<'a>, runs_once: Option<Span>) {
         self.complexity.enter_nested(span.start, [body.span(), NOTHING]);
         self.behavior.enter_loop(runs_once);
@@ -872,7 +860,7 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     fn visit_for_in_statement(&mut self, it: &ForInStatement<'a>) {
         let it = self.alloc(it);
-        self.enter_loop_scope(it.span, &it.left);
+        self.cx.scopes.push(ScopeKind::For, "", self.cx.line_range(it.span));
         self.references.loop_variable(&self.cx, &it.left);
         self.references.take_nothing(&self.cx, &it.right);
         self.enter_loop(it.span, &it.body, Some(it.right.span()));
@@ -883,7 +871,7 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     fn visit_for_of_statement(&mut self, it: &ForOfStatement<'a>) {
         let it = self.alloc(it);
-        self.enter_loop_scope(it.span, &it.left);
+        self.cx.scopes.push(ScopeKind::For, "", self.cx.line_range(it.span));
         self.references.loop_variable(&self.cx, &it.left);
         self.enter_loop(it.span, &it.body, Some(it.right.span()));
         walk::walk_for_of_statement(self, it);
