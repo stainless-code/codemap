@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::has_rows;
 use crate::Question;
+use crate::tables::is_there;
 
 /// Lists everything that isn't certainly unused, too.
 const SWITCH: &str = "include_uncertain";
@@ -55,6 +56,31 @@ impl LeftOut {
             self.show_with
         )
     }
+}
+
+/// An import by a name that only the running program knows can load what a list
+/// calls unused.
+pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Result<Option<String>> {
+    if question.value(SWITCH).is_none() || !is_there(db, "computed_names")? {
+        return Ok(None);
+    }
+    let (count, first): (usize, Option<String>) = db.query_row(
+        "SELECT count(*), (
+           SELECT file_path || ':' || line_start FROM temp.computed_names
+           WHERE pattern IS NULL ORDER BY file_path, line_start LIMIT 1
+         ) FROM temp.computed_names WHERE pattern IS NULL",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(first.map(|first| {
+        let places = match count {
+            1 => "One place loads".to_owned(),
+            _ => format!("{} places load", js::with_commas(count)),
+        };
+        format!(
+            "{places} a Python module by a name that only the running program knows, the first one is {first}. What they load can be in this list."
+        )
+    }))
 }
 
 pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result<Option<LeftOut>> {

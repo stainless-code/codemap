@@ -19,15 +19,15 @@ reached(path) AS (
   SELECT l.to_path FROM reached r JOIN links l ON l.from_path = r.path
 ),
 -- Files that something else may load, and what they load.
-doubtful(path, why, seen_at) AS (
-  SELECT c.file_path, c.why, c.seen_at
+doubtful(path, used, why, seen_at) AS (
+  SELECT c.file_path, c.used, c.why, c.seen_at
   FROM uncertain_uses c
   WHERE c.name = '*' AND c.file_path IN (SELECT path FROM unlinked)
   UNION
-  SELECT l.to_path, d.why, d.seen_at FROM doubtful d CROSS JOIN links l ON l.from_path = d.path
+  SELECT l.to_path, d.used, d.why, d.seen_at FROM doubtful d CROSS JOIN links l ON l.from_path = d.path
   UNION
   -- Python runs the package around a module first.
-  SELECT u.path, d.why, d.seen_at
+  SELECT u.path, d.used, d.why, d.seen_at
   FROM doubtful d
   CROSS JOIN unlinked u ON u.path = rtrim(
       iif(d.path GLOB '*/__init__.py', substr(d.path, 1, length(d.path) - 12), d.path),
@@ -36,8 +36,8 @@ doubtful(path, why, seen_at) AS (
   WHERE d.path GLOB '*.py'
 ),
 doubts AS MATERIALIZED (
-  SELECT path, why, seen_at,
-    ROW_NUMBER() OVER (PARTITION BY path ORDER BY seen_at IS NULL, seen_at, why) AS position
+  SELECT path, used, why, seen_at,
+    ROW_NUMBER() OVER (PARTITION BY path ORDER BY seen_at IS NULL, seen_at, used DESC, why) AS position
   FROM doubtful
 ),
 names AS (
@@ -51,7 +51,7 @@ names AS (
 SELECT
   f.path AS file_path,
   f.line_count,
-  iif(d.path IS NULL, 'no', 'unknown') AS used,
+  ifnull(d.used, 'no') AS used,
   ifnull(d.why, 'no_use_found') AS why,
   d.seen_at,
   (

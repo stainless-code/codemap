@@ -60,8 +60,8 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 
 - **A decorator** may keep what it gets, except those that are known to give it back, such as `@cache`.
 - **A string** names a module or something in it only with its whole dotted name: `"app.tasks.clean"`. A bare word in a string counts for nothing.
-- **From outside:** `[project.scripts]` and other entry points, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `application` in a `wsgi.py`, and each module without `_` in a package that others can install and that nothing in the project imports.
-- **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file, so it counts for nothing, and the list can be wrong there.
+- **From outside:** `[project.scripts]` and other entry points, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `application` in a `wsgi.py`, and each module of a package that others can install, if nothing in the project imports it. With a `_` in its path it is `possibly`: the name says that others shouldn't use it, and some do.
+- **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file. It changes no row, but the answer says how many such places there are, and names the first one.
 
 ## What works
 
@@ -146,4 +146,4 @@ All are right on 31 December 2026: nothing is missing and nothing is wrong. Besi
 
 - **Imports,** with Python's own finders: 13,271 links in five projects. 3 were missing, tests of Flask that add a folder to `sys.path`, which codemap follows since then. 7 lead to the module itself, `signals.py`, where the finders name the package that imports it too.
 - **Calls,** with the language server of basedpyright: 1,049 links that codemap makes, picked at random. 4 led to another place, and each of these was right or as good when read by hand.
-- **Unused names,** with `ast`: codemap calls 5,764 names unused, for example in Django 2,328. No other file imports one of them. 6 are used through a module that codemap doesn't see: a test loads `eachdist.py` with `spec_from_file_location`, and another one puts a module into a global variable.
+- **Unused names,** with `ast`: codemap calls 3,875 names unused, for example in Django 2,328. No other file imports one of them. 6 are used through a module that codemap doesn't see: a test loads `eachdist.py` with `spec_from_file_location`, and another one puts a module into a global variable.

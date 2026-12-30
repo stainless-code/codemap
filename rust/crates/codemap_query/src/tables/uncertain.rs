@@ -12,10 +12,10 @@ use super::{computed, is_there};
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
 const MODULES: &str = "
-    DROP TABLE IF EXISTS temp.offered_modules;
-    CREATE TEMP TABLE offered_modules (path);
+    DROP TABLE IF EXISTS temp.installed_modules;
+    CREATE TEMP TABLE installed_modules (path);
     DROP TABLE IF EXISTS temp.computed_names;
-    CREATE TEMP TABLE computed_names (pattern, seen_at)";
+    CREATE TEMP TABLE computed_names (pattern, file_path, line_start)";
 
 pub(super) fn fill(
     db: &Connection,
@@ -56,11 +56,11 @@ pub(super) fn add_name_mentions(
 /// that it puts together.
 fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()> {
     let mut files = db.prepare("SELECT path FROM files WHERE language = 'python'")?;
-    let mut insert = db.prepare("INSERT INTO temp.offered_modules VALUES (?)")?;
+    let mut insert = db.prepare("INSERT INTO temp.installed_modules VALUES (?)")?;
     let files = files.query_map([], |row| row.get::<_, String>(0))?;
     for file in files {
         let file = file?;
-        if modules.is_offered(&file) {
+        if modules.is_installed(&file) {
             insert.execute([file])?;
         }
     }
@@ -69,14 +69,13 @@ fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()>
          FROM files f CROSS JOIN dynamic_imports d ON d.file_path = f.path
          WHERE f.language = 'python' AND d.source_kind = 'expression'",
     )?;
-    let mut insert = db.prepare("INSERT INTO temp.computed_names VALUES (?, ?)")?;
+    let mut insert = db.prepare("INSERT INTO temp.computed_names VALUES (?, ?, ?)")?;
     let mut names = names.query([])?;
     while let Some(row) = names.next()? {
         let (file, expression, line): (String, String, u32) =
             (row.get(0)?, row.get(1)?, row.get(2)?);
-        if let Some(pattern) = computed::pattern(&expression, &file) {
-            insert.execute((pattern, format!("{file}:{line}")))?;
-        }
+        // Without a pattern, it can load any module.
+        insert.execute((computed::pattern(&expression, &file), file, line))?;
     }
     Ok(())
 }

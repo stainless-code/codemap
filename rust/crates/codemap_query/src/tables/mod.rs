@@ -73,7 +73,7 @@ fn while_writable<T, E: From<rusqlite::Error>>(
     changed
 }
 
-fn is_there(db: &Connection, table: &str) -> rusqlite::Result<bool> {
+pub(crate) fn is_there(db: &Connection, table: &str) -> rusqlite::Result<bool> {
     let found = db
         .query_row("SELECT 1 FROM temp.sqlite_schema WHERE name = ?", [table], |_| Ok(()))
         .optional()?;

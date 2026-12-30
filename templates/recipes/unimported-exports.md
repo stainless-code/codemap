@@ -70,20 +70,20 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 
 `used` says whether something uses the export: `no`, `possibly`, or `unknown` if codemap can't know it. `why` gives the reason, and `seen_at` the place that says so, as `file:line`.
 
-| `used`     | `why`                      | Meaning                                                                                       |
-| ---------- | -------------------------- | --------------------------------------------------------------------------------------------- |
-| `no`       | `no_use_found`             | Nothing uses it                                                                               |
-| `no`       | `only_in_own_file`         | Other files don't use it, so `export` can go, the code can't                                  |
-| `possibly` | `named_in_text`            | A string or a config names it, such as `"app.tasks.clean"`                                    |
-| `possibly` | `import_leads_nowhere`     | An import asks for this name, and its file isn't there                                        |
-| `possibly` | `called_on_unknown_object` | A call of this name on an object of which nobody knows the class                              |
-| `possibly` | `passed_on`                | A file passes it on, and nobody takes it from there                                           |
-| `unknown`  | `has_decorator`            | A decorator gets it and may keep it, such as `@app.route`                                     |
-| `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code                 |
-| `unknown`  | `called_by_test_tool`      | The test tool finds it by its name                                                            |
-| `unknown`  | `loaded_by_computed_name`  | Code loads the file by a name that it puts together when it runs, such as `f"plugins.{name}"` |
-| `unknown`  | `member`                   | It is a member, and codemap doesn't follow the uses of members                                |
-| `unknown`  | `not_followed`             | It is in a language, or in a part of a file, whose names codemap doesn't follow               |
+| `used`     | `why`                      | Meaning                                                                                                                                               |
+| ---------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no`       | `no_use_found`             | Nothing uses it                                                                                                                                       |
+| `no`       | `only_in_own_file`         | Other files don't use it, so `export` can go, the code can't                                                                                          |
+| `possibly` | `named_in_text`            | A string or a config names it, such as `"app.tasks.clean"`                                                                                            |
+| `possibly` | `import_leads_nowhere`     | An import asks for this name, and its file isn't there                                                                                                |
+| `possibly` | `called_on_unknown_object` | A call of this name on an object of which nobody knows the class                                                                                      |
+| `possibly` | `passed_on`                | A file passes it on, and nobody takes it from there                                                                                                   |
+| `unknown`  | `has_decorator`            | A decorator gets it and may keep it, such as `@app.route`                                                                                             |
+| `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code. `possibly` if it lies in a module or folder whose name begins with `_` |
+| `unknown`  | `called_by_test_tool`      | The test tool finds it by its name                                                                                                                    |
+| `unknown`  | `loaded_by_computed_name`  | Code loads the file by a name that it puts together when it runs, such as `f"plugins.{name}"`                                                         |
+| `unknown`  | `member`                   | It is a member, and codemap doesn't follow the uses of members                                                                                        |
+| `unknown`  | `not_followed`             | It is in a language, or in a part of a file, whose names codemap doesn't follow                                                                       |
 
 The recipes `exported-functions-without-callers` and `unreached-files` have the same three columns, but never `only_in_own_file`: a function that its own file calls is used.
 

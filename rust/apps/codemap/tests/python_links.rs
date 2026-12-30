@@ -560,7 +560,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         rows.sort_unstable();
         rows
     };
-    let certain = ["shop/_old.py no no_use_found -", "tools/once.py no no_use_found -"];
+    let certain = ["tools/once.py no no_use_found -"];
     assert_eq!(list(""), certain);
     let by_formats = "unknown loaded_by_computed_name shop/__init__.py:2";
     let by_plugin = "unknown loaded_by_computed_name shop/__init__.py:3";
@@ -570,6 +570,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         format!("shop/_de/formats.py {by_formats}"),
         format!("shop/_names.py {by_formats}"),
         format!("shop/_plugins/mail.py {by_plugin}"),
+        "shop/_old.py possibly called_from_outside -".to_owned(),
         "shop/api.py unknown called_from_outside -".to_owned(),
     ]);
     all.sort_unstable();
@@ -580,7 +581,16 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     assert_eq!(names("shop/_de/f"), [format!("DATE {by_formats}")]);
     assert_eq!(names("shop/_plugins/"), [format!("send {by_plugin}")]);
     assert_eq!(names("shop/api.py"), ["order unknown called_from_outside -"]);
-    assert_eq!(names("shop/_old.py"), ["gone no no_use_found -"]);
+    assert_eq!(names("shop/_old.py"), ["gone possibly called_from_outside -"]);
+
+    // Nobody installs it, and now a name can mean any module.
+    write(&root, "pyproject.toml", "[project]\nname = \"shop\"\n");
+    write(&root, "tools/any.py", "import importlib, sys\nimportlib.import_module(sys.argv[1])\n");
+    let certain = ["shop/_old.py", "shop/api.py", "tools/any.py", "tools/once.py"];
+    assert_eq!(list(""), certain.map(|file| format!("{file} no no_use_found -")));
+    let said = codemap(&root, &["query", "--recipe", "unreached-files"]).err;
+    let open = "One place loads a Python module by a name that only the running program knows, the first one is tools/any.py:2.";
+    assert!(said.contains(open), "{said}");
 }
 
 /// The texts that an agent reads.

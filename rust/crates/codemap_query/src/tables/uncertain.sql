@@ -7,18 +7,23 @@ module AS MATERIALIZED (
 ),
 loaded AS MATERIALIZED (
   -- `import_module(f"plugins.{name}")`
-  SELECT m.path, 'loaded_by_computed_name' AS why, MIN(c.seen_at) AS seen_at
+  SELECT m.path, 'unknown' AS used, 'loaded_by_computed_name' AS why,
+    MIN(c.file_path || ':' || c.line_start) AS seen_at
   FROM temp.computed_names c
   CROSS JOIN module m ON replace(replace(m.place, '/__init__.py', ''), '.py', '') GLOB c.pattern
   GROUP BY m.path
   UNION ALL
-  SELECT path, 'called_from_outside', NULL FROM temp.offered_modules
+  -- A name with `_` says that others shouldn't use it, and some do.
+  SELECT path,
+    iif(replace('/' || path, '/__', '') GLOB '*/_*', 'possibly', 'unknown'),
+    'called_from_outside', NULL
+  FROM temp.installed_modules
 ),
 found(rank, file_path, name, used, why, seen_at) AS (
-  SELECT 1, path, '*', 'unknown', why, seen_at FROM loaded
+  SELECT 1, path, '*', used, why, seen_at FROM loaded
   UNION ALL
   -- Nothing in the project loads the module, so its names are for somebody else.
-  SELECT 5, l.path, e.name, 'unknown', l.why, l.seen_at
+  SELECT 5, l.path, e.name, l.used, l.why, l.seen_at
   FROM loaded l CROSS JOIN exports e ON e.file_path = l.path
   WHERE e.kind <> 'internal' AND e.name <> '*'
     AND (l.seen_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = l.path))

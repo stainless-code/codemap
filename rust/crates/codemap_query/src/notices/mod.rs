@@ -85,6 +85,7 @@ impl Prepared<'_> {
         messages.extend(unread::crowded_folder(question, db)?);
         messages.extend(unclear::exports(question, db)?);
         messages.extend(untied::uses(question, db)?);
+        messages.extend(uncertain::open_loads(question, db)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
         }
