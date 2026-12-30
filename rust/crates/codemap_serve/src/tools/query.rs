@@ -9,6 +9,7 @@ use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_plan::Plan;
 use codemap_project::{Config, Refusal};
+use codemap_query::format::Folder;
 use codemap_query::{
     Answers, Batch, CountAnswer, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
     compare_with_baseline, files_changed_since, format, group_rows,
@@ -239,10 +240,11 @@ impl<'a> Statement<'a> {
     ) -> Result<Found, String> {
         format::unusable_rows(format.name(), rows, false).iter().for_each(log);
         let recipe = self.recipe;
+        let folder = Folder::of(root);
         let (text, content_type) = match format {
-            Format::Sarif => (format::sarif(rows, recipe), SARIF),
-            Format::Annotations => (format::annotations(rows), PLAIN),
-            Format::Codeclimate => (format::codeclimate(rows, recipe), JSON),
+            Format::Sarif => (format::sarif(rows, recipe, &folder), SARIF),
+            Format::Annotations => (format::annotations(rows, &folder), PLAIN),
+            Format::Codeclimate => (format::codeclimate(rows, recipe, &folder), JSON),
             Format::Mermaid => (format::mermaid(rows, recipe)?, PLAIN),
             Format::Badge => {
                 let group = recipe.and_then(|recipe| recipe.group.as_ref());

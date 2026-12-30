@@ -216,6 +216,7 @@ Codemap isn't version 1 yet, so nothing is built to let old and new work side by
 - **The first question builds the index anew.** Saved baselines and coverage stay.
 - **`in_file` and `--in-file` mean one file or one folder.** Before, they were the start of a path: `src` also changed `src2`, `_` matched any character, and `src/multi` found `src/multi.ts`. Write the whole file name now.
 - **`path_prefix` in `churn-complexity` and `duplicates` is taken letter by letter.** `_` and `%` no longer stand for anything else.
+- **`sarif`, `annotations` and `codeclimate` name files from the top of the repository.** Before, a project in `packages/a` got `src/x.ts`, which GitHub and GitLab don't find. Whoever added the folder in a script takes that out. The JSON and the table still count from the project.
 - **Node isn't needed any more,** except to install with npm and for a `config.ts` with code in it.
 
 Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the saved baselines.
