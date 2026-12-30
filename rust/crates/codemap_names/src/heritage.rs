@@ -1,22 +1,19 @@
 //! The class or interface behind each `extends` and `implements`.
 
 use rusqlite::Connection;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use crate::index::{Group, Index, Kind, Modules, Symbol};
-use crate::sql::Columns;
+use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
 const MAX_DEPTH: u32 = 10;
 
 const HERITAGE: &str = "
     SELECT id, child_file_path, child_scope_local_id,
-           child_kind = 'class' AND relation = 'extends', base_simple_name, base_qualified_name
-    FROM type_heritage WHERE base_qualified_name IS NOT '(expression)' ORDER BY id";
-
-const DEFAULTS: &str = "
-    SELECT file_path, id, kind, scope_local_id = 0 FROM symbols
-    WHERE is_default_export = 1 ORDER BY id";
+           child_kind = 'class' AND relation = 'extends', base_simple_name, base_qualified_name,
+           base_file_path, base_symbol_id, resolution_kind
+    FROM type_heritage WHERE base_qualified_name IS NOT '(expression)'";
 
 const UPDATE: &str = "
     UPDATE type_heritage SET base_file_path = ?, base_symbol_id = ?, resolution_kind = ?
@@ -30,6 +27,8 @@ struct Clause {
     base: Name,
     /// `A` and `[B, C]` of `A.B.C`.
     qualified: Option<(Name, Vec<Name>)>,
+    /// What the index says so far.
+    stored: (Option<File>, Option<i64>, String),
 }
 
 /// `class … extends` takes a value, everything else a type.
@@ -101,26 +100,46 @@ impl Base {
     }
 }
 
-pub(crate) fn resolve(db: &Connection, index: &Index, texts: &mut Texts) -> rusqlite::Result<()> {
-    let clauses = load_clauses(db, texts)?;
-    if clauses.is_empty() {
-        return Ok(());
-    }
-    let resolver = Resolver { index, defaults: load_defaults(db, texts)? };
+/// Those that a file of `chosen` declares, or whose base was in one so far.
+pub(crate) fn resolve(
+    db: &Connection,
+    index: &mut Index,
+    texts: &mut Texts,
+    chosen: &Chosen,
+) -> rusqlite::Result<()> {
+    let mut clauses = load_clauses(db, texts, chosen)?;
     let mut update = db.prepare(UPDATE)?;
-    for (id, clause) in &clauses {
-        let base = match &clause.qualified {
-            Some((root, members)) => resolver.qualified(clause, *root, members),
-            None => resolver.simple(clause),
-        };
-        update.execute((base.file.map(|file| texts.path(file)), base.id, base.kind, id))?;
+    while !clauses.is_empty() {
+        let mut missing = FxHashSet::default();
+        let mut unanswered = Vec::new();
+        for (id, clause) in clauses {
+            let base = Resolver { index }.base_of(&clause);
+            let missed = index.missing();
+            if !missed.is_empty() {
+                missing.extend(missed);
+                unanswered.push((id, clause));
+            } else if (base.file, base.id, base.kind)
+                != (clause.stored.0, clause.stored.1, &*clause.stored.2)
+            {
+                update.execute((base.file.map(|file| texts.path(file)), base.id, base.kind, id))?;
+            }
+        }
+        index.add(db, texts, &missing)?;
+        clauses = unanswered;
     }
     Ok(())
 }
 
-fn load_clauses(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Vec<(i64, Clause)>> {
-    let mut statement = db.prepare(HERITAGE)?;
-    let mut rows = statement.query([])?;
+fn load_clauses(
+    db: &Connection,
+    texts: &mut Texts,
+    chosen: &Chosen,
+) -> rusqlite::Result<Vec<(i64, Clause)>> {
+    let is_child = chosen.condition("child_file_path");
+    let is_base = chosen.condition("base_file_path");
+    let sql = format!("{HERITAGE} AND ({is_child} OR {is_base}) ORDER BY id");
+    let mut statement = db.prepare(&sql)?;
+    let mut rows = statement.query(chosen.params())?;
     let mut clauses = Vec::new();
     while let Some(row) = rows.next()? {
         let qualified = row.optional_text(5)?.map(|text| {
@@ -134,32 +153,11 @@ fn load_clauses(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Vec<(i64
             space: if row.get(3)? { Space::Value } else { Space::Type },
             base: row.name(4, texts)?,
             qualified,
+            stored: (row.optional_file(6, texts)?, row.get(7)?, row.get(8)?),
         };
         clauses.push((row.get(0)?, clause));
     }
     Ok(clauses)
-}
-
-fn load_defaults(
-    db: &Connection,
-    texts: &mut Texts,
-) -> rusqlite::Result<FxHashMap<File, Vec<DefaultExport>>> {
-    let mut statement = db.prepare(DEFAULTS)?;
-    let mut rows = statement.query([])?;
-    let mut defaults: FxHashMap<File, Vec<DefaultExport>> = FxHashMap::default();
-    while let Some(row) = rows.next()? {
-        let symbol =
-            DefaultExport { id: row.get(1)?, kind: Kind::from(row.text(2)?), is_top: row.get(3)? };
-        defaults.entry(row.file(0, texts)?).or_default().push(symbol);
-    }
-    Ok(defaults)
-}
-
-/// A symbol behind `export default`. An interface and a class can share it.
-struct DefaultExport {
-    id: i64,
-    kind: Kind,
-    is_top: bool,
 }
 
 enum Root<'a> {
@@ -171,10 +169,16 @@ enum Root<'a> {
 
 struct Resolver<'a> {
     index: &'a Index,
-    defaults: FxHashMap<File, Vec<DefaultExport>>,
 }
 
 impl Resolver<'_> {
+    fn base_of(&self, clause: &Clause) -> Base {
+        match &clause.qualified {
+            Some((root, members)) => self.qualified(clause, *root, members),
+            None => self.simple(clause),
+        }
+    }
+
     fn simple(&self, clause: &Clause) -> Base {
         let &Clause { file, space, base, .. } = clause;
         let same_file = if base == Name::DEFAULT {
@@ -240,7 +244,7 @@ impl Resolver<'_> {
     }
 
     fn default_of(&self, file: File, space: Space) -> Option<i64> {
-        let defaults = self.defaults.get(&file)?;
+        let defaults = self.index.symbols.defaults(file);
         let has_top = defaults.iter().any(|symbol| symbol.is_top);
         let candidates = defaults.iter().filter(|symbol| symbol.is_top || !has_top);
         let best = candidates.min_by_key(|symbol| space.fit(symbol.kind))?;

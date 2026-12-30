@@ -2,6 +2,7 @@
 
 mod from_file;
 mod history;
+mod update;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use rustc_hash::FxHashSet;
 
 use crate::{Line, now};
 use history::{History, Outcome};
+pub(crate) use update::update;
 
 struct Row {
     path: String,
@@ -41,14 +43,13 @@ pub(crate) struct Churn {
 impl Churn {
     /// `paths` are those that count.
     pub(crate) fn start(config: &Config, paths: Arc<FxHashSet<String>>) -> io::Result<Self> {
-        let since = config.churn.since.as_deref().map(js::trim).filter(|since| !since.is_empty());
-        let since = since.map(str::to_owned);
+        let since = since_of(config).map(str::to_owned);
         let root = config.root.clone();
         let reading = if config.churn.file.is_some() {
             None
         } else {
             let (root, since, lines) = (root.clone(), since.clone(), config.churn.lines);
-            let read = move || history::read(&root, since.as_deref(), lines, &paths);
+            let read = move || history::read(&root, since.as_deref(), lines, &paths, false);
             Some(thread::Builder::new().spawn(read)?)
         };
         Ok(Self { reading, root, half_life_days: config.churn.half_life_days, since })
@@ -84,9 +85,11 @@ impl Churn {
                 }
             }
         }
-        let outcome = match self.reading {
-            Some(reading) => reading.join().expect("reading the history doesn't panic"),
-            None => history::read(&self.root, self.since.as_deref(), config.churn.lines, &indexed),
+        let outcome = if let Some(reading) = self.reading {
+            reading.join().expect("reading the history doesn't panic")
+        } else {
+            let (since, lines) = (self.since.as_deref(), config.churn.lines);
+            history::read(&self.root, since, lines, &indexed, false)
         };
         let is_read = matches!(outcome, Outcome::Read(_));
         let mut skipped = |reason: &str| report(Line::Detail(format!("[churn] skipped: {reason}")));
@@ -144,6 +147,10 @@ fn store_file(
     Ok(())
 }
 
+fn since_of(config: &Config) -> Option<&str> {
+    config.churn.since.as_deref().map(js::trim).filter(|since| !since.is_empty())
+}
+
 fn stamp(
     db: &Connection,
     history: &History,
@@ -152,9 +159,13 @@ fn stamp(
 ) -> rusqlite::Result<()> {
     set_meta(db, "churn_indexed_commit", &history.head)?;
     set_meta(db, "churn_indexed_day", &history.day.to_string())?;
-    let (half_life, detail) = (js::number(half_life_days), history.detail());
-    let fingerprint = format!("{half_life}|{}|{detail}", since.unwrap_or_default());
-    set_meta(db, "churn_config_fingerprint", &fingerprint)
+    let settings = settings_of(half_life_days, since, history.detail());
+    set_meta(db, "churn_config_fingerprint", &settings)
+}
+
+/// What the rows were made with.
+fn settings_of(half_life_days: f64, since: Option<&str>, detail: &str) -> String {
+    format!("{}|{}|{detail}", js::number(half_life_days), since.unwrap_or_default())
 }
 
 fn insert(db: &Connection, rows: &[Row], source: &str) -> rusqlite::Result<()> {
