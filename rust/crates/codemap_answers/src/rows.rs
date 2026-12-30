@@ -45,6 +45,17 @@ pub struct Rows {
 impl Rows {
     /// Without `values`, a `?` in the query is `NULL`.
     pub fn read(db: &Connection, sql: &str, values: &[Value]) -> rusqlite::Result<Self> {
+        Self::read_at_most(db, sql, values, None)
+    }
+
+    /// The same, but it stops at so many megabytes. A join that somebody forgot
+    /// to limit would fill the memory.
+    pub fn read_at_most(
+        db: &Connection,
+        sql: &str,
+        values: &[Value],
+        megabytes: Option<usize>,
+    ) -> rusqlite::Result<Self> {
         let mut statement = db.prepare(sql)?;
         if !statement.readonly() {
             // SQLite says so itself only when the statement runs.
@@ -65,10 +76,20 @@ impl Rows {
         let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
         let (columns, places): (_, Vec<usize>) = in_order_of_an_object(names).into_iter().unzip();
         let mut rows = Vec::new();
+        let mut size = 0;
         let mut found = statement.raw_query();
         while let Some(row) = found.next()? {
             let cells = places.iter().map(|place| Ok(owned(row.get_ref(*place)?)));
-            rows.push(cells.collect::<rusqlite::Result<_>>()?);
+            let cells = cells.collect::<rusqlite::Result<Vec<_>>>()?;
+            size += cells.iter().map(size_of_cell).sum::<usize>();
+            rows.push(cells);
+            if let Some(most) = megabytes.filter(|most| size > most * 1024 * 1024) {
+                let count = rows.len();
+                let reason = format!(
+                    "This answer has more than {most} MB after {count} rows, so it was stopped. Add a LIMIT or a condition, select fewer columns, or ask for count(*)."
+                );
+                return Err(rusqlite::Error::ToSqlConversionFailure(reason.into()));
+            }
         }
         Ok(Self { columns, rows })
     }
@@ -105,6 +126,16 @@ impl Rows {
         let rows = self.rows.iter().map(|row| row.iter().map(table::cell).collect());
         table::draw(&self.columns, rows.collect(), has_colors)
     }
+}
+
+/// What it takes in memory, more or less.
+fn size_of_cell(cell: &Value) -> usize {
+    size_of::<Value>()
+        + match cell {
+            Value::Text(text) => text.len(),
+            Value::Blob(bytes) => bytes.len(),
+            Value::Null | Value::Integer(_) | Value::Real(_) => 0,
+        }
 }
 
 /// As `console.table` of Node draws a list of objects.

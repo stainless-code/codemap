@@ -28,6 +28,8 @@ pub struct Question<'a> {
     pub search: Option<&'a Request>,
     /// How far that search may go, on a server.
     pub search_bounds: Option<&'a Bounds>,
+    /// How large the answer may be, on a server.
+    pub most_megabytes: Option<usize>,
     /// All files that there are, if Git can't list them: the folder of an old
     /// commit is no repository.
     pub files: Option<&'a [String]>,
@@ -103,7 +105,7 @@ impl<'a> Prepared<'a> {
         let Self { question, db, config, .. } = self;
         sql::check(question.sql)?;
         let (sql, values) = question.rows_sql.unwrap_or((question.sql, question.values));
-        let mut rows = Rows::read(db, sql, values)
+        let mut rows = Rows::read_at_most(db, sql, values, question.most_megabytes)
             .map_err(|error| errors::explain(&error, db, sql, question.recipe.is_none()))?;
         if let Some(files) = question.changed_files {
             let is_touched = touches(&rows.columns, files);
