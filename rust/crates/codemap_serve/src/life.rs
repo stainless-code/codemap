@@ -20,6 +20,8 @@ pub(crate) struct Life {
     /// `codemap mcp`, for the log
     pub(crate) label: &'static str,
     is_ending: AtomicBool,
+    /// Somebody else wants it to end too, so nobody waits any more.
+    is_urgent: AtomicBool,
     calls: Mutex<Vec<(u64, Stop)>>,
     /// Who changes files of the project holds it for reading.
     writes: RwLock<()>,
@@ -30,6 +32,7 @@ impl Life {
         Self {
             label,
             is_ending: AtomicBool::new(false),
+            is_urgent: AtomicBool::new(false),
             calls: Mutex::default(),
             writes: RwLock::default(),
         }
@@ -56,29 +59,64 @@ impl Life {
         self.calls.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn wait_for_calls(&self, time: Duration) {
+    fn wait_for_calls(&self, time: Duration, goes_on: impl Fn() -> bool) {
         let until = Instant::now() + time;
-        while !self.calls().is_empty() && Instant::now() < until {
+        while !self.calls().is_empty() && Instant::now() < until && goes_on() {
             thread::sleep(Duration::from_millis(5));
         }
     }
 
-    /// Ends the program. Only the first reason counts. `stop_index` ends the
-    /// run that calls may wait for. The others have `patience` to answer.
+    /// Ends the program after a client has closed its input. A script does that
+    /// and still reads, so its calls finish, with the index they wait for.
+    pub(crate) fn finish(&self, reason: &str, patience: Duration, stop_index: impl FnOnce()) {
+        self.end_with(reason, || {
+            let is_wanted = || !self.is_urgent.load(Ordering::Acquire) && is_output_read();
+            self.wait_for_calls(patience, is_wanted);
+            stop_index();
+        });
+    }
+
+    /// Ends the program. `stop_index` ends the run that calls may wait for. The
+    /// others have `patience` to answer.
     pub(crate) fn end(&self, reason: &str, patience: Duration, stop_index: impl FnOnce()) {
+        self.end_with(reason, || {
+            stop_index();
+            self.wait_for_calls(patience, || true);
+        });
+    }
+
+    /// Only the first reason counts, a second one makes it urgent.
+    fn end_with(&self, reason: &str, last_calls: impl FnOnce()) {
         if self.is_ending.swap(true, Ordering::AcqRel) {
+            self.is_urgent.store(true, Ordering::Release);
             return;
         }
         log(format!("{}: {reason}, shutting down...", self.label));
-        stop_index();
-        self.wait_for_calls(patience);
+        last_calls();
         for (_, stop) in &*self.calls() {
             stop.set();
         }
-        self.wait_for_calls(LAST_CALLS);
+        self.wait_for_calls(LAST_CALLS, || true);
         let _no_writes = self.writes.write();
         leave();
     }
+}
+
+/// Whether the other end of the output is still open.
+#[cfg(unix)]
+fn is_output_read() -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let output = std::io::stdout();
+    let mut output = [PollFd::new(&output, PollFlags::OUT)];
+    let is_asked = poll(&mut output, Some(&Timespec::default())).is_ok();
+    let gone = PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL;
+    !is_asked || !output[0].revents().intersects(gone)
+}
+
+/// Windows doesn't say. The last answer notices it.
+#[cfg(not(unix))]
+const fn is_output_read() -> bool {
+    true
 }
 
 /// Other threads still wait for something that never comes.
