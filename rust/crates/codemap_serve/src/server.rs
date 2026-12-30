@@ -57,7 +57,8 @@ impl Call {
     /// The same call with time for one more thing.
     pub(crate) fn anew(&self) -> Self {
         let Self { stop, config, .. } = self;
-        Self::new(stop.clone(), Arc::clone(config))
+        let deadline = Instant::now() + PATIENCE;
+        Self { stop: stop.clone(), deadline, config: Arc::clone(config) }
     }
 
     /// For work that nobody waits for.
@@ -68,7 +69,7 @@ impl Call {
     }
 
     fn new(stop: Stop, config: Arc<Config>) -> Self {
-        Self { stop, deadline: Instant::now() + PATIENCE, config }
+        Self { deadline: stop.since + PATIENCE, stop, config }
     }
 }
 
