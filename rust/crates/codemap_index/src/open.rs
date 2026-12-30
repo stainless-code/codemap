@@ -102,6 +102,11 @@ pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection
     Ok(seen.filter(|seen| matches!(seen.state, State::Current)).map(|seen| seen.db))
 }
 
+/// Whether there is an index of the whole project, also one that is out of date.
+pub fn has_whole_index(config: &Config) -> Result<bool, Problem> {
+    Ok(has_all(config)?)
+}
+
 /// Whether there is an index at all, also one that is out of date.
 pub fn has_index(database: &Path) -> bool {
     let look = || codemap_db::open_read_only(database)?.table_exists(None, "files");

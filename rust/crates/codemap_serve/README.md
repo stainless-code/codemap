@@ -23,9 +23,11 @@ Until the answer to `initialize`, 8.5 ms pass instead of 99 ms with Node 24, and
 
 ## The index
 
-It is made by a program of its own, which the server starts (`index-for-server`). A parser that crashes ends that run and not the server, its memory goes back to the system, and a server that ends stops it at once. The run gets the settings of the server as the first line of its input, so it never loads the config itself. When the server is gone, however it ended, the input is closed and the run ends too.
+It is made by a program of its own, which the server starts (`index-for-server`). A parser that crashes ends that run and not the server, its memory goes back to the system, and a server that ends stops it at once. The run gets its order as the first line of its input: the settings of the server, and the files if some are enough, so it never loads the config itself. When the server is gone, however it ended, the input is closed and the run ends too.
 
 The index of another commit, for `changes` and `gate`, is made the same way (`base-index-for-server`).
+
+As long as there is no index of the whole project, a question about a name or a file (`show`, some recipes) has only its own files read, with `open_part`. The answer says `"coverage": "partial"`. That matters without a watcher, because a watcher starts with the whole project and a question waits for that run.
 
 If another program makes the index, the run waits for it. A call waits up to 20 seconds, then it says how far the index is.
 
@@ -65,4 +67,3 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 ## Not here yet
 
 - **The tool `verify`, the resource `codemap://files/{path}`, and `base` in `query_recipe`.** They wait for the crates that answer.
-- **An index of only the files around a question.** The first question makes the whole index. The TypeScript version starts with a part, and says `"coverage": "partial"`.
