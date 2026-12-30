@@ -14,7 +14,7 @@ import_rows AS (
   CROSS JOIN params p
   WHERE i.source = p.old_source
     AND i.file_path NOT IN (SELECT path FROM structure_only_files)
-    AND (p.in_file IS NULL OR i.file_path LIKE p.in_file || '%')
+    AND (COALESCE(p.in_file, '') = '' OR instr(i.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 ),
 -- One row per `export … from` statement. An `export` of an imported name has no
 -- module of its own: its import changes above.
@@ -38,7 +38,7 @@ export_rows AS (
         AND isp.line = e.local_line
         AND isp.column_start = e.local_column
     )
-    AND (p.in_file IS NULL OR e.file_path LIKE p.in_file || '%')
+    AND (COALESCE(p.in_file, '') = '' OR instr(e.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 )
 SELECT * FROM import_rows
 UNION ALL

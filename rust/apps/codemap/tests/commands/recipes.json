@@ -90,7 +90,11 @@
           },
           {
             "args": ["recipes", "nothing-like-it", "--json"],
-            "is": { "code": 0, "out": "[]\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
           },
           {
             "args": ["query", "--json", "--recipe", "m000", "--print-plan"],
@@ -808,7 +812,9 @@
         "delete": [".codemap/recipes/m056.sql", ".codemap/recipes/m056.md"]
       },
       {
-        "write": { ".codemap/recipes/s063.sql": "" },
+        "write": {
+          ".codemap/recipes/s063.sql": ""
+        },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s063"],
@@ -822,7 +828,9 @@
         "delete": [".codemap/recipes/s057.sql"]
       },
       {
-        "write": { ".codemap/recipes/s067.sql": "ATTACH DATABASE 'x.db' AS e" },
+        "write": {
+          ".codemap/recipes/s067.sql": "ATTACH DATABASE 'x.db' AS e"
+        },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s067"],
@@ -836,7 +844,9 @@
         "delete": [".codemap/recipes/s063.sql"]
       },
       {
-        "write": { ".codemap/recipes/s068.sql": "DETACH e" },
+        "write": {
+          ".codemap/recipes/s068.sql": "DETACH e"
+        },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s068"],
@@ -850,7 +860,9 @@
         "delete": [".codemap/recipes/s067.sql"]
       },
       {
-        "write": { ".codemap/recipes/s069.sql": "VACUUM INTO 'x.db'" },
+        "write": {
+          ".codemap/recipes/s069.sql": "VACUUM INTO 'x.db'"
+        },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s069"],
@@ -864,7 +876,9 @@
         "delete": [".codemap/recipes/s068.sql"]
       },
       {
-        "write": { ".codemap/recipes/s070.sql": "-- only a comment" },
+        "write": {
+          ".codemap/recipes/s070.sql": "-- only a comment"
+        },
         "runs": [
           {
             "args": ["query", "--json", "--recipe", "s070"],
@@ -1209,7 +1223,11 @@
           },
           {
             "args": ["query", "--json", "--recipe", "plain"],
-            "is": { "code": 0, "out": "[{\"a\":1}]\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "[{\"a\":1}]\n",
+              "err": ""
+            }
           },
           {
             "args": [
@@ -1389,7 +1407,9 @@
             }
           }
         ],
-        "write": { "src/a.ts": "export const a = 1;\n" },
+        "write": {
+          "src/a.ts": "export const a = 1;\n"
+        },
         "commitAllAt": "2026-01-01T12:00:00Z"
       },
       {
@@ -1400,11 +1420,19 @@
         "runs": [
           {
             "args": ["query", "--recipe", "mine", "--json"],
-            "is": { "code": 0, "out": "[{\"one\":1}]\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "[{\"one\":1}]\n",
+              "err": ""
+            }
           },
           {
             "args": ["query", "--print-sql", "mine"],
-            "is": { "code": 0, "out": "SELECT 1 AS one\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "SELECT 1 AS one\n",
+              "err": ""
+            }
           },
           {
             "args": ["query", "--print-sql", "fan-in"],
@@ -1426,29 +1454,49 @@
         "index": true
       },
       {
-        "write": { ".codemap/recipes/fan-in.sql": "SELECT 2 AS two" },
+        "write": {
+          ".codemap/recipes/fan-in.sql": "SELECT 2 AS two"
+        },
         "runs": [
           {
             "args": ["query", "--recipe", "mine", "--json"],
-            "is": { "code": 0, "out": "[{\"one\":1}]\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "[{\"one\":1}]\n",
+              "err": ""
+            }
           },
           {
             "args": ["query", "--print-sql", "mine"],
-            "is": { "code": 0, "out": "SELECT 1 AS one\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "SELECT 1 AS one\n",
+              "err": ""
+            }
           },
           {
             "args": ["query", "--print-sql", "fan-in"],
-            "is": { "code": 0, "out": "SELECT 2 AS two\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "SELECT 2 AS two\n",
+              "err": ""
+            }
           },
           {
             "args": ["query", "--recipe", "fan-in", "--json"],
-            "is": { "code": 0, "out": "[{\"two\":2}]\n", "err": "" }
+            "is": {
+              "code": 0,
+              "out": "[{\"two\":2}]\n",
+              "err": ""
+            }
           }
         ],
         "index": true
       },
       {
-        "write": { ".codemap/recipes/mine.sql": "DELETE FROM files" },
+        "write": {
+          ".codemap/recipes/mine.sql": "DELETE FROM files"
+        },
         "delete": [".codemap/recipes/mine.md"],
         "runs": [
           {
@@ -1557,7 +1605,9 @@
         "index": true
       },
       {
-        "write": { ".st/recipes/mine.sql": "SELECT 3 AS three" },
+        "write": {
+          ".st/recipes/mine.sql": "SELECT 3 AS three"
+        },
         "runs": [
           {
             "args": [
@@ -1578,7 +1628,9 @@
         "index": true
       },
       {
-        "write": { ".codemap/config.json": "{\"recipeRecency\":false}" },
+        "write": {
+          ".codemap/config.json": "{\"recipeRecency\":false}"
+        },
         "runs": [
           {
             "args": ["query", "--recipe", "mine", "--json"],
@@ -1614,6 +1666,170 @@
           }
         ],
         "index": true
+      }
+    ]
+  },
+  {
+    "name": "churn-complexity: path_prefix is the start of a path, letter by letter",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "src/a_b/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/a_b/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=src/a_",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":2}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=src/a",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":4}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=src/%b",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "churn-complexity",
+              "--params",
+              "min_complexity=1,path_prefix=SRC",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "duplicates: path_prefix is the start of a path, letter by letter",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "src/a_b/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/a_b/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/one.ts": "export function one(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n",
+          "src/axb/two.ts": "export function two(a: number) {\n  const b = a ? 1 : 2;\n  const c = b ? a : 3;\n  const d = c ? b : 4;\n  return d + c + b;\n}\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=src/a_",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=src/a",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":1}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=src/%b",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "duplicates",
+              "--params",
+              "min_body_lines=1,min_count=3,path_prefix=SRC",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"count\":0}\n",
+              "err": ""
+            }
+          }
+        ]
       }
     ]
   }

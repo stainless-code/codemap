@@ -27,6 +27,15 @@ pub(crate) struct Search<'a, 's> {
     pub(crate) old_name: &'a str,
 }
 
+/// Files whose code the index doesn't have.
+#[derive(Default)]
+pub(crate) struct Unseen {
+    /// Vue, Svelte, Astro and MDX.
+    pub(crate) scripts: Vec<String>,
+    /// Each with the reason.
+    pub(crate) unreadable: Vec<(String, String)>,
+}
+
 /// The uses in one file through modules that it loads. Nothing if the file can't
 /// be read or parsed.
 pub(crate) struct InFile {
@@ -39,14 +48,13 @@ pub(crate) struct InFile {
 type Edited<'a> = FxHashMap<(&'a str, u32, u32), bool>;
 
 impl Search<'_, '_> {
-    /// `through_modules` are those of [`Self::uses_through_modules`], and `unread`
-    /// are files whose code the index knows only in part, such as Vue.
+    /// `through_modules` are those of [`Self::uses_through_modules`].
     pub(crate) fn find(
         &self,
         sites: &[Site],
         through_modules: &[InFile],
         broken: &[String],
-        unread: &[String],
+        unseen: &Unseen,
     ) -> Vec<Place> {
         let mut found = Found::default();
         let edited: Edited = sites
@@ -83,15 +91,23 @@ impl Search<'_, '_> {
         for file in broken {
             self.add_unchecked(file, &edited, &mut found);
         }
+        let mut places = Vec::new();
         if self.is_seen_outside() {
-            for file in unread {
+            places.extend(unseen.unreadable.iter().map(|(file, reason)| Place {
+                file_path: file.clone(),
+                line_start: 1,
+                reason: Some(format!("could not be read: {reason}")),
+            }));
+            for file in &unseen.scripts {
                 let text = self.sources.text(file).unwrap_or_default();
                 for line in lines_with(&text, |line| has_name(line, self.old_name)) {
                     found.add(file, line);
                 }
             }
         }
-        found.sorted()
+        places.extend(found.sorted());
+        sort(&mut places);
+        places
     }
 
     pub(crate) fn uses_through_modules(&self) -> Vec<InFile> {
@@ -389,11 +405,15 @@ impl Found {
 pub(crate) fn in_order(places: BTreeSet<(String, u32)>) -> Vec<Place> {
     let mut places: Vec<_> = places
         .into_iter()
-        .map(|(file_path, line)| Place { file_path, line_start: line.into() })
+        .map(|(file_path, line)| Place { file_path, line_start: line.into(), reason: None })
         .collect();
-    // The order of JavaScript differs from the one of bytes.
-    places.sort_by(|a, b| js::compare(&a.file_path, &b.file_path));
+    sort(&mut places);
     places
+}
+
+/// The order of JavaScript differs from the one of bytes.
+pub(crate) fn sort(places: &mut [Place]) {
+    places.sort_by(|a, b| js::compare(&a.file_path, &b.file_path));
 }
 
 /// Names under which some file exports a whole module.

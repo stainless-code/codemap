@@ -40,7 +40,7 @@ pub(super) fn read(args: &[String]) -> Result<Options, Refusal> {
                 }
                 set(&mut params, "define_line", line);
             }
-            "--in-file" => set(&mut params, "in_file", value("a path prefix")?),
+            "--in-file" => set(&mut params, "in_file", value("a file or a folder")?),
             "--kind" => set(&mut params, "kind", value("a symbol kind")?),
             "--max-passes" => {
                 let passes = value("a positive integer")?;

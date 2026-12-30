@@ -536,7 +536,12 @@
         "line_start": {
           "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "description": "1 if the file could not be read."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why codemap can't say more about this file."
         }
       },
       "required": [
