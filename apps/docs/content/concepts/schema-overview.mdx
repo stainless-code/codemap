@@ -537,13 +537,15 @@ Columns: `glob`
 
 ### nitro_folders
 
-Server folders that a config of Nitro names.
+Server folders of Nitro, for each config.
 
-Columns: `file_path`, `setting`, `folder`
+Columns: `file_path`, `app`, `origin`, `folder`
 
 | Column | Meaning |
 | --- | --- |
 | `file_path` | The `nitro.config.*` or `vite.config.*` |
+| `app` | The folder of the config |
+| `origin` | The option that names the folder, or `server` and `root` for the usual ones |
 | `folder` | From the root of the project, `""` for the root itself |
 
 ### framework_entry_files

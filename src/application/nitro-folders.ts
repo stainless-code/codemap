@@ -23,24 +23,38 @@ export function persistNitroFolders(
     for (const path of configs) {
       const text = readIndexedText(root, path);
       if (text === undefined) continue;
-      insertNitroFolders(db, path, nitroFoldersIn(path, text));
+      const app = folderIn(posix.dirname(path));
+      insertNitroFolders(db, path, app, nitroFoldersIn(path, text, app));
     }
   })();
 }
 
+const folderIn = (...parts: string[]): string =>
+  posix.join(...parts, "/").replace(/^\.\//, "");
+
 /** External: https://nitro.build/docs/configuration and https://nitro.build/docs/vite#configuring-nitro-with-vite */
-function nitroFoldersIn(path: string, text: string): NitroFolder[] {
+function nitroFoldersIn(
+  path: string,
+  text: string,
+  app: string,
+): NitroFolder[] {
   const statements = statementsOf(path, text);
   const nodes = withAllBelow(statements);
   const constants = constantsDeclaredOnce(nodes);
-  const options =
-    CONFIG.exec(path)?.[1] === "nitro"
-      ? statements.map(exportedBy)
-      : nodes.map(optionsInVite);
-  return options.flatMap((option) => {
+  const isNitroConfig = CONFIG.exec(path)?.[1] === "nitro";
+  const options = isNitroConfig
+    ? statements.map(exportedBy)
+    : nodes.map(optionsInVite);
+  const usual: NitroFolder[] =
+    isNitroConfig || nodes.some(isNitroCall)
+      ? [{ origin: "server", folder: folderIn(app, "server") }]
+      : [];
+  if (isNitroConfig) usual.push({ origin: "root", folder: app });
+  const named = options.flatMap((option) => {
     const object = objectBehind(option, constants);
-    return object ? foldersOf(object, posix.dirname(path)) : [];
+    return object ? foldersOf(object, app) : [];
   });
+  return [...usual, ...named];
 }
 
 function withAllBelow(statements: readonly AstNode[]): AstNode[] {
@@ -61,11 +75,14 @@ function constantsDeclaredOnce(nodes: readonly AstNode[]): Constants {
   return constants;
 }
 
+const isNitro = (name: unknown): boolean =>
+  isAstNode(name) && name.name === "nitro";
+
+const isNitroCall = ({ type, callee }: AstNode): boolean =>
+  type === "CallExpression" && isNitro(callee);
+
 function optionsInVite(node: AstNode): unknown {
-  const isNitro = (name: unknown) => isAstNode(name) && name.name === "nitro";
-  if (node.type === "CallExpression" && isNitro(node.callee)) {
-    return nodesOf(node.arguments)[0];
-  }
+  if (isNitroCall(node)) return nodesOf(node.arguments)[0];
   return node.type === "Property" && isNitro(node.key) ? node.value : undefined;
 }
 
@@ -107,27 +124,28 @@ function objectBehind(
   return undefined;
 }
 
-function foldersOf(options: AstNode, configFolder: string): NitroFolder[] {
+function foldersOf(options: AstNode, app: string): NitroFolder[] {
   const values = new Map(
     nodesOf(options.properties).map(({ key, value }) => [
       isAstNode(key) ? (key.name ?? key.value) : undefined,
       literalValue(value),
     ]),
   );
-  const srcDir = values.get("srcDir");
-  const serverDir = values.get("serverDir");
-  const scanDirs = values.get("scanDirs");
-  const folder = (setting: NitroFolder["setting"], ...parts: string[]) => ({
-    setting,
-    folder: posix.join(configFolder, ...parts, "/").replace(/^\.\//, ""),
+  const named = (["serverDir", "srcDir"] as const).flatMap((origin) => {
+    const dir = values.get(origin);
+    return typeof dir === "string"
+      ? [{ origin, folder: folderIn(app, dir) }]
+      : [];
   });
+  const base = named.find(({ origin }) => origin === "srcDir")?.folder ?? app;
+  const scanDirs = values.get("scanDirs");
   return [
-    ...(typeof srcDir === "string" ? [folder("srcDir", srcDir)] : []),
-    ...(typeof serverDir === "string" ? [folder("serverDir", serverDir)] : []),
+    ...named,
     ...(Array.isArray(scanDirs) ? scanDirs : [])
       .filter((dir) => typeof dir === "string")
-      .map((dir) =>
-        folder("scanDirs", typeof srcDir === "string" ? srcDir : "", dir),
-      ),
+      .map((dir) => ({
+        origin: "scanDirs" as const,
+        folder: folderIn(base, dir),
+      })),
   ];
 }

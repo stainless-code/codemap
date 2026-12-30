@@ -794,9 +794,10 @@ export function createTables(db: CodemapDatabase) {
 
     CREATE TABLE IF NOT EXISTS nitro_folders (
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      setting   TEXT NOT NULL CHECK (setting IN ('serverDir','srcDir','scanDirs')),
+      app       TEXT NOT NULL,
+      origin    TEXT NOT NULL CHECK (origin IN ('serverDir','srcDir','scanDirs','server','root')),
       folder    TEXT NOT NULL,
-      PRIMARY KEY (file_path, setting, folder)
+      PRIMARY KEY (file_path, origin, folder)
     ) STRICT, WITHOUT ROWID;
 
     CREATE VIEW IF NOT EXISTS framework_entry_files AS
@@ -862,37 +863,26 @@ kit_apps AS MATERIALIZED (
   FROM declared_packages
   WHERE package = '@sveltejs/kit'
 ),
-nitro_apps(dir, is_version_2) AS MATERIALIZED (
-  SELECT dir, MIN(is_version_2)
-  FROM (
-    SELECT substr(declared_in, 1, length(declared_in) - length('package.json')) AS dir,
-      package = 'nitropack' AS is_version_2
-    FROM declared_packages
-    WHERE package IN ('nitro', 'nitropack')
-    UNION ALL
-    SELECT dir, name GLOB 'nitro.*'
-    FROM code_files
-    WHERE name GLOB 'nitro.config.*'
-      OR path IN (SELECT file_path FROM nitro_folders)
-      OR name GLOB 'vite.config.*' AND path IN (SELECT file_path FROM calls WHERE callee_name = 'nitro')
-  )
-  GROUP BY dir
+nitro_declared(dir, is_version_2) AS MATERIALIZED (
+  SELECT substr(declared_in, 1, length(declared_in) - length('package.json')),
+    MIN(package = 'nitropack')
+  FROM declared_packages
+  WHERE package IN ('nitro', 'nitropack')
+  GROUP BY declared_in
 ),
-nitro_named(dir, setting, folder) AS MATERIALIZED (
-  SELECT c.dir, n.setting, n.folder
-  FROM nitro_folders n CROSS JOIN code_files c ON c.path = n.file_path
-),
-nitro_apps_without_named_folder AS (
-  SELECT dir, is_version_2 FROM nitro_apps
-  WHERE dir NOT IN (SELECT dir FROM nitro_named WHERE setting <> 'scanDirs')
-),
--- Version 2 scans the root when nothing is named, version 3 nothing. Both use server/ by habit.
+-- Without a named folder, version 2 scans the root and version 3 nothing. Both use server/ by habit.
 nitro_server_folders(folder, is_version_2) AS (
-  SELECT n.folder, a.is_version_2 FROM nitro_named n JOIN nitro_apps a ON a.dir = n.dir
+  SELECT n.folder, COALESCE(d.is_version_2, n.file_path GLOB '*nitro.config.*') AS is_version_2
+  FROM nitro_folders n LEFT JOIN nitro_declared d ON d.dir = n.app
+  WHERE n.origin IN ('serverDir', 'srcDir', 'scanDirs')
+    OR (n.origin = 'server' OR is_version_2)
+      AND n.app NOT IN (SELECT app FROM nitro_folders WHERE origin IN ('serverDir', 'srcDir'))
   UNION
-  SELECT dir || 'server/', is_version_2 FROM nitro_apps_without_named_folder
-  UNION
-  SELECT dir, 1 FROM nitro_apps_without_named_folder WHERE is_version_2
+  SELECT d.dir || usual.folder, d.is_version_2
+  FROM nitro_declared d
+  JOIN (SELECT 'server/' AS folder UNION ALL SELECT '') usual
+    ON usual.folder <> '' OR d.is_version_2
+  WHERE d.dir NOT IN (SELECT app FROM nitro_folders)
   UNION
   SELECT dir || 'server/', 1 FROM code_files WHERE name GLOB 'nuxt.config.*'
 ),
@@ -1665,19 +1655,20 @@ export function insertPackageMentions(
 }
 
 export interface NitroFolder {
-  setting: "serverDir" | "srcDir" | "scanDirs";
+  origin: "serverDir" | "srcDir" | "scanDirs" | "server" | "root";
   folder: string;
 }
 
 export function insertNitroFolders(
   db: CodemapDatabase,
   filePath: string,
+  app: string,
   folders: readonly NitroFolder[],
 ): void {
-  for (const { setting, folder } of folders) {
+  for (const { origin, folder } of folders) {
     db.run(
-      "INSERT OR IGNORE INTO nitro_folders (file_path, setting, folder) VALUES (?, ?, ?)",
-      [filePath, setting, folder],
+      "INSERT OR IGNORE INTO nitro_folders (file_path, app, origin, folder) VALUES (?, ?, ?, ?)",
+      [filePath, app, origin, folder],
     );
   }
 }

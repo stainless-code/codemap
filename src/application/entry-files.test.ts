@@ -286,6 +286,18 @@ describe("the folders that Nitro scans", () => {
     );
   });
 
+  it("are those that one of two configs names", () => {
+    const { unreached } = listed(
+      {
+        "package.json": withPackage("nitro"),
+        "nitro.config.ts": 'export default { serverDir: "backend" };\n',
+        "vite.config.ts": "export default { plugins: [nitro()] };\n",
+      },
+      ["backend/plugins/log.ts", "server/plugins/log.ts"],
+    );
+    expect(unreached()).toEqual(["server/plugins/log.ts"]);
+  });
+
   it("are found for a Vite app whose workspace declares Nitro", () => {
     const { unreached } = listed(
       {

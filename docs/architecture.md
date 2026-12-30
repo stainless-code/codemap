@@ -1042,7 +1042,9 @@ One column, `glob`: a SQLite `GLOB` pattern of the config's `entryFiles`, writte
 
 A server reads its config at the start. Only `entryFiles` it reads again before an answer when the config file changed ([`follow-entry-files.ts`](../src/application/follow-entry-files.ts)).
 
-The built-in rules for Nitro ask one more table, `nitro_folders` (`file_path`, `setting`, `folder`): what `serverDir`, `srcDir` and `scanDirs` in a `nitro.config.*` or `vite.config.*` name as plain text ([`nitro-folders.ts`](../src/application/nitro-folders.ts)). It is written when such a file changes. Which folders Nitro scans there, and which one counts when nothing is named, is in the SQL of the view.
+The built-in rules for Nitro ask one more table, `nitro_folders` (`file_path`, `app`, `origin`, `folder`): the server folders of each `nitro.config.*`, and of each `vite.config.*` that sets options of Nitro ([`nitro-folders.ts`](../src/application/nitro-folders.ts)). `app` is the folder of the config. `origin` is the option that names the folder (`serverDir`, `srcDir`, `scanDirs`), or `server` and `root` for the usual ones, which count when neither `serverDir` nor `srcDir` is set. It is written when such a file changes. Which folders Nitro scans there is in the SQL of the view.
+
+Keep this view small. SQLite 3.54.1, which Bun has on Linux, refuses a statement with 1,000 table references, and it counts each use of a `WITH` block again, also of a materialized one. `unimported-exports` reads the view several times and needs about 800 of them.
 
 The second shared view is `test_files`. The third is `unlinked_files` (`path`): code files that no entry file, test, package export, `import_only_files` file, type declaration or `public/` file reaches over `dependencies`. The recipe `unreached-files` starts from it and adds the names in other files.
 
