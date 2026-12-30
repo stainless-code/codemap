@@ -70,14 +70,14 @@ fn every_recipe_answers_for_python_or_says_that_it_does_not() {
     }
     let run = codemap(&root, &["--full"]);
     assert_eq!(run.code, Some(0), "{}", run.err);
-    let mut wrong = String::new();
+    let mut wrong = Vec::new();
     for (question, columns, expected) in ANSWERS {
         let found = answer(&root, question, columns);
         if found != *expected {
-            wrong += &format!("{question}: {found:#?}\nshould be {expected:#?}\n");
+            wrong.push(format!("{question}: {found:#?}\nshould be {expected:#?}\n"));
         }
     }
-    assert!(wrong.is_empty(), "{wrong}");
+    assert!(wrong.is_empty(), "{}", wrong.concat());
 }
 
 #[test]

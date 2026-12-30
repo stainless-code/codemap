@@ -220,6 +220,12 @@ fn python_files_are_not_edited() {
         let said = format!("{}{}", answer.out, answer.err);
         assert!(said.contains(reason), "{question}: {said}");
     }
+    fs::write(root.join("app/tidy.py"), "import os\nimport json\n").unwrap();
+    let answer = codemap(&root, &["apply", "unused-imports", "--dry-run"]).out;
+    assert!(
+        answer.contains("Left out: 7 in Python files, which codemap doesn't edit yet."),
+        "{answer}"
+    );
 }
 
 /// Without an index, a question about one file reads only a part of the project.
