@@ -109,21 +109,21 @@ File names leave out `src/` and `.test.ts`.
 
 ## changes
 
-| File                            | Tests | What it tests                                         | In Rust | Where, or what is missing |
-| ------------------------------- | ----- | ----------------------------------------------------- | ------- | ------------------------- |
-| `application/base-cache`        | 58    | Checkouts of other commits                            | open    |                           |
-| `application/base-from-index`   | 21    | The index of a base, made from the one of the project | open    |                           |
-| `application/boundary-rules`    | 7     | Rules between folders                                 | open    |                           |
-| `application/churn-file`        | 8     | Churn from a file                                     | open    |                           |
-| `application/churn-ingest`      | 39    | Churn from Git                                        | open    |                           |
-| `application/decision-surface`  | 25    | What `gate` and citations count as a change           | open    |                           |
-| `application/get-changed-files` | 6     | Changed files since the last index                    | open    |                           |
-| `application/row-groups`        | 1     | Renamed files in a comparison                         | open    |                           |
-| `application/rule-packs`        | 22    | Own rules                                             | open    |                           |
-| `file-churn`                    | 3     | Recipes about churn                                   | open    |                           |
-| `git-changed`                   | 27    | `--changed-since`                                     | open    |                           |
-| `repo-paths`                    | 21    | A project in a subfolder of a repository              | open    |                           |
-| `test-helpers/git-env`          | 3     | Git variables of a hook                               | open    |                           |
+| File                            | Tests | What it tests                                         | In Rust | Where, or what is missing                                                                                                                                          |
+| ------------------------------- | ----- | ----------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `application/base-cache`        | 58    | Checkouts of other commits                            | yes     | `codemap_commits/tests/commits` (`base.rs`, `changed.rs`), `apps/codemap/tests/hooks.rs` for the variables of Git                                                  |
+| `application/base-from-index`   | 21    | The index of a base, made from the one of the project | yes     | `codemap_commits/tests/commits` (`copied.rs`, `base.rs`). Churn of a base is `gone`: no question asks for it                                                       |
+| `application/boundary-rules`    | 7     | Rules between folders                                 | yes     | `cli/cmd-import-rules`; a config that is refused: `codemap_project/tests/configs.json`                                                                             |
+| `application/churn-file`        | 8     | Churn from a file                                     | yes     | `apps/codemap/tests/churn.rs`                                                                                                                                      |
+| `application/churn-ingest`      | 39    | Churn from Git                                        | yes     | `apps/codemap/tests/churn.rs`, `cli/cmd-index-settings`. Without a repository: `rows_of_a_churn_file_go_with_it` in `apps/codemap/tests/current.rs` (lane updates) |
+| `application/decision-surface`  | 25    | What `gate` and citations count as a change           | yes     | `cli/cmd-query-surface`, `cli/cmd-verify`, `cli/cmd-gate-groups`                                                                                                   |
+| `application/get-changed-files` | 6     | Changed files since the last index                    | yes     | `apps/codemap/tests/current.rs`, `codemap_index/tests/updates`                                                                                                     |
+| `application/row-groups`        | 1     | Renamed files in a comparison                         | yes     | `cli/cmd-gate-renames`, `cli/cmd-gate-groups`                                                                                                                      |
+| `application/rule-packs`        | 22    | Own rules                                             | yes     | `cli/cmd-import-rules`                                                                                                                                             |
+| `file-churn`                    | 3     | Recipes about churn                                   | yes     | `fixtures/golden` (`churn-complexity`)                                                                                                                             |
+| `git-changed`                   | 27    | `--changed-since`                                     | yes     | `codemap_commits/tests/commits` (`changed.rs`), `apps/codemap/tests/hooks.rs`, `cli/cmd-case-rename`                                                               |
+| `repo-paths`                    | 21    | A project in a subfolder of a repository              | yes     | `codemap_project/src/paths.rs`                                                                                                                                     |
+| `test-helpers/git-env`          | 3     | Git variables of a hook                               | gone    | It tests a helper of the TypeScript tests                                                                                                                          |
 
 ## updates
 
