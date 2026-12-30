@@ -1,0 +1,599 @@
+[
+  {
+    "name": "impact walks calls",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          ".codemap/config.json": "{\"autoIndex\": false}",
+          "src/a.ts": "import { b } from \"./b\";\nimport { c } from \"./c\";\nexport function a() { b(); c(); }\n",
+          "src/b.ts": "import { c } from \"./c\";\nexport function b() { c(); }\n",
+          "src/c.ts": "import { d } from \"./d\";\nexport function c() { d(); }\n",
+          "src/d.ts": "export function d() { }\n",
+          "src/round.ts": "export function ping() { pong(); }\nexport function pong() { pang(); }\nexport function pang() { ping(); pang(); }\n",
+          "src/pkg/same.ts": "export function same() { one(); }\nexport function one() { }\n",
+          "src/other/same.ts": "export function same() { two(); }\nexport function two() { }\n",
+          "src/use.ts": "import { same } from \"./pkg/same\";\nexport function first() { same(); }\n",
+          "src/use2.ts": "import { same } from \"./other/same\";\nexport function second() { same(); }\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "a", "--direction", "down", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`a` calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/a.ts\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/a.ts\"},{\"depth\":2,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"d\",\"file_path\":\"src/c.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "d", "--direction", "up", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`d` has 1 direct caller in 1 file. codemap knows of no missing one. 2 more callers are behind these, up to 2 steps away. codemap doesn't know whether a caller further up runs `d`, because it reads no conditions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"d\",\"matched_in\":[\"src/d.ts\"]},\"direction\":\"up\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/c.ts\",\"line_start\":2,\"call_lines\":[2],\"call\":\"export function c() { d(); }\"},{\"depth\":2,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"a\",\"file_path\":\"src/a.ts\",\"line_start\":3},{\"depth\":2,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/b.ts\",\"line_start\":2}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "b", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`b` has 1 direct caller in 1 file. codemap knows of no missing one. It calls 1 function.\",\"target\":{\"kind\":\"symbol\",\"name\":\"b\",\"matched_in\":[\"src/b.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"a\",\"file_path\":\"src/a.ts\",\"line_start\":3,\"call_lines\":[3],\"call\":\"export function a() { b(); c(); }\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/b.ts\"},{\"depth\":2,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"d\",\"file_path\":\"src/c.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "b"],
+            "is": {
+              "code": 0,
+              "out": "`b` has 1 direct caller in 1 file. codemap knows of no missing one. It calls 1 function.\n\nDirect callers:\nsrc/a.ts\n  3 a: export function a() { b(); c(); }\n\nCalls:\nsrc/b.ts c\n\nCalls, step 2:\nsrc/c.ts d\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "a",
+              "--direction",
+              "down",
+              "--depth",
+              "1",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`a` calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":1,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/a.ts\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/a.ts\"}],\"summary\":{\"nodes\":2,\"max_depth_reached\":1,\"by_kind\":{\"symbol\":2},\"terminated_by\":\"depth\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "a",
+              "--direction",
+              "down",
+              "--depth",
+              "2",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`a` calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":2,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/a.ts\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/a.ts\"},{\"depth\":2,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"d\",\"file_path\":\"src/c.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"depth\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "d",
+              "--direction",
+              "up",
+              "--depth",
+              "0",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`d` has 1 direct caller in 1 file. codemap knows of no missing one. 2 more callers are behind these, up to 2 steps away. codemap doesn't know whether a caller further up runs `d`, because it reads no conditions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"d\",\"matched_in\":[\"src/d.ts\"]},\"direction\":\"up\",\"via\":[\"calls\"],\"depth_limit\":0,\"matches\":[{\"depth\":1,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/c.ts\",\"line_start\":2,\"call_lines\":[2],\"call\":\"export function c() { d(); }\"},{\"depth\":2,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"a\",\"file_path\":\"src/a.ts\",\"line_start\":3},{\"depth\":2,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/b.ts\",\"line_start\":2}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "ping",
+              "--direction",
+              "down",
+              "--depth",
+              "10",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`ping` calls 1 function.\",\"target\":{\"kind\":\"symbol\",\"name\":\"ping\",\"matched_in\":[\"src/round.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":10,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"pong\",\"file_path\":\"src/round.ts\",\"line_start\":2},{\"depth\":2,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"pang\",\"file_path\":\"src/round.ts\",\"line_start\":3}],\"summary\":{\"nodes\":2,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":2},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "pang", "--direction", "down", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`pang` calls 1 function.\",\"target\":{\"kind\":\"symbol\",\"name\":\"pang\",\"matched_in\":[\"src/round.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"ping\",\"file_path\":\"src/round.ts\",\"line_start\":1},{\"depth\":2,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"pong\",\"file_path\":\"src/round.ts\",\"line_start\":2}],\"summary\":{\"nodes\":2,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":2},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "A"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "No indexed file defines \"A\".\n"
+            }
+          },
+          {
+            "args": ["impact", "nothing", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"No indexed file defines \\\"nothing\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "a",
+              "--direction",
+              "down",
+              "--limit",
+              "1",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`a` calls 2 functions. Shown: the nearest 1 of 3 rows, `limit` 3 shows all.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/a.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "a",
+              "--direction",
+              "down",
+              "--limit",
+              "3",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`a` calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/a.ts\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/a.ts\"},{\"depth\":2,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"d\",\"file_path\":\"src/c.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "a", "--summary", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`a` has no direct caller. codemap knows of no place that may call it. It calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "same", "--direction", "down", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"2 files define `same`: src/other/same.ts, src/pkg/same.ts. This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `same` calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"same\",\"matched_in\":[\"src/other/same.ts\",\"src/pkg/same.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"two\",\"file_path\":\"src/other/same.ts\",\"line_start\":2},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"one\",\"file_path\":\"src/pkg/same.ts\",\"line_start\":2}],\"summary\":{\"nodes\":2,\"max_depth_reached\":1,\"by_kind\":{\"symbol\":2},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "same", "--in", "src/pkg/same.ts", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`same` has 1 direct caller in 1 file. codemap knows of no missing one. It calls 1 function.\",\"target\":{\"kind\":\"symbol\",\"name\":\"same\",\"matched_in\":[\"src/pkg/same.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"first\",\"file_path\":\"src/use.ts\",\"line_start\":2,\"call_lines\":[2],\"call\":\"export function first() { same(); }\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"one\",\"file_path\":\"src/pkg/same.ts\",\"line_start\":2}],\"summary\":{\"nodes\":2,\"max_depth_reached\":1,\"by_kind\":{\"symbol\":2},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "same", "--in", "src/other", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`same` has 1 direct caller in 1 file. codemap knows of no missing one. It calls 1 function.\",\"target\":{\"kind\":\"symbol\",\"name\":\"same\",\"matched_in\":[\"src/other/same.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"up\",\"edge\":\"called_by\",\"kind\":\"symbol\",\"name\":\"second\",\"file_path\":\"src/use2.ts\",\"line_start\":2,\"call_lines\":[2],\"call\":\"export function second() { same(); }\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"two\",\"file_path\":\"src/other/same.ts\",\"line_start\":2}],\"summary\":{\"nodes\":2,\"max_depth_reached\":1,\"by_kind\":{\"symbol\":2},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "same", "--in", "src/d.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "No file \"src/d.ts\" defines \"same\". Use the path of a file that does: src/other/same.ts, src/pkg/same.ts.\n"
+            }
+          },
+          {
+            "args": ["impact", "src/a.ts", "--direction", "down", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`src/a.ts` imports 2 files.\",\"target\":{\"kind\":\"file\",\"name\":\"src/a.ts\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"dependencies\",\"imports\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"depends_on\",\"kind\":\"file\",\"file_path\":\"src/b.ts\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"depends_on\",\"kind\":\"file\",\"file_path\":\"src/c.ts\"},{\"depth\":2,\"direction\":\"down\",\"edge\":\"depends_on\",\"kind\":\"file\",\"file_path\":\"src/d.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"file\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "src/d.ts", "--direction", "up", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`src/d.ts` has direct imports in 1 file. codemap knows of no missing one. 2 more files are behind these, up to 2 steps away.\",\"target\":{\"kind\":\"file\",\"name\":\"src/d.ts\",\"matched_in\":[\"src/d.ts\"]},\"direction\":\"up\",\"via\":[\"dependencies\",\"imports\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"up\",\"edge\":\"depended_on_by\",\"kind\":\"file\",\"file_path\":\"src/c.ts\"},{\"depth\":2,\"direction\":\"up\",\"edge\":\"depended_on_by\",\"kind\":\"file\",\"file_path\":\"src/a.ts\"},{\"depth\":2,\"direction\":\"up\",\"edge\":\"depended_on_by\",\"kind\":\"file\",\"file_path\":\"src/b.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"file\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "src/d.ts", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "`src/d.ts` has direct imports in 1 file. codemap knows of no missing one. 2 more files are behind these, up to 2 steps away.\n\nImported in:\nsrc/ c.ts\n\nImported in, step 2:\nsrc/ a.ts, b.ts\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "src/c.ts",
+              "--direction",
+              "up",
+              "--via",
+              "imports",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`src/c.ts` has direct imports in 2 files. codemap knows of no missing one.\",\"target\":{\"kind\":\"file\",\"name\":\"src/c.ts\",\"matched_in\":[\"src/c.ts\"]},\"direction\":\"up\",\"via\":[\"imports\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"up\",\"edge\":\"imported_by\",\"kind\":\"file\",\"file_path\":\"src/a.ts\"},{\"depth\":1,\"direction\":\"up\",\"edge\":\"imported_by\",\"kind\":\"file\",\"file_path\":\"src/b.ts\"}],\"summary\":{\"nodes\":2,\"max_depth_reached\":1,\"by_kind\":{\"file\":2},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "src/a.ts",
+              "--direction",
+              "down",
+              "--via",
+              "dependencies",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`src/a.ts` imports 2 files.\",\"target\":{\"kind\":\"file\",\"name\":\"src/a.ts\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"dependencies\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"depends_on\",\"kind\":\"file\",\"file_path\":\"src/b.ts\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"depends_on\",\"kind\":\"file\",\"file_path\":\"src/c.ts\"},{\"depth\":2,\"direction\":\"down\",\"edge\":\"depends_on\",\"kind\":\"file\",\"file_path\":\"src/d.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"file\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "src/a.ts", "--via", "calls", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"Nothing to follow: calls table is symbol-level; target resolved to a file.\",\"target\":{\"kind\":\"file\",\"name\":\"src/a.ts\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"both\",\"via\":[],\"depth_limit\":3,\"skipped_backends\":[{\"backend\":\"calls\",\"reason\":\"calls table is symbol-level; target resolved to a file\"}],\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "a", "--via", "dependencies", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"Nothing to follow: dependencies table is file-level; target resolved to a symbol.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"both\",\"via\":[],\"depth_limit\":3,\"skipped_backends\":[{\"backend\":\"dependencies\",\"reason\":\"dependencies table is file-level; target resolved to a symbol\"}],\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "a",
+              "--via",
+              "all",
+              "--direction",
+              "down",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`a` calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"down\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"b\",\"file_path\":\"src/a.ts\"},{\"depth\":1,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"c\",\"file_path\":\"src/a.ts\"},{\"depth\":2,\"direction\":\"down\",\"edge\":\"calls\",\"kind\":\"symbol\",\"name\":\"d\",\"file_path\":\"src/c.ts\"}],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "src/unknown.ts", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`src/unknown.ts` is not in the index.\",\"target\":{\"kind\":\"file\",\"name\":\"src/unknown.ts\",\"matched_in\":[\"src/unknown.ts\"]},\"direction\":\"both\",\"via\":[\"dependencies\",\"imports\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "package.json", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"No file imports `package.json`. codemap knows of no place that may import it.\",\"target\":{\"kind\":\"file\",\"name\":\"package.json\",\"matched_in\":[\"package.json\"]},\"direction\":\"both\",\"via\":[\"dependencies\",\"imports\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "impact counts what it can't follow",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          ".codemap/config.json": "{\"autoIndex\": false}",
+          "src/root.ts": "export function root() { }\n",
+          "src/caller.ts": "import n0 from \"./gone0\";\nimport n1 from \"./gone1\";\nimport n2 from \"./gone2\";\nimport n3 from \"./gone3\";\nimport n4 from \"./gone4\";\nimport n5 from \"./gone5\";\nfunction caller() { root(); }\n",
+          "src/parts.ts": "export function one() { }\nexport function two() { }\nexport function lost() { }\nexport function lostTwice() { }\n",
+          "src/A.vue": "<script>\nimport { one, two } from \"./parts\";\none();\n</script>\n",
+          "src/B.vue": "<script>\nimport { two } from \"./parts\";\ntwo();\n</script>\n",
+          "src/c.ts": "import { lost, lostTwice } from \"@/parts\";\nlost();\nlostTwice();\n",
+          "src/d.ts": "import { lostTwice } from \"@/parts\";\nlostTwice();\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "root", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "`root` has no certain direct caller. 1 caller calls something with that name that codemap can't resolve, so it may be something else (`by_name`).\nA caller may be missing: 6 imports of the project lead to no file in the index, such as `./gone0`.\n\nOnly the name fits, may call something else:\nsrc/caller.ts\n  7 caller: function caller() { root(); }\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "src/root.ts", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "No file imports `src/root.ts`.\nGraph result is empty, but 6 of 8 local import specifiers (75%) do not produce dependency edges in this index (unresolved: 6, not indexed: 0); top: ./gone0 (1), ./gone1 (1), ./gone2 (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\nAn importer may be missing: 6 imports of the project lead to no file in the index, such as `./gone0`.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "one"],
+            "is": {
+              "code": 0,
+              "out": "`one` has no direct caller.\nGraph result is empty, but 6 of 8 local import specifiers (75%) do not produce dependency edges in this index (unresolved: 6, not indexed: 0); top: ./gone0 (1), ./gone1 (1), ./gone2 (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\nNo missing caller was found, but 1 file whose calls codemap doesn't read imports it, first src/A.vue:2 (`not_checked`).\n\nNot checked:\none: imported by 1 file whose calls codemap doesn't read, first in src/A.vue:2\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "two"],
+            "is": {
+              "code": 0,
+              "out": "`two` has no direct caller.\nGraph result is empty, but 6 of 8 local import specifiers (75%) do not produce dependency edges in this index (unresolved: 6, not indexed: 0); top: ./gone0 (1), ./gone1 (1), ./gone2 (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\nNo missing caller was found, but 2 files whose calls codemap doesn't read import it, first src/A.vue:2 (`not_checked`).\n\nNot checked:\ntwo: imported by 2 files whose calls codemap doesn't read, first in src/A.vue:2\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "lost"],
+            "is": {
+              "code": 0,
+              "out": "`lost` has no direct caller.\nGraph result is empty, but 6 of 8 local import specifiers (75%) do not produce dependency edges in this index (unresolved: 6, not indexed: 0); top: ./gone0 (1), ./gone1 (1), ./gone2 (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\nNo missing caller was found, but 1 file imports its name from a path that leads to no file, first src/c.ts:1 (`not_checked`).\n\nNot checked:\nlost: imported by 1 file from a path that leads to no file, first in src/c.ts:1\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "lostTwice"],
+            "is": {
+              "code": 0,
+              "out": "`lostTwice` has no direct caller.\nGraph result is empty, but 6 of 8 local import specifiers (75%) do not produce dependency edges in this index (unresolved: 6, not indexed: 0); top: ./gone0 (1), ./gone1 (1), ./gone2 (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\nNo missing caller was found, but 2 files import its name from a path that leads to no file, first src/c.ts:1 (`not_checked`).\n\nNot checked:\nlostTwice: imported by 2 files from a path that leads to no file, first in src/c.ts:1\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "impact shows a line only while it is the one of the index",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          ".codemap/config.json": "{\"autoIndex\": false}",
+          "src/save.ts": "export function save() { }\n",
+          "src/use.ts": "// first\nimport { save } from \"./save\";\nexport const one = () => save();\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "save", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "`save` has 1 direct caller in 1 file. codemap knows of no missing one.\n\nDirect callers:\nsrc/use.ts\n  3 one: export const one = () => save();\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/use.ts": "import { save } from \"./save\";\nexport const one = () => save();\n// first\n"
+        },
+        "runs": [
+          {
+            "args": ["impact", "save", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "`save` has 1 direct caller in 1 file.\nThe index may be outdated, so something can be missing here. Working tree has 1 unindexed change(s); run `codemap` or enable watch before trusting structural queries. The code of some rows is left out, because the file changed after the last index: src/use.ts.\n\nDirect callers:\nsrc/use.ts\n  3 one\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "delete": ["src/use.ts"],
+        "runs": [
+          {
+            "args": ["impact", "save", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "`save` has 1 direct caller in 1 file.\nThe index may be outdated, so something can be missing here. Working tree has 1 unindexed change(s); run `codemap` or enable watch before trusting structural queries. The code of some rows is left out, because the file is gone or can't be read: src/use.ts.\n\nDirect callers:\nsrc/use.ts\n  3 one\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "impact doesn't read outside of the project",
+    "projectFolder": "project",
+    "steps": [
+      {
+        "write": {
+          "project/package.json": "{}",
+          "project/.codemap/config.json": "{\"autoIndex\": false}",
+          "project/src/save.ts": "export function save() { }\n",
+          "project/src/use.ts": "import { save } from \"./save\";\nexport const one = () => save();\n",
+          "outside/use.ts": "import { save } from \"./save\";\nexport const one = () => save();\n"
+        },
+        "index": true
+      },
+      {
+        "delete": ["project/src/use.ts"]
+      },
+      {
+        "link": {
+          "project/src/use.ts": "../../outside/use.ts"
+        },
+        "runs": [
+          {
+            "args": ["impact", "save", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "`save` has 1 direct caller in 1 file.\nThe index may be outdated, so something can be missing here. Working tree has 1 unindexed change(s); run `codemap` or enable watch before trusting structural queries. The code of some rows is left out, because the file is gone or can't be read: src/use.ts.\n\nDirect callers:\nsrc/use.ts\n  2 one\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "impact refuses",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "a.ts": "export function x() { }\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: missing <target>. Run `codemap impact --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "y"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unexpected extra argument \"y\". Pass exactly one target (symbol name or file path).\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--unknown"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unknown option \"--unknown\". Run `codemap impact --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--direction", "sideways"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unknown --direction \"sideways\". Expected: up | down | both.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--via", "telepathy"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: unknown --via \"telepathy\". Expected: dependencies | calls | imports | all.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--depth", "-1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--depth -1\" must be a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--depth", "1.5"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--depth 1.5\" must be a non-negative integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--limit", "0"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--limit 0\" must be a positive integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--limit", "-5"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--limit -5\" must be a positive integer.\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--direction"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--direction\" requires a value (up|down|both).\n"
+            }
+          },
+          {
+            "args": ["impact", "x", "--in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap impact: \"--in\" requires a path prefix or file path.\n"
+            }
+          },
+          {
+            "args": [
+              "impact",
+              "x",
+              "--depth",
+              "5",
+              "--limit",
+              "100",
+              "--direction",
+              "up",
+              "--via",
+              "calls",
+              "--summary",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`x` has no direct caller. codemap knows of no place that may call it.\",\"target\":{\"kind\":\"symbol\",\"name\":\"x\",\"matched_in\":[\"a.ts\"]},\"direction\":\"up\",\"via\":[\"calls\"],\"depth_limit\":5,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

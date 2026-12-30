@@ -1,0 +1,112 @@
+[
+  {
+    "name": "affected takes its files from Git or from paths",
+    "projectFolder": "apps/web",
+    "steps": [
+      {
+        "write": {
+          "apps/web/package.json": "{}",
+          "apps/web/.codemap/config.json": "{}",
+          "apps/api/src/x.ts": "export const x = 1;\n",
+          "apps/web/src/util.ts": "export const x = 1;\n",
+          "apps/web/src/gone.ts": "export const y = 1;\n",
+          "apps/web/src/util.test.ts": "import { x } from \"./util\";\ntest(\"x\", () => { x; });\n",
+          "apps/web/src/gone.test.ts": "import { y } from \"./gone\";\ntest(\"y\", () => { y; });\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["affected", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No file has changed, so there is no test file to list.\n"
+            }
+          },
+          {
+            "args": ["affected", "src/util.ts", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"test_path\":\"src/util.test.ts\",\"impact_depth\":1}]\n",
+              "err": "1 test file imports `src/util.ts`, directly or through other files. codemap doesn't know whether it runs a certain function. `impact <function>` lists the callers of one.\n@codemap/actions [{\"type\":\"run-importing-tests\",\"description\":\"Run these test files to check the change. The list comes from imports and `testReads`, so codemap doesn't know which of them run a certain function.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "affected",
+              "./src/util.ts",
+              "src/util.ts",
+              "apps/web/src/util.ts",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"test_path\":\"src/util.test.ts\",\"impact_depth\":1}]\n",
+              "err": "1 test file imports `src/util.ts`, directly or through other files. codemap doesn't know whether it runs a certain function. `impact <function>` lists the callers of one.\n@codemap/actions [{\"type\":\"run-importing-tests\",\"description\":\"Run these test files to check the change. The list comes from imports and `testReads`, so codemap doesn't know which of them run a certain function.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "affected",
+              "apps/web/src/gone.ts",
+              "apps/api/src/x.ts",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"test_path\":\"src/gone.test.ts\",\"impact_depth\":1}]\n",
+              "err": "1 test file imports one of the 2 changed files, directly or through other files. codemap doesn't know whether it runs a certain function. `impact <function>` lists the callers of one.\n@codemap/actions [{\"type\":\"run-importing-tests\",\"description\":\"Run these test files to check the change. The list comes from imports and `testReads`, so codemap doesn't know which of them run a certain function.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "affected",
+              "src/util.ts",
+              "--params",
+              "max_depth=0",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No test file imports `src/util.ts`, directly or through other files. The search stopped at `max_depth` 0, so there may be more.\n"
+            }
+          },
+          {
+            "args": ["affected", "--changed-since", "not-a-real-ref", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"--changed-since: cannot resolve \\\"not-a-real-ref\\\" to a commit (fatal: Needed a single revision)\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "apps/web/src/util.ts": "export const x = 2;\n"
+        },
+        "delete": ["apps/web/src/gone.ts"],
+        "runs": [
+          {
+            "args": ["affected", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"test_path\":\"src/gone.test.ts\",\"impact_depth\":1},{\"test_path\":\"src/util.test.ts\",\"impact_depth\":1}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n2 test files import one of the 2 changed files, directly or through other files. codemap doesn't know which of them run a certain function. `impact <function>` lists the callers of one.\n@codemap/actions [{\"type\":\"run-importing-tests\",\"description\":\"Run these test files to check the change. The list comes from imports and `testReads`, so codemap doesn't know which of them run a certain function.\"}]\n"
+            }
+          },
+          {
+            "args": ["affected", "--changed-since", "HEAD"],
+            "is": {
+              "code": 0,
+              "out": "src/gone.test.ts\t(depth 1)\nsrc/util.test.ts\t(depth 1)\n",
+              "err": "2 test files import one of the 2 changed files, directly or through other files. codemap doesn't know which of them run a certain function. `impact <function>` lists the callers of one.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
