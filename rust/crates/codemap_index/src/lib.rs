@@ -1,0 +1,30 @@
+//! Fills the index of a project: reads all files, and writes their rows and
+//! everything that is derived from them in one transaction.
+
+mod churn;
+mod lock;
+mod pool;
+mod read;
+mod run;
+mod settings;
+mod store;
+
+use std::time::SystemTime;
+
+pub use lock::Lock;
+pub use run::{Problem, run_full};
+
+/// One line for the person who runs codemap.
+#[derive(Debug)]
+pub enum Line {
+    /// For stdout
+    Result(String),
+    /// For stderr
+    Note(String),
+}
+
+/// Milliseconds since 1970.
+fn now() -> i64 {
+    let passed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(passed.as_millis()).unwrap_or(i64::MAX)
+}

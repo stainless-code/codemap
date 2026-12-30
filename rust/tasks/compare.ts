@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 import { openCodemapDatabase } from "../../src/sqlite-db";
-import { indexRows } from "../../src/test-helpers/index-rows";
+import { indexRows, recordedRows } from "../../src/test-helpers/index-rows";
 
 const USAGE = `usage: bun rust/tasks/compare.ts <expected.db> <actual.db> [table...]
 
 Compares two indexes row by row, ids and times aside. Without tables: all of
-them. Exit code 1 if a row differs.`;
+them. A table may leave out columns: files-is_barrel,has_side_effects. Exit
+code 1 if a row differs.`;
 
 const SHOWN = 3;
 const [expectedPath, actualPath, ...wanted] = process.argv.slice(2);
@@ -17,7 +18,16 @@ if (expectedPath === undefined || actualPath === undefined) {
 function rowsOf(path: string): Record<string, string[]> {
   const db = openCodemapDatabase(path, true);
   try {
-    return indexRows(db);
+    // `indexRows` leaves out what a run records about the history of Git.
+    const churn = recordedRows(db)["file_churn"] as Record<string, unknown>[];
+    return {
+      ...indexRows(db),
+      file_churn: churn.map((row) =>
+        Object.entries(row)
+          .map(([column, value]) => `${column}=${String(value)}`)
+          .join(" | "),
+      ),
+    };
   } finally {
     db.close();
   }
@@ -40,11 +50,27 @@ const tables =
     ? wanted
     : [...new Set([...Object.keys(expected), ...Object.keys(actual)])];
 
+const withoutColumns = (rows: string[], columns: readonly string[]) =>
+  columns.length === 0
+    ? rows
+    : rows.map((row) =>
+        row
+          .split(" | ")
+          .filter((cell) => !columns.includes(cell.split("=")[0]!))
+          .join(" | "),
+      );
+
 let different = 0;
 let same = 0;
-for (const table of tables) {
-  const should = expected[table] ?? [];
-  const is = actual[table] ?? [];
+for (const name of tables) {
+  const [table = "", left = ""] = name.split("-");
+  if (!(table in expected)) {
+    console.error(`There is no table ${table}.\n\n${USAGE}`);
+    process.exit(2);
+  }
+  const columns = left.split(",").filter(Boolean);
+  const should = withoutColumns(expected[table] ?? [], columns);
+  const is = withoutColumns(actual[table] ?? [], columns);
   const missing = missingIn(should, is);
   const extra = missingIn(is, should);
   if (missing.length + extra.length === 0) {

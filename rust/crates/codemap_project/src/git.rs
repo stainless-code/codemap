@@ -1,0 +1,164 @@
+//! What Git says about a project. It is asked with its own program, so that
+//! its version and its settings count.
+
+use std::env;
+use std::fs;
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::LazyLock;
+
+use codemap_text::js;
+use regex::Regex;
+use rustc_hash::FxHashSet;
+
+use crate::{Refusal, paths};
+
+/// They name a repository, for example in a hook. Ours is the one of the project.
+const REPOSITORY_VARIABLES: [&str; 11] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_PREFIX",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_NAMESPACE",
+    "GIT_SHALLOW_FILE",
+    "GIT_GRAFT_FILE",
+];
+
+/// The folder with `.git`, from here on upwards.
+pub fn find_top(folder: &Path) -> Option<PathBuf> {
+    folder.ancestors().find(|folder| folder.join(".git").exists()).map(Path::to_owned)
+}
+
+/// A repository that is only named by variables, for a folder without one.
+fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
+    let read = |name| env::var_os(name).filter(|value| !value.is_empty());
+    let (git_dir, work_tree) = (read("GIT_DIR")?, read("GIT_WORK_TREE")?);
+    find_top(folder)
+        .is_none()
+        .then(|| [("GIT_DIR", folder.join(git_dir)), ("GIT_WORK_TREE", folder.join(work_tree))])
+}
+
+pub fn command(folder: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.current_dir(folder).env("LC_ALL", "C").env("LANG", "C").stdin(Stdio::null());
+    for name in REPOSITORY_VARIABLES {
+        git.env_remove(name);
+    }
+    git.envs(named_repository(folder).into_iter().flatten());
+    git
+}
+
+/// The answer of a short question, or nothing if Git fails.
+pub fn ask(folder: &Path, args: &[&str]) -> Option<String> {
+    let output = command(folder).args(args).output().ok()?;
+    let answer = String::from_utf8_lossy(&output.stdout);
+    let answer = js::trim(&answer);
+    (output.status.success() && !answer.is_empty()).then(|| answer.to_owned())
+}
+
+/// `""` without a repository, or without a commit.
+pub fn head(folder: &Path) -> String {
+    ask(folder, &["rev-parse", "HEAD"]).unwrap_or_default()
+}
+
+/// How much of its history a clone has. One that leaves something out would
+/// download it, commit by commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalHistory {
+    Contents,
+    /// Without the contents of old files.
+    Names,
+    /// Without the lists of old files.
+    Commits,
+}
+
+pub fn local_history(folder: &Path) -> LocalHistory {
+    static FILTER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?im)^\s*partialclonefilter\s*=\s*"?([^\s"]+)"#).expect("a valid pattern")
+    });
+    let config = git_dir(folder).and_then(|git_dir| {
+        let common = fs::read_to_string(git_dir.join("commondir"))
+            .map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii()));
+        fs::read(common.join("config")).ok()
+    });
+    // Git works without this file, and reports one that it can't read.
+    let config = config.unwrap_or_default();
+    let config = String::from_utf8_lossy(&config);
+    let mut filters = FILTER.captures_iter(&config).peekable();
+    if filters.peek().is_none() {
+        LocalHistory::Contents
+    } else if filters.all(|filter| filter[1].starts_with("blob:")) {
+        LocalHistory::Names
+    } else {
+        LocalHistory::Commits
+    }
+}
+
+fn git_dir(folder: &Path) -> Option<PathBuf> {
+    if let Some([(_, git_dir), _]) = named_repository(folder) {
+        return Some(git_dir);
+    }
+    let top = find_top(folder)?;
+    let path = top.join(".git");
+    if path.is_dir() {
+        return Some(path);
+    }
+    let link = fs::read_to_string(path).ok()?;
+    Some(top.join(link.strip_prefix("gitdir: ")?.trim_ascii_end()))
+}
+
+pub(crate) fn tracks_files_in(folder: &Path) -> bool {
+    let started = command(folder)
+        .args(["ls-files", "-z", "--", "."])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut git) = started else { return false };
+    let has_one = git.stdout.take().is_some_and(|mut names| names.read_exact(&mut [0]).is_ok());
+    // One name was enough.
+    drop(git.kill());
+    drop(git.wait());
+    has_one
+}
+
+/// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those
+/// in an excluded folder are left out. Nothing without a repository.
+pub fn list_files(root: &Path, excluded: &[String]) -> Result<Option<FxHashSet<String>>, Refusal> {
+    // The TypeScript version keeps the variables here.
+    let listed = Command::new("git")
+        .args(["ls-files", "--cached", "--others", "--exclude-standard", "-t", "-z"])
+        .current_dir(root)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output();
+    let output = match listed {
+        Ok(output) => output,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(Refusal(format!("git ls-files failed: {error}"))),
+    };
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        let is_outside = reason.contains("not a git repository")
+            || reason.contains("this operation must be run in a work tree");
+        return if is_outside {
+            Ok(None)
+        } else {
+            Err(Refusal(format!("git ls-files failed: {}", js::trim(&reason))))
+        };
+    }
+    let mut files = FxHashSet::default();
+    for record in output.stdout.split(|byte| *byte == 0) {
+        let Some((kind, path)) = record.split_at_checked(2) else { continue };
+        let path = String::from_utf8_lossy(path);
+        let is_left_out = kind == b"? " && paths::is_excluded(&path, excluded);
+        if !(is_left_out || path.is_empty()) {
+            files.insert(path.into_owned());
+        }
+    }
+    Ok(Some(files))
+}

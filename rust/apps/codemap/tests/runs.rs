@@ -1,0 +1,126 @@
+//! Runs that are stopped, or that meet another one.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::Duration;
+
+const FILES: usize = 3000;
+
+fn write_files(root: &Path, class: &str) {
+    for index in 0..FILES {
+        fs::write(root.join(format!("{index}.css")), format!(".{class}{index} {{ color: red }}\n"))
+            .unwrap();
+    }
+}
+
+fn codemap(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codemap"));
+    command
+        .current_dir(root)
+        .env_remove("CODEMAP_ROOT")
+        .env_remove("CODEMAP_STATE_DIR")
+        .args(["--root", root.to_str().unwrap()])
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+fn text(output: &Output) -> String {
+    let all = [output.stdout.as_slice(), output.stderr.as_slice()].concat();
+    String::from_utf8(all).unwrap()
+}
+
+/// The start of all class names, with how many there are.
+fn classes(root: &Path) -> String {
+    let sql = "SELECT DISTINCT substr(name, 1, 3) AS start, count(*) OVER () AS n FROM css_classes";
+    text(&codemap(root, &["query", "--json", sql]).output().unwrap())
+}
+
+#[test]
+fn a_run_that_is_killed_leaves_the_old_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let lock = root.join(".codemap/index.lock");
+    write_files(root, "old");
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    let old = classes(root);
+    assert_eq!(old, format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
+    write_files(root, "new");
+
+    kill_halfway(root);
+
+    assert_eq!(classes(root), old);
+    let next = codemap(root, &["--full"]).output().unwrap();
+    assert!(next.status.success());
+    assert!(text(&next).contains("[codemap] removing stale index lock (pid "));
+    assert_eq!(classes(root), format!("[{{\"start\":\"new\",\"n\":{FILES}}}]\n"));
+    assert!(!lock.exists());
+}
+
+fn kill_halfway(root: &Path) {
+    let lock = root.join(".codemap/index.lock");
+    let mut run = codemap(root, &["--full"]).spawn().unwrap();
+    // It has written rows as soon as it has finished some files.
+    while !fs::read_to_string(&lock)
+        .is_ok_and(|lock| lock.contains("\"files\"") && !lock.contains("\"done\":0,"))
+    {
+        assert!(run.try_wait().unwrap().is_none(), "the run ended before it could be killed");
+        thread::sleep(Duration::from_micros(200));
+    }
+    run.kill().unwrap();
+    run.wait().unwrap();
+}
+
+#[test]
+fn a_first_run_that_is_killed_leaves_no_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let unfinished = root.join(".codemap/index.db.new");
+    write_files(root, "old");
+
+    kill_halfway(root);
+
+    assert_eq!(classes(root), "{\"error\":\"There is no index. Run `codemap --full`.\"}\n");
+    assert!(unfinished.exists());
+    let ignored = fs::read_to_string(root.join(".codemap/.gitignore")).unwrap();
+    assert!(ignored.split('\n').any(|line| line == "index.db.new"));
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    assert_eq!(classes(root), format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
+    assert!(!unfinished.exists());
+}
+
+#[test]
+fn of_two_runs_at_once_one_writes_the_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    write_files(root, "old");
+
+    let runs = [(); 4].map(|()| codemap(root, &["--full"]).spawn().unwrap());
+    let outputs = runs.map(|run| run.wait_with_output().unwrap());
+
+    let (good, refused): (Vec<_>, Vec<_>) =
+        outputs.iter().partition(|output| output.status.success());
+    assert_ne!(good.len(), 0);
+    for output in refused {
+        let said = text(output);
+        assert!(said.starts_with("Index already running (lock held by pid "), "{said}");
+    }
+    assert_eq!(classes(root), format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
+}
+
+#[test]
+fn a_query_says_when_there_is_no_usable_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let ask = || text(&codemap(root, &["query", "SELECT 1"]).output().unwrap());
+    assert_eq!(ask(), "There is no index. Run `codemap --full`.\n");
+
+    fs::write(root.join(".codemap/index.db"), "not a database, but long enough".repeat(100))
+        .unwrap();
+    assert!(ask().contains("file is not a database"), "{}", ask());
+}

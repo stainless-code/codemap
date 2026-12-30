@@ -1,0 +1,173 @@
+use std::fs;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+use codemap_glob::Globs;
+use codemap_text::js;
+use rustc_hash::FxHashSet;
+
+use crate::config::{Config, DEFAULT_INCLUDE};
+use crate::{DiskSpelling, Refusal, bundled, fold, git, paths};
+
+#[derive(Debug)]
+pub struct Files {
+    /// Below the root, with `/`, in the order of `sort()` in JavaScript.
+    pub paths: Vec<String>,
+    /// How many were left out because a tool wrote them.
+    pub bundled: usize,
+}
+
+/// The files that the config asks for and that Git doesn't ignore.
+pub fn find_files(config: &Config) -> Result<Files, Refusal> {
+    let excluded = &config.exclude_dir_names;
+    let (found, listed) = thread::scope(|scope| {
+        let listed = scope.spawn(|| git::list_files(&config.root, excluded));
+        let found = find_on_disk(config, excluded);
+        (found, listed.join().expect("listing the files doesn't panic"))
+    });
+    let mut paths = match listed? {
+        None => found,
+        Some(listed) => {
+            let mut paths = tracked_exceptions(config, &listed);
+            paths.extend(keep_listed(&config.root, found, &listed));
+            paths
+        }
+    };
+    paths.sort_unstable_by(|a, b| js::compare(a, b));
+    paths.dedup();
+    let found = paths.len();
+    if config.skip_bundled_files {
+        paths = without_bundled(&config.root, paths);
+    }
+    Ok(Files { bundled: found - paths.len(), paths })
+}
+
+pub fn no_match_message(patterns: &[String]) -> String {
+    let start = if patterns.is_empty() {
+        r#"The "include" setting is empty"#.to_owned()
+    } else {
+        format!(r#"The "include" patterns ({}) match no files"#, patterns.join(", "))
+    };
+    format!(
+        "{start}, so the index is empty and this answer says nothing about the code. Fix the patterns in the Codemap config."
+    )
+}
+
+fn globs(config: &Config, excluded: &[String]) -> Globs {
+    let below: Vec<String> = excluded.iter().map(|name| format!("**/{name}/**")).collect();
+    let root = format!("{}/", paths::with_slashes(&config.root.to_string_lossy()));
+    let is_default = config.include == DEFAULT_INCLUDE;
+    let patterns: Vec<String> = config
+        .include
+        .iter()
+        .map(|pattern| match pattern {
+            pattern if is_default => in_any_case(pattern),
+            pattern => below_root(pattern, &root),
+        })
+        .collect();
+    Globs::new(&patterns, &below)
+}
+
+/// A pattern may be a full path.
+fn below_root(pattern: &str, root: &str) -> String {
+    let (sign, path) = match pattern.strip_prefix('!') {
+        Some(path) => ("!", path),
+        None => ("", pattern),
+    };
+    format!("{sign}{}", path.strip_prefix(root).unwrap_or(path))
+}
+
+/// `ts` becomes `[tT][sS]`. Names of folders such as `Build` still count as
+/// they are written.
+fn in_any_case(pattern: &str) -> String {
+    let mut result = String::new();
+    for c in pattern.chars() {
+        if c.is_ascii_alphabetic() {
+            result.extend(['[', c.to_ascii_lowercase(), c.to_ascii_uppercase(), ']']);
+        } else {
+            result.push(c);
+        }
+    }
+    result
+}
+
+fn find_on_disk(config: &Config, excluded: &[String]) -> Vec<String> {
+    let mut paths = globs(config, excluded).find(&config.root);
+    if is_shared_folder_linked(&config.root, &paths) {
+        return Vec::new();
+    }
+    paths.retain(|path| !paths::is_excluded(path, excluded));
+    paths
+}
+
+/// Links are never followed, but the search starts in the folder that all
+/// patterns share, and that can be one.
+fn is_shared_folder_linked(root: &Path, paths: &[String]) -> bool {
+    let Some(first) = paths.first() else { return false };
+    first
+        .match_indices('/')
+        .map(|(slash, _)| &first[..=slash])
+        .take_while(|folder| paths.iter().all(|path| path.starts_with(folder)))
+        .any(|folder| {
+            fs::symlink_metadata(root.join(&folder[..folder.len() - 1]))
+                .is_ok_and(|found| found.is_symlink())
+        })
+}
+
+fn keep_listed(root: &Path, found: Vec<String>, listed: &FxHashSet<String>) -> Vec<String> {
+    let (mut kept, others): (Vec<_>, Vec<_>) =
+        found.into_iter().partition(|path| listed.contains(path));
+    if !others.is_empty() && DiskSpelling::of(root).is_some() {
+        let folded: FxHashSet<String> = listed.iter().map(|path| fold(path)).collect();
+        kept.extend(others.into_iter().filter(|path| folded.contains(&fold(path))));
+    }
+    kept
+}
+
+/// Files that Git tracks although a folder such as `build` is left out.
+fn tracked_exceptions(config: &Config, listed: &FxHashSet<String>) -> Vec<String> {
+    let always_excluded = &config.exclude_tracked_dir_names;
+    let mut paths: Vec<String> = listed
+        .iter()
+        .filter(|path| {
+            paths::is_excluded(&path.to_lowercase(), &config.exclude_dir_names)
+                && !paths::is_excluded(path, always_excluded)
+        })
+        .cloned()
+        .collect();
+    if paths.is_empty() {
+        return paths;
+    }
+    if let Some(spelling) = DiskSpelling::of(&config.root) {
+        for path in &mut paths {
+            *path = spelling.spell(path);
+        }
+    }
+    let globs = globs(config, always_excluded);
+    let mut link_free = paths::LinkFree::default();
+    paths.retain(|path| globs.takes(path) && link_free.is_file(&config.root, path));
+    paths
+}
+
+/// Looks into many files, so more than one thread does it.
+fn without_bundled(root: &Path, paths: Vec<String>) -> Vec<String> {
+    let next = AtomicUsize::new(0);
+    let bundled = Mutex::new(FxHashSet::default());
+    let look = || {
+        while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if bundled::is_bundled(root, path) {
+                bundled.lock().expect("nothing panics with the lock").insert(path.clone());
+            }
+        }
+    };
+    let threads = thread::available_parallelism().map_or(1, usize::from).min(8);
+    thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(look);
+        }
+    });
+    let bundled = bundled.into_inner().expect("nothing panics with the lock");
+    paths.into_iter().filter(|path| !bundled.contains(path)).collect()
+}

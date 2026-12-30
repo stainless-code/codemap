@@ -15,3 +15,6 @@ workspace = true
 
 [dependencies]
 rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
