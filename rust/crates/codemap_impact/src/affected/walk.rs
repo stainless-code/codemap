@@ -10,7 +10,7 @@ use rustc_hash::FxHashSet;
 use super::has_test_name;
 use crate::sql::{json, rows};
 
-/// Importers of files that aren't there any more.
+/// Importers of files that the index has no edge to.
 pub type GoneImporters = IndexMap<String, IndexSet<String>>;
 
 const IMPORTERS: &str = "

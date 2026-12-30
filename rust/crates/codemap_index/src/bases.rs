@@ -6,8 +6,8 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use codemap_db::SCHEMA_VERSION;
 use codemap_db::rusqlite::{self, Connection, OpenFlags};
+use codemap_db::{SCHEMA_VERSION, is_damaged};
 use codemap_project::state;
 
 use crate::is_alive;
@@ -53,6 +53,18 @@ pub fn remove_old_bases(state_dir: &Path) {
         };
         if is_left {
             remove_base(&path);
+        }
+    }
+}
+
+/// For somebody who has met damage in an index that may be one of these. Reads
+/// all of them.
+pub(crate) fn remove_damaged_bases(state_dir: &Path) {
+    let Ok(found) = fs::read_dir(base_folder(state_dir)) else { return };
+    for found in found.flatten() {
+        let is_own = found.file_name().to_string_lossy().starts_with(&start_of_base_names());
+        if is_own && is_damaged(&found.path().join(state::DATABASE)) {
+            remove_base(&found.path());
         }
     }
 }

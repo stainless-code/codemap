@@ -1,6 +1,7 @@
 use codemap_db::{Kind, NotAnIndex, find_foreign, find_link, is_damage, is_damaged};
 use codemap_project::{Config, Refusal, state};
 
+use crate::bases::remove_damaged_bases;
 use crate::session::{Copying, Session};
 use crate::{Line, Problem};
 
@@ -79,6 +80,8 @@ pub(crate) fn with_repair<T>(
 /// After an answer that has met damage, see [`codemap_db::has_met_damage`]. The
 /// index may be another one than that of the project, so this looks first.
 pub fn replace_if_damaged(config: &Config, report: &mut dyn FnMut(Line)) -> Result<(), Problem> {
+    // Nothing is lost with these, so nobody has to hear of it.
+    remove_damaged_bases(&config.state_dir);
     if !is_damaged(&config.database) {
         return Ok(());
     }

@@ -2,7 +2,7 @@
 //! "./api"` and `api.save()`, `await import("./api")`, `require("./api").save`.
 
 mod all;
-mod patterns;
+pub(crate) mod patterns;
 mod queries;
 mod wanted;
 
