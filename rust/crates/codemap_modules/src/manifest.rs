@@ -71,8 +71,12 @@ impl Manifest {
 
     /// The range that it asks for.
     pub(crate) fn dependency(&self, name: &str) -> Option<&Value> {
-        DEPENDENCY_FIELDS.iter().rev().find_map(|field| self.fields.get(*field)?.get(name))
+        dependency_in(&self.fields, name)
     }
+}
+
+pub(crate) fn dependency_in<'a>(fields: &'a Object, name: &str) -> Option<&'a Value> {
+    DEPENDENCY_FIELDS.iter().rev().find_map(|field| fields.get(*field)?.get(name))
 }
 
 /// Below a link that leads out of the project.
