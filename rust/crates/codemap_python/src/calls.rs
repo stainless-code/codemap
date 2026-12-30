@@ -79,14 +79,7 @@ impl<'a> Walk<'a> {
             "breakpoint" | "pdb.set_trace" | "ipdb.set_trace" => {
                 self.mark("debugger", call.range(), None);
             }
-            "os.getenv"
-            | "getenv"
-            | "os.environ.get"
-            | "environ.get"
-            | "os.environ.pop"
-            | "environ.pop"
-            | "os.environ.setdefault"
-            | "environ.setdefault" => {
+            _ if self.reads_environment(callee) => {
                 if let Some(Expr::StringLiteral(name)) = call.arguments.args.first() {
                     let name = self.inside_quotes(name.range());
                     self.mark("process-env", call.range(), Some(name));
@@ -114,10 +107,31 @@ impl<'a> Walk<'a> {
         }
     }
 
+    fn reads_environment(&self, callee: &str) -> bool {
+        matches!(
+            self.of_os(callee),
+            Some("getenv" | "environ.get" | "environ.pop" | "environ.setdefault")
+        )
+    }
+
+    /// `environ.get` for `os.environ.get`, and for `environ.get` after `from os
+    /// import environ`. In a web server, `environ` is often the request.
+    fn of_os<'n>(&self, name: &'n str) -> Option<&'n str> {
+        if let Some(name) = name.strip_prefix("os.") {
+            return Some(name);
+        }
+        let first = name.split('.').next()?;
+        let is_of_os = matches!(first, "environ" | "getenv")
+            && self.facts.names.iter().any(|imported| {
+                imported.local == first && self.facts.imports[imported.import].source == "os"
+            });
+        is_of_os.then_some(name)
+    }
+
     /// `os.environ["HOME"]`
     pub(crate) fn mark_environment(&mut self, subscript: &'a ExprSubscript) {
-        let object = self.text(subscript.value.range());
-        if let ("os.environ" | "environ", Expr::StringLiteral(name)) = (object, &*subscript.slice) {
+        let is_environment = self.of_os(self.text(subscript.value.range())) == Some("environ");
+        if let (true, Expr::StringLiteral(name)) = (is_environment, &*subscript.slice) {
             let name = self.inside_quotes(name.range());
             self.mark("process-env", subscript.range(), Some(name));
         }

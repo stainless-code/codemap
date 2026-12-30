@@ -11,7 +11,7 @@ use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use super::{Missing, first_files, has_rows, texts};
+use super::{Missing, first_files, has_rows, texts, unfollowed};
 use crate::Question;
 
 const EXPORT_RECIPES: [&str; 5] = [
@@ -142,6 +142,7 @@ pub(super) fn find(
     if EXPORT_RECIPES.contains(&question.recipe_id()) {
         missing.extend(unreadable_exports(db)?);
     }
+    missing.extend(unfollowed::find(question, db)?);
     Ok(missing)
 }
 

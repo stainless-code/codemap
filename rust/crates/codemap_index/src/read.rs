@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use codemap_db::rows::{Cell, Rows, Table};
+use codemap_project::Config;
 use codemap_text::{CloneTokens, hash, markers, suppressions};
 
 use crate::languages::{Extracted, SourceFile, add_failure, language_of};
@@ -173,8 +174,8 @@ fn since_floor(before: Duration) -> (f64, u32) {
 }
 
 /// Whether the ending says how to read a file. Others are read as text.
-pub fn is_known_extension(path: &str) -> bool {
-    language_of(path, "", false).1 != "text"
+pub fn is_known_extension(path: &str, config: &Config) -> bool {
+    language_of(path, "", config.python).1 != "text"
 }
 
 fn first_line(source: &str) -> &str {

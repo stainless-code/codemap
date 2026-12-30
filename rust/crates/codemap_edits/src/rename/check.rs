@@ -1,6 +1,7 @@
 //! Refuses a rename that would change what the code means, or of which codemap
 //! can't see all uses.
 
+use codemap_db::unfollowed;
 use codemap_js::oxc::span::Span;
 use codemap_js::oxc::syntax::identifier::is_identifier_name;
 use indexmap::IndexSet;
@@ -99,6 +100,13 @@ pub(crate) fn is_member(kind: &str) -> bool {
     matches!(kind, "method" | "property" | "getter" | "setter")
 }
 
+/// Why nothing is changed for a symbol of `file`.
+pub(crate) fn cant_follow(symbol: &str, file: &str, language: &str) -> String {
+    format!(
+        "\"{symbol}\" is in {file}. codemap doesn't follow names in {language} files yet, so it can't find every use of it. `codemap search -w \"{symbol}\"` lists the places with the name."
+    )
+}
+
 fn is_module(signature: Option<&str>) -> bool {
     let signature = signature.unwrap_or_default();
     let rest = signature.strip_prefix("declare ").unwrap_or(signature);
@@ -142,6 +150,7 @@ impl<'a> Check<'a, '_> {
         if rename.define_line.is_some() && rename.define_in.is_none() {
             return Err("--define-line needs --define-in with the file.".to_owned());
         }
+        self.refuse_unfollowed()?;
         let matched = self.find_targets(rename.kind.as_deref(), rename.define_line);
         let meant = self.find_meant(&matched)?;
         let targets = self.with_neighbours(matched);
@@ -181,6 +190,15 @@ impl<'a> Check<'a, '_> {
         Ok(Checked { exports, meant })
     }
 
+    fn refuse_unfollowed(&self) -> Result<(), String> {
+        let Rename { old_name, define_in, .. } = self.rename;
+        let found = match define_in {
+            Some(file) => self.ask.unfollowed_language(file).map(|it| (file.clone(), it)),
+            None => self.ask.unfollowed_symbol(old_name),
+        };
+        found.map_or(Ok(()), |(file, language)| Err(cant_follow(old_name, &file, language)))
+    }
+
     fn find_targets(&self, kind: Option<&str>, line: Option<i64>) -> Vec<Target> {
         let sql = format!(
             "SELECT s.id, s.name, s.file_path, s.kind, s.name_line, s.name_column_start,
@@ -191,10 +209,12 @@ impl<'a> Check<'a, '_> {
                ON sc.file_path = s.file_path AND sc.local_id = s.scope_local_id
              WHERE s.name = ?
                AND s.file_path = COALESCE(?, s.file_path)
+               AND s.file_path NOT IN {}
                AND s.kind = COALESCE(?, s.kind)
                AND s.name_line = COALESCE(?, s.name_line)
                AND (? OR (s.file_path NOT LIKE '%test.%' AND s.file_path NOT LIKE '%spec.%'))
-             ORDER BY s.file_path, s.name_line"
+             ORDER BY s.file_path, s.name_line",
+            unfollowed::PATHS
         );
         let Rename { old_name, define_in, has_tests, .. } = self.rename;
         self.ask.list(&sql, params![old_name, define_in, kind, line, has_tests], |row| {

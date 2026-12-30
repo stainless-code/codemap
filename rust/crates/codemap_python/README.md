@@ -18,7 +18,7 @@ It writes its rows into `codemap_db::rows::Rows` itself. Only `codemap_index` ca
 - **`is_exported` is always 0, and `exports` is empty.** Python has no such word, and what others use is a question of level 2.
 - **Calls** have the name as it is written, `self.client.send`. `callee_symbol_id` and `callee_resolution_kind` are empty: nobody knows what is called.
 - **Imports** have the source as it is written, `..models`, and never a target. Those below `if TYPE_CHECKING:` are `is_type_only`. `importlib.import_module("a")` is in `dynamic_imports`.
-- **Bases** of a class are in `type_heritage`, `unresolved` like one of JavaScript that leads nowhere.
+- **Bases** of a class are in `type_heritage`, `unresolved` or `qualified-unresolved` like those of JavaScript that lead nowhere.
 - **Tests:** functions and classes of pytest, and classes of unittest, which are those with a base that ends in `TestCase`. `@skip` counts as skipped, `@skipIf` and `@skipUnless…` as conditional.
 - **Notes** such as `TODO:` count in comments and docstrings, not in other strings.
 - **Complexity** follows the rules for JavaScript. `elif`, `except`, each `for` and `if` of a comprehension, each `case` but `case _`, and each `and` and `or` are one more way. Cognitive complexity counts `elif` and `else` once, however deep they are. A function in another one counts for itself.

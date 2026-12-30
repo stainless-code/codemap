@@ -7,6 +7,7 @@ mod depth;
 mod docs;
 mod facts;
 mod imports;
+mod outline;
 mod rows;
 mod symbols;
 mod tests;
@@ -19,6 +20,7 @@ use ruff_python_ast::token::{Token, TokenKind};
 use ruff_text_size::{Ranged, TextRange};
 
 use facts::{Facts, ParseError};
+pub use outline::{Declared, outline};
 use walk::Walk;
 
 /// In `files.language`.

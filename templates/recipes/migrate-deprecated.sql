@@ -21,6 +21,7 @@ targets AS MATERIALIZED (
   FROM symbols s
   JOIN wanted w ON s.name = w.symbol
   WHERE s.scope_local_id = 0
+    AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
     AND CASE
       WHEN w.require_deprecated = 0 THEN
