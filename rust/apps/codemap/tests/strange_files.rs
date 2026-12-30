@@ -42,8 +42,8 @@ fn a_chain_of_calls_and_a_large_enum_are_read_in_time() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
     fs::write(root.join("chain.ts"), format!("a{};", ".b()\n".repeat(20_000))).unwrap();
-    let members: String = (0..100_000).map(|number| format!("B{number}, ")).collect();
-    fs::write(root.join("enum.ts"), format!("export enum A {{ {members} }}")).unwrap();
+    let members: Vec<String> = (0..100_000).map(|number| format!("B{number}")).collect();
+    fs::write(root.join("enum.ts"), format!("export enum A {{ {} }}", members.join(", "))).unwrap();
     let run = codemap(root, &["--full"]);
     assert!(!run.contains("Parse error"), "{run}");
     assert_eq!(query(root, "SELECT count(*) AS n FROM calls"), "[{\"n\":20000}]");
