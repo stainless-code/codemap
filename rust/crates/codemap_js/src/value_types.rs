@@ -121,9 +121,6 @@ pub(crate) fn annotated_type<'a>(
             });
             ValueType::properties(properties, cx.arena)
         }
-        TSType::TSParenthesizedType(inner) => {
-            annotated_type(cx, Some(&inner.type_annotation), names)
-        }
         TSType::TSIntersectionType(intersection) => type_with_more(cx, intersection, names),
         TSType::TSUnionType(union) => {
             let is_nothing = |part: &&TSType| {
@@ -187,7 +184,6 @@ fn value_type<'a>(
     let inner = |part: &'a Expression<'a>| value_type(cx, part, names, depth + 1);
     let is_const = |name: &TSType<'a>| is_named(Some(name), "const");
     match node {
-        Expression::ParenthesizedExpression(node) => inner(&node.expression),
         Expression::TSNonNullExpression(node) => inner(&node.expression),
         Expression::TSSatisfiesExpression(node) => inner(&node.expression),
         Expression::TSAsExpression(node) if is_const(&node.type_annotation) => {
@@ -322,9 +318,6 @@ fn types_that_construct<'a>(node: Option<&TSType<'a>>, created: &str) -> Option<
             let name = type_identifier(&reference.type_name)?;
             let argument = reference.type_arguments.as_ref().and_then(|given| given.params.first());
             is_named(argument, created).then(|| vec![name])
-        }
-        TSType::TSParenthesizedType(inner) => {
-            types_that_construct(Some(&inner.type_annotation), created)
         }
         TSType::TSUnionType(union) => {
             let mut types = Vec::new();

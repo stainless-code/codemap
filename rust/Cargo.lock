@@ -194,6 +194,7 @@ name = "codemap_js"
 version = "0.0.0"
 dependencies = [
  "codemap_text",
+ "memchr",
  "oxc",
  "oxc_data_structures",
  "oxc_estree",
