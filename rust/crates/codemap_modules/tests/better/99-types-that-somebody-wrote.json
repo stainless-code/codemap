@@ -1,0 +1,24 @@
+{
+  "import_folders": [
+    "plugin",
+    "plugin/src/rules",
+    "plugin/src"
+  ],
+  "imports": [
+    [1,"user/src/a.ts","@w/plugin/rules","import",1,"plugin/rules.d.ts"],
+    [2,"user/src/a.ts","@w/plugin/rules","import",0,"plugin/src/rules/index.ts"],
+    [3,"user/src/a.ts","@w/plugin/rules","import",1,"plugin/rules.d.ts"],
+    [4,"user/src/a.ts","@w/plugin","import",1,"plugin/index.d.ts"],
+    [5,"user/src/a.ts","@w/plugin/built","import",1,"plugin/src/built.ts"]
+  ],
+  "dynamic_imports": [
+    [1,"user/src/a.ts","type","@w/plugin/rules","plugin/rules.d.ts"],
+    [2,"user/src/a.ts","literal","@w/plugin/rules","plugin/src/rules/index.ts"]
+  ],
+  "dependencies": [
+    ["user/src/a.ts","plugin/index.d.ts","static"],
+    ["user/src/a.ts","plugin/rules.d.ts","static"],
+    ["user/src/a.ts","plugin/src/built.ts","static"],
+    ["user/src/a.ts","plugin/src/rules/index.ts","static"]
+  ]
+}

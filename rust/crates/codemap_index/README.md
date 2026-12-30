@@ -53,6 +53,23 @@ A new index is made if another version wrote the old one, if settings, manifests
 
 All of it is one transaction, so an update that is killed leaves the index as it was.
 
+### Reading ahead
+
+The rows of one file lie together, but their entries in the indexes by name are all over `index.db`. If the system doesn't have the file in memory, for example because other programs needed the room, an update waits for thousands of small reads, one after the other. So from ten changed files on, a thread reads all of it once while the update begins (`read_ahead.rs`).
+
+Median of six switches of a branch and back, on a Mac Studio that had other work (load 16 to 50):
+
+| Files that differ        | n8n, 4.9 GB | with it | vscode, 6.0 GB | with it |
+| ------------------------ | ----------- | ------- | -------------- | ------- |
+| 10, index not in memory  | 5.5 s       | 3.1 s   | 6.7 s          | 3.0 s   |
+| 20, index not in memory  | 8.2 s       | 2.9 s   | 9.7 s          | 3.4 s   |
+| 150, index not in memory | 18.3 s      | 5.9 s   | 24.1 s         | 9.2 s   |
+| 150, index in memory     | 3.9 s       | 3.5 s   | 8.6 s          | 5.4 s   |
+
+- **It stops at once if the file is in memory.** A hundred samples tell: each takes 1 µs from memory, and 115 µs from the disk of that Mac. Without this look, the large reads got in the way of the small ones: 0.5 s with 20 files.
+- **It needs twice the size of the file as free memory,** and counts the limit of a container.
+- **It never closes the file.** On Unix, a program that closes a file loses all locks that it has on it, also those of SQLite, and another program could remove the log of an update that is going on. `the_locks_of_the_update_stay` holds that.
+
 `open_current` looks without a lock first. That look still counts once it has the lock, but only if it got it at once and nobody has written since.
 
 ## A file that isn't an index

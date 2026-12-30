@@ -30,7 +30,7 @@ enum Source {
 
 /// `?1` is a list of files, or NULL for all.
 const IMPORTS: &str = "
-    SELECT 'import', id, file_path, source, kind FROM imports
+    SELECT 'import', id, file_path, source, iif(is_type_only, 'type', kind) FROM imports
     WHERE (?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1)))
       AND file_path NOT IN (SELECT path FROM structure_only_files)
     UNION ALL
@@ -38,7 +38,8 @@ const IMPORTS: &str = "
     WHERE is_re_export = 1 AND re_export_source <> ''
       AND (?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1)))
     UNION ALL
-    SELECT source_kind, id, file_path, source_text, 'import' FROM dynamic_imports
+    SELECT source_kind, id, file_path, source_text, iif(source_kind = 'type', 'type', 'import')
+    FROM dynamic_imports
     WHERE source_kind IN ('literal', 'type') AND source_text <> ''
       AND file_path NOT IN (SELECT path FROM structure_only_files)
       AND (?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1)))";
@@ -144,10 +145,7 @@ fn read_imports(db: &Connection, files: Option<&[String]>) -> rusqlite::Result<V
                 id: row.get(1)?,
                 file: row.get(2)?,
                 specifier: row.get(3)?,
-                kind: match row.get_ref(4)?.as_str()? {
-                    "require" => ImportKind::Require,
-                    _ => ImportKind::Import,
-                },
+                kind: ImportKind::of(row.get_ref(4)?.as_str()?),
             })
         })?
         .collect()

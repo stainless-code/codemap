@@ -26,6 +26,8 @@ use crate::tsconfig::{Conditions, Tsconfig, Tsconfigs};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImportKind {
     Import,
+    /// `import type`, which reads only types.
+    Type,
     Require,
 }
 
@@ -39,6 +41,8 @@ pub(crate) struct Resolver {
     sources: OwnSources,
     spelling: Option<DiskSpelling>,
     engines: Memo<Options, Rc<Engine>>,
+    /// Of a folder, if they are the same for all of its files.
+    suffixes: Memo<String, Option<Suffixes>>,
     /// What those without a tsconfig know of the disk.
     without_tsconfig: Oxc,
 }
@@ -67,8 +71,7 @@ enum Endings {
     Code,
     /// For `require` of Node, which takes `a.json` before `a/index.js`.
     CodeAndJson,
-    /// What bundlers try too, where nothing else is found: a folder with code goes
-    /// before a stylesheet of the same name.
+    /// With what bundlers try too.
     All,
     Declarations,
 }
@@ -82,6 +85,7 @@ struct Query<'a> {
     importer: Importer,
     kind: ImportKind,
     conditions: Conditions,
+    suffixes: Suffixes,
     only_declarations: bool,
 }
 
@@ -116,6 +120,7 @@ impl Resolver {
             tsconfigs,
             spelling: DiskSpelling::of(root),
             engines: Memo::default(),
+            suffixes: Memo::default(),
             without_tsconfig: Oxc::default(),
         }
     }
@@ -161,6 +166,7 @@ impl Resolver {
             importer: Importer::of(file),
             kind,
             conditions: Conditions::default(),
+            suffixes: self.suffixes_for(file),
             only_declarations: false,
         };
         if query.importer == Importer::Stylesheet {
@@ -221,12 +227,19 @@ impl Resolver {
         package: &Manifest,
         found: Option<String>,
     ) -> Option<String> {
+        let subpath = format!(".{}", &source[package_name(source).len()..]);
+        // Somebody wrote it because a build doesn't make it, so the source may lack
+        // these types.
+        if query.kind == ImportKind::Type
+            && let Some(types) = self.sources.hand_written_types(package, &subpath)
+        {
+            return Some(self.spell(types));
+        }
         if let Some(found) = &found
             && !self.sources.is_built(package, found)
         {
             return Some(found.clone());
         }
-        let subpath = format!(".{}", &source[package_name(source).len()..]);
         let folder = resolve(&self.root, &package.folder);
         let has_exports = package.fields.get("exports").is_some_and(is_truthy);
         let search = |query: Query| {
@@ -260,37 +273,60 @@ impl Resolver {
     }
 
     fn find(&self, query: &Query, source: &str, has_tsconfig: bool) -> Answer {
-        let suffixes = self.suffixes_for(query);
+        let suffixes = &query.suffixes;
         let find = |endings, suffixes: &Suffixes| {
             self.find_with(query, source, has_tsconfig, endings, suffixes)
         };
         if query.only_declarations {
-            return find(Endings::Declarations, &suffixes);
+            return find(Endings::Declarations, suffixes);
         }
-        let first = match (query.importer, query.kind) {
-            (Importer::JavaScript, ImportKind::Require) => Endings::CodeAndJson,
-            _ => Endings::Code,
-        };
         // The plain file stands for those of the platforms, also in a folder.
-        let plain = if suffixes == Suffixes::Platforms { &Suffixes::None } else { &suffixes };
-        let mut answer = find(first, plain);
-        if query.importer == Importer::Stylesheet {
-            return answer;
+        let has_platforms = *suffixes == Suffixes::Platforms;
+        let plain = if has_platforms { &Suffixes::None } else { suffixes };
+        let answer = find(Endings::All, plain);
+        // Hardly any import leads to one of these without its ending. Then code goes
+        // first, also in a folder: `./Widget` beside `Widget.css`.
+        let implied = [".json", ".css"].into_iter().find(|end| match &answer {
+            Answer::Path(path) => path.ends_with(end) && !source.ends_with(end),
+            Answer::Nothing { .. } => false,
+        });
+        let is_by_node =
+            query.importer == Importer::JavaScript && query.kind == ImportKind::Require;
+        let better = match implied {
+            Some(".json") if is_by_node => None,
+            Some(_) if is_by_node => Some(Endings::CodeAndJson),
+            Some(_) => Some(Endings::Code),
+            None => None,
+        };
+        if let Some(endings) = better
+            && let code @ Answer::Path(_) = find(endings, plain)
+        {
+            return code;
         }
-        if matches!(answer, Answer::Nothing { .. }) && *plain != suffixes {
-            answer = find(first, &suffixes);
+        if has_platforms
+            && (implied.is_some() || matches!(answer, Answer::Nothing { .. }))
+            && let code @ Answer::Path(_) = find(Endings::Code, suffixes)
+        {
+            return code;
         }
-        if matches!(answer, Answer::Nothing { .. }) { find(Endings::All, plain) } else { answer }
+        answer
     }
 
-    fn suffixes_for(&self, query: &Query) -> Suffixes {
-        if query.importer == Importer::Stylesheet {
-            return Suffixes::None;
-        }
-        if inside(&self.root, query.file).is_some_and(|file| self.has_platforms(&file)) {
-            return Suffixes::Platforms;
-        }
-        self.tsconfigs.suffixes_for(query.file).map_or(Suffixes::None, Suffixes::Tsconfig)
+    fn suffixes_for(&self, file: &str) -> Suffixes {
+        // Of nearly all folders, that is the whole answer.
+        let shared = self.suffixes.get(folder_of(file), || {
+            if self.has_platforms(file) {
+                Some(Suffixes::Platforms)
+            } else if self.tsconfigs.has_suffixes(&self.root.join(folder_of(file))) {
+                None
+            } else {
+                Some(Suffixes::None)
+            }
+        });
+        shared.unwrap_or_else(|| {
+            let of_tsconfig = self.tsconfigs.suffixes_for(&self.root.join(file));
+            of_tsconfig.map_or(Suffixes::None, Suffixes::Tsconfig)
+        })
     }
 
     /// Whether the package of the file uses React Native, which has files for one
@@ -301,7 +337,7 @@ impl Resolver {
 
     /// Whether another file can go before the one with the plain name.
     pub(crate) fn has_module_suffixes(&self, file: &str) -> bool {
-        !self.has_platforms(file) && self.tsconfigs.suffixes_for(&self.root.join(file)).is_some()
+        matches!(self.suffixes_for(file), Suffixes::Tsconfig(_))
     }
 
     fn find_with(
@@ -389,9 +425,18 @@ fn names_tsconfig(error: &ResolveError) -> bool {
 }
 
 impl ImportKind {
+    /// As the index calls it. Every other word is an import.
+    pub(crate) fn of(kind: &str) -> Self {
+        match kind {
+            "require" => Self::Require,
+            "type" => Self::Type,
+            _ => Self::Import,
+        }
+    }
+
     fn condition(self) -> &'static str {
         match self {
-            Self::Import => "import",
+            Self::Import | Self::Type => "import",
             Self::Require => "require",
         }
     }
@@ -457,7 +502,7 @@ impl Options {
                 ])
             },
             main_fields: match self.kind {
-                ImportKind::Import => owned(&["module", "main"]),
+                ImportKind::Import | ImportKind::Type => owned(&["module", "main"]),
                 ImportKind::Require => owned(&["main"]),
             },
             ..options

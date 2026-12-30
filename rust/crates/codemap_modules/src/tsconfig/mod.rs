@@ -80,8 +80,6 @@ pub(crate) struct Tsconfigs {
     shared_conditions: Memo<PathBuf, Option<Conditions>>,
     own_conditions: Memo<PathBuf, Conditions>,
     inclusions: Memo<PathBuf, Rc<Inclusion>>,
-    has_suffixes: Memo<PathBuf, bool>,
-    suffixes: Memo<PathBuf, Option<Rc<[String]>>>,
     package_bases: Memo<(PathBuf, String), Option<PathBuf>>,
     package_resolver: OnceCell<Resolver>,
 }
@@ -100,8 +98,6 @@ impl Tsconfigs {
             shared_conditions: Memo::default(),
             own_conditions: Memo::default(),
             inclusions: Memo::default(),
-            has_suffixes: Memo::default(),
-            suffixes: Memo::default(),
             package_bases: Memo::default(),
             package_resolver: OnceCell::new(),
         }
@@ -218,15 +214,14 @@ impl Tsconfigs {
             .is_some_and(|merged| merged.options.keep_type_imports())
     }
 
-    /// `moduleSuffixes`, if they say anything.
-    pub(crate) fn suffixes_for(&self, file: &Path) -> Option<Rc<[String]>> {
+    /// Whether a tsconfig for files in this folder has `moduleSuffixes`.
+    pub(crate) fn has_suffixes(&self, folder: &Path) -> bool {
         let nearest = match &self.setting {
-            Tsconfig::None => return None,
+            Tsconfig::None => None,
             Tsconfig::File(path) => Some(path.clone()),
-            Tsconfig::Nearest => self.nearest_to(folder(file)),
-        }?;
-        // Hardly any project has them, and which config includes a file takes time.
-        let has_some = self.has_suffixes.get(nearest.as_path(), || {
+            Tsconfig::Nearest => self.nearest_to(folder),
+        };
+        nearest.is_some_and(|nearest| {
             let projects = self.projects_from(&nearest);
             let configs = projects.iter().map(|project| project.path.clone());
             configs.chain(self.with_siblings(&nearest)).any(|config| {
@@ -236,19 +231,18 @@ impl Tsconfigs {
                     .as_ref()
                     .is_some_and(Value::is_array)
             })
-        });
-        if !has_some {
-            return None;
-        }
-        self.suffixes.get(file, || {
-            let configs = self.configs_for(file);
-            let said = configs.iter().find_map(|config| {
-                self.merged_of(config).options.module_suffixes.as_ref().map(text_list)
-            });
-            said.flatten()
-                .filter(|suffixes| suffixes.iter().any(|suffix| !suffix.is_empty()))
-                .map(Into::into)
         })
+    }
+
+    /// `moduleSuffixes`, if they say anything.
+    pub(crate) fn suffixes_for(&self, file: &Path) -> Option<Rc<[String]>> {
+        let configs = self.configs_for(file);
+        let said = configs.iter().find_map(|config| {
+            self.merged_of(config).options.module_suffixes.as_ref().map(text_list)
+        });
+        said.flatten()
+            .filter(|suffixes| suffixes.iter().any(|suffix| !suffix.is_empty()))
+            .map(Into::into)
     }
 
     /// How JSX in the file is compiled.

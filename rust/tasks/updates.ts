@@ -230,6 +230,7 @@ const STEPS: Record<string, () => string> = {
       ["source", `${source}.ts`],
       ["exports", { ".": `${built}.js`, "./*": "./dist/*.js" }],
       ["exports", { ".": { types: `${built}.d.ts`, default: `${source}.ts` } }],
+      ["exports", { ".": { types: "./hand.d.ts", default: `${built}.js` } }],
       ["imports", { "#inner/*": pick(["./dist/*.js", "./src/*.ts"]) }],
       ["workspaces", pick([["packages/*"], ["*"], []])],
       ["dependencies", pick([{ "react-native": "1.0.0" }, undefined])],

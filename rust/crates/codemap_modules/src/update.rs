@@ -68,12 +68,13 @@ enum Table {
 const IMPORTS: [(Table, &str); 3] = [
     (
         Table::Imports,
-        "SELECT id, file_path, source, resolved_path, kind FROM imports
+        "SELECT id, file_path, source, resolved_path, iif(is_type_only, 'type', kind) FROM imports
          WHERE file_path NOT IN (SELECT path FROM structure_only_files)",
     ),
     (
         Table::DynamicImports,
-        "SELECT id, file_path, source_text, resolved_path, 'import' FROM dynamic_imports
+        "SELECT id, file_path, source_text, resolved_path, iif(source_kind = 'type', 'type', 'import')
+         FROM dynamic_imports
          WHERE source_kind IN ('literal', 'type') AND source_text <> ''
            AND file_path NOT IN (SELECT path FROM structure_only_files)",
     ),
@@ -224,10 +225,7 @@ impl Modules {
                     file: row.get(1)?,
                     source: row.get(2)?,
                     target: row.get(3)?,
-                    kind: match row.get_ref(4)?.as_str()? {
-                        "require" => ImportKind::Require,
-                        _ => ImportKind::Import,
-                    },
+                    kind: ImportKind::of(row.get_ref(4)?.as_str()?),
                 };
                 if can_move(&import) {
                     movable.push(import);
