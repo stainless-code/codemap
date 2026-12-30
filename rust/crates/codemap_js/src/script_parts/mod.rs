@@ -59,8 +59,6 @@ fn keep_places(source: &str, parts: &[Part]) -> String {
     for Part { start, text } in parts {
         blank(source.get(at..*start).unwrap_or_default(), &mut code);
         code.push_str(text);
-        // Right behind `<script src="a"/>`, the `;` moves the next part by one
-        // column. The TypeScript version does so.
         at = at.max(*start);
         at += same_length(&source[at..], text);
         let next = source[at..].chars().next();

@@ -253,7 +253,8 @@ impl<'s> Script<'s> {
     fn part(&self, source: &str) -> Option<Part> {
         let Tag { start, rest, end, .. } = self.tag;
         let Some(src) = self.attribute("src") else {
-            return Some(Part { start: end, text: source[end..self.end].to_owned() });
+            let text = &source[end..self.end];
+            return (!text.is_empty()).then(|| Part { start: end, text: text.to_owned() });
         };
         if !is_module_path(src) {
             return None;

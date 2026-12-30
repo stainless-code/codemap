@@ -79,6 +79,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A member can be called `0`:** `type A = { 0: string; 1: string }`. There, it is missing in `type_members`.
 - **An empty frontmatter ends at once.** There, in MDX, it reaches to the next `---`, and imports in between are lost.
 - **Only its own name closes an element** in Vue and Svelte. There, the name is a pattern, so `</fooXbar>` closes `<foo.bar>`, and what follows counts as the top of the file.
+- **An empty script moves nothing.** There, `<script /><script src="./b">` puts the import one column too far to the right.
 
 ## Bugs in the TypeScript version
 
@@ -87,5 +88,3 @@ Copied, so that both give the same rows. To be fixed there first.
 1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
 
 1. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there. Not worth a fix: TypeScript refuses such code (TS1249).
-
-1. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.

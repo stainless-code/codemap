@@ -235,6 +235,19 @@ export const WANTED: readonly Wanted[] = [
     gone: { import_specifiers: () => true, imports: () => true },
   },
   {
+    name: "An empty script moves nothing",
+    onlyInCases: true,
+    columns: Object.fromEntries(
+      ["column_start", "column_end"].flatMap((column) =>
+        ["", "specifier_"].map((start) => [
+          `import_specifiers.${start}${column}`,
+          (before: unknown, after: unknown) =>
+            Number(before) === Number(after) + 1,
+        ]),
+      ),
+    ),
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
@@ -249,6 +262,7 @@ export const KEYS: Record<string, readonly string[]> = {
   file_metrics: ["file_path"],
   css_variables: ["file_path", "name", "scope", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
+  import_specifiers: ["file_path", "local_name", "source", "line"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
   scopes: ["file_path", "local_id"],
   symbols: ["file_path", "name", "kind", "line_start", "name_column_start"],
