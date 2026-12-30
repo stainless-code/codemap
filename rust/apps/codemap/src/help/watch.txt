@@ -1,0 +1,30 @@
+Usage: codemap watch [--debounce <ms>] [--quiet]
+
+Long-running process that updates the index when files change, so that the next
+question finds nothing to do. It isn't needed for right answers: every command
+and every server looks at the files first.
+
+For transport + watcher in one process, use `codemap mcp` or `codemap serve` (watcher
+default-ON since 2026-05). Pass `--no-watch` or set `CODEMAP_WATCH=0` to opt out.
+
+Flags:
+  --debounce <ms>   Coalesce burst events into one reindex after <ms> of
+                    quiet (default: 250). Lower → snappier; higher →
+                    fewer reindex cycles during git checkout / npm install.
+  --quiet           Silence per-batch stderr logs (just startup + errors).
+  --help, -h        Show this help.
+
+Examples:
+  codemap watch
+  codemap watch --debounce 500
+  codemap watch --quiet                  # for IDE-launched background use
+
+What gets watched: the files `include` in your config matches, those that
+decide where imports lead (package.json, tsconfig.json and what it extends),
+and project-local recipes under `<state-dir>/recipes/` (default
+`.codemap/recipes/`). Files Git ignores are skipped, and so are
+node_modules, the configured excludeDirNames, and untracked files in folders
+such as dist and build.
+
+The process runs until SIGINT/SIGTERM. A run that this interrupts leaves the
+index as it was.

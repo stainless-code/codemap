@@ -95,7 +95,9 @@ pub(super) fn answer(
 
 fn freshness_of(server: &Server) -> Option<Freshness> {
     let config = server.settings.without_running().ok()?;
-    Freshness::read(&open_read_only(&config.database).ok()?, &config).ok()
+    let mut freshness = Freshness::read(&open_read_only(&config.database).ok()?, &config).ok()?;
+    server.index.watch.describe(&mut freshness, false);
+    Some(freshness)
 }
 
 fn health(server: &Server) -> Response {

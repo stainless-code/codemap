@@ -1,6 +1,7 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
 mod copy;
+mod erase;
 mod insert;
 pub mod rows;
 mod store;
@@ -12,6 +13,7 @@ use std::time::Duration;
 use std::{fs, io};
 
 pub use copy::{copy, delete, forget_recorded};
+pub use erase::{Erased, erase};
 pub use insert::{Insert, Values};
 pub use rusqlite;
 use rusqlite::{
@@ -101,16 +103,14 @@ fn immutable(path: &Path) -> String {
     format!("file://{start}{path}?immutable=1")
 }
 
-/// These hold what people and commands wrote, so a rebuild keeps them.
-const KEPT: &str = "'query_baselines', 'coverage', 'recipe_recency'";
-
 /// Deletes the index, so that [`create_tables`] can start anew.
 pub fn drop_index(db: &Connection) -> rusqlite::Result<()> {
+    let saved = erase::SAVED.map(|table| format!("'{table}'")).join(", ");
     let drops: Vec<String> = db
         .prepare(&format!(
             "SELECT format('DROP %s \"%w\"', type, name) FROM sqlite_schema
              WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
-               AND name NOT IN ({KEPT})
+               AND name NOT IN ({saved})
              ORDER BY type DESC"
         ))?
         .query_map([], |row| row.get(0))?
@@ -123,24 +123,6 @@ pub fn is_outdated(db: &Connection) -> rusqlite::Result<bool> {
     let has_meta = db.table_exists(None, "meta")?;
     let version = if has_meta { meta(db, "schema_version")? } else { None };
     Ok(version.is_some_and(|version| version != SCHEMA_VERSION))
-}
-
-/// Deletes the index of another version, also from the free pages of the file.
-/// Gives `false` if another program is still reading it.
-pub fn erase(db: &mut Connection) -> rusqlite::Result<bool> {
-    db.busy_timeout(Duration::from_secs(2))?;
-    rebuild(db, |db| {
-        drop_index(db)?;
-        db.execute_batch(
-            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT) STRICT, WITHOUT ROWID",
-        )?;
-        // If this run stops now, the next one starts anew too.
-        set_meta(db, "schema_version", "0")
-    })?;
-    db.execute_batch("VACUUM")?;
-    let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-    db.busy_timeout(BUSY)?;
-    Ok(busy == 0)
 }
 
 /// What SQLite says, without what `rusqlite` adds.
@@ -238,7 +220,7 @@ pub fn create<T, E: From<rusqlite::Error> + From<io::Error>>(
     write: impl FnOnce(&Transaction) -> Result<T, E>,
 ) -> Result<T, E> {
     let unfinished = beside(path, ".new");
-    remove(&unfinished)?;
+    delete(&unfinished)?;
     let result = write_new(&unfinished, write);
     if result.is_err() {
         delete(&unfinished)?;
@@ -471,35 +453,5 @@ mod tests {
 
         assert!(failed.is_err());
         assert_eq!(meta(&db, "schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
-    }
-
-    #[test]
-    fn a_new_index_keeps_what_people_saved() {
-        let folder = tempfile::tempdir().unwrap();
-        let mut db = open(&folder.path().join("index.db")).unwrap();
-        create_tables(&db).unwrap();
-        create_indexes(&db).unwrap();
-        db.execute_batch(
-            "CREATE TABLE evented_calls (a);
-             INSERT INTO recipe_recency (recipe_id, last_run_at) VALUES ('fan-in', 1);",
-        )
-        .unwrap();
-        set_meta(&db, "schema_version", "12").unwrap();
-        assert!(is_outdated(&db).unwrap());
-
-        assert!(erase(&mut db).unwrap());
-
-        let left: String = db
-            .query_row(
-                "SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_schema
-                 WHERE type = 'table' AND name NOT LIKE 'sqlite%' ORDER BY name)",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(left, "coverage meta query_baselines recipe_recency");
-        let kept: i64 =
-            db.query_row("SELECT count(*) FROM recipe_recency", [], |row| row.get(0)).unwrap();
-        assert_eq!(kept, 1);
     }
 }

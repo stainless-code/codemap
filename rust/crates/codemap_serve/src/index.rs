@@ -7,15 +7,16 @@ use std::time::{Duration, Instant};
 use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
-    AutoIndexed, Freshness, Need, Opened, Problem, Running, open_current, open_if_current,
+    AutoIndexed, Freshness, Need, Opened, Problem, Running, has_index, open_current,
+    open_if_current,
 };
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
 use crate::answer::Failure;
 use crate::helper::{Done, Helper, Work};
-use crate::log;
 use crate::server::Call;
+use crate::watch::Watch;
 
 /// Clients of MCP often give up after 60 s.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
@@ -47,11 +48,12 @@ pub(crate) struct Index {
     run: Helper,
     /// For the index of another commit
     base_run: Helper,
+    pub(crate) watch: Watch,
 }
 
 impl Index {
-    pub(crate) const fn new() -> Self {
-        Self { run: Helper::new(), base_run: Helper::new() }
+    pub(crate) fn new() -> Self {
+        Self { run: Helper::new(), base_run: Helper::new(), watch: Watch::default() }
     }
 
     /// The index for an answer, up to date unless the config forbids that.
@@ -85,7 +87,8 @@ impl Index {
                     Some(freshness) => freshness,
                     None => Freshness::read(&db, config).map_err(broken)?,
                 };
-                let freshness = Freshness { auto_indexed, ..freshness };
+                let mut freshness = Freshness { auto_indexed, ..freshness };
+                self.watch.describe(&mut freshness, config.auto_index);
                 return Ok(Open { db, freshness, has_news });
             }
             let started = Instant::now();
@@ -115,7 +118,8 @@ impl Index {
         match open_current(config, &need, &mut |_| {}) {
             Ok(Opened { db, freshness }) => {
                 let freshness = freshness.map_or_else(|| Freshness::read(&db, config), Ok);
-                let freshness = freshness.map_err(|error| failure_of(&error.into()))?;
+                let mut freshness = freshness.map_err(|error| failure_of(&error.into()))?;
+                self.watch.describe(&mut freshness, false);
                 Ok(Open { db, freshness, has_news: false })
             }
             Err(Problem::Refusal(_)) if config.auto_index => {
@@ -125,14 +129,27 @@ impl Index {
         }
     }
 
-    /// Brings the index up to date before somebody asks.
-    pub(crate) fn prepare(&'static self, config: &Config) {
-        if !config.auto_index || newer_version(config).is_some() {
-            return;
+    /// Brings the index up to date, also if questions don't. Gives what the run
+    /// did, if there was anything to do.
+    pub(crate) fn update(&'static self, config: &Config) -> Refusable<Option<AutoIndexed>> {
+        if let Some(newer) = newer_version(config) {
+            return Err(newer);
         }
-        let started = self.run.begin(Work { command: &[INDEX], config });
-        if let Err(Failure { message, .. }) = started {
-            log(format!("codemap: {message}"));
+        if !config.auto_index && !has_index(&config.database) {
+            return Ok(None);
+        }
+        let user = config.user.clone().with_auto_index();
+        let config = &Config { user, ..config.clone() };
+        let work = Work { command: &[INDEX], config };
+        loop {
+            let Done { said, is_own } =
+                self.run.run(work, &Call::without_end(config), String::new)?;
+            // Another run may have begun before the change.
+            if is_own {
+                return said
+                    .map(|report| read_report(&report))
+                    .map_err(|reason| Failure::new(500, reason));
+            }
         }
     }
 

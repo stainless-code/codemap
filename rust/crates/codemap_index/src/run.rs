@@ -112,7 +112,7 @@ pub fn run_update(
 ) -> Result<(), Problem> {
     let started = Instant::now();
     let mut session = Session::start(&config.state_dir, measures, report)?;
-    session.phases.enter(Phase::Collect);
+    session.phases.enter(Phase::Look);
     if !open::has_all(config)? {
         worktree::start(config, &mut session)?;
     }
@@ -125,6 +125,7 @@ pub fn run_update(
             session.result(format!("  Incremental: {changed} changed, {deleted} deleted"));
             if plan.is_empty() {
                 session.result("  Index is up to date");
+                session.phases.note_idle();
             }
             write_changes(db, &config, plan, &mut session)?
         }

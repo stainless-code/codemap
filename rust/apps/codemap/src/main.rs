@@ -82,6 +82,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("explore") => return Ok(explore::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
         Some("serve") => return servers::serve(&project),
+        Some("watch") => return servers::watch(&project),
         Some("skill") => return skill::run_skill(&args.rest[1..], &project.state_dir()),
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
