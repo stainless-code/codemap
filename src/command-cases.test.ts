@@ -39,8 +39,10 @@ async function run(one: CommandCase): Promise<CommandCase> {
   const shown = (text: string) =>
     text
       .replaceAll(root, "<root>")
+      .replaceAll(top, "<top>")
       .replaceAll(`"${CODEMAP_VERSION}"`, '"<version>"')
-      .replaceAll(/ in \d+ms\./g, " in <time>.");
+      .replaceAll(/ in \d+ms\b/g, " in <time>")
+      .replaceAll(/"created_at":\d+/g, '"created_at":0');
   const steps: CommandStep[] = [];
   for (const step of one.steps) {
     applyStep(top, step);

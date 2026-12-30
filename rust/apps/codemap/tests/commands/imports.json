@@ -1,0 +1,733 @@
+[
+  {
+    "name": "an import follows a tsconfig that another one extends",
+    "steps": [
+      {
+        "write": {
+          "tsconfig.json": "{\"extends\":\"./tsconfig.base.json\"}",
+          "tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"./old/*\"]}}}",
+          "old/target.ts": "export const target = 'old';\n",
+          "new/target.ts": "export const target = 'new';\n",
+          "source.ts": "import { target } from '@local/target';\nexport const use = target;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"old/target.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"./new/*\"]}}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"new/target.ts\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"./old/*\"]}}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"old/target.ts\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import follows the exports of the own package",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"name\":\"own\",\"exports\":\"./a.ts\"}",
+          "a.ts": "export const target = 'a';\n",
+          "b.ts": "export const target = 'b';\n",
+          "source.ts": "import { target } from 'own';\nexport const use = target;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"own\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"own\",\"exports\":\"./b.ts\"}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"own\",\"resolved_path\":\"b.ts\"}]\n",
+              "err": "Auto-indexed (full) 4 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import follows the imports of the own package",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"name\":\"own\",\"version\":\"1.0.0\",\"imports\":{\"#target\":\"./a.ts\"}}",
+          "a.ts": "export const target = 'a';\n",
+          "b.ts": "export const target = 'b';\n",
+          "source.ts": "import { target } from '#target';\nexport const use = target;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"own\",\"version\":\"2.0.0\",\"scripts\":{\"test\":\"bun test\"},\"dependencies\":{\"left\":\"1.0.0\"},\"imports\":{\"#target\":\"./a.ts\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "packages/nested/package.json": "{\"name\":\"nested\",\"imports\":{\"#inner\":\"./inner.ts\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"own\",\"version\":\"2.0.0\",\"scripts\":{\"test\":\"bun test\"},\"dependencies\":{\"left\":\"1.0.0\"},\"imports\":{\"#target\":\"./b.ts\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"b.ts\"}]\n",
+              "err": "Auto-indexed (full) 5 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import follows a manifest that Git ignores",
+    "steps": [
+      {
+        "write": {
+          ".gitignore": "package.json\n",
+          "package.json": "{\"name\":\"own\",\"imports\":{\"#target\":\"./a.ts\"}}",
+          "a.ts": "export const target = 'a';\n",
+          "b.ts": "export const target = 'b';\n",
+          "source.ts": "import { target } from '#target';\nexport const use = target;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"a.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"own\",\"imports\":{\"#target\":\"./b.ts\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"#target\",\"resolved_path\":\"b.ts\"}]\n",
+              "err": "Auto-indexed (full) 3 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import follows settings outside of the project",
+    "projectFolder": "app",
+    "steps": [
+      {
+        "write": {
+          "base/tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"../app/old/*\"]}}}",
+          "app/tsconfig.json": "{\"extends\":\"../base/tsconfig.base.json\"}",
+          "app/old/target.ts": "export const target = 'old';\n",
+          "app/new/target.ts": "export const target = 'new';\n",
+          "app/source.ts": "import { target } from '@local/target';\nexport const use = target;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"old/target.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "base/tsconfig.base.json": "{\"compilerOptions\":{\"paths\":{\"@local/*\":[\"../app/new/*\"]}}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"source.ts\",\"source\":\"@local/target\",\"resolved_path\":\"new/target.ts\"}]\n",
+              "err": "Auto-indexed (full) 4 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import follows the manifest of a folder above",
+    "projectFolder": "app",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{\"name\":\"monorepo\",\"imports\":{\"#lib/*\":\"./app/old/*\"}}",
+          "app/old/target.ts": "export const target = 'old';\n",
+          "app/new/target.ts": "export const target = 'new';\n",
+          "app/src/a.ts": "import { target } from '#lib/target';\nexport const use = target;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"source\":\"#lib/target\",\"resolved_path\":\"old/target.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"monorepo\",\"imports\":{\"#lib/*\":\"./app/new/*\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"source\":\"#lib/target\",\"resolved_path\":\"new/target.ts\"}]\n",
+              "err": "Auto-indexed (full) 3 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "app/package.json": "{\"name\":\"app\"}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"source\":\"#lib/target\",\"resolved_path\":null}]\n",
+              "err": "Auto-indexed (full) 4 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "package.json": "{\"name\":\"renamed\",\"imports\":{\"#lib/*\":\"./app/old/*\"}}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"source\":\"#lib/target\",\"resolved_path\":null}]\n",
+              "err": "Auto-indexed (full) 4 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import follows the manifest of a folder that isn't indexed",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"include\":[\"src/**/*.ts\"]}",
+          "src/a.ts": "import { target } from '../tools';\nexport const use = target;\n",
+          "tools/package.json": "{\"name\":\"tools\",\"main\":\"./a.ts\"}",
+          "tools/a.ts": "export const target = 'a';\n",
+          "tools/b.ts": "export const target = 'b';\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"source\":\"../tools\",\"resolved_path\":\"tools/a.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "tools/package.json": "{\"name\":\"tools\",\"main\":\"./b.ts\"}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"source\":\"../tools\",\"resolved_path\":\"tools/b.ts\"}]\n",
+              "err": "Auto-indexed (full) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "files without a repository, by an own pattern",
+    "hasNoGit": true,
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"include\":[\"lib/*.ts\"]}",
+          "lib/a.ts": "import { target } from './b';\nexport const use = target;\n",
+          "src/no.ts": "export const no = 1;\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"lib/a.ts\",\"source\":\"./b\",\"resolved_path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "lib/b.ts": "export const target = 'b';\n",
+          "lib/package.json": "{}"
+        },
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"lib/a.ts\",\"source\":\"./b\",\"resolved_path\":\"lib/b.ts\"}]\n",
+              "err": "Auto-indexed (full) 2 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\"lib/a.ts\"},{\"path\":\"lib/b.ts\"}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "files that go back to what is committed",
+    "steps": [
+      {
+        "write": {
+          "a.ts": "export const committed = 1;\n",
+          "b.ts": "export const b = 1;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": []
+      },
+      {
+        "write": {
+          "a.ts": "export const edited = 1;\n"
+        },
+        "delete": ["b.ts"],
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, name FROM symbols ORDER BY 1"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"a.ts\",\"name\":\"edited\"}]\n",
+              "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n"
+            }
+          }
+        ]
+      },
+      {
+        "git": ["checkout", "-q", "--", "."],
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--json",
+              "SELECT file_path, name FROM symbols ORDER BY 1"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"a.ts\",\"name\":\"committed\"},{\"file_path\":\"b.ts\",\"name\":\"b\"}]\n",
+              "err": "Auto-indexed (incremental) 2 file(s) in <time>.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "imports that lead out of the index",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "vendor/a.ts": "export const a = 1;\n",
+          "vendor/b.ts": "export const b = 1;\n",
+          "vendor/c.ts": "export const c = 1;\n",
+          "vendor/d.ts": "export const d = 1;\n",
+          "vendor/e.ts": "export const e = 1;\n",
+          "vendor/f.ts": "export const f = 1;\n",
+          "src/entry.ts": "import \"../vendor/a\";\nimport \"../vendor/b\";\nimport \"../vendor/c\";\nimport \"../vendor/d\";\nimport \"../vendor/e\";\nimport \"../vendor/f\";\nimport \"pkg\";\nimport \"./isolated\";\nexport const entry = 1;\n",
+          "src/isolated.ts": "export function isolatedFn(): number {\n  return 1;\n}\n",
+          "node_modules/pkg/package.json": "{\"name\":\"pkg\",\"main\":\"index.js\"}",
+          "node_modules/pkg/index.js": "module.exports = 1;\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "isolatedFn", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`isolatedFn` has no direct caller.\",\"warning\":\"Graph result is empty, but 6 of 7 local import specifiers (86%) do not produce dependency edges in this index (unresolved: 0, not indexed: 6); top: ../vendor/a (1), ../vendor/b (1), ../vendor/c (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\",\"target\":{\"kind\":\"symbol\",\"name\":\"isolatedFn\",\"matched_in\":[\"src/isolated.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "trace",
+              "--from",
+              "isolatedFn",
+              "--to",
+              "entry",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap trace: unknown option \\\"--json\\\". Run codemap trace --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["affected", "src/isolated.ts", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No test file imports `src/isolated.ts`, directly or through other files.\nGraph result is empty, but 6 of 7 local import specifiers (86%) do not produce dependency edges in this index (unresolved: 0, not indexed: 6); top: ../vendor/a (1), ../vendor/b (1), ../vendor/c (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "imports that lead nowhere",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "tsconfig.base.json": "{ /* Local aliases */ \"compilerOptions\": { \"paths\": { \"@app/*\": [\"./src/*\"], }, }, }",
+          "tsconfig.json": "{\"extends\":\"./tsconfig.base\"}",
+          "tsconfig.base/x.txt": "",
+          "src/entry.ts": "import \"@app/a\";\nimport \"@app/b\";\nimport \"@app/c\";\nimport \"@app/d\";\nimport \"@app/e\";\nimport \"./missing-a\";\nimport \"./missing-a\";\nexport const entry = 1;\n",
+          "src/isolated.ts": "export function isolatedFn(): number {\n  return 1;\n}\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "isolatedFn", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`isolatedFn` has no direct caller.\",\"warning\":\"Graph result is empty, but 7 of 7 local import specifiers (100%) do not produce dependency edges in this index (unresolved: 7, not indexed: 0); top: ./missing-a (2), @app/a (1), @app/b (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\",\"target\":{\"kind\":\"symbol\",\"name\":\"isolatedFn\",\"matched_in\":[\"src/isolated.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "trace",
+              "--from",
+              "isolatedFn",
+              "--to",
+              "entry",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap trace: unknown option \\\"--json\\\". Run codemap trace --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["affected", "src/isolated.ts", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No test file imports `src/isolated.ts`, directly or through other files.\nGraph result is empty, but 7 of 7 local import specifiers (100%) do not produce dependency edges in this index (unresolved: 7, not indexed: 0); top: ./missing-a (2), @app/a (1), @app/b (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "node_modules/shared-config/package.json": "{\"tsconfig\":\"base.json\"}",
+          "node_modules/shared-config/base.json": "{\"compilerOptions\":{\"paths\":{\"@shared/*\":[\"./src/*\"]}}}",
+          "tsconfig.earlier.json": "{\"compilerOptions\":{\"paths\":{\"@earlier/*\":[\"./src/*\"]}}}",
+          "tsconfig.cycle.json": "{\"extends\":\"./tsconfig.json\"}",
+          "tsconfig.json": "{\"extends\":[\"./tsconfig.earlier.json\",\"shared-config\",\"./tsconfig.cycle.json\"]}",
+          "src/entry.ts": "import \"@earlier/missing\";\nimport \"@shared/missing\";\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "isolatedFn", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`isolatedFn` has no direct caller. codemap knows of no place that may call it.\",\"target\":{\"kind\":\"symbol\",\"name\":\"isolatedFn\",\"matched_in\":[\"src/isolated.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "every import leads somewhere",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "src/entry.ts": "import { used } from \"./used\";\nexport const entry = used;\n",
+          "src/used.ts": "export const used = 1;\n",
+          "src/isolated.ts": "export function isolatedFn(): number {\n  return 1;\n}\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "isolatedFn", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`isolatedFn` has no direct caller. codemap knows of no place that may call it.\",\"target\":{\"kind\":\"symbol\",\"name\":\"isolatedFn\",\"matched_in\":[\"src/isolated.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "trace",
+              "--from",
+              "isolatedFn",
+              "--to",
+              "entry",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap trace: unknown option \\\"--json\\\". Run codemap trace --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["affected", "src/isolated.ts", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No test file imports `src/isolated.ts`, directly or through other files.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

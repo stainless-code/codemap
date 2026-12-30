@@ -171,3 +171,48 @@ impl OwnFiles {
                 .any(|own| path.contains(own.as_str()) || path.starts_with(&own[1..]))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_folder_is_below_the_project_or_where_somebody_wants_it() {
+        let root = Path::new("/project");
+        for (given, expected) in [
+            (None, "/project/.codemap"),
+            (Some(""), "/project/.codemap"),
+            (Some("  "), "/project/.codemap"),
+            (Some(" .cm "), "/project/.cm"),
+            (Some("build/codemap"), "/project/build/codemap"),
+            (Some("/var/cache/codemap"), "/var/cache/codemap"),
+        ] {
+            assert_eq!(folder(root, given), Path::new(expected), "{given:?}");
+        }
+    }
+
+    #[test]
+    fn git_ignores_what_codemap_writes_whatever_was_there() {
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join("state/.codemap");
+        let file = folder.join(".gitignore");
+        prepare(&folder).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), IGNORED);
+        for other in ["mine\n", "# old codemap-managed file\nindex.db\n"] {
+            fs::write(&file, other).unwrap();
+            prepare(&folder).unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), IGNORED);
+        }
+        let written = fs::metadata(&file).unwrap().modified().unwrap();
+        prepare(&folder).unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), written);
+    }
+
+    #[test]
+    fn says_what_to_do_when_the_folder_cannot_be_written_to() {
+        for kind in [ErrorKind::PermissionDenied, ErrorKind::ReadOnlyFilesystem] {
+            let Refusal(reason) = cannot_write(Path::new("state"), &kind.into());
+            assert!(reason.contains("choose another one with `--state-dir <folder>`"), "{reason}");
+        }
+    }
+}
