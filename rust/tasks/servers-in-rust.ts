@@ -5,7 +5,7 @@
 import { mock } from "bun:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -52,11 +52,20 @@ mock.module("../../src/config", () => ({
 
 let files = 0;
 
+/**
+ * Whether the server has the same settings from the file of the project, as for
+ * people. Some tests turn `autoIndex` off without writing that down.
+ */
+function findsSettings(root: string, given: string): boolean {
+  const isOff = JSON.parse(given).autoIndex === false;
+  return !isOff && existsSync(join(root, ".codemap", "config.json"));
+}
+
 function argsFor({ root, stateDir }: Options, command: string[]): string[] {
   const args = ["--root", root];
   if (stateDir !== undefined) args.push("--state-dir", stateDir);
   const given = settings.get(root);
-  if (given !== undefined) {
+  if (given !== undefined && !findsSettings(root, given)) {
     const file = join(folder, `${files++}.json`);
     writeFileSync(file, given);
     args.push("--config", file);
