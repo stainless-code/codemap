@@ -249,6 +249,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **Recipes**
 
+- **`unreached-files` leaves out `.ts` files that only declare something for everybody:** `declare global`, `declare module "x"`, `declare const`, or types without an `import` or `export`. The signature of such a variable, class or enum now begins with `declare`.
+- **`circular-imports` with `include_type_only` knows `import("./b").B`,** as it knows `import type`.
 - **`duplicates` tells apart what does something else.** `{ x: 1 }` and `{ x: save(all) }` were the same, and so were `a && b` and `a || b`. In cal.com, it lists 1,421 places instead of 2,105. Names and plain values still don't count.
 - **`css_variables.value` is what is written.** `45deg`, `calc(…)` and `url(…)` were empty, `oklch(…)` was JSON, and `rgb(0 0 0 / 0.1)` lost its transparency.
 - **`package-mismatches` reads workflows with Windows line ends.**

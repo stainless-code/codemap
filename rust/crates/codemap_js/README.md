@@ -83,6 +83,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A block has a scope of its own** (`block` in `scopes`) if it declares something: braces, a `switch`, a `for (let …;;)`. It carries the name of the function around it. A `var` belongs to that function. There, all names in a function count everywhere in it, so of two with the same name in two blocks, one gets the uses of both.
 - **JSDoc of JavaScript names types of other files.** `@type {import("./types").Doc}` and `@import { Doc } from "./types"` are rows in `dynamic_imports`, as in TypeScript code. There, comments are not read, so `Doc` counts as unused.
 - - **`declare module "./events"` takes names from its module.** In a file with an import or export, it adds to that module, so a name that nothing around it declares is one of the module's: a row in `dynamic_imports`, like `import("./events").Entity`. There, `Entity` counts as unused. And `export = rule` in such a block makes `rule` its default export.
+- - **A signature says `declare`** for a variable, a class or an enum, as it does for a namespace: `declare const VERSION`. There, it looks like one that the file defines. `unreached-files` leaves out files that only declare something.
 
 ## Bugs in the TypeScript version
 

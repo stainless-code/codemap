@@ -129,3 +129,5 @@ bun tasks/compare.ts <expected.db> <new.db>       # a whole project
 **A new case** is a file in `tests/cases` with only `"files"`, and if needed `"links"`, `"config"` (as in `.codemap/config.json`) and `"isRepository"`. `just cases` fills in the rest. `tests/tables.json` lists the columns that are compared, `tests/default-settings.json` the settings that a case leaves out.
 
 The cases don't hold `installed`, nor what stands for a folder in `import_folders`: both depend on times and places. `tasks/compare.ts` leaves out `meta` too. For these, let the TypeScript version update the new index: it must say "Index is up to date" and keep `indexed_at`.
+
+- - **A type in `import()` closes a cycle.** With `import("./b").B` in `a.ts` and `import type { A } from "./a"` in `b.ts`, both are in `module_cycles` as `type`. There, only `import type` counts.
