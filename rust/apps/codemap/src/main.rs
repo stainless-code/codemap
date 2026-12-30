@@ -6,6 +6,7 @@ mod args;
 mod changes;
 mod context;
 mod explore;
+mod file;
 mod gate;
 mod impact;
 mod index;
@@ -22,6 +23,7 @@ mod show;
 mod skill;
 mod trace;
 mod unlock;
+mod verify;
 
 use std::env;
 use std::path::PathBuf;
@@ -80,12 +82,15 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("explore") => return Ok(explore::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
         Some("serve") => return servers::serve(&project),
+        Some("watch") => return servers::watch(&project),
         Some("skill") => return skill::run_skill(&args.rest[1..], &project.state_dir()),
         Some("recipes") => return Ok(recipes::run(&project)),
         Some("schema") => return Ok(schema::run(&project)),
         Some("search") => return Ok(search::run(&project)),
+        Some("file") => return Ok(file::run(&project)),
         Some("show") => return Ok(show::run(&project)),
         Some("unlock") => return unlock::run(&project),
+        Some("verify") => return Ok(verify::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));

@@ -28,6 +28,7 @@ const LONGEST_MESSAGE: u64 = 17 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_millis(500);
 
 const RECIPE: &str = "codemap://recipes/";
+const FILE: &str = "codemap://files/";
 
 const INVALID_PARAMS: i64 = -32602;
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -249,6 +250,10 @@ impl Session {
                 let message = format!(
                     "codemap: unknown recipe \"{id}\". Read codemap://recipes for the catalog."
                 );
+                Err(Refused { code: INTERNAL_ERROR, message })
+            }
+            Ok(None) if uri.starts_with(FILE) => {
+                let message = format!("codemap: unknown file resource \"{uri}\".");
                 Err(Refused { code: INTERNAL_ERROR, message })
             }
             Ok(None) => Err(Refused::invalid(&format!("Resource {uri} not found"))),

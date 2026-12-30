@@ -11,12 +11,8 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 - **`Measured`** wraps the SQL of a recipe that measures something: `--position` and `--base`. The values at the base come from `codemap_changes::base_values`.
 - **`Batch`** answers several statements at once.
 - **`format`** writes rows for other programs, also those of gates. **`group_rows`**, **`compare_with_baseline`** and **`surface`** are `--group-by`, `--baseline` and `--surface`.
+- **`verify`** asks the question of a surface again, and says for each cited `signal_id` whether its row is still the same.
 
 ## Differences
 
-- `--ephemeral` always indexes the whole project. TypeScript reads only a few files for some recipes, because a whole index takes it longer.
 - `query batch` says in a sentence what is wrong with its input. TypeScript prints the JSON of its checking library.
-
-## Still missing
-
-- `--print-plan`, and an index of some files only.

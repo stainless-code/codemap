@@ -44,12 +44,13 @@ pub fn run(project: Project, options: HttpOptions) -> Result<(), Refusal> {
             _ => format!("codemap serve: can't listen on {host}:{port}: {error}"),
         })
     })?;
+    let watches = project.watch.is_some();
     let server = Server::start(project, "codemap serve", " received")?;
     let address = if host.contains(':') { format!("[{host}]") } else { host.clone() };
     log(format!(
         "codemap serve: listening on http://{address}:{port}{}{}",
         if options.token.is_some() { " (auth: Bearer)" } else { "" },
-        if server.watches { " (watch: on)" } else { "" }
+        if watches { " (watch: on)" } else { "" }
     ));
     let access: &'static Access = Box::leak(Box::new(Access::new(options)));
     listen(&listener, server, access)

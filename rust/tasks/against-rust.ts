@@ -75,12 +75,7 @@ class Database extends sqlite.Database {
   }
 }
 if (process.platform === "darwin") {
-  // With `__esModule`, `require` would give only the default.
-  const { SQLiteError, Statement, constants } = sqlite;
-  mock.module("bun:sqlite", () => ({
-    Database,
-    SQLiteError,
-    Statement,
-    constants,
-  }));
+  // `require` gets the default export, and looks for the others in it.
+  Object.assign(Database, { ...sqlite, Database, default: Database });
+  mock.module("bun:sqlite", () => ({ ...sqlite, Database, default: Database }));
 }

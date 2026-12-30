@@ -267,9 +267,9 @@ fn a_question_copies_the_whole_index() {
 fn the_project_is_in_a_subfolder() {
     let repository = Repository::new();
     repository.commit(&[("packages/app/a.ts", "export const a = 1;"), ("b.ts", "")]);
-    let main = config(&repository.main.join("packages/app"));
+    let main = config(&repository.main.join("packages").join("app"));
     run_full(&main, false, &mut |_| ()).unwrap();
-    let worktree = repository.worktree("one", "HEAD").join("packages/app");
+    let worktree = repository.worktree("one", "HEAD").join("packages").join("app");
     let copied = format!("Started from a copy of {}.", main.database.display());
     assert_eq!(repository.update(&worktree), [copied]);
 }

@@ -63,13 +63,17 @@ impl Work for Files {
         if let Some(limit) = positive_number("CODEMAP_PARSE_TIMEOUT_MS") {
             return Duration::from_millis(limit);
         }
-        let size = fs::metadata(self.root.join(&self.paths[index])).map_or(0, |found| found.len());
-        Duration::from_millis((10_000 + size / 50_000).min(30_000))
+        time_limit(&self.root.join(&self.paths[index]))
     }
 
     fn read(&self, index: usize) -> Self::Output {
         read(&self.root, &self.paths[index], Attempt::First, self.wants_clone_tokens)
     }
+}
+
+pub(crate) fn time_limit(file: &Path) -> Duration {
+    let size = fs::metadata(file).map_or(0, |found| found.len());
+    Duration::from_millis((10_000 + size / 50_000).min(30_000))
 }
 
 /// A whole number from 1 on.
@@ -149,7 +153,7 @@ fn parse<'a>(
             Parsed::Failed("the CSS parser crashed on this file".to_owned())
         }
         "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
-        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => {
+        _ if is_script(language) => {
             let (file, tokens) = if wants_clone_tokens {
                 let (file, tokens) = codemap_js::extract_with_clone_tokens(arena, source, path);
                 (file, Some(tokens))
@@ -229,7 +233,7 @@ pub fn is_known_extension(path: &str) -> bool {
     language_of(path) != "text"
 }
 
-fn language_of(path: &str) -> &'static str {
+pub(crate) fn language_of(path: &str) -> &'static str {
     let extension = Path::new(path).extension().unwrap_or_default().to_string_lossy();
     match &*extension.to_lowercase() {
         "ts" => "ts",
@@ -266,6 +270,10 @@ fn is_only_read_for_package_names(path: &str, language: &str) -> bool {
     (name.starts_with('.') && name.ends_with("rc"))
         || name.starts_with("dockerfile")
         || matches!(&*name, "makefile" | "pre-commit" | "pre-push" | "commit-msg")
+}
+
+pub(crate) fn is_script(language: &str) -> bool {
+    matches!(language, "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs")
 }
 
 impl From<&io::Error> for Unreadable {
