@@ -247,7 +247,7 @@ reference_rows AS (
           AND c.line_start = r.line_start
           AND c.column_start = r.column_start
           AND c.callee_name = r.name
-          AND (c.provenance IS NULL OR c.provenance = 'ast')
+          AND c.provenance IS NOT 'creates'
       ) THEN 'call_site'
       ELSE 'reference'
     END,

@@ -98,7 +98,7 @@ call_walk(node, file, symbol, hops_left) AS (
     )
   CROSS JOIN followed_calls c ON c.callee_symbol_id = d.id
   WHERE cw.file IS NULL
-    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND c.provenance IS NOT 'creates'
     AND cw.hops_left + 1 < p.max_depth
     AND p."from" != p."to"
   UNION
@@ -118,7 +118,7 @@ call_walk(node, file, symbol, hops_left) AS (
   CROSS JOIN params p
   CROSS JOIN followed_calls c ON c.callee_name = cw.node AND c.file_path = cw.file
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  WHERE c.provenance IS NOT 'creates'
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
     AND c.callee_resolution_kind IS NOT 'library'
     AND cw.hops_left + 1 < p.max_depth
@@ -136,7 +136,7 @@ call_walk(node, file, symbol, hops_left) AS (
   CROSS JOIN followed_calls c ON c.callee_name = cw.node
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE cw.file = ''
-    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND c.provenance IS NOT 'creates'
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
     AND c.callee_resolution_kind IS NOT 'library'
     AND cw.hops_left + 1 < p.max_depth
@@ -196,7 +196,7 @@ call_step(
     )
   CROSS JOIN followed_calls c ON c.callee_symbol_id = d.id
   WHERE n.file IS NULL
-    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND c.provenance IS NOT 'creates'
   UNION ALL
   SELECT
     c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
@@ -211,7 +211,7 @@ call_step(
   FROM call_nearest n
   CROSS JOIN followed_calls c ON c.callee_name = n.node AND c.file_path = n.file
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  WHERE c.provenance IS NOT 'creates'
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
     AND c.callee_resolution_kind IS NOT 'library'
   UNION ALL
@@ -221,7 +221,7 @@ call_step(
   FROM name_nearest n
   CROSS JOIN followed_calls c ON c.callee_name = n.node
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  WHERE c.provenance IS NOT 'creates'
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
     AND c.callee_resolution_kind IS NOT 'library'
     AND (

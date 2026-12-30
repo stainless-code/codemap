@@ -48,13 +48,13 @@ WHERE s.kind = 'function'
   AND p.file_path IN ('', s.file_path)
   AND NOT EXISTS (
     SELECT 1 FROM calls
-    WHERE (provenance IS NULL OR provenance = 'ast')
+    WHERE provenance IS NOT 'creates'
       AND callee_symbol_id = s.id
   )
   AND NOT EXISTS (
     SELECT 1 FROM calls
     WHERE callee_name = s.name
-      AND (provenance IS NULL OR provenance = 'ast')
+      AND provenance IS NOT 'creates'
       AND callee_resolution_kind IS NOT 'library'
   )
   AND NOT EXISTS (

@@ -99,6 +99,7 @@ impl<'db> Changes<'db> {
         let mut bindings = own;
         bindings.extend(self.left_behind);
         bindings.extend(importers(db, seen_by_all)?);
+        callers.extend(below_test_settings(db, bindings.iter().chain(&callers))?);
         Ok(Reach {
             bindings: sorted(bindings),
             heritage: sorted(heritage),
@@ -132,6 +133,23 @@ impl Reach {
         }
         Ok(sorted(files))
     }
+}
+
+/// Tests that ask pytest for a fixture, below a `conftest.py` that may give other
+/// ones now. No test imports it.
+fn below_test_settings<'a>(
+    db: &Connection,
+    changed: impl Iterator<Item = &'a String>,
+) -> rusqlite::Result<Paths> {
+    let mut tests = Paths::default();
+    for folder in changed.filter_map(|path| path.strip_suffix("conftest.py")) {
+        if folder.is_empty() || folder.ends_with('/') {
+            let sql = "SELECT DISTINCT file_path FROM calls
+                       WHERE provenance = 'fixture' AND substr(file_path, 1, length(?1)) = ?1";
+            tests.extend(ask(db, sql, &[folder.to_owned()])?);
+        }
+    }
+    Ok(tests)
 }
 
 fn sorted(paths: Paths) -> Vec<String> {

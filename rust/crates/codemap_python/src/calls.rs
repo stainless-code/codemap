@@ -63,6 +63,7 @@ impl<'a> Walk<'a> {
             is_method: called.is_attribute_expr(),
             scope,
             callee,
+            is_fixture: false,
         };
         self.facts.calls.push(call);
     }
@@ -175,7 +176,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Names of variables and modules have nothing in them that needs a `\`.
-    fn inside_quotes(&self, literal: ruff_text_size::TextRange) -> &'a str {
+    pub(crate) fn inside_quotes(&self, literal: ruff_text_size::TextRange) -> &'a str {
         let text = self.text(literal);
         text.trim_start_matches(|c: char| c.is_ascii_alphabetic()).trim_matches(['"', '\''])
     }

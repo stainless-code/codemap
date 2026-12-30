@@ -2,7 +2,7 @@
 
 use super::class_members::{Member, MemberName, Owner};
 use super::{Answer, Resolver, UNKNOWN, UNRESOLVED};
-use crate::index::{Binding, Kind, Thing};
+use crate::index::{Asking, Binding, Kind, Thing};
 use crate::texts::{File, Name};
 
 pub(super) struct PythonCall<'a> {
@@ -65,6 +65,26 @@ impl<'a> Resolver<'a> {
         }
         let binding = self.index.resolve_python(file, name, scope);
         Answer { kind: Some(binding.kind()), ..UNKNOWN }
+    }
+
+    /// What pytest calls for a parameter of a test or of another fixture. `asking`
+    /// has the parameter.
+    pub(super) fn fixture(
+        &mut self,
+        file: File,
+        name: Name,
+        class: Option<u32>,
+        asking: Option<i64>,
+    ) -> Answer {
+        let members = &mut self.receivers.members;
+        members.reads.start(file);
+        let asking = Asking { file, class, symbol: asking };
+        let look = &mut |file| members.reads.add(file);
+        let Some(found) = self.index.fixture(members.texts, name, &asking, look) else {
+            // Of pytest itself, or of an installed plugin.
+            return Answer { kind: Some("library"), ..UNKNOWN };
+        };
+        Answer::found(file, found.id, found.file, None)
     }
 
     fn python_answer(&mut self, file: File, thing: Thing) -> Answer {

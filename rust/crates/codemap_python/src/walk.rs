@@ -40,6 +40,8 @@ pub(crate) struct Around<'a> {
     pub(crate) inner: Vec<Bound<'a>>,
     /// The parameter of a method that holds its object: `self`, or `cls`.
     pub(crate) receiver: Option<&'a str>,
+    /// Parameters of its tests that `parametrize` gives a value.
+    pub(crate) given: Vec<&'a str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,6 +157,7 @@ impl<'a> Walk<'a> {
             bound: Bound::default(),
             inner: Vec::new(),
             receiver: None,
+            given: Vec::new(),
         });
     }
 

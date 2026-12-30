@@ -7,6 +7,7 @@ mod copied;
 mod depth;
 mod docs;
 mod facts;
+mod fixtures;
 mod imports;
 mod names;
 mod offers;

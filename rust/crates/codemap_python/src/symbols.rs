@@ -47,7 +47,7 @@ impl<'a> Walk<'a> {
             if is_method { "method" } else { "function" },
             &function.decorator_list,
         );
-        let suite = self.test(function, (line_start, line_end));
+        let is_test = self.test(function, (line_start, line_end));
 
         let scope_kind = if is_method { "method" } else { "function" };
         self.push(AroundKind::Function, scope_kind, name, Some(symbol), (line_start, line_end));
@@ -55,7 +55,6 @@ impl<'a> Walk<'a> {
             function.decorator_list.iter().any(|one| self.parts_of(one).0 == "staticmethod");
         let around = self.here();
         around.is_async = function.is_async;
-        around.suite = suite;
         around.bound = Bound::of_function(
             &function.parameters,
             function.type_params.as_deref(),
@@ -74,6 +73,7 @@ impl<'a> Walk<'a> {
                 walk.visit_annotation(returns);
             }
         });
+        self.ask_for_fixtures(function, is_test);
         // A function in a default is over, so nothing is outside any more.
         let was_outside = std::mem::replace(&mut self.is_outside, false);
         self.visit_body(&function.body);
@@ -118,6 +118,7 @@ impl<'a> Walk<'a> {
                 walk.visit_arguments(arguments);
             }
         });
+        self.fixtures_of_class(class);
         self.visit_body(&class.body);
         self.pop();
     }
@@ -131,6 +132,7 @@ impl<'a> Walk<'a> {
         match statement {
             Stmt::Assign(assign) => {
                 for target in &assign.targets {
+                    self.test_plugins(self.text(target.range()), &assign.value);
                     self.declare_target(target, Some(&assign.value), None, statement.range());
                 }
             }

@@ -253,7 +253,7 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
             &false,
             &false,
             &false,
-            &Cell::Fixed("ast"),
+            &Cell::Fixed(if call.is_fixture { "fixture" } else { "ast" }),
             &call.own_class,
             &false,
             &call.scope,

@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS files (
         )
       ),
       provenance TEXT CHECK (
-        provenance IS NULL OR provenance IN ('ast', 'creates')
+        provenance IS NULL OR provenance IN ('ast', 'creates', 'fixture')
       ),
       -- Same file as the call, so both are always replaced together. A foreign
       -- key would need an index.

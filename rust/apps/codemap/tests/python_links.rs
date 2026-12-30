@@ -136,3 +136,80 @@ fn a_cycle_is_only_as_strong_as_its_weakest_import() {
     write(&root, "b.py", "def f():\n    import a\n");
     assert_eq!(cycles(&root)[..2], ["a.py lazy", "b.py lazy"]);
 }
+
+#[test]
+fn a_test_uses_the_fixtures_that_its_parameters_name() {
+    let (_folder, root) = project(&[
+        ("app.py", "def make():\n    pass\n"),
+        (
+            "tests/conftest.py",
+            "import pytest\nfrom app import make\nfrom .shared import *\n\
+             @pytest.fixture\ndef app():\n    return make()\n\
+             @pytest.fixture(name=\"client\")\ndef make_client(app):\n    return app\n\
+             @pytest.fixture(autouse=True)\ndef clean():\n    pass\n\
+             def helper():\n    pass\n",
+        ),
+        ("tests/shared.py", "import pytest\n@pytest.fixture\ndef db():\n    pass\n"),
+        (
+            "tests/web/conftest.py",
+            "import pytest\n@pytest.fixture\ndef app(app):\n    return app\n",
+        ),
+        (
+            "tests/web/test_a.py",
+            "import pytest\nfrom unittest import mock\n\
+             def test_near(app): pass\n\
+             def test_renamed(client): pass\n\
+             def test_not_by_its_function(make_client): pass\n\
+             def test_shared(db, tmp_path): pass\n\
+             def test_no_fixture(helper): pass\n\
+             @pytest.mark.parametrize(\"db, x\", [(1, 2)])\ndef test_given(db, x): pass\n\
+             @pytest.mark.parametrize(\"db\", [1], indirect=True)\ndef test_indirect(db): pass\n\
+             @mock.patch(\"app.make\")\ndef test_patched(db, client): pass\n\
+             def not_a_test(db): pass\n\
+             class TestIt:\n\
+             \x20   @pytest.fixture\n    def db(self): pass\n\
+             \x20   def test_own(self, db): pass\n\
+             @pytest.mark.usefixtures(\"client\")\nclass TestAll:\n\
+             \x20   def test_any(self): pass\n",
+        ),
+        ("tests/test_b.py", "def test_far(app): pass\ndef test_default(app=1): pass\n"),
+    ]);
+    assert_eq!(
+        callers(&root, "app --in tests/conftest.py --depth 1"),
+        ["tests/conftest.py make_client", "tests/test_b.py test_far", "tests/web/conftest.py app"]
+    );
+    assert_eq!(callers(&root, "app --in tests/web/conftest.py"), ["tests/web/test_a.py test_near"]);
+    assert_eq!(
+        callers(&root, "make_client"),
+        [
+            "tests/web/test_a.py TestAll",
+            "tests/web/test_a.py test_patched",
+            "tests/web/test_a.py test_renamed",
+        ]
+    );
+    assert_eq!(
+        callers(&root, "db --in tests/shared.py"),
+        ["tests/web/test_a.py test_indirect", "tests/web/test_a.py test_shared"]
+    );
+    assert_eq!(callers(&root, "helper"), [""; 0]);
+    assert_eq!(callers(&root, "make").len(), 8);
+
+    // The project names more of them in one place.
+    write(&root, "tests/more.py", "import pytest\n@pytest.fixture\ndef mail(): pass\n");
+    write(&root, "tests/test_mail.py", "def test_mail(mail): pass\n");
+    assert_eq!(callers(&root, "mail"), [""; 0]);
+    write(&root, "conftest.py", "pytest_plugins = [\"tests.more\"]\n");
+    assert_eq!(callers(&root, "mail"), ["tests/test_mail.py test_mail"]);
+
+    // A new conftest.py comes between, and goes again.
+    write(&root, "tests/web/more/conftest.py", "");
+    write(&root, "tests/web/more/test_c.py", "def test_c(app): pass\n");
+    let near = "app --in tests/web/conftest.py";
+    assert_eq!(callers(&root, near).len(), 2);
+    let own = "import pytest\n@pytest.fixture\ndef app(): pass\n";
+    write(&root, "tests/web/more/conftest.py", own);
+    assert_eq!(callers(&root, near).len(), 1);
+    assert_eq!(callers(&root, "app --in tests/web/more/conftest.py").len(), 1);
+    fs::remove_file(root.join("tests/web/more/conftest.py")).unwrap();
+    assert_eq!(callers(&root, near).len(), 2);
+}

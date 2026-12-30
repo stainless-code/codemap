@@ -49,7 +49,8 @@ struct Skipped {
 
 impl<'a> Walk<'a> {
     /// `test_…` at the top level is one of pytest, in a class one of the class.
-    pub(crate) fn test(&mut self, function: &StmtFunctionDef, lines: (u32, u32)) -> Option<usize> {
+    /// Whether pytest runs it.
+    pub(crate) fn test(&mut self, function: &StmtFunctionDef, lines: (u32, u32)) -> bool {
         let name = self.text(function.name.range());
         let around = self.innermost();
         let parent = around.suite;
@@ -60,11 +61,11 @@ impl<'a> Walk<'a> {
                 AroundKind::Function => false,
             };
         if !is_test {
-            return None;
+            return false;
         }
         let framework = parent.map_or("pytest", |class| self.facts.suites[class].framework);
         self.add_suite(name, lines, false, &function.decorator_list, framework);
-        None
+        framework == "pytest"
     }
 
     /// `class TestApi`, or one with a base such as `SimpleTestCase`. One without

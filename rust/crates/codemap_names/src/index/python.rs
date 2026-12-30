@@ -114,9 +114,18 @@ impl Python {
         Ok(())
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
     pub(crate) fn has(&self, file: File) -> bool {
         self.loaded.look(file);
         self.files.contains(&file)
+    }
+
+    /// The files that this one takes all names from.
+    pub(super) fn stars_of(&self, file: File) -> impl Iterator<Item = File> {
+        self.stars.get(&file).into_iter().flatten().rev().copied().flatten()
     }
 
     /// The import of a name in a scope. Of several, which stand for each other in
@@ -209,9 +218,8 @@ impl<'a> Index {
         if let Some(import) = self.python.import(module, 0, name).filter(|_| imported.is_some()) {
             return Some(Thing::Outside(module, import.source));
         }
-        let stars = self.python.stars.get(&module)?;
         // The later one replaces the names of the ones before.
-        stars.iter().rev().flatten().find_map(|&star| self.offered_at(star, name, depth + 1))
+        self.python.stars_of(module).find_map(|star| self.offered_at(star, name, depth + 1))
     }
 
     /// The last one: `@overload` and `if` can come before it.

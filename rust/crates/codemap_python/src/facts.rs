@@ -127,6 +127,8 @@ pub(crate) struct Call<'a> {
     /// the function: nobody knows what it holds.
     pub(crate) scope: Option<u32>,
     pub(crate) caller_name: &'a str,
+    /// pytest makes the call, for a parameter with the name of a fixture.
+    pub(crate) is_fixture: bool,
 }
 
 #[derive(Debug)]

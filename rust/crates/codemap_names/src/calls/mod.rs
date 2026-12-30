@@ -51,8 +51,9 @@ impl Answer {
 const CALLS: &str = "
     SELECT id, file_path, callee_name, column_end - column_start, is_method_call,
            this_class_scope_id, this_is_static, scope_local_id, receiver_type,
-           callee_symbol_id, callee_resolution_kind, receiver_symbol_id
-    FROM calls WHERE (provenance IS NULL OR provenance = 'ast')";
+           callee_symbol_id, callee_resolution_kind, receiver_symbol_id,
+           coalesce(provenance = 'fixture', 0), caller_symbol_id
+    FROM calls WHERE provenance IS NOT 'creates'";
 
 /// A name that creates an object member calls that member.
 const CREATED_MEMBERS: &str = "
@@ -198,7 +199,12 @@ impl<'a> Resolver<'a> {
         let callee = row.text(2)?;
         let scope = row.get(7)?;
         if self.index.python.has(file) {
-            return self.python(&PythonCall { file, scope, callee, own_class: row.get(5)? });
+            let own_class = row.get(5)?;
+            if row.get(12)? {
+                let name = texts.name(callee);
+                return Ok(self.fixture(file, name, own_class, row.get(13)?));
+            }
+            return self.python(&PythonCall { file, scope, callee, own_class });
         }
         let is_method_call: bool = row.get(4)?;
         if !is_method_call {
