@@ -107,7 +107,9 @@ impl Migration<'_> {
         let search =
             Search { ask, sources: &sources, lookup: &lookup, exports: &exports, old_name: symbol };
         let broken = broken_files(ask, &sources, symbol);
-        let skipped = search.find(&sites, &broken, &files_that_only_import(ask, &targets));
+        let through_modules = search.uses_through_modules();
+        let users = files_that_only_import(ask, &targets);
+        let skipped = search.find(&sites, &through_modules, &broken, &users);
         let line = |place: &Place| u32::try_from(place.line_start).unwrap_or(u32::MAX);
         places.extend(skipped.iter().map(|place| (place.file_path.clone(), line(place))));
         Ok(self.in_file(places))

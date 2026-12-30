@@ -267,6 +267,16 @@ reference_rows AS (
         AND isp.imported_name = p.old_name
         AND isp.local_name = p.old_name
     )
+  UNION ALL
+  -- `export { fn as fn }`: the second name. No binding knows it.
+  SELECT 4, e.file_path, e.line_start, e.line_start, e.column_start, 'reference', 0, ''
+  FROM published pub
+  JOIN exports e ON e.file_path = pub.file_path
+  JOIN params p ON e.name = p.old_name
+  WHERE pub.hops = 0
+    AND e.is_re_export = 0
+    AND e.re_export_imported_name IS NULL
+    AND (e.local_line, e.local_column) != (e.line_start, e.column_start)
 ),
 -- One row per token: a loop variable is a definition and a reference, a name
 -- that a file imports and exports is an import, an export and a reference.

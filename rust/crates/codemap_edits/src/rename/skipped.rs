@@ -13,8 +13,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Site;
 use super::exports::Exports;
-use super::modules::{Lookup, Module};
-use super::uses::{Question, find_uses};
+use super::modules::{Lookup, Module, NAMESPACES};
+use super::uses::{Question, Use, find_uses};
 use crate::Place;
 use crate::ask::Ask;
 use crate::sources::{Sources, read_text};
@@ -27,15 +27,47 @@ pub(crate) struct Search<'a, 's> {
     pub(crate) old_name: &'a str,
 }
 
+/// The uses in one file through modules that it loads. Nothing if the file can't
+/// be read or parsed.
+pub(crate) struct InFile {
+    pub(crate) file: String,
+    pub(crate) uses: Option<Vec<Use>>,
+}
+
+/// What the rows change, by the place of the name. `true` where a row makes
+/// `{ old: new }` out of `{ old }`.
+type Edited<'a> = FxHashMap<(&'a str, u32, u32), bool>;
+
 impl Search<'_, '_> {
-    /// `unread` are files whose code the index knows only in part, such as Vue.
-    pub(crate) fn find(&self, sites: &[Site], broken: &[String], unread: &[String]) -> Vec<Place> {
+    /// `through_modules` are those of [`Self::uses_through_modules`], and `unread`
+    /// are files whose code the index knows only in part, such as Vue.
+    pub(crate) fn find(
+        &self,
+        sites: &[Site],
+        through_modules: &[InFile],
+        broken: &[String],
+        unread: &[String],
+    ) -> Vec<Place> {
         let mut found = Found::default();
-        let edited: FxHashSet<(&str, u32, u32)> = sites
+        let edited: Edited = sites
             .iter()
-            .map(|site| (site.file, site.line, site.name_column(self.old_name)))
+            .map(|site| {
+                let place = (site.file, site.line, site.name_column(self.old_name));
+                (place, site.after.contains(':'))
+            })
             .collect();
-        self.find_through_modules(&edited, &mut found);
+        for InFile { file, uses } in through_modules {
+            let Some(uses) = uses else {
+                self.add_unchecked(file, &edited, &mut found);
+                continue;
+            };
+            for one in uses {
+                let row = edited.get(&(&**file, one.line, one.column));
+                if row.is_none_or(|keeps_key| one.is_key && *keeps_key) {
+                    found.add(file, one.line);
+                }
+            }
+        }
         let files: FxHashSet<&str> = sites.iter().map(|site| site.file).collect();
         let mut files: Vec<&str> = files.into_iter().collect();
         files.sort_unstable();
@@ -62,9 +94,10 @@ impl Search<'_, '_> {
         found.sorted()
     }
 
-    fn find_through_modules(&self, edited: &FxHashSet<(&str, u32, u32)>, found: &mut Found) {
+    pub(crate) fn uses_through_modules(&self) -> Vec<InFile> {
+        let mut found = Vec::new();
         if !self.exports.definitions.iter().any(|file| self.exports.publishes(file)) {
-            return;
+            return found;
         }
         let namespaces = namespace_names(self.ask);
         let question = Question {
@@ -77,7 +110,7 @@ impl Search<'_, '_> {
         candidates.sort_unstable();
         for (file, is_certain) in candidates {
             let Some(text) = self.sources.text(&file) else {
-                self.add_unchecked(&file, edited, found);
+                found.push(InFile { file, uses: None });
                 continue;
             };
             let can_use = has_name(&text, self.old_name) && loads_module(&text);
@@ -86,21 +119,15 @@ impl Search<'_, '_> {
                 continue;
             }
             let arena = Allocator::default();
-            let Some(source) = Source::read(&arena, &file, &text).filter(|it| !it.has_errors)
-            else {
-                self.add_unchecked(&file, edited, found);
-                continue;
-            };
-            for one in find_uses(&question, &arena, &file, &source) {
-                if one.is_key || !edited.contains(&(&*file, one.line, one.column)) {
-                    found.add(&file, one.line);
-                }
-            }
+            let source = Source::read(&arena, &file, &text).filter(|it| !it.has_errors);
+            let uses = source.map(|source| find_uses(&question, &arena, &file, &source));
+            found.push(InFile { file, uses });
         }
+        found
     }
 
     /// Every line with the name, because nobody can say more about the file.
-    fn add_unchecked(&self, file: &str, edited: &FxHashSet<(&str, u32, u32)>, found: &mut Found) {
+    fn add_unchecked(&self, file: &str, edited: &Edited, found: &mut Found) {
         let lines = if let Some(text) = self.sources.text(file) {
             lines_with(&text, |line| has_name(line, self.old_name))
         } else {
@@ -112,7 +139,7 @@ impl Search<'_, '_> {
             if known.is_empty() { vec![1] } else { known }
         };
         let edited: FxHashSet<u32> =
-            edited.iter().filter(|(path, ..)| *path == file).map(|(_, line, _)| *line).collect();
+            edited.keys().filter(|(path, ..)| *path == file).map(|(_, line, _)| *line).collect();
         for line in lines.into_iter().filter(|line| !edited.contains(line)) {
             found.add(file, line);
         }
@@ -290,17 +317,16 @@ impl Search<'_, '_> {
     fn files_that_expose(&self, module_of: &dyn Fn(&Load) -> Option<Module>) -> Exposure {
         let mut by_file: FxHashMap<String, Vec<String>> = FxHashMap::default();
         let mut by_package: FxHashMap<String, Vec<String>> = FxHashMap::default();
-        for load in self.loads(
+        let sql = format!(
             "SELECT file_path, re_export_source, re_export_resolved_path FROM exports
              WHERE is_re_export = 1 AND re_export_source IS NOT NULL
              UNION
-             SELECT e.file_path, i.source, i.resolved_path FROM exports e
-             JOIN import_specifiers s ON s.file_path = e.file_path AND s.kind = 'namespace'
-               AND s.local_name = COALESCE(e.re_export_imported_name, e.name)
-             JOIN imports i ON i.id = s.import_id
-             WHERE e.is_re_export = 0",
-            [],
-        ) {
+             SELECT e.file_path, n.source, n.resolved_path FROM {NAMESPACES} n
+             JOIN exports e ON e.file_path = n.file_path
+               AND n.local_name = COALESCE(e.re_export_imported_name, e.name)
+             WHERE e.is_re_export = 0"
+        );
+        for load in self.loads(&sql, []) {
             let Some(Module { file, package }) = module_of(&load) else { continue };
             if let Some(file) = file {
                 by_file.entry(file.to_string()).or_default().push(load.file.clone());
@@ -372,17 +398,16 @@ pub(crate) fn in_order(places: BTreeSet<(String, u32)>) -> Vec<Place> {
 
 /// Names under which some file exports a whole module.
 fn namespace_names(ask: &Ask) -> FxHashSet<String> {
-    let names = ask.texts(
+    let sql = format!(
         "SELECT name FROM exports
          WHERE is_re_export = 1 AND re_export_imported_name IS NULL AND name != '*'
          UNION
-         SELECT e.name FROM exports e
-         JOIN import_specifiers s ON s.file_path = e.file_path AND s.kind = 'namespace'
-           AND s.local_name = COALESCE(e.re_export_imported_name, e.name)
-         WHERE e.is_re_export = 0",
-        [],
+         SELECT e.name FROM {NAMESPACES} n
+         JOIN exports e ON e.file_path = n.file_path
+           AND n.local_name = COALESCE(e.re_export_imported_name, e.name)
+         WHERE e.is_re_export = 0"
     );
-    names.into_iter().collect()
+    ask.texts(&sql, []).into_iter().collect()
 }
 
 /// Files with a syntax error in which the name stands, or that can't be read.

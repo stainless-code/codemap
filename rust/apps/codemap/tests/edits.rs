@@ -125,12 +125,32 @@ fn a_recipe_runs_until_it_finds_nothing() {
     assert_eq!(read(root, "a.ts"), "export const three = 1;\n");
 }
 
+fn write(root: &Path, files: &[(&str, &str)]) {
+    for (path, code) in files {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, code).unwrap();
+    }
+}
+
+/// What the compiler says, where the packages of the TypeScript version are
+/// installed.
+fn compile(root: &Path, files: &[(&str, &str)]) -> String {
+    let tsc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/.bin/tsc");
+    if !tsc.exists() || cfg!(windows) {
+        return String::new();
+    }
+    let options = "--noEmit --strict --allowJs --checkJs --target esnext --module nodenext";
+    let paths = files.iter().map(|(path, _)| path);
+    let output =
+        Command::new(tsc).current_dir(root).args(options.split(' ')).args(paths).output().unwrap();
+    text(&output)
+}
+
 /// A project with these files, and what `rename <args>` says.
 fn rename(files: &[(&str, &str)], args: &[&str]) -> (tempfile::TempDir, String) {
     let folder = tempfile::tempdir().unwrap();
-    for (path, code) in files {
-        fs::write(folder.path().join(path), code).unwrap();
-    }
+    write(folder.path(), files);
     let args = [&["rename"], args, &["--yes"]].concat();
     let output = codemap(folder.path(), &args).output().unwrap();
     (folder, text(&output))
@@ -188,4 +208,117 @@ fn a_rename_refuses_a_name_that_is_a_word_in_one_place() {
         let is_changed = read(folder.path(), "a.ts") != code;
         assert_eq!(is_changed, expected == "applied", "{code}");
     }
+}
+
+#[test]
+fn a_rename_leaves_no_old_name_in_an_export() {
+    let files = [
+        ("a.ts", "const foo = 1;\nexport { foo as foo };\nexport { foo as other };\n"),
+        ("b.ts", "import { foo } from './a.js';\nexport { foo as foo };\n"),
+        ("c.ts", "import { foo, other } from './a.js';\nfoo + other;\nexport * from './b.js';\n"),
+        ("d.ts", "import { foo } from './c.js';\nfoo;\n"),
+    ];
+    let (folder, said) = rename(&files, &["foo", "bar"]);
+    for (path, code) in files {
+        let expected = code.replace("foo", "bar");
+        assert_eq!(read(folder.path(), path), expected, "{said}");
+    }
+    assert_eq!(compile(folder.path(), &files), "");
+}
+
+#[test]
+fn a_rename_lists_uses_behind_an_import_with_require() {
+    let uses = "import a = require('./a.cjs');
+a.foo();
+const { foo } = a;
+foo();
+export let t: typeof a.foo;
+import inner = a.foo;
+export function f(a: { foo: 1 }) { return a.foo; }
+export import b = require('./other.cjs');
+b.foo();
+inner();
+";
+    let files = [
+        ("a.cts", "export function foo() {}\n"),
+        ("other.cts", "export function foo() {}\n"),
+        ("b.cts", uses),
+        (
+            "c.cts",
+            "import { b } from './b.cjs';\nimport { d } from './d.cjs';\nb.foo(); d.foo();\n",
+        ),
+        ("d.cts", "export import d = require('./a.cjs');\n"),
+    ];
+    assert_eq!(compile_new(&files), "");
+    let (folder, said) = rename(&files, &["foo", "bar", "--define-in", "a.cts"]);
+    assert_eq!(read(folder.path(), "b.cts"), uses);
+    let expected = "6 possible uses not renamed — check by hand:
+  - b.cts:2\n  - b.cts:3\n  - b.cts:4\n  - b.cts:5\n  - b.cts:6\n  - c.cts:3\n";
+    assert!(said.contains(expected), "{said}");
+}
+
+fn compile_new(files: &[(&str, &str)]) -> String {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), files);
+    compile(folder.path(), files)
+}
+
+#[test]
+fn a_rename_follows_a_name_out_of_a_loaded_module() {
+    let files = [
+        ("a.cts", "export function foo() { return 1; }\n"),
+        ("b.cjs", "const { foo } = require('./a.cjs');\nfoo();\nmodule.exports = { foo };\n"),
+        (
+            "c.mts",
+            "export async function x() {\n  const { foo } = await import('./a.cjs');\n  return { foo };\n}\n",
+        ),
+        ("d.mts", "import('./a.cjs').then(({ foo = () => 2 }) => foo());\n"),
+        ("e.mts", "let foo;\n({ foo } = await import('./a.cjs'));\nfoo();\nexport {};\n"),
+    ];
+    assert_eq!(compile_new(&files), "");
+    let (folder, said) = rename(&files, &["foo", "bar"]);
+    let root = folder.path();
+    assert!(!said.contains("check by hand"), "{said}");
+    assert_eq!(compile(root, &files), "");
+    assert_eq!(
+        read(root, "b.cjs"),
+        "const { bar } = require('./a.cjs');\nbar();\nmodule.exports = { foo: bar };\n"
+    );
+    assert_eq!(
+        read(root, "c.mts"),
+        files[2].1.replace("{ foo };", "{ foo: bar };").replace("{ foo } ", "{ bar } ")
+    );
+    assert_eq!(read(root, "d.mts"), files[3].1.replace("foo", "bar"));
+    assert_eq!(read(root, "e.mts"), files[4].1.replace("foo", "bar"));
+}
+
+#[test]
+fn a_rename_leaves_a_name_alone_that_may_come_from_the_symbol() {
+    let lib = "export function foo() {}\n";
+    let cases = [
+        ("const { foo } = require('./nowhere');\nfoo();\n", "2 possible uses"),
+        ("const a = require('./a');\nconst { foo } = a;\nfoo();\n", "2 possible uses"),
+        ("const { foo: foo } = require('./a');\nfoo();\n", "2 possible uses"),
+    ];
+    for (code, expected) in cases {
+        let (folder, said) = rename(&[("a.ts", lib), ("b.js", code)], &["foo", "bar"]);
+        assert!(said.contains(expected), "{code}: {said}");
+        assert_eq!(read(folder.path(), "b.js"), code);
+        assert_eq!(read(folder.path(), "a.ts"), lib.replace("foo", "bar"));
+    }
+    // Nobody but this file has the name.
+    let own = "const { foo } = require('./nowhere');\nfoo();\n";
+    let (folder, said) = rename(&[("b.js", own)], &["foo", "bar"]);
+    assert_eq!(
+        read(folder.path(), "b.js"),
+        "const { foo: bar } = require('./nowhere');\nbar();\n",
+        "{said}"
+    );
+    // Other files take it from here, so it can't be left alone.
+    let passed_on = "export const { foo } = require('./nowhere');\n";
+    let files =
+        [("a.ts", lib), ("b.ts", passed_on), ("c.ts", "import { foo } from './b';\nfoo;\n")];
+    let (folder, said) = rename(&files, &["foo", "bar"]);
+    assert!(said.contains("b.ts:1") && said.contains("--define-in"), "{said}");
+    assert_eq!(read(folder.path(), "a.ts"), lib);
 }
