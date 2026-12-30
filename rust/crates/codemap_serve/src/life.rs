@@ -1,7 +1,6 @@
 //! How a server ends: the index run stops, the calls that wait for it give up,
 //! the others may answer, and then the program is gone.
 
-use std::io::Read;
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
@@ -145,18 +144,6 @@ pub(crate) fn on_end_of_parent(end: impl FnOnce() + Send + 'static) {
 
 #[cfg(not(unix))]
 pub(crate) fn on_end_of_parent(_end: impl FnOnce() + Send + 'static) {}
-
-/// For the index run of a server: it has no use without the server. The end of
-/// the input says so, however the server ended.
-pub fn end_with_parent() {
-    thread::spawn(|| {
-        let mut nothing = [0; 64];
-        let mut input = std::io::stdin().lock();
-        while input.read(&mut nothing).is_ok_and(|length| length > 0) {}
-        #[expect(clippy::exit, reason = "the run itself is on another thread")]
-        process::exit(1);
-    });
-}
 
 #[cfg(test)]
 mod tests {

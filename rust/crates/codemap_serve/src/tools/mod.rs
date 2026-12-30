@@ -2,6 +2,7 @@
 
 mod apply;
 mod arguments;
+mod changes;
 mod coverage;
 mod graph;
 mod query;
@@ -72,6 +73,15 @@ impl Tool {
         Value::Object(summary)
     }
 
+    /// Whether it compares the project with another commit.
+    pub(crate) fn is_about_a_change(&self, args: &Value) -> bool {
+        match self.name() {
+            "changes" => true,
+            "gate" => args.get("base").is_some(),
+            _ => false,
+        }
+    }
+
     pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
 
     /// Surfaces are large, so `verify` takes more over HTTP.
@@ -107,6 +117,7 @@ pub(crate) fn answer(
     match tool.name() {
         "affected" => graph::answer_affected(server, args, call),
         "apply" => apply::answer(server, args, call),
+        "changes" => changes::answer(server, args, call),
         "decision_surface" => rows::decision_surface(server, args, call),
         "drop_baseline" => rows::drop(server, args, call),
         "explore" => graph::answer_explore(server, args, call),
@@ -117,7 +128,7 @@ pub(crate) fn answer(
         "query_batch" => query::batch(server, args, call),
         "query_recipe" => query::recipe(server, args, call),
         "save_baseline" => rows::save(server, args, call),
-        "search" => search::answer(server, args),
+        "search" => search::answer(args, call),
         "trace" => graph::answer_trace(server, args, call),
         name => Err(Failure::new(
             501,

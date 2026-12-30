@@ -315,6 +315,52 @@ fn a_client_that_leaves_frees_its_query() {
     }
 }
 
+#[test]
+fn a_question_goes_by_the_settings_of_now() {
+    let folder = project();
+    let root = folder.path();
+    fs::write(root.join("b.ts"), "").unwrap();
+    let mut mcp = Mcp::start(root);
+    mcp.ask(1, PATHS);
+    assert_eq!(mcp.receive_text(1), r#"[{"path":"a.css"},{"path":"b.ts"}]"#);
+    fs::write(root.join(".codemap/config.json"), r#"{ "include": ["*.ts"] }"#).unwrap();
+    mcp.ask(2, PATHS);
+    assert_eq!(mcp.receive_text(2), r#"[{"path":"b.ts"}]"#);
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let author = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    let done = Command::new("git").current_dir(root).args(author).args(args).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+#[test]
+fn a_question_about_a_change_does_not_run_its_config() {
+    let folder = project();
+    let root = folder.path();
+    fs::create_dir(root.join(".codemap")).unwrap();
+    let config = root.join(".codemap/config.js");
+    fs::write(&config, "export default {};").unwrap();
+    fs::write(root.join("a.ts"), "export function a() {}\n").unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["add", "-A", "-f"]);
+    git(root, &["commit", "-qm", "a"]);
+    let mut mcp = Mcp::start(root);
+    mcp.ask(1, PATHS);
+    mcp.receive();
+
+    fs::write(root.join("a.ts"), "export function b() {}\n").unwrap();
+    let trace = root.join("trace");
+    let program = format!(
+        "import fs from 'node:fs';\nfs.writeFileSync({trace:?}, '');\nexport default {{}};"
+    );
+    fs::write(&config, program).unwrap();
+    mcp.send(json!({ "id": 2, "method": "tools/call", "params": { "name": "changes" } }));
+    let answer = mcp.receive_text(2);
+    assert!(answer.contains("`b`"), "{answer}");
+    assert!(!trace.exists(), "the config ran");
+}
+
 /// SIGTERM, as a service manager sends it.
 #[cfg(unix)]
 fn end(process: &Child) {

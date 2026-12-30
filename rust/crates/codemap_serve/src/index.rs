@@ -1,17 +1,10 @@
 //! The index of a server: made while the server already answers, and opened
 //! for each call.
-//!
-//! A run is a program of its own. A parser that crashes on a file ends the run
-//! and not the server, the memory of the run goes back to the system, and a
-//! server that ends can stop it at once.
 
-use std::env;
-use std::io::{BufRead, BufReader, Read};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
+use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
     AutoIndexed, Freshness, Need, Opened, Problem, Running, open_current, open_if_current,
@@ -20,6 +13,7 @@ use codemap_project::Config;
 use serde_json::Value;
 
 use crate::answer::Failure;
+use crate::helper::{Done, Helper, Work};
 use crate::log;
 use crate::server::Call;
 
@@ -27,8 +21,10 @@ use crate::server::Call;
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 /// For another program that writes the index.
 const WRITE_PATIENCE: Duration = Duration::from_secs(5);
-/// How often a waiting call looks around.
-const LOOK: Duration = Duration::from_millis(50);
+
+/// The hidden commands that a server starts. The second one takes a commit.
+pub const INDEX: &str = "index-for-server";
+pub const BASE_INDEX: &str = "base-index-for-server";
 
 /// The index for one answer.
 pub(crate) struct Open {
@@ -48,43 +44,14 @@ type Refusable<T> = Result<T, Failure>;
 
 #[derive(Debug)]
 pub(crate) struct Index {
-    /// The command line of a run, without the program
-    command: Vec<String>,
-    state: Mutex<State>,
-    run_ended: Condvar,
-}
-
-#[derive(Debug)]
-struct State {
-    run: Option<Run>,
-    /// How many runs have ended. A call that waits compares it.
-    ended: u64,
-    /// What came out of the last run
-    outcome: Outcome,
-    is_stopped: bool,
-}
-
-impl State {
-    const NEW: Self = Self { run: None, ended: 0, outcome: Ok(None), is_stopped: false };
-}
-
-/// What a run did, or why it failed.
-type Outcome = Result<Option<AutoIndexed>, String>;
-
-#[derive(Debug)]
-struct Run {
-    child: Child,
-    /// The run ends when this is closed.
-    _input: ChildStdin,
+    run: Helper,
+    /// For the index of another commit
+    base_run: Helper,
 }
 
 impl Index {
-    pub(crate) fn new(command: Vec<String>) -> Self {
-        Self { command, state: Mutex::new(State::NEW), run_ended: Condvar::new() }
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) const fn new() -> Self {
+        Self { run: Helper::new(), base_run: Helper::new() }
     }
 
     /// The index for an answer, up to date unless the config forbids that.
@@ -121,11 +88,13 @@ impl Index {
                 return Ok(Open { db, freshness, has_news });
             }
             let started = Instant::now();
-            let (run, is_own) = self.wait_for_run(config, call)?;
-            // A run that was going on may have read a file before its last edit.
+            let work = Work { command: &[INDEX], config };
+            let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
+            // A run that was going on may have read a file before its last edit,
+            // or work with other settings.
             need.no_update = is_own;
-            auto_indexed =
-                run.map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
+            auto_indexed = read_report(&said)
+                .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
         }
     }
 
@@ -159,101 +128,33 @@ impl Index {
         if !config.auto_index || newer_version(config).is_some() {
             return;
         }
-        let started = self.start(&mut self.state());
+        let started = self.run.begin(Work { command: &[INDEX], config });
         if let Err(Failure { message, .. }) = started {
             log(format!("codemap: {message}"));
         }
     }
 
-    /// What the run did, and whether it began after the call.
-    fn wait_for_run(
-        &'static self,
-        config: &Config,
-        call: &Call,
-    ) -> Refusable<(Option<AutoIndexed>, bool)> {
-        let mut state = self.state();
-        let is_own = state.run.is_none();
-        self.start(&mut state)?;
-        let before = state.ended;
-        loop {
-            if call.stop.is_set() || state.is_stopped {
-                return Err(Failure::new(500, "The call was cancelled."));
-            }
-            if state.ended > before {
-                let outcome = state.outcome.clone();
-                return outcome
-                    .map(|run| (run, is_own))
-                    .map_err(|reason| Failure::new(500, reason));
-            }
-            if Instant::now() >= call.deadline {
-                return Err(Failure::new(503, still_building(config)));
-            }
-            state = self
-                .run_ended
-                .wait_timeout(state, LOOK)
-                .map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state);
-        }
-    }
-
-    /// Starts a run, unless one is going on.
-    fn start(&'static self, state: &mut State) -> Refusable<()> {
-        if state.run.is_some() || state.is_stopped {
-            return Ok(());
-        }
-        let started = env::current_exe().and_then(|program| {
-            Command::new(program)
-                .args(&self.command)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-        });
-        let mut child = started.map_err(|error| {
-            Failure::new(500, format!("The index can't be made, because codemap doesn't start: {error}. After an update of codemap, restart this server."))
-        })?;
-        let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        let (Some(input), Some(output), Some(errors)) = pipes else {
-            unreachable!("all of them are pipes");
+    /// Makes the index of another commit, unless it is there.
+    pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
+        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config };
+        let not_yet = || {
+            "The index of the base commit is being built. Repeat the same call in a few seconds."
+                .to_owned()
         };
-        state.run = Some(Run { child, _input: input });
-        thread::spawn(move || self.follow(BufReader::new(errors), output));
+        while !base.is_there() {
+            if self.base_run.run(work, call, not_yet)?.is_own {
+                break;
+            }
+        }
         Ok(())
     }
 
-    /// Passes on what the run says, until it ends.
-    fn follow(&self, errors: impl BufRead, mut output: impl Read) {
-        let mut last = None;
-        for line in errors.lines().map_while(Result::ok) {
-            log(&line);
-            last = Some(line);
+    /// Ends the runs that are going on, for good.
+    pub(crate) fn stop(&self, state_dir: &Path) {
+        if let Some(run) = self.run.stop() {
+            Running::forget(state_dir, run);
         }
-        let mut report = String::new();
-        drop(output.read_to_string(&mut report));
-        let mut state = self.state();
-        let Some(mut run) = state.run.take() else { return };
-        state.outcome = match run.child.wait() {
-            Ok(status) if status.success() => Ok(read_report(&report)),
-            Ok(status) => {
-                Err(last.unwrap_or_else(|| format!("The index run stopped early ({status}).")))
-            }
-            Err(error) => Err(error.to_string()),
-        };
-        state.ended += 1;
-        drop(state);
-        self.run_ended.notify_all();
-    }
-
-    /// Ends the run that is going on, for good.
-    pub(crate) fn stop(&self, config: &Config) {
-        let mut state = self.state();
-        state.is_stopped = true;
-        if let Some(mut run) = state.run.take() {
-            drop(run.child.kill());
-            drop(run.child.wait());
-            Running::forget(&config.state_dir, run.child.id());
-        }
-        drop(state);
-        self.run_ended.notify_all();
+        self.base_run.stop();
     }
 }
 
@@ -270,7 +171,7 @@ fn failure_of(problem: &Problem) -> Failure {
     Failure::new(status, problem.to_string())
 }
 
-fn still_building(config: &Config) -> String {
+fn not_yet(config: &Config) -> String {
     let progress = Running::find(&config.state_dir).and_then(|run| {
         let (done, total) = run.files?;
         Some(format!(": {done} of {total} files after {} s", run.seconds))

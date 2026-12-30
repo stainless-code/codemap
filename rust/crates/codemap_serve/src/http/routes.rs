@@ -8,7 +8,7 @@ use super::access::Access;
 use super::request::Request;
 use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, to_json, with_member};
 use crate::resources::{self, unknown};
-use crate::server::{Call, Server};
+use crate::server::Server;
 use crate::stop::Stop;
 use crate::tools::{Tool, check};
 
@@ -94,8 +94,8 @@ pub(super) fn answer(
 }
 
 fn freshness_of(server: &Server) -> Option<Freshness> {
-    let config = &server.project.config;
-    Freshness::read(&open_read_only(&config.database).ok()?, config).ok()
+    let config = server.settings.without_running().ok()?;
+    Freshness::read(&open_read_only(&config.database).ok()?, &config).ok()
 }
 
 fn health(server: &Server) -> Response {
@@ -113,7 +113,8 @@ fn resource(server: &'static Server, encoded: &str, stop: &Stop) -> Response {
     let Some(uri) = percent_decoded(encoded) else {
         return Response::error(400, "codemap serve: invalid percent-encoding in resource URI.");
     };
-    match resources::read(server, &uri, &Call::new(stop.clone())) {
+    let read = server.call(stop.clone()).and_then(|call| resources::read(server, &uri, &call));
+    match read {
         Ok(Some(resource)) => Response::new(200, resource.content_type, resource.text),
         Ok(None) => Response::error(
             404,

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::{Format, read};
 use crate::answer::{Answer, Failure, PLAIN, to_json};
-use crate::server::Server;
+use crate::server::Call;
 
 /// `limit: -1` has an end here, because an agent has to read the answer.
 const MOST: Most = Most { lines: 10_000, units: None };
@@ -28,7 +28,7 @@ struct Args {
 }
 
 /// It reads the files themselves, so it waits for no index.
-pub(super) fn answer(server: &'static Server, args: Value) -> Result<Answer, Failure> {
+pub(super) fn answer(args: Value, call: &Call) -> Result<Answer, Failure> {
     let args: Args = read(args)?;
     let request = Request {
         texts: args.texts,
@@ -45,7 +45,7 @@ pub(super) fn answer(server: &'static Server, args: Value) -> Result<Answer, Fai
         most: Some(MOST),
         ..Request::default()
     };
-    let config = &server.project.config;
+    let config = &call.config;
     let found = search(config, open_index(config).as_ref(), &request)
         .map_err(|refusal| Failure::new(400, refusal.0))?;
     Ok(match args.format {

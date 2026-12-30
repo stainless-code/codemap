@@ -18,7 +18,7 @@ struct Args {
 
 pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Args { path, runtime } = read(args)?;
-    let config = &server.project.config;
+    let config = &call.config;
     let open = server.index.open_any(config, "ingest_coverage", call)?;
     let mut db = to_write(config)?;
     let request = Request { path: Path::new(&path), is_runtime: runtime, is_confined: true };

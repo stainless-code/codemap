@@ -1,4 +1,5 @@
 use codemap_index::Freshness;
+use codemap_project::Refusal;
 use codemap_text::js;
 use serde::Serialize;
 use serde_json::Value;
@@ -95,6 +96,13 @@ pub(crate) fn freshness_headers(freshness: &Freshness) -> Vec<(&'static str, Str
 impl Failure {
     pub(crate) fn new(status: u16, message: impl Into<String>) -> Self {
         Self { status, message: message.into() }
+    }
+}
+
+/// The question or the settings can't be used as they are.
+impl From<Refusal> for Failure {
+    fn from(Refusal(reason): Refusal) -> Self {
+        Self::new(400, reason)
     }
 }
 

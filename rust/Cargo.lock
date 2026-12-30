@@ -454,6 +454,8 @@ version = "0.0.0"
 dependencies = [
  "codemap_agents",
  "codemap_answers",
+ "codemap_changes",
+ "codemap_commits",
  "codemap_coverage",
  "codemap_db",
  "codemap_edits",
@@ -469,6 +471,7 @@ dependencies = [
  "serde",
  "serde_json",
  "signal-hook",
+ "tempfile",
 ]
 
 [[package]]

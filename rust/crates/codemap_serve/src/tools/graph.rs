@@ -17,12 +17,12 @@ use crate::server::{Call, Server};
 
 fn open(server: &'static Server, reader: &str, call: &Call) -> Result<Open, Failure> {
     let need = Need { reader, churn: false, no_update: false };
-    server.index.open(&server.project.config, &need, call)
+    server.index.open(&call.config, &need, call)
 }
 
-fn in_project(server: &Server, path: Option<String>) -> Option<String> {
+fn in_project(call: &Call, path: Option<String>) -> Option<String> {
     let path = path.filter(|path| !path.is_empty())?;
-    Some(paths::in_project(&server.project.config.root, &path))
+    Some(paths::in_project(&call.config.root, &path))
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "it stands in `map_err`")]
@@ -57,7 +57,7 @@ pub(super) fn answer_impact(
 ) -> Result<Answer, Failure> {
     let args: ImpactArgs = read(args)?;
     let open = open(server, "codemap impact", call)?;
-    let in_path = in_project(server, args.r#in);
+    let in_path = in_project(call, args.r#in);
     let question = ImpactQuestion {
         target: &args.target,
         in_path: in_path.as_deref(),
@@ -69,7 +69,7 @@ pub(super) fn answer_impact(
         is_summary: args.summary,
         index_warning: open.news().and_then(|freshness| freshness.warning.as_deref()),
     };
-    let impact = find_impact(&open.db, Some(&server.project.config), &question).map_err(failure)?;
+    let impact = find_impact(&open.db, Some(&call.config), &question).map_err(failure)?;
     let answer = match args.format {
         Format::Json => Answer::json(to_json(&impact)),
         Format::Text => Answer::text(impact.to_string(), PLAIN),
@@ -96,9 +96,9 @@ pub(super) fn answer_trace(
     let TraceArgs { from, to, max_depth, via, budget_chars } = read(args)?;
     let open = open(server, "codemap trace", call)?;
     let question = TraceQuestion { from: &from, to: &to, max_depth, via, budget_chars };
-    let found = trace(&open.db, &server.project.config, &question).map_err(failure)?;
+    let found = trace(&open.db, &call.config, &question).map_err(failure)?;
     // It is the recipe `call-path` with more around it.
-    server.remember_run("call-path");
+    Server::remember_run(&call.config, "call-path");
     Ok(Answer::json(to_json(&found)).with(open))
 }
 
@@ -120,7 +120,7 @@ pub(super) fn answer_explore(
 ) -> Result<Answer, Failure> {
     let ExploreArgs { names, r#in, depth, kind, budget_chars } = read(args)?;
     let open = open(server, "codemap explore", call)?;
-    let in_path = in_project(server, r#in);
+    let in_path = in_project(call, r#in);
     let question = ExploreQuestion {
         names: &names,
         in_path: in_path.as_deref(),
@@ -128,7 +128,7 @@ pub(super) fn answer_explore(
         kind: kind.as_deref(),
         budget_chars,
     };
-    let found = explore(&open.db, &server.project.config, &question).map_err(failure)?;
+    let found = explore(&open.db, &call.config, &question).map_err(failure)?;
     Ok(Answer::json(to_json(&found)).with(open))
 }
 
@@ -149,7 +149,7 @@ pub(super) fn answer_affected(
     call: &Call,
 ) -> Result<Answer, Failure> {
     let AffectedArgs { paths, changed_since, test_glob, max_depth, test_glob_only } = read(args)?;
-    let config = &server.project.config;
+    let config = &call.config;
     let written = match paths {
         Some(paths) => paths,
         None => files_changed_since(changed_since.as_deref().unwrap_or("HEAD"), config)

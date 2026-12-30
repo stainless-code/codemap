@@ -1,15 +1,16 @@
 use std::path::PathBuf;
-use std::sync::{Once, OnceLock};
+use std::sync::{Arc, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use codemap_answers::errors;
-use codemap_project::Config;
+use codemap_project::{Config, Refusal};
 use codemap_recipes::{Catalog, Recipe, record_run};
 
 use crate::answer::{Answer, Failure};
 use crate::index::{Index, PATIENCE};
 use crate::life::{self, Life};
 use crate::log;
+use crate::settings::{Place, Settings};
 use crate::stop::Stop;
 use crate::tools::{self, Tool};
 
@@ -22,10 +23,7 @@ pub struct Project {
     pub root: PathBuf,
     /// It was found above the folder that the server started in.
     pub is_above_here: bool,
-    pub config: Config,
-    /// What the program takes to make the index: the options for this project,
-    /// and the hidden command for a run that ends with its server.
-    pub index_command: Vec<String>,
+    pub place: Place,
     /// Whether to follow the files from the start.
     pub watches: bool,
 }
@@ -33,12 +31,16 @@ pub struct Project {
 /// It lives as long as the program.
 #[derive(Debug)]
 pub(crate) struct Server {
-    pub(crate) project: Project,
+    /// As the person named the folder
+    pub(crate) root: PathBuf,
+    pub(crate) is_above_here: bool,
+    pub(crate) settings: Settings,
     pub(crate) index: Index,
     pub(crate) life: Life,
     pub(crate) schema: OnceLock<String>,
     /// Whether the log names the recipes that can't be used.
     has_named_broken_recipes: Once,
+    pub(crate) watches: bool,
 }
 
 /// One question to a tool or a resource.
@@ -47,11 +49,19 @@ pub(crate) struct Call {
     pub(crate) stop: Stop,
     /// Until then it waits for the index.
     pub(crate) deadline: Instant,
+    /// The settings that count for it
+    pub(crate) config: Arc<Config>,
 }
 
 impl Call {
-    pub(crate) fn new(stop: Stop) -> Self {
-        Self { stop, deadline: Instant::now() + PATIENCE }
+    /// The same call with time for one more thing.
+    pub(crate) fn anew(&self) -> Self {
+        let Self { stop, config, .. } = self;
+        Self::new(stop.clone(), Arc::clone(config))
+    }
+
+    fn new(stop: Stop, config: Arc<Config>) -> Self {
+        Self { stop, deadline: Instant::now() + PATIENCE, config }
     }
 }
 
@@ -60,34 +70,36 @@ impl Server {
         project: Project,
         label: &'static str,
         after_signal: &'static str,
-    ) -> &'static Self {
-        let index = Index::new(project.index_command.clone());
-        let life = Life::new(label);
+    ) -> Result<&'static Self, Refusal> {
+        let Project { root, is_above_here, place, watches } = project;
         let server = Box::new(Self {
-            project,
-            index,
-            life,
+            root,
+            is_above_here,
+            settings: Settings::load(place)?,
+            index: Index::new(),
+            life: Life::new(label),
             schema: OnceLock::new(),
             has_named_broken_recipes: Once::new(),
+            watches,
         });
         let server: &'static Self = Box::leak(server);
         life::on_signal(move |signal| {
             server.end(&format!("{signal}{after_signal}"), PATIENCE_AT_SIGNAL);
         });
-        if server.project.watches {
-            server.index.prepare(&server.project.config);
+        if watches {
+            server.index.prepare(&*server.settings.now()?);
         }
-        server
+        Ok(server)
     }
 
     /// `patience` is for the calls that somebody still waits for.
     pub(crate) fn end(&self, reason: &str, patience: Duration) {
-        self.life.end(reason, patience, || self.index.stop(&self.project.config));
+        self.life.end(reason, patience, || self.index.stop(&self.settings.place.state_dir));
     }
 
     /// Read again for each question, so that a new recipe is there at once.
     pub(crate) fn catalog(&self) -> Catalog {
-        let catalog = Catalog::load(&self.project.config.state_dir);
+        let catalog = Catalog::load(&self.settings.place.state_dir);
         self.has_named_broken_recipes.call_once(|| catalog.notes(None).iter().for_each(log));
         catalog
     }
@@ -99,8 +111,7 @@ impl Server {
     }
 
     /// Notes when a recipe ran last. Nobody misses it if that fails.
-    pub(crate) fn remember_run(&self, recipe: &str) {
-        let config = &self.project.config;
+    pub(crate) fn remember_run(config: &Config, recipe: &str) {
         if !config.recipe_recency {
             return;
         }
@@ -111,6 +122,11 @@ impl Server {
         }
     }
 
+    /// Goes by the settings as they are in the file now.
+    pub(crate) fn call(&self, stop: Stop) -> Result<Call, Failure> {
+        Ok(Call::new(stop, self.settings.now()?))
+    }
+
     /// `args` were checked.
     pub(crate) fn answer(
         &'static self,
@@ -118,6 +134,11 @@ impl Server {
         args: serde_json::Value,
         stop: Stop,
     ) -> Result<Answer, Failure> {
-        tools::answer(self, tool, args, &Call::new(stop))
+        let call = if tool.is_about_a_change(&args) {
+            Call::new(stop, self.settings.without_running()?)
+        } else {
+            self.call(stop)?
+        };
+        tools::answer(self, tool, args, &call)
     }
 }

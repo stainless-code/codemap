@@ -2,6 +2,7 @@
 
 use codemap_answers::sql;
 use codemap_index::Need;
+use codemap_project::Config;
 use codemap_query::{
     Findings, GroupBy, Notices, Question, Shape, compare_with_baseline, files_changed_since,
     format, group_rows,
@@ -139,8 +140,7 @@ impl<'a> Statement<'a> {
         Self { sql, recipe: None, values: NONE, actions: Vec::new(), options }
     }
 
-    fn answer(&self, server: &Server, open: &Open) -> Result<Found, String> {
-        let config = &server.project.config;
+    fn answer(&self, config: &Config, open: &Open) -> Result<Found, String> {
         let changed_files = self
             .options
             .changed_since
@@ -154,13 +154,13 @@ impl<'a> Statement<'a> {
             changed_files: changed_files.as_ref(),
         };
         let Notices { messages, not_measured } = question.notices(&open.db, config, &[])?;
-        let found = self.show(server, open, &question, not_measured.is_none())?;
+        let found = self.show(config, open, &question, not_measured.is_none())?;
         Ok(Found { messages, ..found })
     }
 
     fn show(
         &self,
-        server: &Server,
+        config: &Config,
         open: &Open,
         question: &Question,
         is_measured: bool,
@@ -180,8 +180,7 @@ impl<'a> Statement<'a> {
             return self.format(format, &rows.to_objects(), is_measured);
         }
         if let Some(by) = *group_by {
-            let root = &server.project.config.root;
-            let groups = group_rows(rows.to_objects(), by, root, group)?;
+            let groups = group_rows(rows.to_objects(), by, &config.root, group)?;
             return Ok(Found::json(js::stringify(&shape.groups(by, groups))));
         }
         if is_summary {
@@ -234,7 +233,7 @@ pub(super) fn open(
     call: &Call,
 ) -> Result<Open, Failure> {
     let need = Need { reader: "This query", churn: reads_churn, no_update: false };
-    server.index.open(&server.project.config, &need, call)
+    server.index.open(&call.config, &need, call)
 }
 
 fn send(found: Found, open: Open) -> Answer {
@@ -276,7 +275,7 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
     options.check()?;
     not_yet(&[("texts", texts.is_some())])?;
     let open = open(server, sql::reads_churn(&sql), call)?;
-    let found = Statement::of_sql(&sql, &options).answer(server, &open).map_err(failure)?;
+    let found = Statement::of_sql(&sql, &options).answer(&call.config, &open).map_err(failure)?;
     Ok(send(found, open))
 }
 
@@ -325,7 +324,7 @@ pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result
     let mut messages: Vec<String> = Vec::new();
     let mut answers = Vec::new();
     for (sql, options) in &statements {
-        match Statement::of_sql(sql, options).answer(server, &open) {
+        match Statement::of_sql(sql, options).answer(&call.config, &open) {
             Ok(found) => {
                 answers.push(found.text);
                 for message in found.messages {
@@ -359,7 +358,7 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         catalog.find(&id).ok_or_else(|| Failure::new(404, catalog.unknown(&id, "codemap")))?;
     options.check()?;
     not_yet(&[("position", position == Some(true)), ("base", base.is_some())])?;
-    let values = recipe.resolve(&params, Some(&server.project.config.root)).map_err(failure)?;
+    let values = recipe.resolve(&params, Some(&call.config.root)).map_err(failure)?;
     let open = open(server, sql::reads_churn(&recipe.sql), call)?;
     let statement = Statement {
         sql: &recipe.sql,
@@ -368,7 +367,7 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         actions: recipe.actions_for(&params),
         options: &options,
     };
-    let found = statement.answer(server, &open).map_err(failure)?;
-    server.remember_run(&recipe.id);
+    let found = statement.answer(&call.config, &open).map_err(failure)?;
+    Server::remember_run(&call.config, &recipe.id);
     Ok(send(found, open))
 }
