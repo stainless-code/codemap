@@ -274,6 +274,10 @@ fn blocks(answer: Answer, keeps_shape: bool) -> Vec<String> {
     let mut left = freshness.as_deref();
     match body {
         Body::Text { text, .. } => blocks.push(text),
+        Body::Whole(json) => {
+            left = None;
+            blocks.push(json);
+        }
         Body::Json(json) => {
             blocks.extend(notes.intro.clone());
             let merged = left

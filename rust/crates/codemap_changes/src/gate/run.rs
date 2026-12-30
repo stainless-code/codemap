@@ -96,9 +96,13 @@ struct Then {
 }
 
 impl Then {
-    fn open(config: &Config, limits: &Limits, base: &BaseLimits) -> Result<Self, Refusal> {
-        let BaseLimits { commit, user, .. } = base;
-        let mut index = Base { config, commit, user, with_all_files: false }.open()?;
+    fn open(
+        old: Base,
+        config: &Config,
+        limits: &Limits,
+        base: &BaseLimits,
+    ) -> Result<Self, Refusal> {
+        let mut index = old.open()?;
         let mut introduced = limits.all().filter(|gate| gate.scope == Some(GateScope::Introduced));
         let reads_all_files = |sql: &str| Question { sql, ..Question::default() }.reads_all_files();
         let needs_all = introduced.any(|gate| {
@@ -107,7 +111,7 @@ impl Then {
             recipes.iter().flatten().any(|recipe| reads_all_files(&recipe.sql))
                 || gate.sql.as_deref().is_some_and(reads_all_files)
         });
-        let files = needs_all.then(|| index.write_all_files(config, commit)).transpose()?;
+        let files = needs_all.then(|| index.write_all_files(config, &base.commit)).transpose()?;
         Ok(Self { index, files })
     }
 }
@@ -132,8 +136,8 @@ impl<'a> Run<'a> {
             changed_since(place_of(config), &base.commit, false)
                 .map_err(|Refusal(reason)| reason.replacen("--changed-since", "--base", 1))
         });
-        let index = base.filter(|_| introduced.is_some()).map(|base| {
-            Then::open(config, limits, base).map_err(|reason| format!("--base: {reason}"))
+        let index = limits.base_index(config).zip(base).map(|(old, base)| {
+            Then::open(old, config, limits, base).map_err(|reason| format!("--base: {reason}"))
         });
         // Last, so that it shows what was there when all else was read.
         let db = open()?;

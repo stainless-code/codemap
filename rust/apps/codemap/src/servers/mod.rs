@@ -7,7 +7,7 @@ use std::{env, fs, thread};
 use codemap_commits::Base;
 use codemap_index::{Line, Need, Opened, Running, open_current};
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, paths, state};
+use codemap_project::{Config, Refusal, paths};
 use codemap_serve::{HttpOptions, Place, check_host, run_http, run_mcp, settings_from_server};
 
 use crate::output::{note, print};
@@ -148,7 +148,6 @@ impl Options {
 
 fn served(project: &Project, options: &Options) -> Result<codemap_serve::Project, Refusal> {
     let location = project.location()?;
-    state::prepare(&location.state_dir)?;
     let label = format!("codemap {}", project.args.rest[0]);
     let watches = !options.no_watch && may_watch(&location.root, &label);
     let Location { root, state_dir, config_file } = location;
