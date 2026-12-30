@@ -231,6 +231,11 @@ fn since_floor(before: Duration) -> (f64, u32) {
     }
 }
 
+/// Whether the ending says how to read a file. Others are read as text.
+pub fn is_known_extension(path: &str) -> bool {
+    language_of(path) != "text"
+}
+
 pub(crate) fn language_of(path: &str) -> &'static str {
     let extension = Path::new(path).extension().unwrap_or_default().to_string_lossy();
     match &*extension.to_lowercase() {

@@ -12,10 +12,10 @@ use codemap_js::{Allocator, FileRows, ScriptRows, extract, extract_script_parts}
 use codemap_modules::Modules;
 
 use crate::Problem;
+use crate::files::threads;
 use crate::pool::{Finished, Pool, Work};
 use crate::read::{is_script, is_too_deep, language_of, read_text, time_limit};
 use crate::rows::{add_script_parts, add_stylesheet};
-use crate::run::threads;
 
 /// An index in memory of these files of the project, with nothing but the files,
 /// their imports and `dependencies`. Files that can't be read are left out.

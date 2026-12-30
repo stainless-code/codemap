@@ -1,7 +1,5 @@
 //! Which files can name a package without an import, by their path alone.
 
-use indexmap::IndexSet;
-
 use crate::paths::{ends_with_one, folder_of, name_of};
 
 const NO_CONFIG_ENDS: [&str; 8] =
@@ -15,7 +13,7 @@ const NO_CONFIG_NAMES: [&str; 5] = [
     ".yarnrc.yml",
 ];
 
-pub(super) fn is_config_file(path: &str, files: &IndexSet<String>) -> bool {
+pub(super) fn is_config_file(path: &str, is_indexed: impl FnOnce(&str) -> bool) -> bool {
     let name = name_of(path);
     let lower = name.to_ascii_lowercase();
     if ends_with_one(&lower, &NO_CONFIG_ENDS) || NO_CONFIG_NAMES.contains(&lower.as_str()) {
@@ -29,7 +27,7 @@ pub(super) fn is_config_file(path: &str, files: &IndexSet<String>) -> bool {
         || is_script(path)
         || is_config_name(name)
         || folder.split('/').any(|part| part.starts_with('.'))
-        || files.contains(&format!("{folder}/package.json"))
+        || is_indexed(&format!("{folder}/package.json"))
 }
 
 pub(super) fn is_config_name(name: &str) -> bool {

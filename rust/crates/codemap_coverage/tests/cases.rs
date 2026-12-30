@@ -1,12 +1,10 @@
 //! The expected rows come from the TypeScript version, which is tested with the
 //! same reports in `src/coverage-cases.test.ts`.
 
-#![cfg(unix)]
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use codemap_coverage::{Request, Summary, ingest};
@@ -14,6 +12,9 @@ use codemap_db::rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+#[path = "../../../tasks/link.rs"]
+mod link;
 
 #[derive(Deserialize)]
 struct Case {
@@ -47,7 +48,7 @@ struct Project {
 impl Project {
     fn new(indexed: &[String], functions: &[(String, String, i64, i64)]) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let top = fs::canonicalize(folder.path()).unwrap();
+        let top = dunce::canonicalize(folder.path()).unwrap();
         let db = Connection::open_in_memory().unwrap();
         codemap_db::create_tables(&db).unwrap();
         for path in indexed {
@@ -77,7 +78,27 @@ impl Project {
     }
 
     fn write(&self, path: &str, text: &str) {
-        fs::write(self.place(path), text.replace("<top>", self.top.to_str().unwrap())).unwrap();
+        fs::write(self.place(path), self.with_top(text)).unwrap();
+    }
+
+    /// Reports have `/` in all paths here, which Windows takes too.
+    fn top_with_slashes(&self) -> String {
+        let top = self.top.to_str().unwrap();
+        if cfg!(windows) { top.replace('\\', "/") } else { top.to_owned() }
+    }
+
+    fn with_top(&self, text: &str) -> String {
+        let top = self.top_with_slashes();
+        if cfg!(windows) {
+            // A URL has a `/` before the drive. One with a server is a path
+            // there, but nothing on other systems.
+            text.replace("file://<top>", &format!("file:///{top}"))
+                .replace("file://localhost<top>", &format!("file://localhost/{top}"))
+                .replace("file://server/", "http://server/")
+                .replace("<top>", &top)
+        } else {
+            text.replace("<top>", &top)
+        }
     }
 
     fn ingest(&mut self, path: &str) -> Result<Summary, String> {
@@ -85,7 +106,7 @@ impl Project {
     }
 
     fn answer(&mut self, ask: &Ask) -> Result<Summary, String> {
-        let path = ask.path.replace("<top>", self.top.to_str().unwrap());
+        let path = self.with_top(&ask.path);
         let request = Request {
             path: Path::new(&path),
             is_runtime: ask.runtime,
@@ -138,14 +159,15 @@ fn stores_the_coverage_of_the_typescript_version() {
             }
         }
         for (path, target) in link {
-            symlink(target, project.place(&path)).unwrap();
+            link::link(target, &project.place(&path)).unwrap();
         }
 
         let answer = project.answer(&ask);
 
         let says = answer.map_or_else(Value::from, |summary| json!(summary));
         let is = json!({ "says": says, "rows": project.rows() }).to_string();
-        let is = is.replace(project.top.to_str().unwrap(), "<top>");
+        let is = if cfg!(windows) { is.replace(r"\\", "/") } else { is };
+        let is = is.replace(&project.top_with_slashes(), "<top>");
         let is: Value = serde_json::from_str(&is).unwrap();
         assert_eq!(numbers(is), numbers(expected), "{name}");
     }

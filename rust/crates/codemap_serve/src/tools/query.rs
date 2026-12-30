@@ -6,8 +6,8 @@ use codemap_answers::sql;
 use codemap_index::Need;
 use codemap_project::Config;
 use codemap_query::{
-    Findings, GroupBy, Measured, Notices, Prepared, Question, Shape, compare_with_baseline,
-    files_changed_since, format, group_rows,
+    Answers, Batch, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
+    compare_with_baseline, files_changed_since, format, group_rows,
 };
 use codemap_recipes::{Action, Recipe, Resolved, Values};
 use codemap_search::text::Request;
@@ -15,8 +15,8 @@ use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::read;
-use crate::answer::{Answer, Failure, JSON, Notes, PLAIN};
+use super::{Tool, check, read};
+use crate::answer::{Answer, Failure, JSON, Notes, PLAIN, SARIF};
 use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
@@ -240,7 +240,7 @@ impl<'a> Statement<'a> {
         format::unusable_rows(format.name(), rows, false).iter().for_each(log);
         let recipe = self.recipe;
         let (text, content_type) = match format {
-            Format::Sarif => (format::sarif(rows, recipe), "application/sarif+json"),
+            Format::Sarif => (format::sarif(rows, recipe), SARIF),
             Format::Annotations => (format::annotations(rows), PLAIN),
             Format::Codeclimate => (format::codeclimate(rows, recipe), JSON),
             Format::Mermaid => (format::mermaid(rows, recipe)?, PLAIN),
@@ -276,8 +276,14 @@ fn send(found: Found, open: Open) -> Answer {
         Some(content_type) => Answer::text(text, content_type),
         None => Answer::json(text),
     };
-    let warning = (!messages.is_empty()).then(|| messages.join(" "));
-    Answer { notes: Notes { warning, actions, ..Notes::default() }, ..answer.with(open) }
+    Answer {
+        notes: Notes { warning: joined(&messages), actions, ..Notes::default() },
+        ..answer.with(open)
+    }
+}
+
+pub(super) fn joined(messages: &[String]) -> Option<String> {
+    (!messages.is_empty()).then(|| messages.join(" "))
 }
 
 fn failure(reason: String) -> Failure {
@@ -321,65 +327,20 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
     Ok(send(found, open))
 }
 
-#[derive(Deserialize)]
-struct Batch {
-    statements: Vec<Item>,
-    #[serde(flatten)]
-    options: Options,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Item {
-    Sql(String),
-    WithOptions {
-        sql: String,
-        #[serde(flatten)]
-        options: Options,
-    },
-}
-
-impl Item {
-    /// What the item doesn't say comes from the batch.
-    fn with(self, batch: &Options) -> (String, Options) {
-        match self {
-            Self::Sql(sql) => (sql, batch.clone()),
-            Self::WithOptions { sql, options } => {
-                let options = Options {
-                    summary: options.summary.or(batch.summary),
-                    changed_since: options.changed_since.or_else(|| batch.changed_since.clone()),
-                    group_by: options.group_by.or(batch.group_by),
-                    ..options
-                };
-                (sql, options)
-            }
-        }
-    }
-}
-
-/// A statement that fails doesn't stop the others.
 pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
-    let Batch { statements, options: batch } = read(args)?;
-    let statements: Vec<(String, Options)> =
-        statements.into_iter().map(|item| item.with(&batch)).collect();
-    let open = open(server, statements.iter().any(|(sql, _)| sql::reads_churn(sql)), call)?;
-    let mut messages: Vec<String> = Vec::new();
-    let mut answers = Vec::new();
-    for (sql, options) in &statements {
-        match Statement::of_sql(sql, options).answer(&call.config, &open) {
-            Ok(found) => {
-                answers.push(found.text);
-                for message in found.messages {
-                    if !messages.contains(&message) {
-                        messages.push(message);
-                    }
-                }
-            }
-            Err(reason) => answers.push(json!({ "error": reason }).to_string()),
-        }
-    }
-    let found = Found::json(format!("[{}]", answers.join(",")));
+    let batch: Batch = read(args)?;
+    let open = open(server, batch.reads_churn(), call)?;
+    let Answers { texts, messages } = batch.answer(&open.db, &call.config);
+    let found = Found::json(format!("[{}]", texts.join(",")));
     Ok(send(Found { messages, ..found }, open))
+}
+
+/// The arguments of `query_batch`, or what is wrong with them.
+pub fn read_batch(args: Value) -> Result<Batch, String> {
+    let tool = Tool::find("query_batch").expect("the list has it");
+    let args = check(tool.name(), tool.schema(), args, &|_| Vec::new())
+        .map_err(|issues| issues.for_http())?;
+    read(args).map_err(|failure| failure.message)
 }
 
 #[derive(Deserialize)]

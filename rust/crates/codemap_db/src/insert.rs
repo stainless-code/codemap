@@ -1,7 +1,7 @@
 use rusqlite::types::Null;
 use rusqlite::{Connection, OptionalExtension, Statement, ToSql};
 
-use crate::rows::Cell;
+use crate::rows::{Cell, Table};
 
 /// So many rows go into one statement, as long as there are enough.
 const MANY: usize = 32;
@@ -39,13 +39,13 @@ impl<'db> Insert<'db> {
         self.last_id + 1
     }
 
+    /// Somebody else has added so many rows, with the next ids.
+    pub(crate) fn skip(&mut self, count: i64) {
+        self.last_id += count;
+    }
+
     /// Adds the rows whose values are `cells`, one row after the other.
-    pub(crate) fn cells(
-        &mut self,
-        cells: &[Cell],
-        texts: &str,
-        first_ids: &[i64],
-    ) -> rusqlite::Result<()> {
+    pub(crate) fn cells(&mut self, cells: &[Cell], texts: &str, ids: &Ids) -> rusqlite::Result<()> {
         let many = cells.chunks_exact(self.columns * MANY);
         let rest = many.remainder().chunks_exact(self.columns);
         for (is_many, cells) in
@@ -53,16 +53,7 @@ impl<'db> Insert<'db> {
         {
             let statement = if is_many { &mut self.many } else { &mut self.one };
             for (place, cell) in (1..).zip(cells) {
-                match *cell {
-                    Cell::Null => statement.raw_bind_parameter(place, Null),
-                    Cell::Number(number) => statement.raw_bind_parameter(place, number),
-                    Cell::Fixed(text) => statement.raw_bind_parameter(place, text),
-                    Cell::Text(start, end) => {
-                        statement.raw_bind_parameter(place, &texts[start as usize..end as usize])
-                    }
-                    Cell::Id(table, index) => statement
-                        .raw_bind_parameter(place, first_ids[table as usize] + i64::from(index)),
-                }?;
+                bind(statement, place, *cell, texts, ids)?;
             }
             statement.raw_execute()?;
             self.last_id = self.db.last_insert_rowid();
@@ -92,6 +83,42 @@ impl<'db> Insert<'db> {
             self.last_id = self.db.last_insert_rowid();
         }
         Ok(())
+    }
+}
+
+/// The ids that the rows of the current file have.
+#[derive(Default)]
+pub(crate) struct Ids {
+    /// By number of the table: that of the first row. The others follow.
+    pub(crate) first: Vec<i64>,
+    /// Those of the symbols, if some of them have kept theirs.
+    pub(crate) symbols: Vec<i64>,
+}
+
+impl Ids {
+    fn of(&self, table: Table, index: u32) -> i64 {
+        match self.symbols.get(index as usize) {
+            Some(&id) if table == Table::Symbols => id,
+            _ => self.first[table as usize] + i64::from(index),
+        }
+    }
+}
+
+pub(crate) fn bind(
+    statement: &mut Statement,
+    place: usize,
+    cell: Cell,
+    texts: &str,
+    ids: &Ids,
+) -> rusqlite::Result<()> {
+    match cell {
+        Cell::Null => statement.raw_bind_parameter(place, Null),
+        Cell::Number(number) => statement.raw_bind_parameter(place, number),
+        Cell::Fixed(text) => statement.raw_bind_parameter(place, text),
+        Cell::Text(start, end) => {
+            statement.raw_bind_parameter(place, &texts[start as usize..end as usize])
+        }
+        Cell::Id(table, index) => statement.raw_bind_parameter(place, ids.of(table, index)),
     }
 }
 

@@ -1,6 +1,10 @@
 # codemap_index
 
-`codemap --full`: reads all files at once on several threads, stores their rows in the order of the paths, and then everything that is derived from them, in one transaction. Port of `run-index.ts` and `indexFiles(fullRebuild = true)`, `index-lock.ts`, `churn-ingest.ts`, `churn-file.ts`, `index-settings.ts` and `parse-worker-core.ts`.
+Makes an index of a project and keeps it up to date. Port of `run-index.ts`, `index-engine.ts`, `index-freshness.ts`, `index-lock.ts`, `churn-ingest.ts`, `churn-file.ts`, `index-settings.ts` and `parse-worker-core.ts`.
+
+- **`run_full`,** `codemap --full`: reads all files at once on several threads, stores their rows in the order of the paths, and then everything that is derived from them, in one transaction.
+- **`run_update`,** `codemap`: reads only what has changed, or makes a new index if that is faster or the only way.
+- **`run_files`,** `codemap --files`: reads only the named files. Without an index it makes one that holds only these.
 
 ## An answer
 
@@ -18,7 +22,21 @@ freshness.iter().flat_map(Freshness::notes).for_each(note);
 - **`churn: false`** if the answer reads neither `file_churn` nor `meta`. A new commit then needs no run.
 - **`no_update`** is `--no-auto-index`. With `"autoIndex": false` in the config, `freshness` says how far the index is behind. `query` sets `no_update` there too, as today, and compares only the commits.
 
-So far, each difference leads to a full run. Updates come next, and change nothing in this interface.
+## An update
+
+After each one, the index has the same rows as a new one. Only the numbers of the rows can differ. That is what `tests/updates` and `tasks/updates.ts` check.
+
+1. **`inspect.rs` looks at the project:** what Git knows, the times of the files, the fingerprint. This takes most of the time: 100 of 150 ms for one edit in cal.com, with 7,700 files. It decides whether an update is possible. `changes.rs` reads the files that may differ and compares their hashes.
+2. **`update.rs` replaces the rows of the changed files.** A symbol that others see as before keeps its number, so nothing that leads to it has to be written again.
+3. **It resolves imports again** only where the answer can be another one: `codemap_modules::Moves`.
+4. **It links names again** in the files that the change reaches, see `codemap_names`.
+5. **It leaves alone what can't have changed:** cycles, chains, packages, the churn.
+
+A new index is made if another version wrote the old one, if settings, manifests or tsconfigs count differently, if Git doesn't know the commit of the index, or if so many files have changed that it is faster.
+
+All of it is one transaction, so an update that is killed leaves the index as it was.
+
+`open_current` looks without a lock first. If nobody has written since, that look still counts once it has the lock.
 
 ## The first index
 
@@ -44,6 +62,9 @@ From `codemap_modules`: `index_fingerprint`, `tsconfig_files`, `tracked_manifest
 
 ## Differences
 
+- **An edit doesn't read the history again.** The TypeScript version deletes the churn of an edited file, asks Git for it and says `[churn] file_churn merged: 1 files`. Its summary then lacks that file in `file_churn`. Here only a new file or a new commit leads to that.
+- **`--files` says `Targeted reindex: 1 files`,** without `(setup 3ms)`, and `can't be read (not a directory)` instead of `(ENOTDIR)`.
+- **`--performance` counts the look at the project as `collect`,** also in an update. In the TypeScript version it is in no phase. `total_ms` of a run that finds nothing to do is what that took, not 0.
 - `export const a = <b \ />;` and `<\u0061 />`, a backslash in a JSX tag, are syntax errors here, and the file keeps its rows. In the TypeScript version, the npm package of oxc writes a JSON for such a file that can't be read. The file is stored as text, with `parser threw: JSON Parse error: …`. Bun and Node word that error differently.
 - Code that is nested or chained thousands of levels deep, like `x()()()…`, is read. The TypeScript version gives up on it, with `nested too deeply to parse` or `Maximum call stack size exceeded.`
 - A file over the time limit there can be fast enough here, for example a stylesheet with 30,000 variables.

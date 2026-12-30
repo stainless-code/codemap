@@ -92,7 +92,7 @@ pub(super) fn find_target(
     Ok(FoundTarget { target, namesakes, property: Some(property.definitions) })
 }
 
-/// Whether the name means a property of `file`.
+/// Whether `name` is a property in `file`, and no function.
 pub(crate) fn is_property(db: &Connection, name: &str, file: &str) -> rusqlite::Result<bool> {
     Ok(find_target(db, name, Some(&[file.to_owned()]))?.property.is_some())
 }

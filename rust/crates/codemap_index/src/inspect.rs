@@ -10,7 +10,6 @@ use crate::changes::{self, Changes, Look};
 use crate::{fingerprint, now, settings};
 
 #[derive(Debug)]
-#[expect(dead_code, reason = "updates are the next step, until then a run is always full")]
 pub(crate) enum State {
     Current,
     /// An update is enough.
@@ -19,9 +18,36 @@ pub(crate) enum State {
     Unusable,
 }
 
+/// Why an update isn't possible, or isn't worth it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unusable {
+    /// Another version of codemap wrote the index.
+    Outdated,
+    /// It was made with other settings, manifests or tsconfigs.
+    MadeDifferently,
+    /// There is none, or Git doesn't know its commit.
+    Unknown,
+    /// So many files have changed that reading all is faster.
+    TooManyChanges(usize),
+}
+
+impl Unusable {
+    pub(crate) fn reason(self) -> String {
+        match self {
+            Self::Outdated => "  Index schema changed, rebuilding...".to_owned(),
+            Self::MadeDifferently => "  Full rebuild requested...".to_owned(),
+            Self::Unknown => {
+                "  No previous index or unknown last commit, doing full rebuild...".to_owned()
+            }
+            Self::TooManyChanges(count) => {
+                format!("  {count} files changed, a full rebuild is faster...")
+            }
+        }
+    }
+}
+
 /// The project at one moment, and how the index differs from it.
 #[derive(Debug)]
-#[expect(dead_code, reason = "updates are the next step, until then a run is always full")]
 pub(crate) struct Snapshot {
     /// When the look began, in milliseconds since 1970.
     pub(crate) listed_at: i64,
@@ -30,7 +56,7 @@ pub(crate) struct Snapshot {
     pub(crate) inputs: ResolverInputs,
     pub(crate) fingerprint: Fingerprint,
     /// The one of the index.
-    pub(crate) stored: Fingerprint,
+    pub(crate) stored: Option<Fingerprint>,
     /// The project is in another folder than before.
     pub(crate) is_moved: bool,
     pub(crate) changes: Changes,
@@ -39,7 +65,8 @@ pub(crate) struct Snapshot {
 impl Snapshot {
     /// Whether an answer without the churn would be another one.
     fn is_behind(&self, db: &Connection, config: &Config) -> rusqlite::Result<bool> {
-        let (now, stored) = (&self.fingerprint, &self.stored);
+        let Some(stored) = &self.stored else { return Ok(true) };
+        let now = &self.fingerprint;
         Ok(self.is_moved
             || self.changes.count() > 0
             || self.changes.import_folders.have_changed()
@@ -60,8 +87,9 @@ pub(crate) fn inspect(
     config: &Config,
     needs_churn: bool,
 ) -> rusqlite::Result<State> {
-    let Some(snapshot) = look(db, config)? else { return Ok(State::Unusable) };
-    let is_churn_behind = snapshot.stored.churn != snapshot.fingerprint.churn;
+    let Ok(snapshot) = look(db, config)? else { return Ok(State::Unusable) };
+    let stored = snapshot.stored.as_ref();
+    let is_churn_behind = stored.is_none_or(|stored| stored.churn != snapshot.fingerprint.churn);
     let has_new_commit = meta(db, "last_indexed_commit")?.as_ref() != Some(&snapshot.commit);
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
         Ok(State::Behind(Box::new(snapshot)))
@@ -74,22 +102,28 @@ pub(crate) fn inspect(
 /// only add facts about them may have changed.
 pub fn has_current_files(db: &Connection, config: &Config) -> bool {
     look(db, &settings::with_stored(db, config)).is_ok_and(|snapshot| {
-        snapshot.is_some_and(|Snapshot { changes, .. }| {
+        snapshot.is_ok_and(|Snapshot { changes, .. }| {
             changes.count() == 0 && !changes.import_folders.have_changed()
         })
     })
 }
 
-/// Nothing if the index can't be updated.
-pub(crate) fn look(db: &Connection, config: &Config) -> rusqlite::Result<Option<Snapshot>> {
-    if codemap_db::is_outdated(db)? || !db.table_exists(None, "meta")? {
-        return Ok(None);
+pub(crate) fn look(
+    db: &Connection,
+    config: &Config,
+) -> rusqlite::Result<Result<Snapshot, Unusable>> {
+    if codemap_db::is_outdated(db)? {
+        return Ok(Err(Unusable::Outdated));
+    }
+    if !db.table_exists(None, "meta")? {
+        return Ok(Err(Unusable::Unknown));
     }
     let last_commit = meta(db, "last_indexed_commit")?;
     let stored = meta(db, "index_fingerprint")?.and_then(|text| text.parse::<Fingerprint>().ok());
-    let (Some(last_commit), Some(stored)) = (last_commit, stored) else { return Ok(None) };
+    let Some(last_commit) = last_commit else { return Ok(Err(Unusable::Unknown)) };
+    let Some(stored) = stored else { return Ok(Err(Unusable::MadeDifferently)) };
     if meta(db, "schema_version")?.is_none() || settings::have_clones_changed(db, config)? {
-        return Ok(None);
+        return Ok(Err(Unusable::MadeDifferently));
     }
 
     let listed_at = now();
@@ -112,19 +146,20 @@ pub(crate) fn look(db: &Connection, config: &Config) -> rusqlite::Result<Option<
         stored.extraction == fingerprint.extraction
     };
     if !is_usable {
-        return Ok(None);
+        return Ok(Err(Unusable::MadeDifferently));
     }
     let Some(changes) = changes::find(db, config, tree.as_ref(), seen, is_moved)? else {
-        return Ok(None);
+        return Ok(Err(Unusable::Unknown));
     };
     if changes::is_new_index_faster(db, changes.paths())? {
-        return Ok(None);
+        return Ok(Err(Unusable::TooManyChanges(changes.count())));
     }
-    Ok(Some(Snapshot { listed_at, commit, inputs, fingerprint, stored, is_moved, changes }))
+    let stored = Some(stored);
+    Ok(Ok(Snapshot { listed_at, commit, inputs, fingerprint, stored, is_moved, changes }))
 }
 
 /// Without Git, those that it named last count.
-fn tracked_manifests(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
+pub(crate) fn tracked_manifests(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     let stored = meta(db, "tracked_manifests")?.unwrap_or_default();
     Ok(serde_json::from_str(&stored).unwrap_or_default())
 }

@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::changes::{self, Look};
 use crate::coverage::IndexCoverage;
 use crate::inspect::{self, State};
+use crate::run::Mode;
 use crate::settings;
 
 /// `index_freshness` in the answers.
@@ -44,8 +45,7 @@ pub struct Freshness {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AutoIndexed {
-    /// `full` or `incremental`
-    pub mode: &'static str,
+    pub mode: Mode,
     pub files: usize,
     pub elapsed_ms: u64,
 }

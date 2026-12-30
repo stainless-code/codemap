@@ -81,11 +81,12 @@ impl Query {
 
 /// Only the part in front of the first `*` is a path.
 fn glob_below(root: &Path, glob: &str) -> String {
+    let glob = &paths::with_slashes(glob);
     let Some(at) = glob.find(['*', '?', '[']) else { return paths::in_project(root, glob) };
     let (start, pattern) = glob.split_at(at);
     let folder = start.trim_end_matches('/');
     if folder.is_empty() {
-        return glob.to_owned();
+        return glob.clone();
     }
     let slash = if start.ends_with('/') { "/" } else { "" };
     format!("{}{slash}{pattern}", paths::in_project(root, folder))
@@ -204,10 +205,16 @@ mod tests {
 
     #[test]
     fn a_glob_counts_from_the_root_too() {
-        let root = Path::new("/project");
-        assert_eq!(glob_below(root, "/project/src/**/*.ts"), "src/**/*.ts");
+        let project = if cfg!(windows) { r"C:\project" } else { "/project" };
+        let root = Path::new(project);
+        assert_eq!(glob_below(root, &format!("{project}/src/**/*.ts")), "src/**/*.ts");
         assert_eq!(glob_below(root, "./src/a*"), "src/a*");
         assert_eq!(glob_below(root, "**/*.ts"), "**/*.ts");
-        assert_eq!(glob_below(root, "/project/src/a.ts"), "src/a.ts");
+        assert_eq!(glob_below(root, &format!("{project}/src/a.ts")), "src/a.ts");
+        if cfg!(windows) {
+            for glob in [r"C:\project\src\**\*.ts", r"\\?\C:\project\src\**\*.ts", r"src\**\*.ts"] {
+                assert_eq!(glob_below(root, glob), "src/**/*.ts", "{glob}");
+            }
+        }
     }
 }

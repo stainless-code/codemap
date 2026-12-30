@@ -3,9 +3,12 @@
 
 mod changes;
 mod churn;
+mod copies;
 mod coverage;
+mod files;
 mod fingerprint;
 mod freshness;
+mod full;
 mod imports_only;
 mod inspect;
 mod lock;
@@ -14,20 +17,28 @@ mod parallel;
 mod phases;
 mod pool;
 mod read;
+mod report;
 mod rows;
+mod rules;
 mod run;
+mod session;
 mod settings;
+mod update;
 
 use std::time::SystemTime;
+
+use codemap_project::Config;
 
 pub use coverage::IndexCoverage;
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
+pub use full::index_commit;
 pub use imports_only::read_imports;
 pub use inspect::has_current_files;
 pub use lock::{Lock, Running, is_alive};
 pub use open::{Need, Opened, has_index, open_current, open_if_current};
-pub use run::{Problem, index_commit, run_full};
+pub use read::is_known_extension;
+pub use run::{Mode, Problem, run_files, run_full, run_update};
 
 /// One line for the person who runs codemap.
 #[derive(Debug)]
@@ -39,6 +50,15 @@ pub enum Line {
     /// For stderr too, but only when somebody asked for the run, and not when a
     /// question needed an index.
     Detail(String),
+}
+
+/// Whether the index has this file. Without an index it doesn't.
+pub fn is_indexed(config: &Config, path: &str) -> bool {
+    config.database.exists()
+        && codemap_db::open_read_only(&config.database).is_ok_and(|db| {
+            let sql = "SELECT 1 FROM files WHERE path = ?";
+            db.prepare(sql).and_then(|mut find| find.exists([path])).unwrap_or(false)
+        })
 }
 
 /// Milliseconds since 1970.

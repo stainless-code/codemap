@@ -91,17 +91,21 @@ struct Matcher {
 
 impl Matcher {
     fn new(patterns: Vec<String>) -> Self {
-        // A pattern that makes no sense matches only its own text.
-        let sources: Vec<String> = patterns
-            .iter()
-            .map(|pattern| pattern::to_regex(pattern))
-            .filter(|source| Regex::new(source).is_ok())
-            .collect();
-        let regex = if sources.is_empty() {
-            None
-        } else {
-            Regex::new(&format!("^(?:{})$", sources.join("|"))).ok()
+        let mut sources: Vec<String> =
+            patterns.iter().map(|pattern| pattern::to_regex(pattern)).collect();
+        let join = |sources: &[String]| {
+            let is_empty = sources.is_empty();
+            (!is_empty).then(|| Regex::new(&format!("^(?:{})$", sources.join("|"))))
         };
+        let regex = match join(&sources) {
+            // A pattern that makes no sense matches only its own text.
+            Some(Err(_)) => {
+                sources.retain(|source| Regex::new(source).is_ok());
+                join(&sources)
+            }
+            joined => joined,
+        };
+        let regex = regex.and_then(Result::ok);
         Self { patterns, regex }
     }
 

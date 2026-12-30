@@ -13,7 +13,41 @@ const OTHERS: u32 = 1000;
 /// between texts that are the same without them. Exact for ASCII and for
 /// letters with accents. Other letters follow by their code point.
 pub fn locale_compare(a: &str, b: &str) -> Ordering {
-    Weights::of(a).cmp(&Weights::of(b))
+    if a.is_ascii() && b.is_ascii() {
+        compare_ascii(a.as_bytes(), b.as_bytes())
+    } else {
+        Weights::of(a).cmp(&Weights::of(b))
+    }
+}
+
+/// Answers sort thousands of paths, so this makes no lists.
+fn compare_ascii(a: &[u8], b: &[u8]) -> Ordering {
+    let same = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let mut left = a[same..].iter().filter(|c| letter_of(**c).is_some());
+    let mut right = b[same..].iter().filter(|c| letter_of(**c).is_some());
+    let mut by_case = Ordering::Equal;
+    loop {
+        match (left.next(), right.next()) {
+            (Some(a), Some(b)) => {
+                let by_letter = letter_of(*a).cmp(&letter_of(*b));
+                if by_letter.is_ne() {
+                    return by_letter;
+                }
+                by_case = by_case.then(a.is_ascii_uppercase().cmp(&b.is_ascii_uppercase()));
+            }
+            (None, None) => return by_case,
+            (a, b) => return a.is_some().cmp(&b.is_some()),
+        }
+    }
+}
+
+/// Nothing for a control character, which counts as nothing.
+fn letter_of(c: u8) -> Option<u32> {
+    match c {
+        b'0'..=b'9' => Some(DIGITS + u32::from(c)),
+        b'a'..=b'z' | b'A'..=b'Z' => Some(LETTERS + u32::from(c.to_ascii_lowercase())),
+        _ => SIGNS.bytes().position(|sign| sign == c).map(crate::count),
+    }
 }
 
 /// One level only counts if all before it are the same.
@@ -29,14 +63,12 @@ impl Weights {
         let mut weights = Self::default();
         for c in text.nfd() {
             let is_accent = ('\u{300}'..='\u{36f}').contains(&c);
-            let letter = match c {
-                '0'..='9' => DIGITS + u32::from(c),
-                'a'..='z' | 'A'..='Z' => LETTERS + u32::from(c.to_ascii_lowercase()),
-                _ if c.is_ascii() => match SIGNS.find(c) {
-                    Some(place) => crate::count(place),
+            let letter = match u8::try_from(c).ok().filter(u8::is_ascii) {
+                Some(c) => match letter_of(c) {
+                    Some(letter) => letter,
                     None => continue,
                 },
-                _ => OTHERS + c.to_lowercase().next().map_or(0, u32::from),
+                None => OTHERS + c.to_lowercase().next().map_or(0, u32::from),
             };
             if !is_accent {
                 weights.letters.push(letter);
@@ -101,6 +133,18 @@ mod tests {
         shuffled.reverse();
         shuffled.sort_by(|a, b| locale_compare(a, b));
         assert_eq!(shuffled, sorted);
+    }
+
+    #[test]
+    fn the_short_way_for_ascii_gives_the_same() {
+        let texts =
+            ["", "a", "A", "aB", "Ab", "a\u{1}b", "\u{1}", "a/b.ts", "a/B.ts", "a-b", "a_b"];
+        for a in texts {
+            for b in texts {
+                let long = Weights::of(a).cmp(&Weights::of(b));
+                assert_eq!(locale_compare(a, b), long, "{a:?} {b:?}");
+            }
+        }
     }
 
     #[test]
