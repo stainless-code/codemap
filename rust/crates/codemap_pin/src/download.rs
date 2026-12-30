@@ -8,6 +8,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use codemap_project::program;
 use codemap_text::js;
 
 const CHECKSUMS: &str = "checksums.txt";
@@ -88,7 +89,7 @@ fn run(command: &mut Command) -> Result<Output, Failed> {
 
 fn with_curl(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
     const TIMED_OUT: i32 = 28;
-    let mut curl = Command::new(crate::archive::of_system("curl"));
+    let mut curl = program::command(crate::archive::of_system("curl"));
     // Without the settings of the user, which could change where it writes to.
     curl.args(["-q", "-sS", "--location", "--fail", "--write-out", "%{http_code}"]);
     if url.starts_with("https:") {
@@ -111,7 +112,7 @@ fn with_curl(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
 /// Alpine has only this one.
 fn with_wget(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
     let seconds = longest.div_ceil(1000).to_string();
-    let done = run(Command::new("wget").args(["-T", &seconds, "-O"]).arg(to).arg(url))?;
+    let done = run(program::command("wget").args(["-T", &seconds, "-O"]).arg(to).arg(url))?;
     if done.status.success() { Ok(()) } else { Err(Failed::Network(first_line(&done, "wget: "))) }
 }
 

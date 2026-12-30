@@ -2,7 +2,9 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+
+use codemap_project::program;
 
 const ALLOWED: [&str; 3] = ["LICENSE", "README.md", "lib"];
 const LAUNCHER: &str = if cfg!(windows) { "codemap.cmd" } else { "codemap" };
@@ -26,7 +28,7 @@ pub(crate) fn unpack(archive: &Path, folder: &Path) -> Result<(), String> {
 }
 
 fn tar(args: &[PathBuf]) -> Result<String, String> {
-    let done = Command::new(of_system("tar")).args(args).stdin(Stdio::null()).output();
+    let done = program::command(of_system("tar")).args(args).stdin(Stdio::null()).output();
     let done = done.map_err(|error| format!("tar can't be started: {error}"))?;
     if done.status.success() {
         return Ok(String::from_utf8_lossy(&done.stdout).into_owned());

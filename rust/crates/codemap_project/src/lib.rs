@@ -6,6 +6,7 @@ mod files;
 pub mod git;
 pub mod jsonc;
 pub mod paths;
+pub mod program;
 mod root;
 mod scripts;
 mod spelling;

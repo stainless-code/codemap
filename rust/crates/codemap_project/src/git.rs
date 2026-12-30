@@ -13,7 +13,7 @@ use regex::Regex;
 use rustc_hash::FxHashSet;
 
 use crate::paths::{self, FileState};
-use crate::{PINNED, Refusal};
+use crate::{PINNED, Refusal, program};
 
 /// They name a repository, for example in a hook. Ours is the one of the project.
 const REPOSITORY_VARIABLES: [&str; 11] = [
@@ -60,7 +60,7 @@ fn may_have_repository(folder: &Path) -> bool {
 }
 
 pub fn command(folder: &Path) -> Command {
-    let mut git = Command::new("git");
+    let mut git = program::command("git");
     git.current_dir(folder).env("LC_ALL", "C").env("LANG", "C").stdin(Stdio::null());
     for name in REPOSITORY_VARIABLES.iter().chain(&[PINNED]) {
         git.env_remove(name);
@@ -211,7 +211,7 @@ fn list(
         return Ok(None);
     }
     // The TypeScript version keeps the variables here.
-    let listed = Command::new("git")
+    let listed = program::command("git")
         .arg("ls-files")
         .args(which)
         .args(["-t", "-z"])
