@@ -1,6 +1,7 @@
 mod agents;
 mod aliases;
 mod args;
+mod impact;
 mod index;
 mod open;
 mod output;
@@ -70,6 +71,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
                 return Ok(query::run(&Project { args: &args, ..project }));
             }
         }
+        Some("impact") => return Ok(impact::run(&project)),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)

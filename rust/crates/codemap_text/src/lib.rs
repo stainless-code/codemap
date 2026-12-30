@@ -1,8 +1,10 @@
+mod cut;
 pub mod js;
 mod locale;
 mod markers;
 mod near;
 
+pub use cut::{Cut, CutLine, cut_end, cut_line};
 pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, markers, suppressions};
 pub use near::did_you_mean;

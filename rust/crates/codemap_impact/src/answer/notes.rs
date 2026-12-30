@@ -1,0 +1,221 @@
+//! What an answer can't promise, in words.
+
+use crate::coverage::ResolutionCoverage;
+use crate::line_code::LeftOut;
+use crate::place::Place;
+use crate::possible_calls::{NotChecked, PossibleCalls};
+use crate::properties::PropertyUses;
+use crate::walk::{Target, WalkedNode};
+use crate::words::{by_count, count, name_paths};
+
+pub(crate) const MAX_CLASSES_PER_BASE_MEMBER: u32 = 5;
+
+const PLACES_NAMED: usize = 3;
+
+pub(crate) const SKIPPED_BASES: &str =
+    "Callers that call an interface or a base class are left out (`skip_via_base`).";
+
+pub(super) fn missing_callers_warnings(calls: &PossibleCalls) -> Vec<String> {
+    let PossibleCalls { total, direct, places, .. } = calls;
+    let mut warnings = Vec::new();
+    if *direct > 0 {
+        let named = places.iter().take(PLACES_NAMED.min(*direct));
+        let named: Vec<_> =
+            named.map(|place| format!("`{}` in {}", place.callee_name, place.place)).collect();
+        let more = match direct - named.len() {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        warnings.push(format!(
+            "{} may call it, codemap can't tell: {}{more}. Look at {}.",
+            count(*direct, "more place"),
+            named.join(", "),
+            by_count(*direct, "it", "them")
+        ));
+    }
+    if total > direct {
+        warnings.push(format!(
+            "Further up, callers may be missing: {} may call a function that leads here (`possible_calls`).",
+            count(total - direct, "place")
+        ));
+    }
+    warnings
+}
+
+/// What of `not_checked` is about the target itself. `created_by` are the
+/// functions in the answer that make it, with their files.
+pub(super) fn unchecked_of_target(
+    name: &str,
+    not_checked: &NotChecked,
+    created_by: &[(&str, &str)],
+) -> Vec<String> {
+    let mut facts = Vec::new();
+    for passed_on in not_checked.module_passed_on.iter().filter(|one| one.name == name) {
+        let first =
+            passed_on.places.first().map_or("", |place| place.split(',').next().unwrap_or(""));
+        let how = match (passed_on.uses, passed_on.only_tests) {
+            (1, false) => format!("in {first}"),
+            (1, true) => format!("in {first}, a test file"),
+            (uses, false) => format!("in {uses} lines, first {first}"),
+            (uses, true) => format!("in {uses} lines, all in test files, first {first}"),
+        };
+        facts.push(format!("the whole module or object with `{name}` is passed on {how}"));
+    }
+    for same_name in not_checked.same_name.iter().filter(|one| one.name == name) {
+        facts.push(format!(
+            "{}{} of the name `{name}` {} on objects codemap doesn't know",
+            if same_name.more_uses { "more than " } else { "" },
+            count(same_name.uses, "use"),
+            by_count(same_name.uses, "is", "are")
+        ));
+    }
+    for creator in &not_checked.creators {
+        if created_by.contains(&(&*creator.name, &*creator.place.file_path)) {
+            facts.push(format!(
+                "`{}` in {} creates an object with it, whose calls codemap doesn't follow",
+                creator.name, creator.place
+            ));
+        }
+    }
+    match &not_checked.own_versions[..] {
+        [] => {}
+        [version] => facts.push(format!(
+            "{} of its version `{}` in {} {} listed, first {}",
+            count(version.calls, "call"),
+            version.name,
+            version.place,
+            by_count(version.calls, "isn't", "aren't"),
+            version.first_call
+        )),
+        [version, ..] => facts.push(format!(
+            "the calls of its versions in {} classes aren't listed, such as `{}` in {}",
+            not_checked.own_versions.len() + not_checked.more_own_versions,
+            version.name,
+            version.place
+        )),
+    }
+    for imports in not_checked.in_components.iter().filter(|one| one.name == name) {
+        facts.push(format!(
+            "{} whose calls codemap doesn't read {} it, first {}",
+            count(imports.files, "file"),
+            by_count(imports.files, "imports", "import"),
+            imports.first_import
+        ));
+    }
+    for imports in not_checked.imports_to_no_file.iter().filter(|one| one.name == name) {
+        facts.push(format!(
+            "{} {} its name from a path that leads to no file, first {}",
+            count(imports.files, "file"),
+            by_count(imports.files, "imports", "import"),
+            imports.first_import
+        ));
+    }
+    facts
+}
+
+pub(super) fn unchecked_note(facts: &[String], may_miss_one: bool) -> String {
+    let start =
+        if may_miss_one { "Not checked either:" } else { "No missing caller was found, but" };
+    format!("{start} {} (`not_checked`).", facts.join(", and "))
+}
+
+/// Nothing if no line uses the name for another class.
+pub(super) fn uses_of_others_note(name: &str, found: &PropertyUses) -> Option<String> {
+    let others = found.lines_of_other_classes;
+    let line = if found.uses.is_empty() { "line" } else { "more line" };
+    (others > 0).then(|| {
+        format!(
+            "{} {} the name `{name}` for another class and {} left out.",
+            count(others, line),
+            by_count(others, "uses", "use"),
+            by_count(others, "is", "are")
+        )
+    })
+}
+
+pub(super) fn private_namesakes_note(target: &Target) -> Option<String> {
+    let files = &target.also_private_in;
+    (!files.is_empty()).then(|| {
+        let (name, files) = (&target.name, name_paths(files));
+        format!("The private `#{name}` in {files} is another property and not covered.")
+    })
+}
+
+pub(super) fn private_property_note(target: &Target) -> String {
+    let place = match &target.matched_in[..] {
+        [file] => format!(" --in \"{file}\""),
+        _ => String::new(),
+    };
+    format!("To find them: `codemap search \"#{}\"{place}`.", target.name)
+}
+
+pub(super) fn object_keys_note(name: &str) -> String {
+    format!(
+        "Lines that build an object with `{name}: …` are not listed. To find them: `codemap search -w \"{name}:\"`."
+    )
+}
+
+pub(crate) fn unfollowed_warning(rows: &[WalkedNode]) -> Option<String> {
+    let mut unfollowed = rows.iter().filter(|row| row.not_followed);
+    let first = unfollowed.next()?;
+    let more = match unfollowed.count() {
+        0 => String::new(),
+        more => format!(", and {more} more like it"),
+    };
+    let name = first.name.as_deref().unwrap_or_default();
+    let file = &first.file_path;
+    Some(format!(
+        "The walk ends at `{name}` in {file}{more}, see `not_followed`: more than {MAX_CLASSES_PER_BASE_MEMBER} classes implement what it calls, so the call says little about this one. For the callers behind such a row, run impact for it."
+    ))
+}
+
+pub(super) fn left_out_code_notes(files: &[(String, LeftOut)]) -> Vec<String> {
+    let note = |why, words: &str| {
+        let files = files.iter().filter(|(_, left_out)| *left_out == why);
+        let files: Vec<_> = files.map(|(file, _)| file).collect();
+        (!files.is_empty()).then(|| {
+            let files = name_paths(&files);
+            format!("The code of some rows is left out, because the file {words}: {files}.")
+        })
+    };
+    [
+        note(LeftOut::Changed, "changed after the last index"),
+        note(LeftOut::Gone, "is gone or can't be read"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+pub(super) fn outdated_index_note(warning: &str) -> String {
+    format!("The index may be outdated, so something can be missing here. {warning}")
+}
+
+pub(super) fn unresolved_subtypes_note(name: &str, found: &[(String, Place)]) -> Option<String> {
+    let ((subtype, place), others) = found.split_first()?;
+    let (more, verb) = match others.len() {
+        0 => (String::new(), "extends or implements"),
+        more => (format!(" and {more} more"), "extend or implement"),
+    };
+    Some(format!("`{subtype}` in {place}{more} {verb} a `{name}` that codemap can't resolve."))
+}
+
+pub(super) fn imported_by_itself_note(name: &str) -> String {
+    format!(
+        "Nuxt or `unplugin-auto-import` can make `{name}` known without an import, and codemap doesn't see such uses."
+    )
+}
+
+pub(super) fn unfollowed_imports_note(
+    who: &str,
+    imports: usize,
+    coverage: &ResolutionCoverage,
+) -> String {
+    let example =
+        coverage.example().map_or_else(String::new, |example| format!(", such as `{example}`"));
+    format!(
+        "{who} may be missing: {} of the project {} to no file in the index{example}.",
+        count(imports, "import"),
+        by_count(imports, "leads", "lead")
+    )
+}

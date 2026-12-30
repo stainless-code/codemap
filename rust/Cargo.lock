@@ -129,6 +129,7 @@ dependencies = [
  "codemap_agents",
  "codemap_answers",
  "codemap_db",
+ "codemap_impact",
  "codemap_index",
  "codemap_project",
  "codemap_query",
@@ -204,6 +205,23 @@ version = "0.0.0"
 dependencies = [
  "fancy-regex",
  "serde_json",
+]
+
+[[package]]
+name = "codemap_impact"
+version = "0.0.0"
+dependencies = [
+ "codemap_modules",
+ "codemap_names",
+ "codemap_project",
+ "codemap_text",
+ "indexmap",
+ "regex",
+ "rusqlite",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
