@@ -735,5 +735,103 @@
         ]
       }
     ]
+  },
+  {
+    "name": "show without an index",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export class Store {\n  s\\u0061ve() {}\n}\n",
+          "src/b.ts": "export const resave = 1;\n",
+          "src/c.ts": "import { Store } from './a';\nnew Store().save();\n",
+          "src/d.ts": "export const other = 1;\n"
+        },
+        "runs": [
+          {
+            "args": ["show", "save"],
+            "is": {
+              "code": 0,
+              "out": "src/a.ts:2-2\n  save()\n",
+              "err": "Auto-indexed (scoped) 2 file(s) in <time>.\nIndex coverage: partial — 2 of 4 files indexed (scoped to save).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "save", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/a.ts\",\"line_start\":2,\"line_end\":2,\"signature\":\"save()\",\"name_line\":2,\"name_column_start\":2,\"name_column_end\":11,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}]}\n",
+              "err": "Auto-indexed (scoped) 2 file(s) in <time>.\nIndex coverage: partial — 2 of 4 files indexed (scoped to save).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "missing"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "Auto-indexed (scoped) 2 file(s) in <time>.\nIndex coverage: partial — 2 of 4 files indexed (scoped to save, missing).\ncodemap show: no symbol named \"missing\". Try `codemap show --query 'name:missing'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%missing%'\"` for fuzzy lookup.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "Store.nothing"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "Auto-indexed (scoped) 2 file(s) in <time>.\nIndex coverage: partial — 2 of 4 files indexed (scoped to save, missing, nothing).\ncodemap show: `Store` has no member `nothing` of its own (src/a.ts:1).\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/a.ts": "export class Store {\n  save(now: Date) {}\n}\n"
+        },
+        "runs": [
+          {
+            "args": ["show", "Store.save"],
+            "is": {
+              "code": 0,
+              "out": "src/a.ts:2-2\n  save(now)\n",
+              "err": "Auto-indexed (scoped) 2 file(s) in <time>.\nIndex coverage: partial — 2 of 4 files indexed (scoped to save, missing, nothing).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "--query", "name:%save"],
+            "is": {
+              "code": 0,
+              "out": "src/a.ts:2-2\n  save(now) (in Store)\n\nsrc/b.ts:1-1\n  const resave\n",
+              "err": "Auto-indexed (full) 4 file(s) in <time>.\n\n# 2 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["show", "save"],
+            "is": {
+              "code": 0,
+              "out": "src/a.ts:2-2\n  save(now)\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
   }
 ]
