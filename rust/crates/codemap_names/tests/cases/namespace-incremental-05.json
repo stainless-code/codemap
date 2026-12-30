@@ -1,0 +1,73 @@
+{
+"files": {
+  "consumer.ts": "import { Outer, API } from \"./ns\";\n\nOuter.helper();\n\nclass Base {}\n\nexport class Child extends API.Base {}\n",
+  "x.ts": "export class X {}\n",
+  "ns.ts": "import { X } from \"./x\";\n\nexport namespace API {\n  export class Base {}\n}\n\nclass Base {}\n\nexport class LocalChild extends API.Base {}\n",
+  ".gitignore": ".codemap/\n",
+  "package.json": "{}"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["consumer.ts",1],
+["ns.ts",0],
+["package.json",0],
+["x.ts",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","parent_name","name_line","name_column_start","name_column_end","scope_local_id","class_scope_id"], "rows": [
+[1,"consumer.ts","Base","class",5,5,"class Base",0,null,5,6,10,0,1],
+[2,"consumer.ts","Child","class",7,7,"class Child",1,null,7,13,18,0,2],
+[3,"ns.ts","API","namespace",3,5,"namespace API",1,null,3,17,20,0,null],
+[4,"ns.ts","Base","class",4,4,"class Base",1,"API",4,15,19,1,2],
+[5,"ns.ts","Base","class",7,7,"class Base",0,null,7,6,10,0,3],
+[6,"ns.ts","LocalChild","class",9,9,"class LocalChild",1,null,9,13,23,0,4],
+[7,"x.ts","X","class",1,1,"class X",1,null,1,13,14,0,1]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["consumer.ts",0,"module",null,1,null],
+["consumer.ts",1,"class",0,5,"Base"],
+["consumer.ts",2,"class",0,7,"Child"],
+["ns.ts",0,"module",null,1,null],
+["ns.ts",1,"namespace",0,3,"API"],
+["ns.ts",2,"class",1,4,"Base"],
+["ns.ts",3,"class",0,7,"Base"],
+["ns.ts",4,"class",0,9,"LocalChild"],
+["x.ts",0,"module",null,1,null],
+["x.ts",1,"class",0,1,"X"]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"consumer.ts","./ns","import","ns.ts","[\"Outer\",\"API\"]",1],
+[2,"ns.ts","./x","import","x.ts","[\"X\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"consumer.ts",1,"./ns","Outer","Outer","named"],
+[2,"consumer.ts",1,"./ns","API","API","named"],
+[3,"ns.ts",2,"./x","X","X","named"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"consumer.ts","Child",7,13],
+[2,"ns.ts","API",3,17],
+[3,"ns.ts","LocalChild",9,13],
+[4,"x.ts","X",1,13]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id"], "rows": [
+[1,"consumer.ts","Outer",1,9,"value",0],
+[2,"consumer.ts","API",1,16,"value",0],
+[3,"consumer.ts","helper",3,6,"member",0],
+[4,"consumer.ts","Outer",3,0,"value",0],
+[5,"consumer.ts","Base",7,31,"member",2],
+[6,"consumer.ts","API",7,27,"value",2],
+[7,"ns.ts","X",1,9,"value",0],
+[8,"ns.ts","Base",9,36,"member",4],
+[9,"ns.ts","API",9,32,"value",4]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","child_class_scope_id","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"consumer.ts","Child","class",7,2,"extends","Base","API.Base","qualified-unresolved"],
+[2,"ns.ts","LocalChild","class",9,4,"extends","Base","API.Base","qualified-unresolved"]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call","provenance","scope_local_id"], "rows": [
+[1,"consumer.ts","Outer.helper",3,6,12,1,"ast",0]]}
+},
+"answers": [
+"value Outer at consumer.ts:1:9 is imported, not in the project",
+"value API at consumer.ts:1:16 is imported, #3 namespace API at ns.ts:3:17",
+"value Outer at consumer.ts:3:0 is imported, not in the project",
+"value API at consumer.ts:7:27 is imported, #3 namespace API at ns.ts:3:17",
+"value X at ns.ts:1:9 is imported, #7 class X at x.ts:1:13",
+"value API at ns.ts:9:32 is same-file, #3 namespace API at ns.ts:3:17",
+"class Child extends API.Base at consumer.ts:7 is imported, from ns.ts, #4 class Base at ns.ts:4:15",
+"class LocalChild extends API.Base at ns.ts:9 is same-file, from ns.ts, #4 class Base at ns.ts:4:15",
+"Outer.helper() at consumer.ts:3:6 is unknown"]
+}

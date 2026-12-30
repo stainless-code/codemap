@@ -1,0 +1,26 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/provider.ts"],
+["src/consumer.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/provider.ts","Base","class",1,1,"Base",1,1],
+[2,"src/provider.ts","Contract","interface",2,1,"Contract",1,2],
+[3,"src/consumer.ts","Child","class",5,1,"Child",1,5],
+[4,"src/consumer.ts","IChild","interface",6,1,"IChild",1,6]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"src/consumer.ts","./provider","import","src/provider.ts","* as api",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"src/consumer.ts",1,"./provider","*","api","namespace"]]},
+"exports": {"columns": ["id","file_path","name"], "rows": [
+[1,"src/provider.ts","Base"],
+[2,"src/provider.ts","Contract"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"src/consumer.ts","Child","class",5,"extends","Base","api.Base","qualified-unresolved"],
+[2,"src/consumer.ts","IChild","interface",5,"extends","Contract","api.Contract","qualified-unresolved"]]}
+},
+"answers": [
+"class Child extends api.Base at src/consumer.ts:5 is imported, from src/provider.ts, #1 class Base at src/provider.ts:1:0",
+"interface IChild extends api.Contract at src/consumer.ts:5 is imported, from src/provider.ts, #2 interface Contract at src/provider.ts:2:0"]
+}

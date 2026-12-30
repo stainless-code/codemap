@@ -1,0 +1,72 @@
+{
+"files": {
+  "package.json": "{}",
+  "use.ts": "import { Store, plain } from \"./store\";\nconst moduleRef = new Store();\nmoduleRef.add();\nmoduleRef.add();\nother.add();\nStore.of();\nplain();",
+  "store.ts": "export class Store { add() {} static of() {} }\nexport function plain() {}"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["package.json",0],
+["store.ts",0],
+["use.ts",1]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","parent_name","name_line","name_column_start","name_column_end","scope_local_id","body_line_count","class_scope_id","value_type"], "rows": [
+[1,"store.ts","Store","class",1,1,"class Store",1,null,1,13,18,0,null,1,null],
+[2,"store.ts","add","method",1,1,"add()",0,"Store",1,21,24,1,1,1,null],
+[3,"store.ts","of","method",1,1,"static of()",0,"Store",1,37,39,1,1,1,null],
+[4,"store.ts","plain","function",2,2,"plain()",1,null,2,16,21,0,1,null,null],
+[5,"use.ts","moduleRef","const",2,2,"const moduleRef",0,null,2,6,15,0,null,null,"[\"Store\",\"new\"]"]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["store.ts",0,"module",null,1,null],
+["store.ts",1,"class",0,1,"Store"],
+["store.ts",2,"method",1,1,"add"],
+["store.ts",3,"method",1,1,"of"],
+["store.ts",4,"function",0,2,"plain"],
+["use.ts",0,"module",null,1,null]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"use.ts","./store","import","store.ts","[\"Store\",\"plain\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"use.ts",1,"./store","Store","Store","named"],
+[2,"use.ts",1,"./store","plain","plain","named"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"store.ts","Store",1,13],
+[2,"store.ts","plain",2,16]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
+[1,"use.ts","Store",1,9,"value",0],
+[2,"use.ts","plain",1,16,"value",0],
+[3,"use.ts","moduleRef",2,6,"value",1],
+[4,"use.ts","Store",2,22,"value",0],
+[5,"use.ts","add",3,10,"member",0],
+[6,"use.ts","moduleRef",3,0,"value",0],
+[7,"use.ts","add",4,10,"member",0],
+[8,"use.ts","moduleRef",4,0,"value",0],
+[9,"use.ts","add",5,6,"member",0],
+[10,"use.ts","other",5,0,"value",0],
+[11,"use.ts","of",6,6,"member",0],
+[12,"use.ts","Store",6,0,"value",0],
+[13,"use.ts","plain",7,0,"value",0]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call","provenance","scope_local_id"], "rows": [
+[1,"use.ts","Store",2,22,27,0,"ast",0],
+[2,"use.ts","moduleRef.add",3,10,13,1,"ast",0],
+[3,"use.ts","moduleRef.add",4,10,13,1,"ast",0],
+[4,"use.ts","other.add",5,6,9,1,"ast",0],
+[5,"use.ts","Store.of",6,6,8,1,"ast",0],
+[6,"use.ts","plain",7,0,5,0,"ast",0]]}
+},
+"answers": [
+"value Store at use.ts:1:9 is imported, #1 class Store at store.ts:1:13",
+"value plain at use.ts:1:16 is imported, #4 function plain at store.ts:2:16",
+"value moduleRef at use.ts:2:6 is same-file, #5 const moduleRef at use.ts:2:6",
+"value Store at use.ts:2:22 is imported, #1 class Store at store.ts:1:13",
+"value moduleRef at use.ts:3:0 is same-file, #5 const moduleRef at use.ts:2:6",
+"value moduleRef at use.ts:4:0 is same-file, #5 const moduleRef at use.ts:2:6",
+"value other at use.ts:5:0 is unresolved",
+"value Store at use.ts:6:0 is imported, #1 class Store at store.ts:1:13",
+"value plain at use.ts:7:0 is imported, #4 function plain at store.ts:2:16",
+"Store() at use.ts:2:22 is imported, #1 class Store at store.ts:1:13",
+"moduleRef.add() at use.ts:3:10 is imported, #2 method add at store.ts:1:21, on #1 class Store at store.ts:1:13",
+"moduleRef.add() at use.ts:4:10 is imported, #2 method add at store.ts:1:21, on #1 class Store at store.ts:1:13",
+"other.add() at use.ts:5:6 is unknown",
+"Store.of() at use.ts:6:6 is imported, #3 method of at store.ts:1:37, on #1 class Store at store.ts:1:13",
+"plain() at use.ts:7:0 is imported, #4 function plain at store.ts:2:16"]
+}

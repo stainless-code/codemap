@@ -1,0 +1,11 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"src/a.ts","Child","interface",1,"extends","Base","pkg.Base","qualified-unresolved"]]}
+},
+"answers": [
+"interface Child extends pkg.Base at src/a.ts:1 is qualified-unresolved"]
+}

@@ -1,0 +1,16 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/a.ts","API","namespace",1,1,"global namespace API",1,1],
+[2,"src/a.ts","API","namespace",4,1,"namespace API",1,4]]},
+"scopes": {"columns": ["file_path","local_id","kind","line_start"], "rows": [
+["src/a.ts",0,"module",1]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind"], "rows": [
+[1,"src/a.ts","API",6,0,"value"]]}
+},
+"answers": [
+"value API at src/a.ts:6:0 is same-file, #2 namespace API at src/a.ts:4:0"]
+}

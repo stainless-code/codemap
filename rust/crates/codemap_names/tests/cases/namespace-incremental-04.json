@@ -1,0 +1,53 @@
+{
+"files": {
+  "barrel-near.ts": "export { API } from \"./ns\";\n",
+  "consumer.ts": "import { API } from \"./barrel-far\";\n\nexport class Child extends API.Base {}\n",
+  "ns.ts": "namespace API {\n  export class Base {}\n}\n",
+  ".gitignore": ".codemap/\n",
+  "package.json": "{}",
+  "barrel-far.ts": "export { API } from \"./barrel-near\";\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","is_barrel"], "rows": [
+["barrel-far.ts",1],
+["barrel-near.ts",1],
+["consumer.ts",0],
+["ns.ts",0],
+["package.json",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","parent_name","name_line","name_column_start","name_column_end","scope_local_id","class_scope_id"], "rows": [
+[1,"consumer.ts","Child","class",3,3,"class Child",1,null,3,13,18,0,1],
+[2,"ns.ts","API","namespace",1,3,"namespace API",0,null,1,10,13,0,null],
+[3,"ns.ts","Base","class",2,2,"class Base",1,"API",2,15,19,1,2]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["barrel-far.ts",0,"module",null,1,null],
+["barrel-near.ts",0,"module",null,1,null],
+["consumer.ts",0,"module",null,1,null],
+["consumer.ts",1,"class",0,3,"Child"],
+["ns.ts",0,"module",null,1,null],
+["ns.ts",1,"namespace",0,1,"API"],
+["ns.ts",2,"class",1,2,"Base"]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"consumer.ts","./barrel-far","import","barrel-far.ts","[\"API\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"consumer.ts",1,"./barrel-far","API","API","named"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","local_line","local_column","is_re_export"], "rows": [
+[1,"barrel-far.ts","API","./barrel-near","barrel-near.ts","API",1,9,1],
+[2,"barrel-near.ts","API","./ns","ns.ts","API",1,9,1],
+[3,"consumer.ts","Child",null,null,null,3,13,0]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","unindexed_scope_local_id"], "rows": [
+[1,"barrel-far.ts","API",1,9,"value",0,0],
+[2,"barrel-near.ts","API",1,9,"value",0,0],
+[3,"consumer.ts","API",1,9,"value",0,null],
+[4,"consumer.ts","Base",3,31,"member",1,null],
+[5,"consumer.ts","API",3,27,"value",1,null]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","child_class_scope_id","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"consumer.ts","Child","class",3,1,"extends","Base","API.Base","qualified-unresolved"]]}
+},
+"answers": [
+"value API at barrel-far.ts:1:9 is unresolved",
+"value API at barrel-near.ts:1:9 is unresolved",
+"value API at consumer.ts:1:9 is imported",
+"value API at consumer.ts:3:27 is imported",
+"class Child extends API.Base at consumer.ts:3 is qualified-unresolved, from ns.ts"]
+}

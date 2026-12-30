@@ -1,0 +1,25 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/internal.ts"],
+["src/child.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","is_default_export","name_line","scope_local_id"], "rows": [
+[1,"src/internal.ts","Internal","namespace",1,1,"Internal",1,1,1,0],
+[2,"src/internal.ts","Base","class",1,1,"Base",1,0,1,1],
+[3,"src/child.ts","Child","class",1,1,"Child",1,0,1,0]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/internal.ts",0,"module",null,1,null],
+["src/internal.ts",1,"namespace",0,1,"Internal"]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","is_type_only","line_number"], "rows": [
+[1,"src/child.ts","./internal","import","src/internal.ts","default",1,1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"src/child.ts",1,"./internal","default","API","default",1]]},
+"exports": {"columns": ["id","file_path","name","re_export_imported_name"], "rows": [
+[1,"src/internal.ts","default","Internal"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"src/child.ts","Child","class",3,"extends","Base","API.Base","qualified-unresolved"]]}
+},
+"answers": [
+"class Child extends API.Base at src/child.ts:3 is imported, from src/internal.ts, #2 class Base at src/internal.ts:1:0"]
+}

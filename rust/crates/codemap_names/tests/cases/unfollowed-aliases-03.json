@@ -1,0 +1,55 @@
+{
+"files": {
+  "tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"components/*\":[\"./build/components/*\"],\"react\":[\"./node_modules/preact/compat\"]}}}",
+  "src/shop.ts": "import { price } from \"components/price\";\nregister(price());\nimport React from \"react\";\nimport helper from \"helpers/price\";\n",
+  "src/components/price.ts": "export function price() {}\n",
+  "src/react.ts": "export const own = 1;\n"
+},
+"libraries": [
+["src/shop.ts","helpers/price"]],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["src/components/price.ts",0],
+["src/react.ts",0],
+["src/shop.ts",1],
+["tsconfig.json",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","value","name_line","name_column_start","name_column_end","body_line_count"], "rows": [
+[1,"src/components/price.ts","price","function",1,1,"price()",1,null,1,16,21,1],
+[2,"src/react.ts","own","const",1,1,"const own",1,"1",1,13,16,null]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/components/price.ts",0,"module",null,1,null],
+["src/components/price.ts",1,"function",0,1,"price"],
+["src/react.ts",0,"module",null,1,null],
+["src/shop.ts",0,"module",null,1,null]]},
+"imports": {"columns": ["id","file_path","source","kind","specifiers","line_number"], "rows": [
+[1,"src/shop.ts","components/price","import","[\"price\"]",1],
+[2,"src/shop.ts","react","import","[\"React\"]",3],
+[3,"src/shop.ts","helpers/price","import","[\"helper\"]",4]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"src/shop.ts",1,"components/price","price","price","named"],
+[2,"src/shop.ts",2,"react","default","React","default"],
+[3,"src/shop.ts",3,"helpers/price","default","helper","default"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"src/components/price.ts","price",1,16],
+[2,"src/react.ts","own",1,13]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
+[1,"src/react.ts","own",1,13,"value",1],
+[2,"src/shop.ts","price",1,9,"value",0],
+[3,"src/shop.ts","register",2,0,"value",0],
+[4,"src/shop.ts","price",2,9,"value",0],
+[5,"src/shop.ts","React",3,7,"value",0],
+[6,"src/shop.ts","helper",4,7,"value",0]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","provenance","scope_local_id"], "rows": [
+[1,"src/shop.ts","register",2,0,8,"ast",0],
+[2,"src/shop.ts","price",2,9,14,"ast",0]]}
+},
+"answers": [
+"value own at src/react.ts:1:13 is same-file, #2 const own at src/react.ts:1:13",
+"value price at src/shop.ts:1:9 is imported, not in the project",
+"value register at src/shop.ts:2:0 is unresolved",
+"value price at src/shop.ts:2:9 is imported, not in the project",
+"value React at src/shop.ts:3:7 is imported, not in the project",
+"value helper at src/shop.ts:4:7 is imported, not in the project",
+"register() at src/shop.ts:2:0 is unresolved",
+"price() at src/shop.ts:2:9 is imported"]
+}

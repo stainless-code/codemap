@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
+codemap_names = { path = "crates/codemap_names" }
 codemap_text = { path = "crates/codemap_text" }
 
 cssparser = "0.37"
