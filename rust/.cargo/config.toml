@@ -1,0 +1,6 @@
+[alias]
+ck = "check --workspace --all-targets --all-features --locked"
+lint = "clippy --workspace --all-targets --all-features --locked"
+
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

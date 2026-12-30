@@ -1,0 +1,48 @@
+{
+  "variables": [
+    {
+      "name": "--x",
+      "value": "1",
+      "scope": ":root",
+      "line_number": 2
+    },
+    {
+      "name": "--t",
+      "value": "1.5rem",
+      "scope": "@theme",
+      "line_number": 4
+    },
+    {
+      "name": "--t",
+      "value": "2",
+      "scope": "@theme",
+      "line_number": 4
+    },
+    {
+      "name": "--t",
+      "value": "1.5rem",
+      "scope": ":root",
+      "line_number": 4
+    },
+    {
+      "name": "--t",
+      "value": "2",
+      "scope": ":root",
+      "line_number": 4
+    }
+  ],
+  "classes": [
+    {
+      "name": "icon(small",
+      "is_module": false,
+      "line_number": 1
+    },
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 4
+    }
+  ],
+  "keyframes": [],
+  "imports": []
+}

@@ -1,0 +1,9 @@
+@import "./a.c"ss"; @l\41 aye/*r bas
+e { @import "./a.css"; }
+@theme {
+  --pad: 1px;
+}
+
+.a {
+  --pad: 2px;
+}

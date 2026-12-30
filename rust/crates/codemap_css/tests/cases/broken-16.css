@@ -1,0 +1,10 @@
+.ic@import url(a.css) screen;on\(sm@theme{--t: 1.5rem; --t:2;}all {
+  --x: 1;
+}
+.a {
+  @media (--😀x: 1) {
+    .btn--x:hover {
+      --x: foo: bar baz;2;
+     }
+ é }
+}

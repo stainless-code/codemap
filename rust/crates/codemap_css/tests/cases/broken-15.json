@@ -1,0 +1,17 @@
+{
+  "variables": [],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 4
+    }
+  ],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "./a.css",
+      "line_number": 2
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "variables": [
+    {
+      "name": "--t",
+      "value": "keyframes   \"k 1\"  from         1.5rem",
+      "scope": "@theme",
+      "line_number": 3
+    },
+    {
+      "name": "--t",
+      "value": "2",
+      "scope": "@theme",
+      "line_number": 3
+    },
+    {
+      "name": "--t",
+      "value": "keyframes   \"k 1\"  from         1.5rem",
+      "scope": ":root",
+      "line_number": 3
+    },
+    {
+      "name": "--t",
+      "value": "2",
+      "scope": ":root",
+      "line_number": 3
+    },
+    {
+      "name": "--primary",
+      "value": "red",
+      "scope": ":root",
+      "line_number": 3
+    }
+  ],
+  "classes": [
+    {
+      "name": "btn--primary",
+      "is_module": false,
+      "line_number": 1
+    }
+  ],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "./x.css",
+      "line_number": 5
+    }
+  ]
+}

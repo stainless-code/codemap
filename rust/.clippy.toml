@@ -1,0 +1,13 @@
+avoid-breaking-exported-api = false
+allow-unwrap-in-tests = true
+allow-print-in-tests = true
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "`rustc_hash::FxHashMap` is faster, and nobody attacks our own names." },
+  { path = "std::collections::HashSet", reason = "`rustc_hash::FxHashSet` is faster, and nobody attacks our own names." },
+]
+disallowed-methods = [
+  { path = "str::trim", reason = "JavaScript has other spaces. Use `codemap_text::js::trim`, or `trim_ascii`." },
+  { path = "str::trim_start", reason = "JavaScript has other spaces. Use `codemap_text::js`, or `trim_ascii_start`." },
+  { path = "str::trim_end", reason = "JavaScript has other spaces. Use `codemap_text::js::trim_end`, or `trim_ascii_end`." },
+  { path = "str::lines", reason = "It knows only LF and CRLF. Say which line breaks count." },
+]

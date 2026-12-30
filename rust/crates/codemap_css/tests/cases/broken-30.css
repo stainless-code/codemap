@@ -1,0 +1,7 @@
+/* @import "./phantom.css"; */
+@import\
+ "./real.css";
+@layer base {
+{  @foo: bar baz;import "./a\
+b.@import url(a.css) scre"en;css";
+}

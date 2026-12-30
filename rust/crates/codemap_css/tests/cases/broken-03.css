@@ -1,0 +1,8 @@
+@suppor ts (--x: 9) { :root}@IMPORT	'b c.css'; {
+  --x: 1;
+}
+}
+.a { color: red; }
+@import url(./a.css);
+@import url( ./b\).css );
+@import url(./open.cs}s

@@ -1,0 +1,19 @@
+{
+  "variables": [
+    {
+      "name": "--x",
+      "value": "2",
+      "scope": ":root",
+      "line_number": 3
+    }
+  ],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 1
+    }
+  ],
+  "keyframes": [],
+  "imports": []
+}

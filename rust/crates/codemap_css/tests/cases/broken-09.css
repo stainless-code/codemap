@@ -1,0 +1,8 @@
+.@import "x\.css";a {
+  background: url(a\((b);
+  --x: 1;
+}
+.a {
+  background: url("a)b(");
+  --x: 1;
+}

@@ -1,0 +1,4 @@
+.a { color: red; }
+@import url(./a.css);
+@import url( ./b\).css );
+@import url(./open.css

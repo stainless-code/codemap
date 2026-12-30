@@ -1,0 +1,11 @@
+{
+  "variables": [],
+  "classes": [],
+  "keyframes": [
+    {
+      "name": "fadeIn",
+      "line_number": 3
+    }
+  ],
+  "imports": []
+}

@@ -1,0 +1,91 @@
+# The Rust version of codemap (rust/README.md). `just ready` runs the same checks.
+name: Rust
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths: &paths
+      - rust/**
+      - src/css-cases.test.ts
+      - src/css-parser.ts
+      - src/markers.ts
+      - .github/workflows/rust.yml
+  pull_request:
+    branches:
+      - main
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      # Only `main` saves a cache: those of pull requests would push it out of the 10 GB.
+      - name: Rust cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust
+          save-if: ${{ github.ref_name == 'main' }}
+
+      - name: Tools
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: just,cargo-deny@0.22.3,cargo-shear@1.14.1,typos@1.53.0
+
+      - run: cargo fmt --check
+      - run: just lint
+      - run: just test
+      - run: just doc
+      - run: just hygiene
+      - name: Nothing may be left uncommitted
+        run: git diff --exit-code
+
+  platforms:
+    name: Test on ${{ matrix.runner }}
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, macos-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust
+          save-if: ${{ github.ref_name == 'main' }}
+
+      - run: cargo test --workspace --locked

@@ -1,0 +1,6 @@
+.btn--primary:hover
+{
+@theme{--t:@keyframes "k 1"{from{--z:calc(1px + 2em)}} 1.5rem; --t:2;}  --primary: red;
+}
+@import "./x.css";
+/* @i--m: oklch(0.7 0.1 200) light-dark'(red,blue) currentColor rgba(1,2,3,.5) hsl(10 20% 30%);m@impo*/rt url(a.css) screen;p\41 ort "./x.css"; */

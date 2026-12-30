@@ -1,0 +1,36 @@
+{
+  "variables": [
+    {
+      "name": "--x",
+      "value": "1",
+      "scope": ":root",
+      "line_number": 7
+    },
+    {
+      "name": "content",
+      "value": "\"a--x: fake\"",
+      "scope": ":root",
+      "line_number": 9
+    },
+    {
+      "name": "--x",
+      "value": "1",
+      "scope": ":root",
+      "line_number": 12
+    }
+  ],
+  "classes": [
+    {
+      "name": "b",
+      "is_module": false,
+      "line_number": 6
+    },
+    {
+      "name": "Aa",
+      "is_module": false,
+      "line_number": 9
+    }
+  ],
+  "keyframes": [],
+  "imports": []
+}

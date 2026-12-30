@@ -1,0 +1,17 @@
+{
+  "variables": [],
+  "classes": [
+    {
+      "name": "alpha",
+      "is_module": false,
+      "line_number": 1
+    },
+    {
+      "name": "beta",
+      "is_module": false,
+      "line_number": 3
+    }
+  ],
+  "keyframes": [],
+  "imports": []
+}

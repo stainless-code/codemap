@@ -1,0 +1,31 @@
+{
+  "variables": [
+    {
+      "name": "--a-b",
+      "value": "var(--c)   rgb(255, 255, 255)",
+      "scope": ":root",
+      "line_number": 3
+    },
+    {
+      "name": "--p rimary",
+      "value": "red",
+      "scope": ":root",
+      "line_number": 3
+    },
+    {
+      "name": "--x",
+      "value": "1",
+      "scope": ":root",
+      "line_number": 6
+    }
+  ],
+  "classes": [
+    {
+      "name": "btn--primary",
+      "is_module": false,
+      "line_number": 1
+    }
+  ],
+  "keyframes": [],
+  "imports": []
+}

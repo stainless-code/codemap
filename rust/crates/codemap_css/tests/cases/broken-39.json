@@ -1,0 +1,40 @@
+{
+  "variables": [
+    {
+      "name": "--pad",
+      "value": "1px",
+      "scope": "@theme",
+      "line_number": 4
+    },
+    {
+      "name": "--pad",
+      "value": "1px",
+      "scope": ":root",
+      "line_number": 4
+    },
+    {
+      "name": "--pad",
+      "value": "2px",
+      "scope": ":root",
+      "line_number": 8
+    }
+  ],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 7
+    }
+  ],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "./a.c",
+      "line_number": 1
+    },
+    {
+      "source": "./a.css",
+      "line_number": 2
+    }
+  ]
+}

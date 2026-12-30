@@ -1,0 +1,30 @@
+{
+  "variables": [
+    {
+      "name": "content",
+      "value": "\"a --}x: /*fake\"",
+      "scope": ":root",
+      "line_number": 5
+    },
+    {
+      "name": "--x",
+      "value": "1",
+      "scope": ":root",
+      "line_number": 8
+    }
+  ],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 5
+    }
+  ],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "é./a!impor",
+      "line_number": 2
+    }
+  ]
+}

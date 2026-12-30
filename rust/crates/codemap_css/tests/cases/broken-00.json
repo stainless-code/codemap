@@ -1,0 +1,16 @@
+{
+  "variables": [],
+  "classes": [],
+  "keyframes": [
+    {
+      "name": "fadeIn",
+      "line_number": 3
+    }
+  ],
+  "imports": [
+    {
+      "source": "./real.css",
+      "line_number": 6
+    }
+  ]
+}

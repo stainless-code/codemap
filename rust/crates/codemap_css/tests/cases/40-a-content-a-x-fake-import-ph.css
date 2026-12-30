@@ -1,0 +1,1 @@
+.a {  content: "a\--x: fake; @import './phantom.css';";  --x: 1;}

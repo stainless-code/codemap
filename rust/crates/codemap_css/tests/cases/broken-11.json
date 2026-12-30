@@ -1,0 +1,25 @@
+{
+  "variables": [],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 1
+    }
+  ],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "./x.css",
+      "line_number": 2
+    },
+    {
+      "source": "./reset.c*/ss",
+      "line_number": 6
+    },
+    {
+      "source": "b c.css",
+      "line_number": 7
+    }
+  ]
+}

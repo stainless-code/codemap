@@ -1,0 +1,25 @@
+{
+  "variables": [
+    {
+      "name": "--a",
+      "value": "var(--b)",
+      "scope": ":root",
+      "line_number": 1
+    },
+    {
+      "name": "--c",
+      "value": "env(safe-area-inset-top)",
+      "scope": ":root",
+      "line_number": 1
+    },
+    {
+      "name": "--d",
+      "value": "env(--e)",
+      "scope": ":root",
+      "line_number": 1
+    }
+  ],
+  "classes": [],
+  "keyframes": [],
+  "imports": []
+}

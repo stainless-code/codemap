@@ -1,0 +1,9 @@
+@layer b\ase {
+  @import "é./a!impor"tant\
+b.css";
+}
+.a {
+  content: "a\
+ --}x: /*fake";
+  --x: 1;
+}

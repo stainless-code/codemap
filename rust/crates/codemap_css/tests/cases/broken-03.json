@@ -1,0 +1,19 @@
+{
+  "variables": [],
+  "classes": [],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "b c.css",
+      "line_number": 1
+    },
+    {
+      "source": "./a.css",
+      "line_number": 6
+    },
+    {
+      "source": "./b).css",
+      "line_number": 7
+    }
+  ]
+}

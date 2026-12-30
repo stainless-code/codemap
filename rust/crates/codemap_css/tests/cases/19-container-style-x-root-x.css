@@ -1,0 +1,4 @@
+@container style(--x: 9) { :root {
+  --x: 1;
+}
+}

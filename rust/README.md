@@ -1,0 +1,34 @@
+# Codemap in Rust
+
+The next version of codemap, built beside the TypeScript version in `../src`. Users don't get it yet. Why, and in which order: [the plan](../docs/plans/rust.md).
+
+```text
+apps/codemap          the program
+crates/codemap_css    stylesheets
+crates/codemap_text   what JavaScript does its own way, TODO notes, suppressions
+```
+
+## Work on it
+
+`rust-toolchain.toml` pins the compiler; rustup installs it by itself. The other tools: `just init`.
+
+```bash
+just ready   # everything that CI checks
+just test    # the Rust tests, and the same cases with the TypeScript version
+just cases   # write the expected rows again, after a fix in TypeScript
+just fast    # a quick build that is nearly as fast as a release
+just clean   # delete the build files
+```
+
+## How it is written
+
+The settings follow [oxc](https://github.com/oxc-project/oxc), [Vite+](https://github.com/voidzero-dev/vite-plus) and [rolldown](https://github.com/rolldown/rolldown), the style [BeautifulRust](https://github.com/morganlinton/BeautifulRust). What isn't obvious from `Cargo.toml` and `.clippy.toml`:
+
+- **The TypeScript version decides.** The same input gives the same rows. If it is wrong, it is fixed there first, then `just cases`.
+- **A crate for each job,** and a new one as soon as a crate has two. Only what another crate needs is `pub`.
+- **JavaScript has its own spaces, line breaks, numbers and columns.** `codemap_text` knows them. Clippy refuses `str::trim` and `str::lines`.
+- **A row never depends on the order of a hash map.** Clippy warns when one is walked through.
+- **A lint is silenced** only with `#[expect(…, reason = "…")]`, on the smallest item.
+- **No `unsafe`** of our own.
+- **Panics are bugs, but they stay alive.** The release unwinds, because a parser of others may panic on a strange file, and that file must not end the run. oxc aborts instead.
+- **Cases before unit tests.** A stylesheet in `tests/cases` is tested with both versions. A unit test is for what a case can't show.

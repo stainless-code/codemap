@@ -1,0 +1,34 @@
+{
+  "variables": [
+    {
+      "name": "---m",
+      "value": "{\"type\":\"oklch\",\"l\":0.699999988079071,\"c\":0.10000000149011612,\"h\":200,\"alpha\":1}   {\"type\":\"light-dark\",\"light\":{\"type\":\"rgb\",\"r\":255,\"g\":0,\"b\":0,\"alpha\":1},\"dark\":{\"type\":\"rgb\",\"r\":0,\"g\":0,\"b\":255,\"alpha\":1}}   currentColor   rgb(1, 2, 3)  root      var(--c)   rgb(255, 255, 255)     rgb(92, 66, 61)",
+      "scope": ":root",
+      "line_number": 7
+    },
+    {
+      "name": "-x",
+      "value": "1",
+      "scope": ":root",
+      "line_number": 4
+    }
+  ],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 4
+    }
+  ],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "./a*/.css*/",
+      "line_number": 1
+    },
+    {
+      "source": "./theme.css",
+      "line_number": 2
+    }
+  ]
+}

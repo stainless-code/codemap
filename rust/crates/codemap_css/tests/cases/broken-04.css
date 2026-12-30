@@ -1,0 +1,8 @@
+".a {
+  background: url("a﻿)b(");
+  --x: 1;
+}
+.a {
+  --x: 1;@import url(a.css) screen;
+  --x: 2;
+}

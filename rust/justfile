@@ -1,0 +1,50 @@
+set shell := ["bash", "-cu"]
+
+_default:
+  @just --list -u
+
+# Install the tools that these commands need
+init:
+  cargo install cargo-binstall --locked
+  cargo binstall -y cargo-deny@0.22.3 cargo-shear@1.14.1 typos-cli@1.53.0
+
+# Everything that CI checks
+ready: fmt check test lint doc hygiene
+  git status --short .
+
+fmt:
+  -cargo shear --fix
+  cargo fmt
+
+check:
+  cargo ck
+
+# Both versions read the same cases: Rust here, TypeScript with bun
+test *args:
+  cargo test --workspace --locked {{args}}
+  cd .. && bun test src/css-cases.test.ts
+
+lint:
+  CARGO_BUILD_WARNINGS=deny cargo lint
+
+doc:
+  RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items --locked
+
+# Unused dependencies, licences, known holes, spelling
+hygiene:
+  cargo shear
+  cargo deny check
+  typos
+
+# Write the expected rows of all cases again, with the TypeScript version
+cases:
+  cd .. && UPDATE_CASES=1 bun test src/css-cases.test.ts
+
+# A build for comparing and measuring by hand
+fast:
+  cargo build --profile fast --locked
+
+# How much the build files take, and delete them
+clean:
+  -du -sh target
+  cargo clean

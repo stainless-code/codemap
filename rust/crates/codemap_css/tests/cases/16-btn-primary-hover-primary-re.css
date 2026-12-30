@@ -1,0 +1,4 @@
+.btn--primary:hover
+{
+  --primary: red;
+}

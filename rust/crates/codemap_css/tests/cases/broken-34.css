@@ -1,0 +1,10 @@
+@unknown {
+  foo: bar baz;--x: 1;
+}
+.a {
+  --x: 2;
+}
+:root {
+  --color-brand: #3366cc;
+  --spacing-md: 1rem;--m: oklch(0.7 0.1 200) light-dark(red,blue) curre)ntColor rgba(1,2,3,.a.b .c>.d:is(.e){--v:1e21 .1 -0 50% 3e-7;}.5) */hsl(10 20% 30%);
+}

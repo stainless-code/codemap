@@ -1,0 +1,5 @@
+.a {
+  --x: 1;
+ :root{--a-b: var(--c, 0.1px) #fff;} --x: 2;
+}
+.a { ba(ckground: url(//x/@IMPORTfoo: bar baz;	'b!important c.css';*); }--x: 1; @import "./real.css";

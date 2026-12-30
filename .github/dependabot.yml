@@ -20,3 +20,18 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+
+  # Rust — lightningcss, cssparser and the oxc crates follow the npm packages
+  # of the same name, so both versions of codemap read files the same way.
+  - package-ecosystem: cargo
+    directory: "/rust"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "lightningcss"
+      - dependency-name: "cssparser"
+      - dependency-name: "oxc*"
+    groups:
+      rust-deps:
+        patterns: ["*"]

@@ -1,0 +1,7 @@
+@theme {
+  --pad: 1px;
+}
+
+.a {
+  --pad: 2px;
+}

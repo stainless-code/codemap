@@ -1,0 +1,6 @@
+/* header */
+
+@import "./reset.css";
+@layer base {
+  @import url(./theme.css);
+}

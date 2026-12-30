@@ -1,0 +1,4 @@
+.icon\(small {
+  --x: 1;
+}
+.a { @theme{--t: 1.5rem; --t:2;}background: url(foo\'bar.svg); } @:root{<!----a-b: var(--c, 0.1px) #fff;}import "./real.css";

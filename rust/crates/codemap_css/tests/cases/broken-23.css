@@ -1,0 +1,6 @@
+.a\ {
+  background: URL(é a(b \
+);
+  --x: 1;
+}
+.a { ba<!--ckground: url(foo\"bar.svg); } @import "./{﻿real.css";

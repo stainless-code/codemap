@@ -1,0 +1,13 @@
+{
+  "variables": [
+    {
+      "name": "--width",
+      "value": "1px",
+      "scope": ":root",
+      "line_number": 1
+    }
+  ],
+  "classes": [],
+  "keyframes": [],
+  "imports": []
+}

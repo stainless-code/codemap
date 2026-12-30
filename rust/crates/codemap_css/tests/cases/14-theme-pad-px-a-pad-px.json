@@ -1,0 +1,31 @@
+{
+  "variables": [
+    {
+      "name": "--pad",
+      "value": "1px",
+      "scope": "@theme",
+      "line_number": 2
+    },
+    {
+      "name": "--pad",
+      "value": "1px",
+      "scope": ":root",
+      "line_number": 2
+    },
+    {
+      "name": "--pad",
+      "value": "2px",
+      "scope": ":root",
+      "line_number": 6
+    }
+  ],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 5
+    }
+  ],
+  "keyframes": [],
+  "imports": []
+}

@@ -1,0 +1,5 @@
+.a {
+  @container style(--x: 1) {
+    --x: 2;
+  }
+}

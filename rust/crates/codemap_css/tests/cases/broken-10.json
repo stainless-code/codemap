@@ -1,0 +1,24 @@
+{
+  "variables": [
+    {
+      "name": "content",
+      "value": "\"@!importantimport './phantom2.css'\"",
+      "scope": ":root",
+      "line_number": 1
+    }
+  ],
+  "classes": [
+    {
+      "name": "a",
+      "is_module": false,
+      "line_number": 1
+    }
+  ],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "a.css",
+      "line_number": 5
+    }
+  ]
+}

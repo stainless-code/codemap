@@ -10,6 +10,8 @@
     "dist",
     "coverage",
     "bun.lock",
+    "rust/crates/*/tests/cases",
+    "rust/target",
     "apps/docs/pages/_home/wall-data.json",
     "scripts/upgrade-packages/.cache",
     "scripts/upgrade-packages/artifact.json"

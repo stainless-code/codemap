@@ -1,0 +1,1 @@
+.a { background: url(foo\"bar.svg); } @import "./real.css";

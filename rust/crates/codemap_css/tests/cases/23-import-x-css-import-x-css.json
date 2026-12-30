@@ -1,0 +1,11 @@
+{
+  "variables": [],
+  "classes": [],
+  "keyframes": [],
+  "imports": [
+    {
+      "source": "./x.css",
+      "line_number": 1
+    }
+  ]
+}

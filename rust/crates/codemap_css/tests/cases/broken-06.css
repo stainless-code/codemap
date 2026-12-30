@@ -1,0 +1,7 @@
+@﻿unknown {
+  --x: 1;
+}
+.a {
+  --x: 2;
+}
+:roo*/t { --a: var(-foo: bar baz;-b, 1px); --c: env(safe-area-inset-top); --d: env(--e); }

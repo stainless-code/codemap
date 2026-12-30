@@ -1,0 +1,8 @@
+.btn--primary:hover
+{
+:root{--a-b: var(--c, 0.1px) #fff;}  --p rimary: red;
+}
+@container  style(--x: 9) { :root {
+  --x: 1;
+}
+}
