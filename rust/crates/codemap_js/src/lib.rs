@@ -21,6 +21,7 @@ mod metrics;
 mod module_record;
 mod modules;
 mod object_paths;
+mod outline;
 mod parse;
 mod patterns;
 mod references;
@@ -53,6 +54,7 @@ use script_parts::PartKind;
 use this_class::ThisClasses;
 use walk::Walk;
 
+pub use outline::{Outline, outline};
 pub use oxc::allocator::Allocator;
 pub use rows::*;
 pub use value_type::ValueType;
