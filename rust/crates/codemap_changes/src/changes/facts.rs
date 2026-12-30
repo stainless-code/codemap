@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::rc::Rc;
 
@@ -18,7 +19,7 @@ use super::exports::{
 };
 use super::files::{find_files_without_change, sort_files};
 use super::lost_uses::find_lost_uses;
-use super::nearest_test::NearestTests;
+use super::nearest_test::{NearestTests, Packages};
 use super::packages::find_changed_packages;
 use super::positions::{Measure, Positions};
 use super::unread::Unread;
@@ -216,7 +217,7 @@ pub(super) fn describe_change(
         import_cycles,
         grown_cycles,
         lost_last_use: find_lost_uses(&before, &now, &modules, files, &changes, &mut unread)?,
-        list: describe_listed(now.db, listed, &paths)?,
+        list: describe_listed(now.db, config, listed, &paths)?,
         left_out: left_out.iter().map(|ranked| 1 + ranked.methods().len()).sum(),
         removed_without_use_outside: settled
             .into_iter()
@@ -423,6 +424,7 @@ struct Listing<'a> {
 
 fn describe_listed(
     db: &Connection,
+    config: &Config,
     listed: &[&Ranked],
     paths: &IndexSet<String>,
 ) -> rusqlite::Result<Vec<DeclarationFacts>> {
@@ -431,9 +433,11 @@ fn describe_listed(
         .flat_map(|ranked| std::iter::once(*ranked).chain(ranked.methods()))
         .filter_map(|ranked| ranked.change.after.as_ref())
         .flat_map(|after| &after.ids);
+    let modules = OnceCell::new();
+    let packages = Packages::new(config, &modules);
     let mut listing = Listing {
         positions: Positions::read(db)?,
-        nearest: NearestTests::new(db, paths)?,
+        nearest: NearestTests::new(db, packages, paths)?,
         coverage: read_coverage(db, list(ids))?,
     };
     listed.iter().map(|ranked| listing.describe(ranked)).collect()

@@ -33,10 +33,6 @@ just outside src/cli/cmd-pr-comment.test.ts src/cli/cmd-base-index.test.ts
 cd .. && bun test --preload ./rust/tasks/against-rust.ts --preload ./rust/tasks/changes-against-rust.ts src/application/change-facts.test.ts
 ```
 
-## Not here yet
-
-- **The nearest test through packages** (`package-fallback.ts`). A test that reaches a declaration only through the name of its package isn't found.
-
 ## Differences
 
 - **New and deleted files without a declaration are listed** in `files.without_changed_declarations`. The TypeScript version forgets them as soon as the change adds or removes a declaration anywhere: add `a.ts` with `export function a() {}` and `b.ts` with `import "./a"`, and only Rust names `b.ts`.
