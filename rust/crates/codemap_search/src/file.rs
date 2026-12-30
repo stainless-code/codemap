@@ -3,6 +3,7 @@
 use codemap_answers::{Row, Rows};
 use codemap_db::rusqlite::types::Value as Cell;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_db::unfollowed::language_of;
 use codemap_text::js;
 use serde_json::{Value, json};
 
@@ -34,6 +35,12 @@ pub fn describe(db: &Connection, path: &str) -> rusqlite::Result<Option<Value>> 
     file.insert("imports".to_owned(), imports.into());
     file.insert("exports".to_owned(), read(EXPORTS)?.to_objects().into());
     file.insert("coverage".to_owned(), sum_up(&read(COVERAGE)?.to_objects()));
+    if let Some(language) = language_of(db, path)? {
+        let note = format!(
+            "Codemap reads what is in a {language} file, but doesn't follow its imports and names yet. So nothing here is `is_exported`, `exports` is empty, and no import has a `resolved_path`."
+        );
+        file.insert("note".to_owned(), note.into());
+    }
     Ok(Some(file.into()))
 }
 

@@ -1,6 +1,8 @@
-use codemap_text::count;
+//! Where lines start, and columns as JavaScript counts them.
+
 use memchr::memchr_iter;
-use oxc::span::Span;
+
+use crate::count;
 
 /// A place as the index has it: lines from 1, columns from 0 in UTF-16 units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,7 +11,7 @@ pub struct Position {
     pub column: u32,
 }
 
-/// Where lines start, and what JavaScript counts. oxc counts bytes.
+/// Where lines start, and what JavaScript counts. Parsers count bytes.
 pub struct Lines {
     starts: Vec<u32>,
     wide: Vec<WideChar>,
@@ -38,12 +40,12 @@ impl Lines {
         Self { starts, wide, end: count(source.len()) }
     }
 
-    pub(crate) fn count(&self) -> u32 {
+    pub fn count(&self) -> u32 {
         count(self.starts.len())
     }
 
     /// The bytes of each line, with its line break.
-    pub(crate) fn ranges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+    pub fn ranges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         let ends = self.starts.iter().skip(1).copied().chain([self.end]);
         self.starts.iter().zip(ends).map(|(&start, end)| (start as usize, end as usize))
     }
@@ -58,18 +60,18 @@ impl Lines {
     }
 
     /// The column in a line that may be before the one of `offset`.
-    pub(crate) fn column(&self, line: u32, offset: u32) -> u32 {
+    pub fn column(&self, line: u32, offset: u32) -> u32 {
         self.utf16(offset) - self.utf16(self.starts[line as usize - 1])
     }
 
-    /// The first line of a span, with the columns of both ends in it.
-    pub(crate) fn columns(&self, span: Span) -> (Position, u32) {
-        let start = self.position(span.start);
-        (start, self.column(start.line, span.end))
+    /// The first line of a part, with the columns of both ends in it.
+    pub fn columns(&self, start: u32, end: u32) -> (Position, u32) {
+        let start = self.position(start);
+        (start, self.column(start.line, end))
     }
 
     /// The text of a line in front of a column.
-    pub(crate) fn before<'a>(&self, source: &'a str, line: u32, column: u32) -> &'a str {
+    pub fn before<'a>(&self, source: &'a str, line: u32, column: u32) -> &'a str {
         let rest = &source[self.starts[line as usize - 1] as usize..];
         let mut left = column;
         let end = rest.char_indices().find(|(_, c)| {

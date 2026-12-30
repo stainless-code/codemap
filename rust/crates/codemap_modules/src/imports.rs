@@ -29,7 +29,8 @@ enum Source {
 /// `?1` is a list of files, or NULL for all.
 const IMPORTS: &str = "
     SELECT 'import', id, file_path, source, kind FROM imports
-    WHERE ?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1))
+    WHERE (?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1)))
+      AND file_path NOT IN (SELECT path FROM structure_only_files)
     UNION ALL
     SELECT 're-export', id, file_path, re_export_source, 'import' FROM exports
     WHERE is_re_export = 1 AND re_export_source <> ''
@@ -37,6 +38,7 @@ const IMPORTS: &str = "
     UNION ALL
     SELECT source_kind, id, file_path, source_text, 'import' FROM dynamic_imports
     WHERE source_kind IN ('literal', 'type') AND source_text <> ''
+      AND file_path NOT IN (SELECT path FROM structure_only_files)
       AND (?1 IS NULL OR file_path IN (SELECT value FROM json_each(?1)))";
 
 /// Of all files, or only of these, whose rows are new.

@@ -98,7 +98,8 @@ pub fn unfollowed_aliases(
 }
 
 const UNRESOLVED: &str = "
-    SELECT file_path, source, is_type_only FROM imports WHERE resolved_path IS NULL
+    SELECT file_path, source, is_type_only FROM imports
+    WHERE resolved_path IS NULL AND file_path NOT IN (SELECT path FROM structure_only_files)
     UNION ALL
     SELECT file_path, re_export_source, 0 FROM exports
     WHERE re_export_source IS NOT NULL AND re_export_resolved_path IS NULL

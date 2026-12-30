@@ -11,8 +11,11 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use codemap_index::Part;
 use codemap_project::config::UserConfig;
 use codemap_project::{Config, Refusal};
+use serde::Deserialize;
+use serde_json::json;
 
 use crate::answer::Failure;
 use crate::log;
@@ -59,6 +62,8 @@ struct Run {
 pub(crate) struct Work<'a> {
     pub(crate) command: &'a [&'a str],
     pub(crate) config: &'a Config,
+    /// The files that are enough. Nothing for all of them.
+    pub(crate) part: Option<&'a Part>,
 }
 
 /// A run that ended by itself.
@@ -115,7 +120,7 @@ impl Helper {
         if state.run.is_some() || state.is_stopped {
             return Ok(());
         }
-        let Work { command, config } = work;
+        let Work { command, config, part } = work;
         let started = env::current_exe().and_then(|program| {
             Command::new(program)
                 .args([Path::new("--root"), &config.root])
@@ -133,9 +138,9 @@ impl Helper {
         let (Some(mut input), Some(output), Some(errors)) = pipes else {
             unreachable!("all of them are pipes");
         };
-        let settings = serde_json::to_string(&config.user).expect("plain values");
+        let order = json!({ "settings": config.user, "part": part });
         // If it has ended already, its exit says more than this.
-        drop(writeln!(input, "{settings}"));
+        drop(writeln!(input, "{order}"));
         state.run = Some(Run { child, _input: input });
         thread::spawn(move || self.follow(BufReader::new(errors), output));
         Ok(())
@@ -183,22 +188,29 @@ impl Helper {
     }
 }
 
-/// For the program that a server started: the settings it works with. It ends
-/// with the server, however that ends, because then its input is closed.
-pub fn settings_from_server() -> Result<UserConfig, Refusal> {
+/// What a server tells the program that it starts, on one line.
+#[derive(Deserialize)]
+struct Order {
+    settings: UserConfig,
+    part: Option<Part>,
+}
+
+/// For the program that a server started: the settings it works with, and the
+/// files if some are enough. It ends with the server, however that ends, because
+/// then its input is closed.
+pub fn work_from_server() -> Result<(UserConfig, Option<Part>), Refusal> {
     let mut line = String::new();
     let read = io::stdin().read_line(&mut line).map_err(|error| error.to_string());
-    let settings =
-        read.and_then(|_| serde_json::from_str(&line).map_err(|error| error.to_string()));
-    let settings = settings.map_err(|error| {
+    let order = read.and_then(|_| serde_json::from_str(&line).map_err(|error| error.to_string()));
+    let Order { settings, part } = order.map_err(|error| {
         Refusal(format!("codemap: only a server starts this command ({error})."))
     })?;
     thread::spawn(|| {
         let mut nothing = [0; 64];
         let mut input = io::stdin().lock();
-        while input.read(&mut nothing).is_ok_and(|length| length > 0) {}
+        while input.read(&mut nothing).is_ok_and(|read| read > 0) {}
         #[expect(clippy::exit, reason = "the work itself is on another thread")]
         process::exit(1);
     });
-    Ok(settings)
+    Ok((settings, part))
 }

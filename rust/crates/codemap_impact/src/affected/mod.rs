@@ -6,6 +6,7 @@ mod walk;
 
 use std::path::Path;
 
+use codemap_db::unfollowed::Unfollowed;
 use codemap_modules::{Modules, PackageDependents};
 use codemap_project::config::TestReads;
 use codemap_project::{DiskSpelling, paths};
@@ -247,6 +248,7 @@ fn answer(
         return Ok(nothing_affected(root, test_reads, indexed_files));
     }
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
+    let unfollowed = Unfollowed::among(db, changed.iter().map(String::as_str))?;
     let gone = find_gone_files(db, root, modules, changed)?;
     let mut tests = Tests::default();
     tests.add_importing(db, changed, &filter, max_depth, 0)?;
@@ -267,9 +269,18 @@ fn answer(
         }
     }
     let matches = tests.in_order();
-    let coverage = if matches.is_empty() { ResolutionCoverage::read(db)? } else { None };
+    let is_all_unfollowed =
+        unfollowed.as_ref().is_some_and(|unfollowed| unfollowed.files() == changed.len());
+    let coverage =
+        if matches.is_empty() && !is_all_unfollowed { ResolutionCoverage::read(db)? } else { None };
 
-    let open_ends = open_ends(&gone.unmappable, &walk.unreadable);
+    let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
+    open_ends.extend(unfollowed.as_ref().map(|files| {
+        format!(
+            "codemap affected: nothing follows the imports in {files} of this change yet, so tests that concern {} may be missing.",
+            by_count(files.files(), "it", "them")
+        )
+    }));
     let mut general = open_ends.clone();
     if !reads.warnings.is_empty() {
         general.push(reads.warnings.join("; "));
@@ -295,6 +306,7 @@ fn answer(
             added_by_reads: matches.len() - linked.len(),
             filter,
             cut_at: walk.is_cut.then_some(max_depth),
+            unfollowed: if is_all_unfollowed { unfollowed } else { None },
         }
         .to_string(),
         actions: if matches.is_empty() { Vec::new() } else { vec![RUN_TESTS] },
@@ -457,6 +469,8 @@ struct Description<'a> {
     added_by_reads: usize,
     filter: TestFilter<'a>,
     cut_at: Option<u32>,
+    /// If the change is only about them.
+    unfollowed: Option<Unfollowed>,
 }
 
 impl std::fmt::Display for Description<'_> {
@@ -472,6 +486,17 @@ impl std::fmt::Display for Description<'_> {
         if changed_tests > 0 {
             let are = by_count(changed_tests, "is a test file itself", "are test files themselves");
             sentences.push(format!("{} {are}.", count(changed_tests, "changed file")));
+        }
+        if let Some(files) = &self.unfollowed {
+            sentences.push(format!(
+                "Codemap can't tell which tests concern the change in {files}, because it doesn't follow {} imports yet.",
+                by_count(files.files(), "its", "their")
+            ));
+            if self.added_by_reads > 0 {
+                let tests = count(self.added_by_reads, "test file");
+                sentences.push(format!("The setting `testReads` adds {tests}."));
+            }
+            return formatter.write_str(&sentences.join(" "));
         }
         let test_file = if changed_tests > 0 { "other test file" } else { "test file" };
         let counted = self.filter.glob.map_or_else(String::new, |glob| {

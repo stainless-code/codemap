@@ -3,6 +3,7 @@
 use codemap_answers::Rows;
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::Value;
+use codemap_db::unfollowed::language_of;
 use codemap_impact::{ListOfUses, Place, Problem, untied_uses};
 
 use crate::Question;
@@ -11,7 +12,8 @@ pub(super) fn uses(question: &Question, db: &Connection) -> Result<Option<String
     let Some(recipe) = question.recipe.filter(|recipe| !recipe.is_own) else {
         return Ok(None);
     };
-    if recipe.id != "find-symbol-references" {
+    let is_unfollowed = language_of(db, question.text("file_path"))?.is_some();
+    if recipe.id != "find-symbol-references" || is_unfollowed {
         return Ok(None);
     }
     let uses_below = |prefix: &str| {

@@ -258,6 +258,23 @@ fn named_files_without_an_index_give_a_part_of_one() {
     project.assert_classes("a.css a, lib/b.css b");
 }
 
+/// Nobody updates it, so an answer may only rest on files that it has as they are.
+#[test]
+fn a_part_with_an_old_file_gives_no_answer() {
+    let project = Project::new();
+    fs::remove_file(project.root.join(".codemap/index.db")).unwrap();
+    project.write("one.ts", "export function one() {}\n");
+    assert!(project.codemap(&["show", "one"]).notes.contains("1 of 3 files"));
+    project.write(".codemap/config.json", r#"{ "autoIndex": false }"#);
+    assert_eq!(project.codemap(&["show", "one"]).out, "one.ts:1-1\n  one()\n");
+
+    project.write("one.ts", "\nexport function one() {}\n");
+
+    let Answer { out, notes } = project.codemap(&["show", "one"]);
+    assert_eq!(out, "");
+    assert!(notes.contains("does not cover this run's files (one.ts)"), "{notes}");
+}
+
 #[test]
 fn a_named_file_has_to_be_one() {
     let project = Project::new();

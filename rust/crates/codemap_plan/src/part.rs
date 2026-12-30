@@ -18,7 +18,9 @@ impl Plan<'_> {
     ) -> Result<Option<Part>, Problem> {
         let mut plan = Plan::empty(recipe, resolved);
         // A plan reads much of the project, so it isn't made for nothing.
-        if !(plan.anchor == Anchor::File || plan.needs_only_mentions()) {
+        // It says how many Python files it leaves out, and a part of the project
+        // doesn't have all of them.
+        if config.python || !(plan.anchor == Anchor::File || plan.needs_only_mentions()) {
             return Ok(None);
         }
         plan.choose(config)?;
@@ -30,6 +32,18 @@ impl Plan<'_> {
         let project =
             plan.project.map_or_else(|| Ok(find_files(config)?.paths), Ok::<_, Problem>)?;
         Ok(Some(Part { files, anchors, project: project.into_iter().collect() }))
+    }
+
+    /// As [`Self::part_for`], for an index that stays. One that holds nothing would
+    /// say nothing about later questions.
+    pub fn part_to_keep(
+        config: &Config,
+        recipe: &Recipe,
+        resolved: &Resolved,
+    ) -> Result<Option<Part>, Problem> {
+        let part = Plan::part_for(config, recipe, resolved)?;
+        let is_about_files = recipe.anchor() == Anchor::File;
+        Ok(part.filter(|part| !(part.files.is_empty() && is_about_files)))
     }
 
     /// The names and paths in the parameters, each once.

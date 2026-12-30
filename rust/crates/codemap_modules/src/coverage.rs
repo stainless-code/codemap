@@ -30,6 +30,7 @@ pub struct Coverage {
 const IMPORTS: &str = "
     SELECT i.file_path, i.source, i.resolved_path, f.path IS NOT NULL
     FROM imports i LEFT JOIN files f ON f.path = i.resolved_path
+    WHERE i.file_path NOT IN (SELECT path FROM structure_only_files)
     ORDER BY i.id";
 
 impl Coverage {
