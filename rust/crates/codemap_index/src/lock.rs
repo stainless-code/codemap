@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Line, now};
 
+const LOCK: &str = "index.lock";
 /// After this time a run counts as gone, even if another program has its number.
 const MAX_AGE: i64 = 4 * 60 * 60 * 1000;
 /// A lock is written right after it is created, so an empty one is left over.
@@ -36,9 +37,35 @@ struct Progress {
     total: usize,
 }
 
+/// The run that a program is doing right now.
+#[derive(Debug)]
+pub struct Running {
+    pub seconds: i64,
+    /// How many of the files are read, once they are counted
+    pub files: Option<(usize, usize)>,
+}
+
+impl Running {
+    pub fn find(state_dir: &Path) -> Option<Self> {
+        let content = Content::read(&state_dir.join(LOCK)).filter(|content| !content.is_stale())?;
+        let started = js::milliseconds(&content.started_at)?;
+        let files = content.files.map(|Progress { done, total }| (done, total));
+        Some(Self { seconds: (now() - started + 500) / 1000, files })
+    }
+
+    /// Deletes the lock of a run that was stopped from outside.
+    pub fn forget(state_dir: &Path, pid: u32) {
+        let lock = state_dir.join(LOCK);
+        if Content::read(&lock).is_some_and(|content| content.pid == pid) {
+            // The next run removes what is left.
+            drop(fs::remove_file(lock));
+        }
+    }
+}
+
 impl Lock {
     pub fn acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
-        let path = state_dir.join("index.lock");
+        let path = state_dir.join(LOCK);
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
         fs::create_dir_all(state_dir).map_err(|error| state::cannot_write(state_dir, &error))?;
         let mut lock = Self { path, content };
@@ -86,7 +113,7 @@ impl Lock {
     }
 
     fn read(&self) -> Option<Content> {
-        serde_json::from_slice(&fs::read(&self.path).ok()?).ok()
+        Content::read(&self.path)
     }
 
     fn is_left_over(&self) -> bool {
@@ -109,6 +136,10 @@ impl Drop for Lock {
 }
 
 impl Content {
+    fn read(path: &Path) -> Option<Self> {
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
+    }
+
     fn is_stale(&self) -> bool {
         // As texts, times in this form have the order of the times.
         !is_alive(self.pid) || self.started_at < js::iso_time(now() - MAX_AGE)

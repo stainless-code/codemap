@@ -13,7 +13,7 @@ mod settings;
 
 use std::time::SystemTime;
 
-pub use lock::Lock;
+pub use lock::{Lock, Running};
 pub use run::{Problem, run_full};
 
 /// One line for the person who runs codemap.
