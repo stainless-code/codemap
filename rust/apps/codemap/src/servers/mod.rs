@@ -1,0 +1,240 @@
+//! `codemap mcp` and `codemap serve`
+
+use std::process::ExitCode;
+use std::time::Duration;
+use std::{env, fs, thread};
+
+use codemap_index::{Line, Need, Opened, Running, open_current};
+use codemap_project::config::Overrides;
+use codemap_project::{Refusal, TypedPaths, paths};
+use codemap_serve::{HttpOptions, check_host, end_with_parent, run_http, run_mcp};
+
+use crate::Project;
+use crate::output::{note, print};
+
+const MCP_USAGE: &str = include_str!("mcp.txt");
+const SERVE_USAGE: &str = include_str!("serve.txt");
+
+/// What a server starts when it needs an index. Not for people.
+pub(crate) const INDEX: &str = "index-for-server";
+
+pub(crate) fn mcp(project: &Project) -> Result<ExitCode, Refusal> {
+    let Some(options) = Options::read(project, &[])? else {
+        print(MCP_USAGE);
+        return Ok(ExitCode::SUCCESS);
+    };
+    run_mcp(served(project, &options)?);
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn serve(project: &Project) -> Result<ExitCode, Refusal> {
+    let Some(options) = Options::read(project, &["--host", "--port", "--token"])? else {
+        print(SERVE_USAGE);
+        return Ok(ExitCode::SUCCESS);
+    };
+    let host = options.host.as_deref().unwrap_or("127.0.0.1");
+    let host = check_host(host, options.token.as_deref()).map_err(Refusal)?;
+    let served = served(project, &options)?;
+    let port = options.port.unwrap_or(7878);
+    run_http(served, HttpOptions { host, port, token: options.token })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Makes the index for a server, and ends with it. Its messages go into the
+/// log of the server, the last one into the answer to whoever waits. What it
+/// did goes to stdout.
+pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
+    end_with_parent();
+    let config = project.config(&Overrides::default())?;
+    // `open_current` waits too, but not longer than a person would.
+    while Running::find(&config.state_dir).is_some() {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let need = Need { reader: "The server", churn: true, no_update: false };
+    let Opened { freshness, .. } = open_current(&config, &need, &mut |line| {
+        if let Line::Note(line) = line {
+            note(line);
+        }
+    })
+    .map_err(|problem| Refusal(problem.to_string()))?;
+    if let Some(run) = freshness.and_then(|freshness| freshness.auto_indexed) {
+        print(serde_json::to_string(&run).expect("plain values"));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[derive(Debug, Default)]
+struct Options {
+    host: Option<String>,
+    port: Option<u16>,
+    token: Option<String>,
+    no_watch: bool,
+}
+
+impl Options {
+    /// Nothing if someone asks for help. `known` are the options that take a
+    /// value, besides those of both servers.
+    fn read(project: &Project, known: &[&str]) -> Result<Option<Self>, Refusal> {
+        let (command, rest) = project.args.rest.split_first().expect("the name of the command");
+        let refusal = |reason: &str| Refusal(format!("codemap {command}: {reason}"));
+        let mut options = Self::default();
+        let mut left = rest.iter();
+        while let Some(arg) = left.next() {
+            match &**arg {
+                "--help" | "-h" => return Ok(None),
+                "--no-watch" => {
+                    options.no_watch = true;
+                    continue;
+                }
+                "--watch" => {
+                    note(format!(
+                        "codemap {command}: \"--watch\" has no effect any more. The watcher is on by default, and CODEMAP_WATCH=0 or --no-watch turns it off. Delete the flag."
+                    ));
+                    continue;
+                }
+                _ => {}
+            }
+            let (name, given) = match arg.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_owned())),
+                None => (&**arg, None),
+            };
+            if !known.contains(&name) && name != "--debounce" {
+                return Err(refusal(&format!(
+                    "unknown option \"{arg}\". Run `codemap {command} --help` for usage."
+                )));
+            }
+            let value = given.or_else(|| left.next().cloned());
+            let value = value.filter(|value| !value.is_empty() && !value.starts_with('-'));
+            let value = value.ok_or_else(|| {
+                let needs = match name {
+                    "--host" => "an IP or hostname (default 127.0.0.1)",
+                    "--port" => "a number (1-65535)",
+                    "--token" => "a non-empty secret (use a long random string)",
+                    _ => "a non-negative integer (milliseconds)",
+                };
+                refusal(&format!("\"{name}\" requires {needs}."))
+            })?;
+            match name {
+                "--host" => options.host = Some(value),
+                "--token" => options.token = Some(value),
+                "--port" => {
+                    let port = value.parse().ok().filter(|port| *port > 0);
+                    options.port = Some(port.ok_or_else(|| {
+                        refusal(&format!("\"--port {value}\" is not a valid port (1-65535)."))
+                    })?);
+                }
+                // For the watcher, which isn't here yet.
+                _ => drop(value.parse::<u64>().map_err(|_| {
+                    refusal(&format!("\"--debounce {value}\" is not a non-negative integer."))
+                })?),
+            }
+        }
+        Ok(Some(options))
+    }
+}
+
+fn served(project: &Project, options: &Options) -> Result<codemap_serve::Project, Refusal> {
+    let config = project.config(&Overrides::default())?;
+    let args = project.args;
+    let mut index_command = vec!["--root".to_owned(), config.root.display().to_string()];
+    index_command.extend(["--state-dir".to_owned(), config.state_dir.display().to_string()]);
+    if let Some(file) = &args.config {
+        index_command.extend([
+            "--config".to_owned(),
+            TypedPaths::new(&project.root).to_open(file).display().to_string(),
+        ]);
+    }
+    index_command.push(INDEX.to_owned());
+    let label = format!("codemap {}", args.rest[0]);
+    let watches = !options.no_watch && may_watch(&config.root, &label);
+    Ok(codemap_serve::Project {
+        root: project.root.clone(),
+        is_above_here: project.is_above_here,
+        config,
+        index_command,
+        watches,
+    })
+}
+
+/// Whether the environment allows to follow the files, with a line in the log
+/// if this computer can't do it well.
+fn may_watch(root: &std::path::Path, label: &str) -> bool {
+    match env::var("CODEMAP_WATCH").as_deref() {
+        Ok("0" | "false") => return false,
+        Ok("1" | "true") => return true,
+        _ => {}
+    }
+    if !(is_wsl() && is_windows_drive(&paths::with_slashes(&root.to_string_lossy()))) {
+        return true;
+    }
+    note(format!(
+        "{label}: watcher disabled — WSL2 Windows drive mount (/mnt/*): file watcher unreliable on this path.\n{label}: queries still check for changed files first, unless `autoIndex` is false. Set CODEMAP_WATCH=1 to turn it on anyway."
+    ));
+    false
+}
+
+fn is_wsl() -> bool {
+    env::var_os("WSL_DISTRO_NAME").is_some()
+        || fs::read_to_string("/proc/version").is_ok_and(|version| {
+            let version = version.to_lowercase();
+            version.contains("microsoft") || version.contains("wsl")
+        })
+}
+
+/// `/mnt/c/project`
+fn is_windows_drive(root: &str) -> bool {
+    let Some(rest) = root.strip_prefix("/mnt/") else { return false };
+    let (drive, _) = rest.split_once('/').unwrap_or((rest, ""));
+    drive.len() == 1 && drive.starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args;
+
+    fn read(line: &str, known: &[&str]) -> Result<Option<Options>, String> {
+        let args = args::read(&line.split(' ').map(str::to_owned).collect::<Vec<_>>());
+        let project = Project { args: &args, root: ".".into(), is_above_here: false };
+        Options::read(&project, known).map_err(|refusal| refusal.0)
+    }
+
+    const SERVE: [&str; 3] = ["--host", "--port", "--token"];
+
+    #[test]
+    fn reads_the_options_of_a_server() {
+        let options = read("serve --port=9000 --host [::1] --token a=b --no-watch", &SERVE);
+        let Options { host, port, token, no_watch } = options.unwrap().unwrap();
+        assert_eq!((host.as_deref(), port), (Some("[::1]"), Some(9000)));
+        assert_eq!((token.as_deref(), no_watch), (Some("a=b"), true));
+        assert!(read("mcp --debounce 500", &[]).unwrap().is_some());
+        assert!(read("mcp --debounce 500 -h", &[]).unwrap().is_none());
+    }
+
+    #[test]
+    fn says_what_an_option_needs() {
+        for (line, reason) in [
+            ("serve --port", "\"--port\" requires a number (1-65535)."),
+            ("serve --port=0", "\"--port 0\" is not a valid port (1-65535)."),
+            ("serve --port 65536", "\"--port 65536\" is not a valid port (1-65535)."),
+            ("serve --token --port 1", "\"--token\" requires a non-empty secret"),
+            ("serve --host=", "\"--host\" requires an IP or hostname"),
+            ("serve --debounce abc", "\"--debounce abc\" is not a non-negative integer."),
+            ("serve --nope", "unknown option \"--nope\". Run `codemap serve --help` for usage."),
+        ] {
+            let said = read(line, &SERVE).unwrap_err();
+            assert!(said.starts_with(&format!("codemap serve: {reason}")), "{line}: {said}");
+        }
+        assert!(read("mcp --port 3000", &[]).unwrap_err().contains("--port"));
+    }
+
+    #[test]
+    fn knows_the_drives_of_windows() {
+        for root in ["/mnt/c", "/mnt/c/project"] {
+            assert!(is_windows_drive(root), "{root}");
+        }
+        for root in ["/mnt/data/project", "/home/me", "/mnt/"] {
+            assert!(!is_windows_drive(root), "{root}");
+        }
+    }
+}

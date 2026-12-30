@@ -13,6 +13,8 @@ This is the next version of codemap. It has these commands so far:
   codemap trace --from <symbol> --to <symbol>
   codemap explore <name>...
   codemap affected [<path>...]
+  codemap mcp
+  codemap serve [--host <ip>] [--port <n>] [--token <secret>]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
   codemap rule

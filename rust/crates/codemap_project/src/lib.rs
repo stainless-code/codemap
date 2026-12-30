@@ -20,6 +20,12 @@ pub use spelling::{DiskSpelling, fold};
 pub use tree::GitTree;
 pub use typed::TypedPaths;
 
+/// A release sets the version of its packages when it builds.
+pub const VERSION: &str = match option_env!("CODEMAP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// A sentence for the person who runs codemap.
 #[derive(Debug)]
 pub struct Refusal(pub String);

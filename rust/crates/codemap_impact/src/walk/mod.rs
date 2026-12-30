@@ -13,7 +13,7 @@ use codemap_text::locale_compare;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Problem;
 use crate::answer::groups::{Group, group_of};
@@ -37,7 +37,7 @@ pub enum Direction {
     Down,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Directions {
     Up,
@@ -47,7 +47,8 @@ pub enum Directions {
 }
 
 /// What the walk follows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum Via {
     Dependencies,
     Calls,
