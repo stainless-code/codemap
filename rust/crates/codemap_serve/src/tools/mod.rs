@@ -3,12 +3,14 @@
 mod apply;
 mod arguments;
 mod changes;
+mod context;
 mod coverage;
 mod gate;
 mod graph;
 mod query;
 mod rows;
 mod search;
+mod show;
 
 use std::env;
 use std::sync::LazyLock;
@@ -123,6 +125,7 @@ pub(crate) fn answer(
         "affected" => graph::answer_affected(server, args, call),
         "apply" => apply::answer(server, args, call),
         "changes" => changes::answer(server, args, call),
+        "context" => context::answer(server, args, call),
         "decision_surface" => rows::decision_surface(server, args, call),
         "drop_baseline" => rows::drop(server, args, call),
         "explore" => graph::answer_explore(server, args, call),
@@ -135,6 +138,7 @@ pub(crate) fn answer(
         "query_recipe" => query::recipe(server, args, call),
         "save_baseline" => rows::save(server, args, call),
         "search" => search::answer(args, call),
+        "show" => show::answer(server, args, call),
         "trace" => graph::answer_trace(server, args, call),
         name => Err(Failure::new(
             501,

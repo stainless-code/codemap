@@ -25,6 +25,8 @@ pub(crate) struct Answer {
 pub(crate) enum Body {
     /// An object, a list or a plain value, written as `JSON.stringify` does
     Json(String),
+    /// An object that says itself how its index stands to the files
+    Whole(String),
     Text {
         text: String,
         content_type: &'static str,

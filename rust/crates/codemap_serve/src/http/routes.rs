@@ -182,6 +182,7 @@ fn read_arguments(body: &[u8]) -> Result<Value, String> {
 fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
     let mut response = match body {
         Body::Text { text, content_type } => Response::new(200, content_type, text),
+        Body::Whole(json) => Response::new(200, JSON, json),
         Body::Json(json) => {
             let merged = freshness
                 .as_ref()

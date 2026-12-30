@@ -43,8 +43,9 @@ const { resolveCodemapConfig } = config;
 mock.module("../../src/config", () => ({
   ...config,
   resolveCodemapConfig(...args: Parameters<typeof resolveCodemapConfig>) {
-    if (args[1] === undefined) settings.delete(args[0]);
-    else settings.set(args[0], JSON.stringify(args[1]));
+    const given = JSON.stringify(args[1] ?? {});
+    if (given === "{}") settings.delete(args[0]);
+    else settings.set(args[0], given);
     return resolveCodemapConfig(...args);
   },
 }));
