@@ -225,6 +225,11 @@ export const WANTED: readonly Wanted[] = [
     added: { type_members: ({ name }) => String(name) === "0" },
   },
   {
+    name: "An empty frontmatter ends at once",
+    onlyInCases: true,
+    added: { import_specifiers: () => true, imports: () => true },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },

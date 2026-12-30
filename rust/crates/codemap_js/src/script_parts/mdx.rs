@@ -1,3 +1,5 @@
+use std::iter;
+
 use codemap_text::js;
 use oxc::allocator::Allocator;
 
@@ -31,14 +33,13 @@ pub(super) fn parts(source: &str) -> Vec<Part> {
     parts
 }
 
-/// Its end, if the file starts with one. An empty one only counts if no other
-/// `---` follows.
+/// Its end, if the file starts with one.
 fn frontmatter(source: &str) -> Option<usize> {
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
     let rest = text.strip_prefix("---")?.trim_start_matches([' ', '\t']);
     let inside = rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n'))?;
     let lines = inside.match_indices('\n').map(|(at, _)| &inside[at + 1..]);
-    let behind = lines.chain([inside]).find_map(after_rule)?;
+    let behind = iter::once(inside).chain(lines).find_map(after_rule)?;
     Some(source.len() - behind.len())
 }
 

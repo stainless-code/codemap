@@ -77,6 +77,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A default class without a name has members.** There, the methods of `export default class {}` are no symbols, `this` in them has no class, and its base is missing.
 - **Each component of a statement counts.** There, `const A = () => <a />, B = () => <b />` has only `B`, with the hooks of both.
 - **A member can be called `0`:** `type A = { 0: string; 1: string }`. There, it is missing in `type_members`.
+- **An empty frontmatter ends at once.** There, in MDX, it reaches to the next `---`, and imports in between are lost.
 
 ## Bugs in the TypeScript version
 
@@ -84,18 +85,7 @@ Copied, so that both give the same rows. To be fixed there first.
 
 1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
 
-1. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
-
-1. **MDX: an empty frontmatter reaches to the next `---`,** and imports in between are lost.
-
-   ```mdx
-   ---
-   ---
-
-   import a from "a";
-
-   ---
-   ```
+1. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there. Not worth a fix: TypeScript refuses such code (TS1249).
 
 1. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
 
