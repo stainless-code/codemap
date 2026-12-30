@@ -19,7 +19,17 @@ This is the next version of codemap. It has these commands so far:
   codemap rule
   codemap apply <recipe-id> | --rows <file.json>
   codemap rename <old> <new>
+  codemap query [--json] --recipe <id>
+  codemap recipes [<term>] [--json]   # browse or search recipes
+  codemap schema [--compact]          # tables and columns of the index
   codemap version
+
+Short names for some recipes (they take the flags of query):
+  codemap no-callers        # query --recipe exported-functions-without-callers
+  codemap deprecated        # query --recipe deprecated-symbols
+  codemap boundaries        # query --recipe rule-violations --params kind=boundary
+  codemap most-imported     # query --recipe fan-in
+  codemap least-covered     # query --recipe exports-by-coverage
 
 Options:
   --root DIR      Project folder. Default: from the current one up to the root of the
