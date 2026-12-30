@@ -3,6 +3,7 @@
 //! a stylesheet of Sass, the output of a build, an ignored file.
 
 use std::path::Path;
+use std::rc::Rc;
 
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
@@ -16,6 +17,7 @@ use crate::resolver::Resolver;
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, package_name, without_query,
 };
+use crate::tsconfig::Mapping;
 
 const IMPORTS: &str = "
     SELECT i.file_path, i.source, i.resolved_path
@@ -200,11 +202,18 @@ pub(crate) struct Finder<'a> {
     resolver: &'a Resolver,
     folders_at: Memo<String, Vec<String>>,
     nearest: Memo<String, String>,
+    /// By file.
+    mappings: Memo<String, Rc<[Rc<Mapping>]>>,
 }
 
 impl<'a> Finder<'a> {
     pub(crate) fn new(resolver: &'a Resolver) -> Self {
-        Self { resolver, folders_at: Memo::default(), nearest: Memo::default() }
+        Self {
+            resolver,
+            folders_at: Memo::default(),
+            nearest: Memo::default(),
+            mappings: Memo::default(),
+        }
     }
 
     pub(crate) fn add_folders_of(
@@ -252,8 +261,7 @@ impl<'a> Finder<'a> {
         if Path::new(source).has_root() {
             return (vec![self.relative(Path::new(source))], Vec::new());
         }
-        let path = self.resolver.root().join(file);
-        let mappings = self.resolver.tsconfigs().all_mappings_for(&path);
+        let mappings = self.mappings_for(file);
         let mapped = mappings.iter().flat_map(|mapping| mapping.targets(source));
         let mut places: Vec<String> =
             mapped.map(|target| self.relative(Path::new(&target))).collect();
@@ -267,6 +275,13 @@ impl<'a> Finder<'a> {
             sources = self.resolver.sources().places_of(&package, &subpath);
         }
         (places, sources)
+    }
+
+    fn mappings_for(&self, file: &str) -> Rc<[Rc<Mapping>]> {
+        self.mappings.get(file, || {
+            let path = self.resolver.root().join(file);
+            self.resolver.tsconfigs().all_mappings_for(&path).into()
+        })
     }
 
     /// The folder in which the place is, and what a folder itself names.
