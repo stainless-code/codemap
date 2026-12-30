@@ -1,4 +1,5 @@
-//! Who imports a file that was deleted. The index has no edge to it.
+//! Who imports a file that the index has no edge to: one that was deleted, or
+//! one that isn't indexed.
 
 use std::path::Path;
 
@@ -6,9 +7,10 @@ use codemap_db::unfollowed::OTHER_LANGUAGES;
 use codemap_modules::{Loads, Modules};
 use indexmap::IndexSet;
 use rusqlite::Connection;
+use rustc_hash::FxHashSet;
 
 use super::walk::GoneImporters;
-use crate::sql::rows;
+use crate::sql::{json, rows};
 
 /// Who imports files that aren't there any more.
 #[derive(Debug, Default)]
@@ -101,7 +103,62 @@ pub fn find_gone_files(
     Ok(GoneFiles { importers, unmappable: paths.into_unmappable() })
 }
 
+/// Imports that lead to files which aren't in the index.
+const UNINDEXED: &str = "
+    WITH edges(importer, target) AS (
+        SELECT file_path, resolved_path FROM imports
+        UNION ALL SELECT file_path, resolved_path FROM dynamic_imports
+    )
+    SELECT importer, target FROM edges
+    WHERE target IS NOT NULL AND NOT EXISTS (SELECT 1 FROM files WHERE path = target)";
+
+const OPEN_RE_EXPORTS: &str = "
+    SELECT DISTINCT file_path, re_export_source FROM exports
+    WHERE re_export_source IS NOT NULL AND re_export_resolved_path IS NULL
+      AND file_path NOT IN (SELECT path FROM other_language_files)";
+
 impl GoneFiles {
+    /// Adds who imports the files of `changed` that are there and aren't
+    /// indexed, such as a picture, or one that `include` leaves out. A folder
+    /// stands for all that is in it: Git only names the folder of a submodule.
+    pub(super) fn add_unindexed(
+        &mut self,
+        db: &Connection,
+        modules: &Modules,
+        changed: &[String],
+    ) -> rusqlite::Result<()> {
+        let sql = "SELECT value FROM json_each(?) WHERE value NOT IN (SELECT path FROM files)";
+        let found: Vec<String> = rows(db, sql, [json(changed)], |row| row.get(0))?;
+        if found.is_empty() {
+            return Ok(());
+        }
+        let mut add = |path: &str, importer: &str| {
+            let importers = self.importers.entry(path.to_owned()).or_default();
+            importers.insert(importer.to_owned());
+        };
+        // The index doesn't say where these lead.
+        let paths = modules.gone_paths(&found);
+        let re_exports: Vec<(String, String)> =
+            rows(db, OPEN_RE_EXPORTS, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        for (importer, specifier) in re_exports {
+            if let Some(path) = paths.meant_by(&importer, &specifier, Loads::OnlyImport) {
+                add(path, &importer);
+            }
+        }
+        let unindexed: FxHashSet<String> = found.into_iter().collect();
+        let edges: Vec<(String, String)> =
+            rows(db, UNINDEXED, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        for (importer, target) in edges {
+            let folders = target.rmatch_indices('/').map(|(slash, _)| &target[..slash]);
+            for path in std::iter::once(&*target).chain(folders) {
+                if unindexed.contains(path) {
+                    add(path, &importer);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn all_importers(&self) -> Vec<String> {
         let all: IndexSet<_> = self.importers.values().flatten().collect();
         all.into_iter().cloned().collect()

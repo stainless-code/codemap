@@ -220,8 +220,12 @@ fn remove_if(lock: &Path, is_wanted: impl FnOnce(Option<&Content>) -> bool) -> i
     if !is_own(lock) {
         return Err(ErrorKind::InvalidData.into());
     }
-    if !is_wanted(Content::read(lock).as_ref()) {
+    let held = Content::read(lock);
+    if !is_wanted(held.as_ref()) {
         return Ok(false);
+    }
+    if let Some(held) = held {
+        drop(fs::remove_file(state::unfinished(lock, held.pid)));
     }
     match fs::remove_file(lock) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
@@ -295,12 +299,32 @@ pub fn is_alive(pid: u32) -> bool {
 }
 
 /// Whether a program with this number is running.
+///
+/// Each look starts a program, about 50 ms. Whoever waits for another run asks
+/// again and again, so "yes" holds for a moment.
 #[cfg(not(unix))]
 pub fn is_alive(pid: u32) -> bool {
+    use std::sync::{Mutex, PoisonError};
+    const HOLDS: Duration = Duration::from_millis(250);
+    static SEEN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+
     // Windows lists what it does when nothing runs as 0.
     if pid == 0 {
         return false;
     }
+    let seen = *SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    if seen.is_some_and(|(seen, at)| seen == pid && at.elapsed() < HOLDS) {
+        return true;
+    }
+    let is_alive = is_listed(pid);
+    if is_alive {
+        *SEEN.lock().unwrap_or_else(PoisonError::into_inner) = Some((pid, Instant::now()));
+    }
+    is_alive
+}
+
+#[cfg(not(unix))]
+fn is_listed(pid: u32) -> bool {
     let filter = format!("PID eq {pid}");
     let listed =
         process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();
@@ -360,7 +384,9 @@ mod tests {
     #[test]
     fn a_dead_lock_goes_to_one_of_many() {
         let folder = tempfile::tempdir().unwrap();
-        for _ in 0..200 {
+        // A round takes about 400 ms there, see `is_alive`.
+        let rounds = if cfg!(windows) { 10 } else { 200 };
+        for _ in 0..rounds {
             leave_dead_lock(folder.path());
             let start = Barrier::new(6);
             let locks = Mutex::new(Vec::new());
@@ -399,6 +425,18 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_left_of_a_run_that_was_killed_while_it_reported() {
+        let folder = tempfile::tempdir().unwrap();
+        let next = state::unfinished(&folder.path().join(LOCK), 999_999_999);
+        leave_dead_lock(folder.path());
+        fs::write(&next, "{").unwrap();
+
+        drop(acquire(folder.path()).unwrap());
+
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0, "{}", next.display());
+    }
+
+    #[test]
     fn knows_which_programs_run() {
         assert!(is_alive(process::id()));
         for gone in [0, 999_999_999, u32::MAX] {
@@ -407,6 +445,24 @@ mod tests {
         // It belongs to somebody else.
         #[cfg(unix)]
         assert!(is_alive(1));
+    }
+
+    #[test]
+    fn notices_that_a_program_has_ended() {
+        // It waits for its input.
+        let mut other = process::Command::new("sort")
+            .stdin(process::Stdio::piped())
+            .stdout(process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(is_alive(other.id()));
+        other.kill().unwrap();
+        other.wait().unwrap();
+        let ends_at = Instant::now() + Duration::from_secs(10);
+        while is_alive(other.id()) {
+            assert!(Instant::now() < ends_at, "it still counts as running");
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

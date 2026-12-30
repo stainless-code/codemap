@@ -190,7 +190,7 @@ fn answer(
     let limit = question.limit.unwrap_or(DEFAULT_SHOWN);
     let most = limit.max(WALKED_AT_LEAST);
     let files = match question.in_path {
-        Some(path) => defining_files(db, question.target, path)?,
+        Some(path) => defining_files(db, project, question.target, path)?,
         None => None,
     };
     let options = WalkOptions {
@@ -206,7 +206,7 @@ fn answer(
     let mut rows = std::mem::take(&mut walk.matches);
     let target = &walk.target;
     if target.kind == Kind::Symbol && rows.is_empty() && target.matched_in.is_empty() {
-        return Err(not_defined(db, &[&target.name])?);
+        return Err(not_defined(db, project, &[&target.name])?);
     }
     let target_ids: Vec<_> =
         callers.iter().flat_map(|callers| callers.file_of_target.keys().copied()).collect();

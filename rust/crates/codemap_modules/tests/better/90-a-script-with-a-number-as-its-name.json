@@ -1,0 +1,7 @@
+{
+  "package_mentions": [
+    ["package.json","oxlint",6,"oxlint",0],
+    ["package.json","tsx",5,"tsx",0],
+    ["package.json","vite",4,"vite",0]
+  ]
+}

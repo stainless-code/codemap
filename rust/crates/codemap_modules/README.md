@@ -74,9 +74,37 @@ Seven hashes with `:` between them. The next run compares them with its own.
 
 **Faster than the TypeScript version** for one reason above all: oxc-resolver forgets that it couldn't load a tsconfig, for example because it extends a package that isn't installed, and reads it again for each import. This crate remembers the failure.
 
+## Different on purpose
+
+Better than the TypeScript version. None of the six projects has it, so a comparison reports it. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_modules --test cases` writes it.
+
+- **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
+- **A list in brackets in `pnpm-workspace.yaml` is read,** as in `packages: ["packages/*"]`, also over many lines. There, the packages of the project aren't found.
+- **A workflow may have Windows line ends.** There, no line with `run:` in it is read as a command, so each package in it is only a possible mention.
+- **Every script has its line,** also beside one with a number as its name. There, `{ "dev": "vite", "1": "tsx" }` gives `vite` no line: JavaScript lists `"1"` first, and the search in the text only goes forward.
+- **`$$` in an import of an own package means `$$`.** There it means `$`, because `replaceAll("*", rest)` reads it as a pattern: with `"./*": "./dist/*.js"`, `@w/core/$$a` leads to no file, although `src/$$a.ts` is there.
+- **The first update after a full run sees that no package was installed.** There, it resolves all imports of packages again: a full run hashes the lockfiles and `node_modules` in the order of the disk, an update in the order of Git. In a project with six `node_modules`, `installed` went from `c982…` to `c397…` although nothing had changed.
+- **An edit that adds only an `import()` remembers where it looked.** There, the next update doesn't notice a target that comes later:
+
+  ```ts
+  // the edit adds this line; Git ignores src/dist/, which doesn't exist yet
+  export const late = () => import("./dist/g");
+  ```
+
+  After a build has written `src/dist/g.ts`, an update says "Index is up to date" and `dynamic_imports.resolved_path` stays empty until the next full run.
+
+- **A `tsconfig.json` or `package.json` in a folder such as `dist` is noticed, also if Git doesn't track it.** Files that Git tracks there are in the index, and the resolver reads the config beside them. There, an update leaves this export without a target, and a full run finds `src/a.ts`:
+
+  ```sh
+  # Git tracks dist/index.d.ts, with `export { a } from "~/a"`
+  echo '{"compilerOptions":{"paths":{"~/*":["../src/*"]}}}' > dist/tsconfig.json
+  ```
+
+  `beside_tracked_files` adds these files to the fingerprint.
+
 ## Known differences
 
-- **`installed` has a fixed order,** see bug 7. The value is the one that the TypeScript version computes at its next update, so it accepts the index.
+- **`installed` has a fixed order,** see above. The value is the one that the TypeScript version computes at its next update, so it accepts the index.
 - **`import_folders` also has the folders with the sources of an own package,** in another order. Without a build, `@w/new` leads to `src/a.ts` only as long as there is no `src/a.tsx` beside it, so a second file there changes the answer. The TypeScript version notices that for files of the index, by the name of the package, but not for an ignored one.
 - **`#inner` leads nowhere if the package has no such entry in its `imports`.** With a `baseUrl`, oxc-resolver takes it as a place in the file that the package itself leads to. The TypeScript version stores `b.js#inner`, a file that isn't there.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.
@@ -101,59 +129,3 @@ bun tasks/compare.ts <expected.db> <new.db>       # a whole project
 **A new case** is a file in `tests/cases` with only `"files"`, and if needed `"links"`, `"config"` (as in `.codemap/config.json`) and `"isRepository"`. `just cases` fills in the rest. `tests/tables.json` lists the columns that are compared, `tests/default-settings.json` the settings that a case leaves out.
 
 The cases don't hold `installed`, nor what stands for a folder in `import_folders`: both depend on times and places. `tasks/compare.ts` leaves out `meta` too. For these, let the TypeScript version update the new index: it must say "Index is up to date" and keep `indexed_at`.
-
-## Bugs in the TypeScript version
-
-Copied, except for the last three, so that both give the same rows. To be fixed there first.
-
-1. **A `package.json` that begins with a byte order mark loses its workspaces.** `import "@w/core"` then leads nowhere. `readManifestPatterns` parses the text as it is, while `readManifest` removes the mark.
-
-2. **The same mark in an installed `package.json`** makes the package count as not installed: its commands are unknown. Found in `readInstalled`.
-
-3. **A list on one line in `pnpm-workspace.yaml` isn't read,** so the packages of the project aren't found.
-
-   ```yaml
-   packages: ["packages/*"]
-   ```
-
-4. **A workflow with Windows line ends has no commands.** Every package in it is only a possible mention, because `.` in `SCRIPT_KEY` doesn't match `\r`.
-
-   ```yaml
-   steps:
-     - run: vite build
-   ```
-
-5. **A script with a number as its name hides the lines of the others.** JavaScript lists `"1"` first, and the search for the text only goes forward. `vite` gets no line here:
-
-   ```json
-   {
-     "scripts": {
-       "dev": "vite",
-       "1": "tsx"
-     }
-   }
-   ```
-
-6. **`$$` in an import of an own package means `$`,** because `replaceAll("*", rest)` reads it as a pattern. With `"./*": "./dist/*.js"`, the import `@w/core/$$a` leads to `src/$a.ts`, although `src/$$a.ts` is there.
-
-7. **The first update after a full run believes that packages were installed,** and resolves all their imports again. A full run hashes the lockfiles and `node_modules` in the order of the disk, an update in the order of Git. In a project with six `node_modules`, `installed` went from `c982…` to `c397…` although nothing had changed. `discoverManifestPaths` in `index-fingerprint.ts` should give the order of `findManifests` in `git-tree.ts`. **Not copied:** this crate always uses the order of the update.
-
-8. **An edit that adds only an `import()` doesn't remember where it looked.** If its target comes later and isn't in the index, the next update doesn't notice:
-
-   ```ts
-   // the edit adds this line; Git ignores src/dist/, which doesn't exist yet
-   export const late = () => import("./dist/g");
-   ```
-
-   `import_folders` gets no entry for `src`. After a build has written `src/dist/g.ts`, an update says "Index is up to date" and `dynamic_imports.resolved_path` stays empty until the next full run. **Not copied.**
-
-9. **A `tsconfig.json` or `package.json` in a folder such as `dist` isn't noticed if Git doesn't track it.** Files that Git tracks there are in the index, and the resolver reads the config beside them:
-
-   ```sh
-   # Git tracks dist/index.d.ts, with `export { a } from "~/a"`
-   echo '{"compilerOptions":{"paths":{"~/*":["../src/*"]}}}' > dist/tsconfig.json
-   ```
-
-   An update leaves this export without a target, a full run finds `src/a.ts`. **Not copied:** `beside_tracked_files` adds these files to the fingerprint.
-
-Not wrong, but slow: it doesn't remember a tsconfig that it couldn't load either, see above.

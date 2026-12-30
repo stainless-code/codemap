@@ -311,7 +311,7 @@ impl Resolver<'_> {
         let declared = self.index.symbols.declared(file, name);
         let mut candidates: Vec<_> =
             declared.iter().filter(|symbol| is_candidate(symbol)).collect();
-        candidates.sort_unstable_by_key(|symbol| symbol.id);
+        candidates.sort_unstable_by_key(|symbol| (symbol.is_global(), symbol.id));
         candidates
     }
 
@@ -516,6 +516,10 @@ impl Resolver<'_> {
 fn best_at_top<'a>(candidates: &[&'a Symbol], space: Space) -> Option<&'a Symbol> {
     let top = candidates.iter().copied().filter(|symbol| symbol.scope == 0);
     // `min_by_key` returns the first of equals.
-    let best = top.min_by_key(|symbol| space.fit(symbol.kind))?;
+    let rank = |symbol: &&Symbol| {
+        let fit = space.fit(symbol.kind);
+        (fit == Fit::Other, symbol.is_global(), fit)
+    };
+    let best = top.min_by_key(rank)?;
     (space.fit(best.kind) != Fit::Other).then_some(best)
 }

@@ -1,0 +1,30 @@
+{
+  "gone": [
+    "value Lib at src/b.ts:1:22 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "value Types at src/b.ts:1:79 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "value lib at src/b.ts:1:106 is unresolved",
+    "type Lib at src/b.ts:1:143 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "value Lib at src/b.ts:2:83 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "value lib at src/b.ts:2:101 is unresolved",
+    "value Types at src/b.ts:2:131 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "value Lib at src/b.ts:3:16 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "type Lib at src/b.ts:3:38 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "value Lib at src/b.ts:3:72 is imported, #9 namespace Lib at src/a.ts:3:61",
+    "value lib at src/b.ts:3:102 is unresolved",
+    "type Types at src/b.ts:3:140 is imported, #9 namespace Lib at src/a.ts:3:61"
+  ],
+  "new": [
+    "value Lib at src/b.ts:1:22 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "value Types at src/b.ts:1:79 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "value lib at src/b.ts:1:106 is imported, not in the project",
+    "type Lib at src/b.ts:1:143 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "value Lib at src/b.ts:2:83 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "value lib at src/b.ts:2:101 is imported, not in the project",
+    "value Types at src/b.ts:2:131 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "value Lib at src/b.ts:3:16 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "type Lib at src/b.ts:3:38 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "value Lib at src/b.ts:3:72 is imported, #12 namespace Lib at src/a.ts:4:17",
+    "value lib at src/b.ts:3:102 is imported, not in the project",
+    "type Types at src/b.ts:3:140 is imported, #12 namespace Lib at src/a.ts:4:17"
+  ]
+}

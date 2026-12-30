@@ -3,7 +3,14 @@
 // program takes the place of Node.js, so nothing stays in between.
 "use strict";
 
-const { closeSync, existsSync, openSync, readSync } = require("node:fs");
+const {
+  accessSync,
+  closeSync,
+  constants,
+  existsSync,
+  openSync,
+  readSync,
+} = require("node:fs");
 const manifest = require("../package.json");
 
 const { platform, arch } = process;
@@ -57,7 +64,7 @@ function whyMissing(names, loader) {
     return `it was installed for ${short(other)}, but this Node.js runs as ${here}${emulator()}.\n${again} with this Node.js, or use the Node.js that installed it.`;
   }
   const missing = wanted.map((name) => `${name}@${manifest.version}`);
-  return `the package with its program is missing: ${missing.join(" or ")}.\nIt is an optional dependency. Install again without --omit=optional or --no-optional. If npm still leaves it out, delete node_modules and the lockfile first: https://github.com/npm/cli/issues/4828`;
+  return `the package with its program is missing: ${missing.join(" or ")}.\nIt is an optional dependency, so an install goes on without it: with --omit=optional or --no-optional, or while the registry doesn't have it yet.\nInstall again. If that doesn't bring it, delete node_modules and the lockfile first, or remove codemap first if it is global: https://github.com/npm/cli/issues/4828`;
 }
 
 function emulator() {
@@ -70,6 +77,17 @@ function emulator() {
 function fail(message) {
   console.error(`codemap: ${message}`);
   process.exit(1);
+}
+
+/** Without this right, Node.js would only abort with its own stack trace. */
+function checkRight(program) {
+  try {
+    accessSync(program, constants.X_OK);
+  } catch {
+    fail(
+      `${program} isn't allowed to run. Allow it with: chmod +x "${program}"\nIf it is still refused, its disk allows no programs (noexec): install codemap on another one.`,
+    );
+  }
 }
 
 function startBeside(program, args) {
@@ -98,6 +116,7 @@ function startBeside(program, args) {
 }
 
 const program = findProgram();
+checkRight(program);
 const args = process.argv.slice(2);
 if (process.execve && platform !== "win32") {
   process.execve(program, [program, ...args]);

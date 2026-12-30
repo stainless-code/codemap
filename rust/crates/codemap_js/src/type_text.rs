@@ -1,26 +1,29 @@
-//! Types and signatures as short text. What they can't say in it is left out.
+//! Types and signatures as short text. A type without a short form is written as
+//! it stands in the source.
 
 use oxc::ast::ast::{
-    Expression, TSSignature, TSTupleElement, TSType, TSTypeName, TSTypeParameter,
-    TSTypeParameterDeclaration, TSTypeParameterInstantiation, TSTypeQueryExprName, UnaryOperator,
+    Expression, TSSignature, TSType, TSTypeName, TSTypeParameter, TSTypeParameterDeclaration,
+    TSTypeParameterInstantiation, UnaryOperator,
 };
+use oxc::span::GetSpan;
 
 use crate::ast::{FunctionValue, Param, Params, binding_name};
 use crate::context::Context;
 
 impl<'a> Context<'a> {
-    pub(crate) fn type_text(&self, node: &'a TSType<'a>) -> Option<&'a str> {
+    pub(crate) fn type_text(&self, node: &'a TSType<'a>) -> &'a str {
         if let Some(keyword) = keyword(node) {
-            return Some(keyword);
+            return keyword;
         }
         if let TSType::TSTypeReference(reference) = node
             && let TSTypeName::IdentifierReference(identifier) = &reference.type_name
             && reference.type_arguments.is_none()
         {
-            return Some(identifier.name.as_str()).filter(|name| !name.is_empty());
+            return identifier.name.as_str();
         }
         let mut text = String::new();
-        write_type(node, &mut text).then(|| self.keep(&text))
+        self.write_type(node, &mut text);
+        self.keep(&text)
     }
 
     /// `, `-separated types, for behind a name.
@@ -28,8 +31,10 @@ impl<'a> Context<'a> {
         &self,
         given: Option<&'a TSTypeParameterInstantiation<'a>>,
     ) -> Option<&'a str> {
+        let given = given.filter(|given| !given.params.is_empty())?;
         let mut text = String::new();
-        write_list(&given?.params, ", ", &mut text).then(|| self.keep(&text))
+        self.write_list(&given.params, ", ", Rank::Any, &mut text);
+        Some(self.keep(&text))
     }
 
     /// The text of a literal that a constant holds.
@@ -54,7 +59,8 @@ impl<'a> Context<'a> {
     pub(crate) fn member_type_text(&self, member: &'a TSSignature<'a>) -> Option<&'a str> {
         let method = match member {
             TSSignature::TSPropertySignature(property) => {
-                return self.type_text(&property.type_annotation.as_ref()?.type_annotation);
+                let written = property.type_annotation.as_ref()?;
+                return Some(self.type_text(&written.type_annotation));
             }
             TSSignature::TSMethodSignature(method) => method,
             _ => return None,
@@ -70,57 +76,156 @@ impl<'a> Context<'a> {
         }
         text.push(')');
         if let Some(returned) = &method.return_type {
-            let before = text.len();
             text.push_str(" => ");
-            if !write_type(&returned.type_annotation, &mut text) {
-                text.truncate(before);
-            }
+            self.write_type(&returned.type_annotation, &mut text);
         }
         Some(self.keep(&text))
     }
-}
 
-/// `T extends string = 'a'`
-pub(crate) fn write_type_parameter(parameter: &TSTypeParameter<'_>, out: &mut String) {
-    out.push_str(parameter.name.name.as_str());
-    for (word, node) in [(" extends ", &parameter.constraint), (" = ", &parameter.default)] {
-        let before = out.len();
-        out.push_str(word);
-        if !node.as_ref().is_some_and(|node| write_type(node, out)) {
-            out.truncate(before);
+    /// `T extends string = 'a'`
+    pub(crate) fn write_type_parameter(&self, parameter: &TSTypeParameter<'a>, out: &mut String) {
+        out.push_str(parameter.name.name.as_str());
+        for (word, node) in [(" extends ", &parameter.constraint), (" = ", &parameter.default)] {
+            if let Some(node) = node {
+                out.push_str(word);
+                self.write_type(node, out);
+            }
+        }
+    }
+
+    /// `<T extends string, U>`
+    pub(crate) fn write_type_parameters(
+        &self,
+        parameters: Option<&TSTypeParameterDeclaration<'a>>,
+        out: &mut String,
+    ) {
+        let Some(parameters) = parameters.filter(|parameters| !parameters.params.is_empty()) else {
+            return;
+        };
+        out.push('<');
+        for (at, parameter) in parameters.params.iter().enumerate() {
+            if at > 0 {
+                out.push_str(", ");
+            }
+            self.write_type_parameter(parameter, out);
+        }
+        out.push('>');
+    }
+
+    /// `name<T>(a, b): string`
+    pub(crate) fn write_function(&self, name: &str, function: FunctionValue<'a>, out: &mut String) {
+        out.push_str(name);
+        self.write_type_parameters(function.type_parameters(), out);
+        write_parameters(function.params(), out);
+        if let Some(returned) = function.return_type() {
+            out.push_str(": ");
+            self.write_type(returned, out);
+        }
+    }
+
+    pub(crate) fn write_type(&self, node: &TSType<'a>, out: &mut String) {
+        if let Some(keyword) = keyword(node) {
+            out.push_str(keyword);
+            return;
+        }
+        let start = out.len();
+        match node {
+            TSType::TSTypeReference(reference) if write_type_name(&reference.type_name, out) => {
+                if let Some(given) = &reference.type_arguments {
+                    out.push('<');
+                    self.write_list(&given.params, ", ", Rank::Any, out);
+                    out.push('>');
+                }
+            }
+            TSType::TSArrayType(array) => {
+                self.write_part(&array.element_type, Rank::Single, out);
+                out.push_str("[]");
+            }
+            TSType::TSUnionType(union) => self.write_list(&union.types, " | ", Rank::Union, out),
+            TSType::TSIntersectionType(intersection) => {
+                self.write_list(&intersection.types, " & ", Rank::Intersection, out);
+            }
+            TSType::TSTupleType(tuple) => {
+                out.push('[');
+                for (at, element) in tuple.element_types.iter().enumerate() {
+                    if at > 0 {
+                        out.push_str(", ");
+                    }
+                    match element.as_ts_type() {
+                        Some(element) => self.write_type(element, out),
+                        None => out.push_str(self.written_type(element.span())),
+                    }
+                }
+                out.push(']');
+            }
+            TSType::TSTypeQuery(query)
+                if query.type_arguments.is_none()
+                    && let Some(name) = query.expr_name.as_ts_type_name() =>
+            {
+                out.push_str("typeof ");
+                write_type_name(name, out);
+            }
+            TSType::TSTypeOperatorType(operator) => {
+                out.push_str(operator.operator.to_str());
+                out.push(' ');
+                self.write_part(&operator.type_annotation, Rank::Operator, out);
+            }
+            _ => {
+                out.truncate(start);
+                out.push_str(self.written_type(node.span()));
+            }
+        }
+    }
+
+    fn write_list<'t>(
+        &self,
+        nodes: impl IntoIterator<Item = &'t TSType<'a>>,
+        separator: &str,
+        least: Rank,
+        out: &mut String,
+    ) where
+        'a: 't,
+    {
+        for (at, node) in nodes.into_iter().enumerate() {
+            if at > 0 {
+                out.push_str(separator);
+            }
+            self.write_part(node, least, out);
+        }
+    }
+
+    /// In parentheses if it would mean something else without them.
+    fn write_part(&self, node: &TSType<'a>, least: Rank, out: &mut String) {
+        let is_open = rank(node) < least;
+        if is_open {
+            out.push('(');
+        }
+        self.write_type(node, out);
+        if is_open {
+            out.push(')');
         }
     }
 }
 
-/// `<T extends string, U>`
-pub(crate) fn write_type_parameters(
-    parameters: Option<&TSTypeParameterDeclaration<'_>>,
-    out: &mut String,
-) {
-    let Some(parameters) = parameters.filter(|parameters| !parameters.params.is_empty()) else {
-        return;
-    };
-    out.push('<');
-    for (at, parameter) in parameters.params.iter().enumerate() {
-        if at > 0 {
-            out.push_str(", ");
-        }
-        write_type_parameter(parameter, out);
-    }
-    out.push('>');
+/// How much a type holds together, from `A extends B ? C : D` to `A[]`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Any,
+    Union,
+    Intersection,
+    Operator,
+    Single,
 }
 
-/// `name<T>(a, b): string`
-pub(crate) fn write_function(name: &str, function: FunctionValue<'_>, out: &mut String) {
-    out.push_str(name);
-    write_type_parameters(function.type_parameters(), out);
-    write_parameters(function.params(), out);
-    if let Some(returned) = function.return_type() {
-        let before = out.len();
-        out.push_str(": ");
-        if !write_type(returned, out) {
-            out.truncate(before);
+const fn rank(node: &TSType<'_>) -> Rank {
+    match node {
+        TSType::TSConditionalType(_) | TSType::TSConstructorType(_) | TSType::TSFunctionType(_) => {
+            Rank::Any
         }
+        TSType::TSUnionType(_) => Rank::Union,
+        TSType::TSIntersectionType(_) => Rank::Intersection,
+        TSType::TSInferType(_) | TSType::TSTypeOperatorType(_) => Rank::Operator,
+        _ => Rank::Single,
     }
 }
 
@@ -164,81 +269,6 @@ const fn keyword(node: &TSType<'_>) -> Option<&'static str> {
     })
 }
 
-/// Writes nothing and says so if the type has no short text.
-pub(crate) fn write_type(node: &TSType<'_>, out: &mut String) -> bool {
-    if let Some(keyword) = keyword(node) {
-        out.push_str(keyword);
-        return true;
-    }
-    let start = out.len();
-    let is_written = match node {
-        TSType::TSTypeReference(reference) => {
-            write_type_name(&reference.type_name, out) && {
-                if let Some(given) = &reference.type_arguments {
-                    let before = out.len();
-                    out.push('<');
-                    if write_list(&given.params, ", ", out) {
-                        out.push('>');
-                    } else {
-                        out.truncate(before);
-                    }
-                }
-                true
-            }
-        }
-        TSType::TSArrayType(array) => {
-            write_type(&array.element_type, out) && {
-                out.push_str("[]");
-                true
-            }
-        }
-        TSType::TSUnionType(union) => write_list(&union.types, " | ", out),
-        TSType::TSIntersectionType(intersection) => write_list(&intersection.types, " & ", out),
-        TSType::TSTupleType(tuple) => {
-            out.push('[');
-            let elements = tuple.element_types.iter().filter_map(TSTupleElement::as_ts_type);
-            write_list(elements, ", ", out);
-            out.push(']');
-            true
-        }
-        TSType::TSTypeQuery(query) => {
-            out.push_str("typeof ");
-            write_queried(&query.expr_name, out)
-        }
-        TSType::TSTypeOperatorType(operator) => {
-            out.push_str(operator.operator.to_str());
-            out.push(' ');
-            write_type(&operator.type_annotation, out)
-        }
-        _ => false,
-    };
-    if !is_written {
-        out.truncate(start);
-    }
-    is_written
-}
-
-/// The types that have a text. Says no if none of them has.
-fn write_list<'t, 'a: 't>(
-    nodes: impl IntoIterator<Item = &'t TSType<'a>>,
-    separator: &str,
-    out: &mut String,
-) -> bool {
-    let start = out.len();
-    let mut end = start;
-    for node in nodes {
-        if end > start {
-            out.push_str(separator);
-        }
-        if write_type(node, out) {
-            end = out.len();
-        } else {
-            out.truncate(end);
-        }
-    }
-    end > start
-}
-
 pub(crate) fn write_type_name(name: &TSTypeName<'_>, out: &mut String) -> bool {
     match name {
         TSTypeName::IdentifierReference(identifier) => {
@@ -254,8 +284,4 @@ pub(crate) fn write_type_name(name: &TSTypeName<'_>, out: &mut String) -> bool {
         }
         TSTypeName::ThisExpression(_) => false,
     }
-}
-
-fn write_queried(name: &TSTypeQueryExprName<'_>, out: &mut String) -> bool {
-    name.as_ts_type_name().is_some_and(|name| write_type_name(name, out))
 }

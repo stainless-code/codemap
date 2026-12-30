@@ -1,0 +1,84 @@
+{
+"files": {
+  "a.ts": "export function load() {}\n",
+  "b.ts": "import * as api from \"./a\";\nclass Own {\n  load() {}\n}\napi.load();\nfunction run(api: any) {\n  api.load();\n}\nfunction own(api: Own) {\n  api.load();\n}\nfunction local() {\n  const api = new Own();\n  api.load();\n  api.none();\n}\napi.none();\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["a.ts",0],
+["b.ts",1]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","parent_name","name_line","name_column_start","name_column_end","scope_local_id","body_line_count","class_scope_id","value_type"], "rows": [
+[1,"a.ts","load","function",1,1,"load()",1,null,1,16,20,0,1,null,null],
+[2,"b.ts","Own","class",2,4,"class Own",0,null,2,6,9,0,null,1,null],
+[3,"b.ts","load","method",3,3,"load()",0,"Own",3,2,6,1,1,1,null],
+[4,"b.ts","run","function",6,8,"run(api)",0,null,6,9,12,0,3,null,null],
+[5,"b.ts","api","param",6,6,"api: any",0,"run",6,13,16,3,null,null,null],
+[6,"b.ts","own","function",9,11,"own(api)",0,null,9,9,12,0,3,null,null],
+[7,"b.ts","api","param",9,9,"api: Own",0,"own",9,13,16,4,null,null,"\"Own\""],
+[8,"b.ts","local","function",12,16,"local()",0,null,12,9,14,0,5,null,null],
+[9,"b.ts","api","const",13,13,"const api",0,"local",13,8,11,5,null,null,"[\"Own\",\"new\"]"]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["a.ts",0,"module",null,1,null],
+["a.ts",1,"function",0,1,"load"],
+["b.ts",0,"module",null,1,null],
+["b.ts",1,"class",0,2,"Own"],
+["b.ts",2,"method",1,3,"load"],
+["b.ts",3,"function",0,6,"run"],
+["b.ts",4,"function",0,9,"own"],
+["b.ts",5,"function",0,12,"local"]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"b.ts","./a","import","a.ts","[\"* as api\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"b.ts",1,"./a",1,12,"*","api","namespace"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"a.ts","load",1,16,1,16]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
+[1,"b.ts","api",1,12,"value",0,0],
+[2,"b.ts","load",5,4,"member",0,0],
+[3,"b.ts","api",5,0,"value",0,0],
+[4,"b.ts","api",6,13,"value",3,0],
+[5,"b.ts","load",7,6,"member",3,0],
+[6,"b.ts","api",7,2,"value",3,0],
+[7,"b.ts","api",9,13,"value",4,0],
+[8,"b.ts","Own",9,18,"type",4,0],
+[9,"b.ts","load",10,6,"member",4,0],
+[10,"b.ts","api",10,2,"value",4,0],
+[11,"b.ts","api",13,8,"value",5,1],
+[12,"b.ts","Own",13,18,"value",5,0],
+[13,"b.ts","load",14,6,"member",5,0],
+[14,"b.ts","api",14,2,"value",5,0],
+[15,"b.ts","none",15,6,"member",5,0],
+[16,"b.ts","api",15,2,"value",5,0],
+[17,"b.ts","none",17,4,"member",0,0],
+[18,"b.ts","api",17,0,"value",0,0]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call","provenance","scope_local_id"], "rows": [
+[1,"b.ts","api.load",5,4,8,1,"ast",0],
+[2,"b.ts","api.load",7,6,10,1,"ast",3],
+[3,"b.ts","api.load",10,6,10,1,"ast",4],
+[4,"b.ts","Own",13,18,21,0,"ast",5],
+[5,"b.ts","api.load",14,6,10,1,"ast",5],
+[6,"b.ts","api.none",15,6,10,1,"ast",5],
+[7,"b.ts","api.none",17,4,8,1,"ast",0]]}
+},
+"answers": [
+"value api at b.ts:1:12 is imported, not in the project",
+"value api at b.ts:5:0 is imported, not in the project",
+"value api at b.ts:6:13 is same-file, #5 param api at b.ts:6:13",
+"value api at b.ts:7:2 is same-file, #5 param api at b.ts:6:13",
+"value api at b.ts:9:13 is same-file, #7 param api at b.ts:9:13",
+"type Own at b.ts:9:18 is same-file, #2 class Own at b.ts:2:6",
+"value api at b.ts:10:2 is same-file, #7 param api at b.ts:9:13",
+"value api at b.ts:13:8 is same-file, #9 const api at b.ts:13:8",
+"value Own at b.ts:13:18 is same-file, #2 class Own at b.ts:2:6",
+"value api at b.ts:14:2 is same-file, #9 const api at b.ts:13:8",
+"value api at b.ts:15:2 is same-file, #9 const api at b.ts:13:8",
+"value api at b.ts:17:0 is imported, not in the project",
+"api.load() at b.ts:5:4 is imported, #1 function load at a.ts:1:16",
+"api.load() at b.ts:7:6 is unresolved",
+"api.load() at b.ts:10:6 is unresolved",
+"Own() at b.ts:13:18 is same-file, #2 class Own at b.ts:2:6",
+"api.load() at b.ts:14:6 is unresolved",
+"api.none() at b.ts:15:6 is unresolved",
+"api.none() at b.ts:17:4 is unresolved"]
+}

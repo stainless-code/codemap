@@ -1,0 +1,7 @@
+{
+  "import_folders": [
+    "packages/lib",
+    "packages/lib/src/sub",
+    "packages/lib/src"
+  ]
+}

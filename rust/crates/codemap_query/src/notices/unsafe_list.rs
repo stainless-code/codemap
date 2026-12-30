@@ -4,7 +4,7 @@
 use std::cell::OnceCell;
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_impact::{Problem, left_out_note, unfollowed_aliases};
+use codemap_impact::{Problem, aliases_without_a_file, left_out_note, unfollowed_aliases};
 use codemap_js::has_script_parts;
 use codemap_modules::{NamedImport, PackageDependents, most_frequent};
 use codemap_project::{Config, Included, git, paths};
@@ -41,7 +41,8 @@ impl<'a> UnsafeLists<'a> {
         let left_out = |effect| left_out_note(self.db, self.config, effect);
         if recipe_id == "package-mismatches" {
             let effect = "so a package that only they import is listed as not imported";
-            return Ok(left_out(effect)?.into_iter().collect());
+            let notices = [self.not_packages()?, left_out(effect)?];
+            return Ok(notices.into_iter().flatten().collect());
         }
         if !["unimported-exports", FUNCTIONS, FILES].contains(&recipe_id) {
             return Ok(Vec::new());
@@ -53,6 +54,23 @@ impl<'a> UnsafeLists<'a> {
             old_ignore_comments(self.db, recipe_id)?,
         ];
         Ok(notices.into_iter().flatten().collect())
+    }
+
+    fn not_packages(&self) -> rusqlite::Result<Option<String>> {
+        let aliases = aliases_without_a_file(self.db, &codemap_index::modules(self.config))?;
+        let mut names: Vec<String> =
+            aliases.into_iter().map(|import| format!("`{}`", import.specifier)).collect();
+        names.sort_unstable();
+        names.dedup();
+        let are = match names.len() {
+            0 => return Ok(None),
+            1 => "is an alias of the tsconfig, not an undeclared package",
+            _ => "are aliases of the tsconfig, not undeclared packages",
+        };
+        Ok(Some(format!(
+            "{} {are}, but no file is where `paths` leads. If a tool writes the files, run it, then `codemap --full`.",
+            super::first_files(&names)
+        )))
     }
 
     fn unfollowed(&self) -> rusqlite::Result<&Unfollowed> {

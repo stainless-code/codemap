@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use codemap_project::{Refusal, paths};
 
@@ -49,6 +50,15 @@ impl Source {
     pub(crate) fn path(&self) -> &Path {
         match self {
             Self::Istanbul(path) | Self::Lcov(path) | Self::V8 { folder: path, .. } => path,
+        }
+    }
+
+    /// When the oldest part of the report was written.
+    pub(crate) fn time(&self) -> Option<SystemTime> {
+        let written = |path: &Path| fs::metadata(path).ok()?.modified().ok();
+        match self {
+            Self::Istanbul(path) | Self::Lcov(path) => written(path),
+            Self::V8 { files, .. } => files.iter().filter_map(|path| written(path)).min(),
         }
     }
 

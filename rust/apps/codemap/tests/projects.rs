@@ -1,16 +1,18 @@
 //! Runs the program on small projects. What it has to say and to store comes
 //! from the TypeScript version, which gets the same projects in
-//! `src/project-cases.test.ts`.
+//! `src/project-cases.test.ts`. `better` lists the rows that this version stores
+//! better on purpose. `UPDATE_BETTER=1` writes them.
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod project;
 
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use project::{Answer, Step, codemap};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 const CASES: &str = include_str!("projects.json");
@@ -29,6 +31,17 @@ struct Case {
     #[serde(default)]
     queries: Vec<Vec<String>>,
     is: Value,
+    #[serde(default)]
+    better: Vec<Better>,
+}
+
+/// A row that is new has no `before`, one that is gone no `after`.
+#[derive(Clone, Deserialize, Serialize)]
+struct Better {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    after: Option<Value>,
 }
 
 fn prepare(case: &Case) -> (TempDir, PathBuf) {
@@ -70,11 +83,16 @@ fn index(root: &Path, case: &Case) -> Value {
 
 #[test]
 fn indexes_small_projects_like_the_typescript_version() {
-    let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
+    let mut cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
     let mut wrong = Vec::new();
-    for case in &cases {
+    let mut better = Vec::new();
+    for case in &mut cases {
         let (_folder, root) = prepare(case);
         let is = index(&root, case);
+        better.push(find_better(&case.is["rows"], &is["rows"]));
+        if let Value::Array(rows) = &mut case.is["rows"] {
+            replace(rows, &case.better);
+        }
         for (part, should) in case.is.as_object().unwrap() {
             for (is, should) in differences(&is[part], should) {
                 let name = &case.name;
@@ -82,7 +100,53 @@ fn indexes_small_projects_like_the_typescript_version() {
             }
         }
     }
+    if env::var_os("UPDATE_BETTER").is_some() {
+        write_better(better);
+        return;
+    }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+fn replace(rows: &mut Vec<Value>, better: &[Better]) {
+    for Better { before, after } in better {
+        let at = before.as_ref().map(|before| rows.iter().position(|row| row == before).unwrap());
+        match (at, after.clone()) {
+            (Some(at), Some(after)) => rows[at] = after,
+            (Some(at), None) => drop(rows.remove(at)),
+            (None, Some(after)) => rows.push(after),
+            (None, None) => {}
+        }
+    }
+    // As in `rows.sql`.
+    let text = |row: &Value, column: &str| row[column].as_str().unwrap_or_default().to_owned();
+    rows.sort_by_cached_key(|row| (text(row, "table"), text(row, "row")));
+}
+
+/// Rows of the same table are pairs, in their order.
+fn find_better(should: &Value, is: &Value) -> Vec<Better> {
+    let [should, is] = [should, is].map(|rows| rows.as_array().unwrap());
+    let mut after: Vec<&Value> = is.iter().filter(|row| !should.contains(row)).collect();
+    let gone = should.iter().filter(|row| !is.contains(row));
+    let mut better: Vec<Better> = gone
+        .map(|before| {
+            let at = after.iter().position(|after| after["table"] == before["table"]);
+            Better { before: Some(before.clone()), after: at.map(|at| after.remove(at).clone()) }
+        })
+        .collect();
+    better.extend(after.into_iter().map(|row| Better { before: None, after: Some(row.clone()) }));
+    better
+}
+
+fn write_better(better: Vec<Vec<Better>>) {
+    let mut cases: Vec<Map<String, Value>> = serde_json::from_str(CASES).unwrap();
+    for (case, better) in cases.iter_mut().zip(better) {
+        case.shift_remove("better");
+        if !better.is_empty() {
+            case.insert("better".to_owned(), json!(better));
+        }
+    }
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/projects.json");
+    fs::write(file, serde_json::to_string_pretty(&cases).unwrap() + "\n").unwrap();
 }
 
 fn differences(is: &Value, should: &Value) -> Vec<(Value, Value)> {

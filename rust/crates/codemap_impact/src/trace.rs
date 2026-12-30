@@ -123,7 +123,7 @@ fn answer(
     let path = search.find_path(db, recipes)?;
     let has_path = !path.is_empty();
     if !has_path {
-        assert_known(db, &[&from, &to])?;
+        assert_known(db, project, &[&from, &to])?;
     }
     let budget = match budget_chars {
         Some(budget) => budget,
@@ -202,7 +202,7 @@ fn name_of(db: &Connection, asked: &str) -> Result<String, Problem> {
     )))
 }
 
-fn assert_known(db: &Connection, names: &[&str]) -> Result<(), Problem> {
+fn assert_known(db: &Connection, project: &Config, names: &[&str]) -> Result<(), Problem> {
     let names: IndexSet<_> = names.iter().collect();
     let unknown: Vec<String> = rows(
         db,
@@ -217,7 +217,7 @@ fn assert_known(db: &Connection, names: &[&str]) -> Result<(), Problem> {
         return Ok(());
     }
     let unknown: Vec<_> = unknown.iter().map(String::as_str).collect();
-    Err(not_defined(db, &unknown)?)
+    Err(not_defined(db, Some(project), &unknown)?)
 }
 
 struct Search<'a> {

@@ -4,8 +4,10 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use codemap_coverage::{Request, Summary, ingest};
 use codemap_db::rusqlite::Connection;
@@ -77,8 +79,15 @@ impl Project {
         place
     }
 
+    /// Every file is equally old.
     fn write(&self, path: &str, text: &str) {
-        fs::write(self.place(path), self.with_top(text)).unwrap();
+        self.write_at(path, text, 1_000);
+    }
+
+    fn write_at(&self, path: &str, text: &str, seconds: u64) {
+        let mut file = File::create(self.place(path)).unwrap();
+        file.write_all(self.with_top(text).as_bytes()).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)).unwrap();
     }
 
     /// Reports have `/` in all paths here, which Windows takes too.
@@ -95,6 +104,7 @@ impl Project {
             text.replace("file://<top>", &format!("file:///{top}"))
                 .replace("file://localhost<top>", &format!("file://localhost/{top}"))
                 .replace("file://server/", "http://server/")
+                .replace("file:<top>", &format!("file:/{top}"))
                 .replace("<top>", &top)
         } else {
             text.replace("<top>", &top)
@@ -241,4 +251,131 @@ fn needs_an_index_of_this_version() {
     project.db = Connection::open_in_memory().unwrap();
     let none = project.ingest("lcov.info").unwrap_err();
     assert!(none.contains("there is no index for "), "{none}");
+}
+
+const TYPESCRIPT: &str = "interface Long {
+  a: string;
+}
+enum Kind {
+  A,
+}
+export function called(x?: number): number {
+  return x ?? Kind.A;
+}
+export function never(x: number): number {
+  const twice: number = x * 2;
+  return twice;
+}
+";
+
+/// What Node.js 24 writes with `--experimental-transform-types` after a call of
+/// `called`. The places are those of the JavaScript that it made.
+fn coverage_of_node(script: &str, source: &str, map: &str) -> String {
+    let functions = r#"[
+        {"ranges": [{"startOffset": 0, "endOffset": 582, "count": 1}]},
+        {"ranges": [{"startOffset": 25, "endOffset": 91, "count": 1}]},
+        {"ranges": [{"startOffset": 112, "endOffset": 153, "count": 1},
+                    {"startOffset": 146, "endOffset": 150, "count": 0}]},
+        {"ranges": [{"startOffset": 161, "endOffset": 225, "count": 0}]}
+    ]"#;
+    let mappings = "AAGA,IAAA,AAAK,8BAAA;;WAAA;EAAA;AAGL,OAAO,SAAS,OAAO,CAAU;IAC/B,OAAO;AACT;AACA,OAAO,SAAS,MAAM,CAAS;IAC7B,MAAM,QAAgB,IAAI;IAC1B,OAAO;AACT";
+    let map = map
+        .replace("<source>", source)
+        .replace("<mappings>", mappings)
+        .replace("<lengths>", "[41, 30, 16, 14, 27, 18, 1, 26, 24, 17, 1, 0, 0, 354]");
+    format!(
+        r#"{{"result": [{{"url": "{script}", "functions": {functions}}}],
+             "source-map-cache": {{"{script}": {map}}}}}"#
+    )
+}
+
+const MAP: &str = r#"{"lineLengths": <lengths>,
+    "data": {"version": 3, "sources": ["<source>"], "mappings": "<mappings>"}}"#;
+
+fn functions_of_typescript(path: &str) -> [(String, String, i64, i64); 2] {
+    [("called", 7, 9), ("never", 10, 13)]
+        .map(|(name, start, end)| (path.to_owned(), name.to_owned(), start, end))
+}
+
+#[test]
+fn a_function_that_never_ran_has_no_coverage_in_compiled_code_either() {
+    let own = "file://<top>/project/src/a.ts";
+    let built = "file://<top>/project/dist/a.js";
+    for (script, source) in [(own, own), (built, "../src/a.ts"), (built, own)] {
+        let mut project =
+            Project::new(&["src/a.ts".to_owned()], &functions_of_typescript("src/a.ts"));
+        project.write("project/src/a.ts", TYPESCRIPT);
+        project.write("project/v8/coverage-1.json", &coverage_of_node(script, source, MAP));
+        let ask = Ask { path: "v8".to_owned(), runtime: true, confine_to_root: true };
+
+        let summary = project.answer(&ask).unwrap();
+
+        assert_eq!((summary.ingested.files, summary.skipped.compiled_files), (1, 0), "{script}");
+        let counts = project.counts();
+        let of = |name: &str| counts.iter().find(|count| count.0 == name).unwrap();
+        assert_eq!(of("never").1, 0, "{counts:?}");
+        assert!(of("called").1 > 0, "{counts:?}");
+    }
+}
+
+#[test]
+fn compiled_code_without_a_way_to_its_source_is_left_out() {
+    let script = "file://<top>/project/a.ts";
+    let without_map = coverage_of_node(script, "", r#"{"lineLengths": <lengths>, "data": null}"#);
+    let of_istanbul = r#"{"a.ts": {"path": "a.ts", "inputSourceMap": {"version": 3},
+        "statementMap": {"0": {"start": {"line": 1}, "end": {"line": 1}}}, "s": {"0": 1}}}"#;
+    for (report, text, ask, runtime) in [
+        ("project/v8/coverage-1.json", &*without_map, "v8", true),
+        ("project/raw.json", of_istanbul, "raw.json", false),
+    ] {
+        let mut project = Project::new(&["a.ts".to_owned()], &functions_of_typescript("a.ts"));
+        project.write("project/a.ts", TYPESCRIPT);
+        project.write(report, text);
+
+        let summary =
+            project.answer(&Ask { path: ask.to_owned(), runtime, confine_to_root: false }).unwrap();
+
+        assert_eq!((summary.ingested.files, summary.skipped.compiled_files), (0, 1), "{ask}");
+        assert_eq!(project.counts(), []);
+    }
+}
+
+#[test]
+fn knows_a_file_however_the_report_writes_its_path() {
+    for path in [
+        "file://<top>/project/src/a b.ts",
+        "file://<top>/project/src/a%20b.ts",
+        "src/file:<top>/project/src/a b.ts",
+        r"src\a b.ts",
+    ] {
+        let mut project = Project::new(&["src/a b.ts".to_owned()], &[]);
+        project.write("project/lcov.info", &format!("SF:{path}\nDA:1,1\nend_of_record\n"));
+        assert_eq!(project.ingest("lcov.info").unwrap().ingested.files, 1, "{path}");
+    }
+
+    let mut project = Project::new(&["src/a b.ts".to_owned()], &[]);
+    let path = project.with_top("src/file:<top>/project/src/a b.ts").replace('/', r"\");
+    project.write("project/lcov.info", &format!("SF:{path}\nDA:1,1\nend_of_record\n"));
+    assert_eq!(project.ingest("lcov.info").unwrap().ingested.files, 1, "{path}");
+}
+
+#[test]
+fn names_files_that_are_newer_than_the_report() {
+    let mut project = Project::new(&["old.ts".to_owned(), "new.ts".to_owned()], &[]);
+    let records = ["old.ts", "new.ts"].map(|path| format!("SF:{path}\nDA:1,1\nend_of_record\n"));
+    project.write_at("project/old.ts", "old();", 1_001);
+    project.write_at("project/lcov.info", &records.concat(), 1_000);
+    project.write_at("project/new.ts", "new();", 1_002);
+
+    let summary = project.ingest("lcov.info").unwrap();
+
+    assert_eq!(summary.ingested.files, 2);
+    assert_eq!(summary.changed_files, ["new.ts"]);
+    let measured: String = project
+        .db
+        .query_row("SELECT value FROM meta WHERE key = 'coverage_measured_at'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(measured, "1000000");
 }

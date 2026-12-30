@@ -60,67 +60,32 @@ oxc reads nothing of a file with a fatal error, so most broken files prove littl
 - **How deep is too deep.** Both answer `nested too deeply to parse`. The TypeScript version does as soon as the stack of a thread is full, this one above 1 GiB of stack, which is about half a million open tokens. If a quick count finds that many, an exact one follows, which knows comments, texts and JSX from code. It gives up on a few places that could mean two things, such as `/'/` behind an object. Then a file with half a million tokens and hardly a `;` isn't read either.
 - **Whether a regular expression is valid** is decided by oxc, not by the engine that runs codemap. Bun accepts `/\é/u`, the standard doesn't: here the `value` of such a constant is `null`.
 
+## Different on purpose
+
+Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, by the same name, so a comparison reports only what else differs. In the cases, `better` holds these rows.
+
+- **Types are complete** in signatures, return types, members and the types behind a base. There, `x: "a" | string` is `string`, `x: A | (() => void)` is `A`, `Promise<"x">` is `Promise`, `[start: number]` is `[]`, and `(A | B)[]` is `A | B[]`. What has no short form stands as it is written, on one line and without comments.
+- **The hash of a body sees the values of objects and elements,** and what a class in it holds. There, `{ x: 1 }` and `{ x: save(all) }` give the same `body_hash`, and so do `<Shop at={1} />` and `<Shop at={load(all)} />`. Names still don't count.
+- **The hash of a body sees operators.** There, `a && b` and `a || b` give the same `body_hash`, and so do `a += 1` and `a -= 1`.
+- **The variable of a loop is one symbol.** There, `for (const x of xs)` gives two symbols `x`, one without the function around it, and `file_metrics` counts both.
+- **`as const` names nothing.** There, `[1] as const` is a reference to a value named `const`, which leads nowhere.
+- **A rest parameter has its type:** `...names: string[]`. There it has no `type_text`, and the signature is `...names`.
+- **A parameter stands at its name, not at its decorator.** There, `@Query() page?: string` stands at `@`, and its reference too, also when the name is on another line.
+- **A method without parameters has its type parameters.** There, `get<T>(): T` has no symbol `T`, and the `T` behind it leads nowhere, or to another `T` outside.
+- **`await promise` waits for a variable.** There, the name `promise` is taken for the step `"promise"` in a path, so `(await promise).open()` finds no method.
+- **A base with a dot has its type arguments:** `extends React.Component<Props>`. There, `type_args` is empty for it, and filled for `extends Component<Props>`.
+- **A default class without a name has members.** There, the methods of `export default class {}` are no symbols, `this` in them has no class, and its base is missing.
+- **Each component of a statement counts.** There, `const A = () => <a />, B = () => <b />` has only `B`, with the hooks of both.
+- **A member can be called `0`:** `type A = { 0: string; 1: string }`. There, it is missing in `type_members`.
+- **An empty frontmatter ends at once.** There, in MDX, it reaches to the next `---`, and imports in between are lost.
+- **Only its own name closes an element** in Vue and Svelte. There, the name is a pattern, so `</fooXbar>` closes `<foo.bar>`, and what follows counts as the top of the file.
+- **An empty script moves nothing.** There, `<script /><script src="./b">` puts the import one column too far to the right.
+- **A block has a scope of its own** (`block` in `scopes`) if it declares something: braces, a `switch`, a `for (let …;;)`. It carries the name of the function around it. A `var` belongs to that function. There, all names in a function count everywhere in it, so of two with the same name in two blocks, one gets the uses of both.
+
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
 
-1. **An optional parameter with a decorator stands at its decorator.** The row says line 3, column 4, where `@Query` is, and the reference to `page` too.
+1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
 
-   ```ts
-   class Shop {
-     find(
-       @Query("page")
-       page?: string,
-     ) {}
-   }
-   ```
-
-2. **Functions with different objects have the same `body_hash`,** and so do components with different elements, because `value` and `name` are left out everywhere and not only in literals and identifiers.
-
-   ```tsx
-   function a() {
-     return { x: 1 };
-   }
-   function b() {
-     return { x: save(all) }; // the same hash
-   }
-   ```
-
-3. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`.
-
-4. **Signatures and return types lose parts of a type without a sign.** `x: "a" | string` becomes `string`, `x: A | (() => void)` becomes `A`, and `Promise<"x">` becomes `Promise`. `(A | B)[]` becomes `A | B[]`. The `type_text` of a parameter is right.
-
-5. **The type of a rest parameter is missing:** `...names: string[]` has no `type_text` and the signature `...names`.
-
-6. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
-
-7. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
-
-8. **`for (const x of xs)` gives two symbols `x`** in the same scope, with the signatures `x` and `const x`.
-
-9. **`[1] as const` is a reference to a value named `const`.**
-
-10. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
-
-11. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
-
-12. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
-
-13. **MDX: an empty frontmatter reaches to the next `---`,** and imports in between are lost.
-
-    ```mdx
-    ---
-    ---
-
-    import a from "a";
-
-    ---
-    ```
-
-14. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
-
-15. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
-
-16. **The type arguments of a base with a dot are missing:** `extends B.C<D>` has no `type_args`, `extends F<G>` has.
-
-17. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.
+1. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there. Not worth a fix: TypeScript refuses such code (TS1249).

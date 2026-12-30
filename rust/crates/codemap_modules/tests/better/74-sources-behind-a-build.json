@@ -1,0 +1,40 @@
+{
+  "resolution_coverage": {"total":22,"resolved":15,"external":0,"not_indexed":2,"unresolved":5,"unresolved_ratio":0.318,"top_unresolved":[{"specifier":"two","count":2},{"specifier":"one/dist/main","count":1},{"specifier":"one/null","count":1},{"specifier":"one/typed","count":1}],"top_not_indexed":[{"specifier":"five/","count":1},{"specifier":"six","count":1}]},
+  "imports": [
+    [1,"app/a.ts","one","import",0,"packages/one/src/index.ts"],
+    [2,"app/a.ts","one/typed","import",0,null],
+    [3,"app/a.ts","one/x","import",0,"packages/one/src/x.ts"],
+    [4,"app/a.ts","one/a/x.js","import",0,"packages/one/src/x.ts"],
+    [5,"app/a.ts","one/a/x","import",0,"packages/one/src/x.ts"],
+    [6,"app/a.ts","one/null","import",0,null],
+    [7,"app/a.ts","one/list","import",0,"packages/one/src/list.mts"],
+    [8,"app/a.ts","one/a/$&","import",0,"packages/one/src/$&.ts"],
+    [9,"app/a.ts","one/a/$x","import",0,"packages/one/src/$x.ts"],
+    [10,"app/a.ts","one/dist/main","import",0,null],
+    [11,"app/a.ts","two","import",0,null],
+    [12,"app/a.ts","two/src/main","import",0,"packages/two/src/main.tsx"],
+    [13,"app/a.ts","three","import",0,"packages/three/index.ts"],
+    [14,"app/a.ts","three/lib/part","import",0,"packages/three/part.ts"],
+    [15,"app/a.ts","three/part","import",0,"packages/three/part.ts"],
+    [16,"app/a.ts","four","import",0,"packages/four/index.d.ts"],
+    [17,"app/a.ts","five","import",0,"packages/five.ts"],
+    [18,"app/a.ts","five/","import",0,"packages/five/dist/index.js"],
+    [19,"app/a.ts","six","import",0,"packages/six/dist/bundle.js"],
+    [20,"app/a.ts","one?raw","import",0,"packages/one/src/index.ts"],
+    [21,"app/b.cts","two","require",0,null],
+    [22,"app/b.cts","three","require",0,"packages/three/index.ts"]
+  ],
+  "dependencies": [
+    ["app/a.ts","packages/five.ts","static"],
+    ["app/a.ts","packages/four/index.d.ts","static"],
+    ["app/a.ts","packages/one/src/$&.ts","static"],
+    ["app/a.ts","packages/one/src/$x.ts","static"],
+    ["app/a.ts","packages/one/src/index.ts","static"],
+    ["app/a.ts","packages/one/src/list.mts","static"],
+    ["app/a.ts","packages/one/src/x.ts","static"],
+    ["app/a.ts","packages/three/index.ts","static"],
+    ["app/a.ts","packages/three/part.ts","static"],
+    ["app/a.ts","packages/two/src/main.tsx","static"],
+    ["app/b.cts","packages/three/index.ts","static"]
+  ]
+}

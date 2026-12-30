@@ -66,6 +66,14 @@ impl Fill<'_> {
                 File::Sources(sources) => filled.extend(sources.rows(&row, line)),
             }
         }
+        // The recipe sorts its rows by file.
+        let of_files = filled.chunk_by_mut(|a, b| text(a, "file_path") == text(b, "file_path"));
+        for rows in of_files {
+            let path = text(&rows[0], "file_path").unwrap_or_default();
+            if let Some(File::Unused(unused)) = files.get(path) {
+                unused.keep_module(rows);
+            }
+        }
         filled
     }
 

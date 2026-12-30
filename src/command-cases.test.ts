@@ -14,9 +14,15 @@ const FOLDER = join(import.meta.dir, "../rust/apps/codemap/tests/commands");
 
 const AT_THE_SAME_TIME = 8;
 
+interface BetterInRust {
+  before: string;
+  after: string;
+}
+
 interface Run {
   args: string[];
   is?: Answer;
+  better?: BetterInRust[];
 }
 
 interface CommandStep extends Step {
@@ -32,6 +38,18 @@ interface CommandCase {
 }
 
 const { makeProject, applyStep } = createProjects();
+
+const LOCKED_BY_THE_OTHERS = "SQLITE_BUSY";
+
+async function askUntilNotLocked(
+  root: string,
+  args: string[],
+): Promise<Answer> {
+  const answer = await startCodemap(root, args);
+  return `${answer.out}${answer.err}`.includes(LOCKED_BY_THE_OTHERS)
+    ? askUntilNotLocked(root, args)
+    : answer;
+}
 
 async function run(one: CommandCase): Promise<CommandCase> {
   const top = makeProject(one.name, one);
@@ -54,9 +72,10 @@ async function run(one: CommandCase): Promise<CommandCase> {
     const runs: Run[] = [];
     for (let at = 0; at < step.runs.length; at += AT_THE_SAME_TIME) {
       const some = step.runs.slice(at, at + AT_THE_SAME_TIME);
-      const answers = some.map(async ({ args }) => {
-        const { code, out, err } = await startCodemap(root, args);
-        return { args, is: { code, out: shown(out), err: shown(err) } };
+      const answers = some.map(async ({ args, ...others }) => {
+        const { code, out, err } = await askUntilNotLocked(root, args);
+        const is = { code, out: shown(out), err: shown(err) };
+        return { ...others, args, is };
       });
       runs.push(...(await Promise.all(answers)));
     }

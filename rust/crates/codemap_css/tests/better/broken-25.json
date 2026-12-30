@@ -1,0 +1,32 @@
+[
+  {
+    "name": "--t",
+    "value": "@keyframes \"k 1\"{from{--z:calc(1px + 2em)}} 1.5rem",
+    "scope": "@theme",
+    "line_number": 3
+  },
+  {
+    "name": "--t",
+    "value": "2",
+    "scope": "@theme",
+    "line_number": 3
+  },
+  {
+    "name": "--t",
+    "value": "@keyframes \"k 1\"{from{--z:calc(1px + 2em)}} 1.5rem",
+    "scope": ":root",
+    "line_number": 3
+  },
+  {
+    "name": "--t",
+    "value": "2",
+    "scope": ":root",
+    "line_number": 3
+  },
+  {
+    "name": "--primary",
+    "value": "red",
+    "scope": ":root",
+    "line_number": 3
+  }
+]

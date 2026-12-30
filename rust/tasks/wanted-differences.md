@@ -25,8 +25,13 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - MCP transports > selects a declared testReads test over MCP affected: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers MCP affected from changed_since on an unindexed repo: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > refuses MCP show on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
+- MCP transports > refuses MCP affected on a damaged index, also with an empty path list: A damaged index in codemap's own place is replaced by a new one, and the question is answered. With `databasePath`, or with automatic indexing off, it is still refused.
 - CLI transports > refuses `codemap show` on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
 - CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` makes no index, so the refusal says that there is no index, not that it is partial.
+
+### src/application/object-function-calls.test.ts
+
+- a call of a function in a const object > may be one: a second const in a block: A block has a scope of its own, so `api.save()` outside of it certainly means the first `api`.
 
 ### src/application/text-search-servers.test.ts
 
@@ -69,9 +74,18 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - lookups after files changed > say what to do when codemap can't write to its folder: The index is up to date, so it answers although nobody can write to the folder. If the index is out of date, it says what the test expects.
 
+### src/cli/cmd-gate-fresh.test.ts
+
+- codemap gate refreshes the index like query > exits 1 with the reason when the refresh fails: The test damages the index. codemap makes a new one, so the refresh works. `a_gate_fails_when_the_index_cannot_follow_the_files` in `apps/codemap/tests/current.rs` holds a refresh that fails.
+
 ### src/cli/cmd-gate-limits.test.ts
 
 - reads the state directory of the base when the change turns it into a link: Git tracks this link, so the repository would decide which folder codemap writes to. `gate` refuses it, wherever it leads, and exits with 1.
+
+### src/cli/cmd-impact-keys.test.ts
+
+- a call through a constant > leads to the function, also with the constant of another file: A block has a scope of its own. The `OTHER` in the `if` ends there, so `bell[OTHER]()` below certainly calls `ring`.
+- a call through a constant > is a place to look at on an object of unknown class: The same, so this call is no longer a place to look at.
 
 ### src/cli/cmd-index-files.test.ts
 

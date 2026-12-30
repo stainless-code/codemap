@@ -48,6 +48,9 @@ Output (JSON):
     "ingested": { "symbols": N, "files": M },
     "skipped": { "unmatched_files": K, "outside_root": O },
     "pruned_orphans": O }
+  "changed_files" names the files that changed after the report was written,
+  and "skipped.compiled_files" counts those with the places of compiled code
+  and no source map. Both are there only if there are any.
 
 Paths inside a report are matched as project-relative, repository-relative
 (when the project is a folder in its repository), or absolute inside the
@@ -127,7 +130,7 @@ fn answer(project: &Project, path: &str, is_runtime: bool) -> Result<Summary, Re
 }
 
 fn show(summary: &Summary) {
-    let Summary { ingested, skipped, pruned_orphans, format, source } = summary;
+    let Summary { ingested, skipped, changed_files, pruned_orphans, format, source } = summary;
     print(format!("# ingest-coverage format={} source={}", format.name(), source.display()));
     print(format!("  ingested: {} functions / {} files", ingested.symbols, ingested.files));
     if skipped.outside_root > 0 {
@@ -139,6 +142,18 @@ fn show(summary: &Summary) {
     let not_indexed = skipped.unmatched_files - skipped.outside_root;
     if not_indexed > 0 {
         print(format!("  skipped:  {not_indexed} file(s) that are not in the index"));
+    }
+    if skipped.compiled_files > 0 {
+        print(format!(
+            "  skipped:  {} file(s) with the places of compiled code, and no source map that leads to the source",
+            skipped.compiled_files
+        ));
+    }
+    if let Some(first) = changed_files.first() {
+        print(format!(
+            "  outdated: {} file(s) changed after the report was written, such as {first}. Its lines may belong to other functions now. Run the tests with coverage again.",
+            changed_files.len()
+        ));
     }
     if *pruned_orphans > 0 {
         print(format!(

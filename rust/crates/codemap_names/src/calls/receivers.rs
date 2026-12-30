@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use rusqlite::{Connection, Statement};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use super::class_members::{ClassMembers, Member, MemberName, Owner, Typed};
 use super::keys::KNOWN_KEY;
@@ -14,8 +14,6 @@ pub(super) struct Receivers<'a> {
     index: &'a Index,
     pub(super) members: ClassMembers<'a>,
     known_key: Statement<'a>,
-    /// What the first reader saw: one that comes over an overload sees nothing.
-    types: FxHashMap<i64, Option<TypeId>>,
     being_followed: FxHashSet<i64>,
 }
 
@@ -93,7 +91,6 @@ impl<'a> Receivers<'a> {
             index,
             members: ClassMembers::new(db, index, texts)?,
             known_key: db.prepare(&format!("SELECT {KNOWN_KEY} FROM calls c WHERE c.id = ?"))?,
-            types: FxHashMap::default(),
             being_followed: FxHashSet::default(),
         })
     }
@@ -281,13 +278,13 @@ impl<'a> Receivers<'a> {
         Some(symbol)
     }
 
-    /// Blocks have no scope of their own, so a second `const s` hides which one
-    /// is meant.
+    /// Two `var s` can stand in one scope, and nobody knows which value counts.
     fn only_declaration(&self, symbol: &Symbol) -> Option<&'a Symbol> {
         let &Symbol { file, name, scope, .. } = symbol;
         let mut declarations =
             self.index.symbols.named_in(file, name, scope).iter().filter(|other| {
                 other.scope == scope
+                    && other.is_global() == symbol.is_global()
                     && (is_variable(other.kind)
                         || matches!(other.kind, Kind::Function | Kind::Class))
             });
@@ -338,9 +335,8 @@ impl<'a> Receivers<'a> {
         Ok(owner.map(|(owner, id)| ObjectKind::Instance(Class::new(owner, id)).into()))
     }
 
-    fn written_type(&mut self, symbol: Typed) -> Option<ValueType> {
-        let id = *self.types.entry(symbol.id).or_insert(symbol.value_type);
-        id.map(|id| self.members.value_types.get(id))
+    fn written_type(&self, symbol: Typed) -> Option<ValueType> {
+        symbol.value_type.map(|id| self.members.value_types.get(id))
     }
 
     fn type_of(
@@ -349,9 +345,7 @@ impl<'a> Receivers<'a> {
         this: Option<Rc<Object>>,
         argument: Option<(TypeId, Rc<Place>)>,
     ) -> Result<Object> {
-        let Some(id) = *self.types.entry(symbol.id).or_insert(symbol.value_type) else {
-            return Ok(None);
-        };
+        let Some(id) = symbol.value_type else { return Ok(None) };
         if !self.being_followed.insert(symbol.id) {
             return Ok(None);
         }

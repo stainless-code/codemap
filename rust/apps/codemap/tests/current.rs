@@ -551,3 +551,61 @@ fn no_folder_of_an_import_is_forgotten() {
         assert!(new.iter().all(|folder| updated.contains(folder)), "{what}: {updated:?} {new:?}");
     }
 }
+
+/// The first run changes the project folder itself, when it makes `.codemap`.
+/// Whether that falls into the tick of the clock in which it begins is up to
+/// chance, so this tries often.
+#[test]
+fn after_a_first_run_no_question_has_anything_to_do() {
+    for attempt in 0..30 {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let project = Project { root, _folder: folder };
+        let first = [&["--full"][..], &[], &["query", "SELECT 1"]][attempt % 3];
+        project.write("package.json", r#"{ "workspaces": ["p"] }"#);
+        project.write("p/package.json", r#"{ "name": "@w/a", "exports": "./dist/a.js" }"#);
+        project.write("p/src/a.ts", "export const a = 1;");
+        project.write("tsconfig.json", r#"{ "compilerOptions": { "paths": { "~/*": ["./*"] } } }"#);
+        project.write(".gitignore", "dist/\n");
+        project.write(
+            "src/x.ts",
+            "import \"@w/a\";\nimport \"~/no\";\nimport \"../no\";\nfunction x() {}",
+        );
+        if attempt % 2 == 0 {
+            project.git(&["init", "-q"]);
+            project.commit();
+        }
+        project.codemap(first);
+        let index = || fs::read(project.root.join(".codemap/index.db")).unwrap();
+        let before = index();
+        let notes = project.codemap(&["query", "SELECT 1"]).notes;
+        assert!(!notes.contains("Auto-indexed"), "{attempt}, {first:?}: {notes}");
+        assert!(index() == before, "{attempt}, {first:?}: the question wrote");
+    }
+}
+
+/// An old index could let something pass that isn't right any more.
+#[cfg(unix)]
+#[test]
+fn a_gate_fails_when_the_index_cannot_follow_the_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Project::new();
+    let gates = r#"{ "gates": [{ "name": "few", "level": "error", "sql": "SELECT path FROM files", "max": 9 }] }"#;
+    project.write(".codemap/config.json", gates);
+    let passed = project.codemap(&["gate", "--json"]);
+    assert!(passed.out.contains(r#""status":"pass""#), "{}", passed.out);
+
+    project.write("new.css", ".new {}");
+    let state_dir = project.root.join(".codemap");
+    let set_mode =
+        |mode| fs::set_permissions(&state_dir, fs::Permissions::from_mode(mode)).unwrap();
+    set_mode(0o555);
+    // Root may write anywhere.
+    let is_root = fs::write(state_dir.join("probe"), "").is_ok();
+    let failed = project.codemap(&["gate", "--json"]);
+    set_mode(0o755);
+    if !is_root {
+        assert!(failed.out.contains("can't write to"), "{}", failed.out);
+        assert!(!failed.out.contains("status"), "{}", failed.out);
+    }
+}

@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 use serde_json::Value;
 
 use crate::json::{is_truthy, texts};
-use crate::manifest::{Found, Manifest, entry_of, replace_stars};
+use crate::manifest::{Found, Manifest, entry_of};
 use crate::memo::Memo;
 use crate::paths::{self, ends_with_one, folder_of, folders_up_from, is_in_folder};
 use crate::specifier::package_name;
@@ -69,7 +69,7 @@ impl OwnPackages {
             return Vec::new();
         };
         let targets = texts(entry).into_iter();
-        targets.map(|target| paths::join(&manifest.folder, &replace_stars(target, star))).collect()
+        targets.map(|target| paths::join(&manifest.folder, &target.replace('*', star))).collect()
     }
 
     /// The package whose `package.json` is in this very folder.

@@ -10,7 +10,7 @@ use codemap_impact::{
 };
 use codemap_index::{Need, count_files};
 use codemap_project::config::Overrides;
-use codemap_project::{Refusal, TypedPaths};
+use codemap_project::{Refusal, TypedPaths, paths};
 use codemap_text::js;
 
 use crate::Project;
@@ -104,9 +104,10 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
     let since = |commit| changed_since(place, commit, true);
     let written: Vec<_> = match &request.changed {
         Changed::Paths(paths) => paths.iter().map(|path| typed.in_project(path)).collect(),
-        Changed::Stdin => {
-            read_stdin()?.iter().map(|path| typed.in_project_from_git(path)).collect()
-        }
+        Changed::Stdin => read_stdin()?
+            .iter()
+            .map(|path| typed.in_project_from_git(&paths::unquoted(path)))
+            .collect(),
         Changed::Since(commit) => since(commit)?.into_iter().collect(),
         Changed::Open => since("HEAD")?.into_iter().collect(),
     };

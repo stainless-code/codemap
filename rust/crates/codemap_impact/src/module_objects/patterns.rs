@@ -11,7 +11,7 @@ use crate::sql::rows;
 const PATTERNS: &str = include_str!("patterns.sql");
 
 /// Which of `modules` such a load may give, and where it stands.
-pub(super) fn find_loads(
+pub(crate) fn find_loads(
     db: &Connection,
     modules: &[&str],
 ) -> rusqlite::Result<Vec<(String, Place)>> {

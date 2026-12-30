@@ -24,7 +24,7 @@ use crate::part::Part;
 use crate::phases::Phase;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
-use crate::{Line, copies, coverage, fingerprint, now, rules, settings};
+use crate::{Line, after_now, copies, coverage, fingerprint, now, rules, settings};
 
 /// For measuring: how long the first index takes when it is written like the
 /// later ones, through the log of SQLite.
@@ -40,7 +40,7 @@ pub(crate) fn write_new(
     if let Some(folder) = config.database.parent() {
         fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
     }
-    let listed_at = now();
+    let listed_at = after_now();
     let is_first = !config.database.exists() && env::var_os(LOG_THE_FIRST_INDEX).is_none();
     if is_first {
         let run = Run::prepare(config, named, listed_at, session)?;

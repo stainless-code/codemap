@@ -9,6 +9,7 @@ use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_plan::Plan;
 use codemap_project::{Config, Refusal};
+use codemap_query::format::Folder;
 use codemap_query::{
     Answers, Batch, CountAnswer, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
     compare_with_baseline, files_changed_since, format, group_rows,
@@ -25,6 +26,9 @@ use crate::answer::{Answer, Failure, JSON, Notes, PLAIN, SARIF};
 use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
+
+/// More than any client takes. One question must not take the memory of all.
+const MOST_MEGABYTES: usize = 32;
 
 /// How the rows of a query are shown.
 #[derive(Clone, Deserialize)]
@@ -184,6 +188,7 @@ impl<'a> Statement<'a> {
             changed_files: changed_files.as_ref(),
             search: self.search,
             search_bounds: Some(&bounds),
+            most_megabytes: Some(MOST_MEGABYTES),
             ..Question::default()
         }
         .prepare(&open.db, config)?;
@@ -239,10 +244,11 @@ impl<'a> Statement<'a> {
     ) -> Result<Found, String> {
         format::unusable_rows(format.name(), rows, false).iter().for_each(log);
         let recipe = self.recipe;
+        let folder = Folder::of(root);
         let (text, content_type) = match format {
-            Format::Sarif => (format::sarif(rows, recipe), SARIF),
-            Format::Annotations => (format::annotations(rows), PLAIN),
-            Format::Codeclimate => (format::codeclimate(rows, recipe), JSON),
+            Format::Sarif => (format::sarif(rows, recipe, &folder), SARIF),
+            Format::Annotations => (format::annotations(rows, &folder), PLAIN),
+            Format::Codeclimate => (format::codeclimate(rows, recipe, &folder), JSON),
             Format::Mermaid => (format::mermaid(rows, recipe)?, PLAIN),
             Format::Badge => {
                 let group = recipe.and_then(|recipe| recipe.group.as_ref());
@@ -330,7 +336,7 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
 pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
     let batch: Batch = read(args)?;
     let open = open(server, batch.reads_churn(), call)?;
-    let Answers { texts, messages } = batch.answer(&open.db, &call.config);
+    let Answers { texts, messages } = batch.answer(&open.db, &call.config, Some(MOST_MEGABYTES));
     let found = Found::json(format!("[{}]", texts.join(",")));
     Ok(send(Found { messages, ..found }, open))
 }

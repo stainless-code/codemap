@@ -3,6 +3,7 @@
 mod member;
 mod mentions;
 mod query;
+mod written;
 
 use std::path::Path;
 use std::rc::Rc;
@@ -19,6 +20,7 @@ use serde::Serialize;
 
 pub use member::{split_member_name, why_no_member};
 pub use query::{Query, read_typed_query};
+pub use written::where_written;
 
 use crate::files;
 
@@ -105,7 +107,7 @@ pub struct Source {
 #[schemars(rename = "ShowAnswer")]
 pub struct Answer {
     pub matches: Vec<Match>,
-    /// Why there is no match, if the index knows.
+    /// Why there is no match, or where else the name is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

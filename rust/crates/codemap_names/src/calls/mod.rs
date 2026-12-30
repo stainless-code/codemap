@@ -248,13 +248,13 @@ impl<'a> Resolver<'a> {
         let receiver = texts.name(receiver);
         let member = texts.name(member);
         let binding = self.index.resolve(Site::new(call.file, receiver, call.scope, Space::Value));
-        let import = self.index.imports.named(call.file, receiver);
+        let is_import = matches!(binding, Binding::Imported(_) | Binding::Outside);
+        let import = self.index.imports.named(call.file, receiver).filter(|_| is_import);
         if let Some(import) = import.filter(|import| import.imported == Name::STAR) {
             if !self.index.imports.is_namespace(call.file, receiver) {
                 return Ok(UNKNOWN);
             }
-            let is_import = matches!(binding, Binding::Imported(_) | Binding::Outside);
-            let target = self.index.imports.target_of(call.file, import).filter(|_| is_import);
+            let target = self.index.imports.target_of(call.file, import);
             let symbol = target.and_then(|target| self.export_of(target, member));
             return Ok(symbol.map_or(UNRESOLVED, Answer::imported));
         }
@@ -343,14 +343,12 @@ impl<'a> Resolver<'a> {
             // answer for the name, and two of them can't be told apart.
             let target = required.first()?.target;
             let is_only = required.iter().all(|other| other.target == target);
-            return (matches!(binding, Binding::Unresolved) && is_only).then_some(target);
+            return target.filter(|_| matches!(binding, Binding::Outside) && is_only);
         };
         if declaration.file != file {
             return None;
         }
-        // A formatter may put `require("…")` on the line below the name.
-        let lines = declaration.line..=declaration.line + 1;
-        required.iter().find(|module| lines.contains(&module.line)).map(|module| module.target)
+        required.iter().find(|module| module.is_held_by(declaration))?.target
     }
 }
 

@@ -67,6 +67,17 @@ The next index is written beside the old one, with the ending `.codemap-new`, be
 
 **codemap follows no link in its state folder,** because a repository can bring one. `index.db` and the files that SQLite puts beside it are refused if one of them is a link. `errors.log`, `index.lock`, `.gitignore` and `audit-cache` take the place of a link. Whoever adds a file writes it with `state::write_own` or `state::append_own` from `codemap_project`.
 
+### A damaged index
+
+A full disk or a computer that stops can leave an index that SQLite can't read: cut off, or with zeros in it. `state_dir/index.db` is the place of codemap alone, so **what can't be read there gives way to a new index**. Every run does that, also one for an answer, and says so. What `query_baselines`, `coverage` and `recipe_recency` still have is kept, and a table that can't be read is named as lost. `databasePath` can lead to somebody's damaged database, so there codemap refuses and names the setting. A healthy database of another program is refused in both places.
+
+SQLite finds damage only in the pages that it reads:
+
+- **A run** that meets it begins once more, with an empty index: `with_repair` in `database.rs`.
+- **A question** that meets it fails. The program or the server then replaces the index, and the next question gets an answer: `replace_if_damaged`. With `autoIndex: false` it stays until somebody runs `codemap --full`.
+
+The TypeScript version refuses a damaged index until somebody deletes it.
+
 ## The lock
 
 `index.lock` holds the number of the program that writes. A small model (TLA+) of two runs, a server that stops its run, and a lock left by a dead program was checked against these rules. They have to hold after every change of `lock.rs`:
@@ -96,6 +107,8 @@ Without a complete index, a run first looks at the other worktrees of the reposi
 Whatever begins an index works on a draft beside it: a whole run, the first question that needs only some files, `--files`, and the copy for a worktree. It gets its name when all of it is done. So a run that is killed leaves no index, or the one from before. `draft.rs` is for those that take several transactions.
 
 The draft is `index.db.codemap-new`. A whole run writes it without the log of SQLite. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
+
+**A whole run begins in a new millisecond** (`after_now`). The first one makes `.codemap`, which changes the folder of the project. In the same tick of the clock that would count as a change after the run began, and the next question would run an update for nothing.
 
 ## Files that a parser can't take
 

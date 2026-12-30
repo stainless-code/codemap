@@ -52,9 +52,11 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     opened.freshness.take_if(|(_, has_news)| !*has_news);
     Ok(opened.describe(match format {
         Wanted::Json => Answer::json(js::stringify(&result)),
-        Wanted::Sarif => Answer::text(result.to_format(Format::Sarif), SARIF),
-        Wanted::Annotations => Answer::text(result.to_format(Format::Annotations), PLAIN),
-        Wanted::Markdown => Answer::text(result.to_format(Format::Markdown), PLAIN),
+        Wanted::Sarif => Answer::text(result.to_format(Format::Sarif, &config.root), SARIF),
+        Wanted::Annotations => {
+            Answer::text(result.to_format(Format::Annotations, &config.root), PLAIN)
+        }
+        Wanted::Markdown => Answer::text(result.to_format(Format::Markdown, &config.root), PLAIN),
     }))
 }
 

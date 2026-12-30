@@ -1,0 +1,611 @@
+/**
+ * What the Rust version does better on purpose. Both versions are compared row by
+ * row, and each difference has to be one of these, or it is reported.
+ */
+export type Row = Record<string, unknown>;
+
+/** A row that changed, is gone or is new. */
+export interface Difference {
+  table: string;
+  before?: Row | undefined;
+  after?: Row | undefined;
+  /** The other version has a row in the same place, but not for this one. */
+  hasTwin?: boolean;
+}
+
+type Column = (before: unknown, after: unknown, row: Row, old: Row) => boolean;
+
+interface Wanted {
+  /** As in the README of the crate, under "Different on purpose". */
+  name: string;
+  /** None of the projects that are compared has it, so there it would be an error. */
+  onlyInCases?: true;
+  /** For `table.column`: whether a changed value is this difference. */
+  columns?: Record<string, Column>;
+  /** For a table: whether a row without a counterpart is. */
+  gone?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
+  added?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
+}
+
+/** Rules for other tables ask what happened in these. */
+export const inOrderOfRules = (tables: Iterable<string>): string[] => {
+  const first = ["calls", "bindings", "symbols", "scopes", "function_params"];
+  return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
+};
+
+/** Strings, names and numbers, and every other character by itself. */
+const TOKEN = /"[^"]*"|'[^']*'|`[^`]*`|=>|[\w$]+|[^\s\w$]/g;
+
+/** What `after` has in addition, if all of `before` is still there in its order. */
+function addedTokens(before: unknown, after: unknown): string[] | undefined {
+  if (typeof after !== "string") return undefined;
+  const old = String(before ?? "").match(TOKEN) ?? [];
+  let at = 0;
+  const added = (after.match(TOKEN) ?? []).filter((token) => {
+    if (token !== old[at]) return true;
+    at++;
+    return false;
+  });
+  return at === old.length ? added : undefined;
+}
+
+/** Only these make a type that had no short text, or one in parentheses. */
+const WAS_LOST =
+  /^(?:["'`{([?!]|=>|\d|(?:true|false|is|asserts|import|infer|typeof|unique|new)$)/;
+
+/** `[start: number]` and `typeof useTable<Row>`. */
+const HAD_NO_PART =
+  /\[(?:\.\.\.)?[\w$]+\??: |, (?:\.\.\.)?[\w$]+\??: [^()]*\]|typeof [\w$.]+</;
+
+const isCompleteType: Column = (before, after) => {
+  const added = addedTokens(before, after) ?? [];
+  return (
+    added.some((token) => WAS_LOST.test(token)) ||
+    (added.some((token) => /^[:<]$/.test(token)) &&
+      HAD_NO_PART.test(String(after)))
+  );
+};
+
+const isLess: Column = (before, after) => Number(before) > Number(after);
+
+const hashBefore = new Map<unknown, unknown>();
+
+/** Two functions that had different hashes never get the same one. */
+const separatesMore: Column = (before, after) => {
+  if (before === null || after === null) return false;
+  if (!hashBefore.has(after)) hashBefore.set(after, before);
+  return hashBefore.get(after) === before;
+};
+
+const movedParams = new Set<string>();
+const placeIn = ({ name, line_start, column_start, name_column_start }: Row) =>
+  [name, line_start, column_start ?? name_column_start].join(" ");
+/** The key of a reference or symbol: the file, the name, the kind and the place. */
+const isMovedKey = (key: unknown) => {
+  const [name, , line, column] = String(key).split(" ").slice(-4);
+  return movedParams.has([name, line, column].join(" "));
+};
+const isMoved = (row: Row) => movedParams.has(placeIn(row));
+
+/** From the decorator to the name behind it. */
+const isBehindDecorator: Column = (_, __, row, old) => {
+  const distance =
+    (Number(row["line_start"]) - Number(old["line_start"])) * 10_000 +
+    Number(row["column_start"]) -
+    Number(old["column_start"]);
+  if (!row["is_optional"] || distance <= 0) return false;
+  movedParams.add(placeIn(row)).add(placeIn(old));
+  return true;
+};
+
+const leadsToMoved: Column = (before, after) =>
+  isMovedKey(before) && isMovedKey(after);
+
+const isTypeParam = (key: unknown) => String(key).includes(" type-param ");
+
+/** `["promise"]` is the variable, and `["promise","await"]` its result. */
+const waitsForPromise: Column = (before, after) =>
+  String(after).replaceAll('["promise","await"', '["promise"') === before;
+
+const fileOf = (row: Row): unknown =>
+  row["file_path"] ??
+  row["child_file_path"] ??
+  String(row["reference_id"] ?? "").split(" ")[0];
+
+const newScopes = new Map<string, Row>();
+const inFileOf = (row: Row, scope: unknown) => `${fileOf(row)} ${scope}`;
+const isNewScope = (matches: (scope: Row) => boolean) => (row: Row) => {
+  if (!matches(row)) return false;
+  newScopes.set(inFileOf(row, row["local_id"]), row);
+  return true;
+};
+
+/** `after` is a new scope inside of `before`. */
+const isInNew =
+  (matches: (scope: Row) => boolean): Column =>
+  (before, after, row) => {
+    let scope = after;
+    let isWanted = false;
+    for (;;) {
+      const added = newScopes.get(inFileOf(row, scope));
+      if (added === undefined) return isWanted && scope === before;
+      isWanted ||= matches(added);
+      scope = added["parent_local_id"];
+    }
+  };
+
+const isInNewClass: Column = (before, after, row) =>
+  before === null &&
+  newScopes.has(inFileOf(row, (after as Row | null)?.["scopeId"] ?? after));
+
+const isMethodOfNewClass: Column = (before, _, row, old) => {
+  const thisClass = row["this_class"] ?? row["this_class_scope_id"];
+  return before === null && isInNewClass(null, thisClass, row, old);
+};
+
+const isBlock = ({ kind }: Row) => kind === "block";
+const isInNewBlock = isInNew(isBlock);
+
+const movedNames = new Set<string>();
+
+/** A name in a block, or a `var` that now belongs to the function around it. */
+const movesName: Column = (before, after, row, old) => {
+  const isVar = row["kind"] === "var" && /^(?:for|catch) /.test(String(before));
+  if (!isVar && !isInNewBlock(before, after, row, old)) return false;
+  movedNames.add(inFileOf(row, row["name"]));
+  return true;
+};
+
+const leadsToMovedName: Column = (_, __, { reference_id }) => {
+  const parts = String(reference_id).split(" ").slice(0, -3);
+  return movedNames.has(parts.join(" "));
+};
+
+const sourcesOfCalls = new Set<string>();
+
+/** `rule.save()`, where another `rule` stands in a block of the file. */
+const callsMovedName: Column = (_, after, row) => {
+  const [first] = String(row["callee_name"]).split(".");
+  if (!movedNames.has(inFileOf(row, first))) return false;
+  sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
+  return true;
+};
+
+const isImportedNow: Column = (before, after) =>
+  after === "imported" && (before === "unresolved" || before === "global");
+
+const wasOnNamespace: Column = (_, after, { callee_name }, old) =>
+  old["callee_resolution_kind"] === "unresolved" &&
+  after !== "imported" &&
+  /^[\w$]+\.[\w$]+$/.test(String(callee_name));
+
+/** Without what it didn't know, colors as JSON or `rgb()`, `10%` as 0.1. */
+const wasPutTogether: Column = (before, after) => {
+  if (after === null) return false;
+  const old = String(before);
+  const words = old.match(/[\w-]+/g) ?? [];
+  return (
+    /\{"type":|rgb\(|\d/.test(old) ||
+    words.every((word) => String(after).includes(word))
+  );
+};
+
+const filesWithGlobals = new Set<unknown>();
+const globals = new Set<unknown>();
+const namesOfModule = new Set<string>();
+
+/** Between two symbols with one name in a file with `declare global`. */
+const leavesGlobal: Column = (before, after, { reference_id }) => {
+  const nameOf = (key: unknown) => String(key).split(" ").slice(0, 2).join(" ");
+  const [file] = String(after).split(" ");
+  if (!filesWithGlobals.has(file) || nameOf(before) !== nameOf(after)) {
+    return false;
+  }
+  const parts = String(reference_id).split(" ").slice(0, -3);
+  namesOfModule.add(parts.join(" "));
+  return true;
+};
+
+/** A call on such a name, or on a type that isn't merged with the global one. */
+const callsOfModule: Column = (_, after, row, old) => {
+  const [first] = String(row["callee_name"]).split(".");
+  if (globals.has(old["receiver_symbol_id"])) {
+    return after === null || !globals.has(after);
+  }
+  if (!namesOfModule.has(inFileOf(row, first))) return false;
+  sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
+  return true;
+};
+
+const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
+  kind === "class" && owner_symbol_name == null;
+
+export const WANTED: readonly Wanted[] = [
+  {
+    name: "Types are complete",
+    columns: {
+      "symbols.return_type": isCompleteType,
+      "symbols.signature": isCompleteType,
+      "type_heritage.type_args": isCompleteType,
+      "type_members.type": isCompleteType,
+    },
+  },
+  {
+    name: "The variable of a loop is one symbol",
+    columns: {
+      "file_metrics.const_count": isLess,
+      "file_metrics.let_count": isLess,
+      "file_metrics.var_count": isLess,
+    },
+    gone: {
+      symbols: ({ name, signature, parent_name, kind }, hasTwin) =>
+        hasTwin &&
+        parent_name == null &&
+        [name, `...${String(name)}`].includes(
+          String(signature).split(":")[0],
+        ) &&
+        /^(?:const|let|var|(?:await )?using)$/.test(String(kind)),
+    },
+  },
+  {
+    name: "`as const` names nothing",
+    gone: {
+      bindings: ({ reference_id }) =>
+        / const value /.test(String(reference_id)),
+      references: ({ name, kind }) => name === "const" && kind === "value",
+    },
+  },
+  {
+    name: "A rest parameter has its type",
+    columns: {
+      "function_params.type_text": (before, after, { is_rest }) =>
+        before === null && after !== null && Boolean(is_rest),
+      "symbols.signature": (before, after, { kind, name }) =>
+        kind === "param" &&
+        before === `...${String(name)}` &&
+        String(after).startsWith(`${before}: `),
+    },
+  },
+  {
+    name: "A parameter stands at its name, not at its decorator",
+    columns: {
+      "bindings.resolved_symbol_id": leadsToMoved,
+      "calls.callee_symbol_id": leadsToMoved,
+      "decorators.target_line_start": (before, after, { target_kind }) =>
+        target_kind === "parameter" && Number(before) < Number(after),
+      "decorators.target_symbol_id": leadsToMoved,
+      "function_params.column_end": isBehindDecorator,
+      "function_params.column_start": isBehindDecorator,
+      "function_params.line_start": isBehindDecorator,
+    },
+    gone: {
+      bindings: ({ reference_id }) => isMovedKey(reference_id),
+      references: isMoved,
+      symbols: isMoved,
+    },
+    added: {
+      bindings: ({ reference_id }) => isMovedKey(reference_id),
+      references: isMoved,
+      symbols: isMoved,
+    },
+  },
+  {
+    name: "A method without parameters has its type parameters",
+    columns: {
+      "bindings.resolution_kind": (_, after, { resolved_symbol_id }) =>
+        after === "same-file" && isTypeParam(resolved_symbol_id),
+      "bindings.resolved_symbol_id": (_, after) => isTypeParam(after),
+    },
+    added: { symbols: ({ kind }) => kind === "type-param" },
+  },
+  {
+    name: "`await promise` waits for a variable",
+    columns: {
+      "calls.receiver_type": waitsForPromise,
+      "symbols.value_type": waitsForPromise,
+    },
+  },
+  {
+    name: "A base with a dot has its type arguments",
+    columns: {
+      "type_heritage.type_args": (before, after, { base_qualified_name }) =>
+        before === null &&
+        after !== null &&
+        String(base_qualified_name).includes("."),
+    },
+  },
+  {
+    name: "A default class without a name has members",
+    added: {
+      scopes: isNewScope(isUnnamedClass),
+      symbols: (row) => newScopes.has(inFileOf(row, row["class_scope_id"])),
+      type_heritage: (row) =>
+        newScopes.has(inFileOf(row, row["child_class_scope_id"])),
+    },
+    columns: {
+      "calls.caller_scope": (before, after) =>
+        (String(after).replace(/\$anon_\(class [^)]*\)\.?/, "") ||
+          "<module>") === before,
+      "calls.caller_symbol_id": isMethodOfNewClass,
+      "calls.caller_symbol_index": isMethodOfNewClass,
+      "calls.this_class": isInNewClass,
+      "calls.this_class_scope_id": isInNewClass,
+      "calls.scope_local_id": isInNew(isUnnamedClass),
+      "references.scope_local_id": isInNew(isUnnamedClass),
+      "scopes.parent_local_id": isInNew(isUnnamedClass),
+      "symbols.class_scope_id": isInNewClass,
+      "symbols.value_type": (before, after, row, old) =>
+        String(after).startsWith('["this"') &&
+        isInNewClass(before, row["class_scope_id"], row, old),
+    },
+  },
+  {
+    name: "A block has a scope of its own",
+    added: {
+      call_sources: (row) =>
+        sourcesOfCalls.has(inFileOf(row, row["source_path"])),
+      scopes: isNewScope(isBlock),
+    },
+    columns: {
+      "async_calls.scope_local_id": isInNewBlock,
+      "bindings.is_external": leadsToMovedName,
+      "bindings.resolution_kind": leadsToMovedName,
+      "bindings.resolved_symbol_id": leadsToMovedName,
+      "calls.callee_resolution_kind": callsMovedName,
+      "calls.callee_symbol_id": callsMovedName,
+      "calls.receiver_symbol_id": callsMovedName,
+      "calls.scope_local_id": isInNewBlock,
+      "dynamic_imports.scope_local_id": isInNewBlock,
+      "references.scope_local_id": isInNewBlock,
+      "references.unindexed_scope_local_id": isInNewBlock,
+      "runtime_markers.scope_local_id": isInNewBlock,
+      "scopes.parent_local_id": isInNewBlock,
+      "symbols.scope_local_id": movesName,
+      "try_catch.containing_scope_local_id": isInNewBlock,
+      "type_heritage.child_scope_local_id": isInNewBlock,
+    },
+  },
+  {
+    name: "`import name = require(…)` is an import",
+    columns: {
+      "bindings.is_external": (_, after, row) =>
+        after === 1 && row["resolution_kind"] === "imported",
+      "bindings.resolution_kind": isImportedNow,
+      "calls.callee_resolution_kind": isImportedNow,
+    },
+  },
+  {
+    name: "What hides `import * as name` isn't the module",
+    columns: {
+      "calls.callee_resolution_kind": wasOnNamespace,
+      "calls.callee_symbol_id": wasOnNamespace,
+      "calls.receiver_symbol_id": wasOnNamespace,
+    },
+  },
+  {
+    name: "The value of a CSS variable is what is written",
+    columns: { "css_variables.value": wasPutTogether },
+  },
+  {
+    name: "A name of the module comes before one for everybody",
+    columns: {
+      "bindings.resolved_symbol_id": leavesGlobal,
+      "calls.callee_resolution_kind": callsOfModule,
+      "calls.callee_symbol_id": callsOfModule,
+      "calls.receiver_symbol_id": callsOfModule,
+      "symbols.signature": (before, after, row) => {
+        if (after !== `global ${String(before)}`) return false;
+        filesWithGlobals.add(fileOf(row));
+        globals.add(KEYS["symbols"]!.map((column) => row[column]).join(" "));
+        return true;
+      },
+      "type_heritage.base_symbol_id": leavesGlobal,
+    },
+  },
+  {
+    name: "Each component of a statement counts",
+    onlyInCases: true,
+    columns: {
+      "components.hooks_used": (before, after) =>
+        addedTokens(after, before) !== undefined,
+    },
+    added: { components: () => true },
+  },
+  {
+    name: "A member can be called `0`",
+    onlyInCases: true,
+    added: { type_members: ({ name }) => String(name) === "0" },
+  },
+  {
+    name: "An empty frontmatter ends at once",
+    onlyInCases: true,
+    added: { import_specifiers: () => true, imports: () => true },
+  },
+  {
+    name: "Only its own name closes an element",
+    onlyInCases: true,
+    gone: { import_specifiers: () => true, imports: () => true },
+  },
+  {
+    name: "An empty script moves nothing",
+    onlyInCases: true,
+    columns: Object.fromEntries(
+      ["column_start", "column_end"].flatMap((column) =>
+        ["", "specifier_"].map((start) => [
+          `import_specifiers.${start}${column}`,
+          (before: unknown, after: unknown) =>
+            Number(before) === Number(after) + 1,
+        ]),
+      ),
+    ),
+  },
+  {
+    name: "The hash of a body sees values and operators",
+    columns: { "symbols.body_hash": separatesMore },
+  },
+];
+
+/** What makes a changed row the same one. Other tables have no changed rows. */
+export const KEYS: Record<string, readonly string[]> = {
+  async_calls: ["file_path", "line_start", "column_start"],
+  bindings: ["reference_id"],
+  calls: ["file_path", "callee_name", "line_start", "column_start"],
+  components: ["file_path", "name"],
+  decorators: ["file_path", "name", "line", "column_start"],
+  dynamic_imports: ["file_path", "source_text", "line_start", "column_start"],
+  file_metrics: ["file_path"],
+  css_variables: ["file_path", "name", "scope", "line_number"],
+  function_params: ["file_path", "owner_name", "position", "name"],
+  import_specifiers: ["file_path", "local_name", "source", "line"],
+  references: ["file_path", "name", "kind", "line_start", "column_start"],
+  runtime_markers: ["file_path", "kind", "line_start", "column_start"],
+  scopes: ["file_path", "local_id"],
+  symbols: ["file_path", "name", "kind", "line_start", "name_column_start"],
+  try_catch: ["file_path", "try_line_start", "try_line_end"],
+  type_heritage: [
+    "child_file_path",
+    "child_name",
+    "child_line_start",
+    "relation",
+    "base_simple_name",
+  ],
+  type_members: ["file_path", "symbol_name", "name", "line_start"],
+};
+
+/** The rows of a table that aren't the same, as pairs where they belong together. */
+export function differencesOf(
+  table: string,
+  before: readonly Row[],
+  after: readonly Row[],
+): Difference[] {
+  const [gone, added] = [
+    withoutSame(before, after),
+    withoutSame(after, before),
+  ];
+  const key = KEYS[table];
+  const keyOf = (row: Row) =>
+    JSON.stringify(key!.map((column) => row[column] ?? null));
+  const waiting = key && Map.groupBy(gone, keyOf);
+  const pairOf = new Map<Row, Row>();
+  for (const row of added) {
+    const others = waiting?.get(keyOf(row)) ?? [];
+    const changes = (before: Row) =>
+      changedColumns({ table, before, after: row }).length;
+    const [closest] = others.toSorted((a, b) => changes(a) - changes(b));
+    if (closest === undefined) continue;
+    others.splice(others.indexOf(closest), 1);
+    pairOf.set(closest, row);
+  }
+  const pairs = gone.map((row) => ({
+    table,
+    before: row,
+    after: pairOf.get(row),
+  }));
+  const paired = new Set(pairs.map((pair) => pair.after));
+  const alone: Difference[] = [
+    ...pairs.filter((pair) => pair.after === undefined),
+    ...added
+      .filter((row) => !paired.has(row))
+      .map((row) => ({ table, after: row })),
+  ];
+  if (key !== undefined && alone.length > 0) {
+    const [old, now] = [before, after].map((rows) => new Set(rows.map(keyOf)));
+    for (const one of alone) {
+      one.hasTwin = one.before
+        ? now!.has(keyOf(one.before))
+        : old!.has(keyOf(one.after!));
+    }
+  }
+  return [...pairs.filter((pair) => pair.after !== undefined), ...alone];
+}
+
+function withoutSame(rows: readonly Row[], others: readonly Row[]): Row[] {
+  const counts = new Map<string, number>();
+  for (const row of others) {
+    const text = JSON.stringify(row);
+    counts.set(text, (counts.get(text) ?? 0) + 1);
+  }
+  return rows.filter((row) => {
+    const text = JSON.stringify(row);
+    const count = counts.get(text) ?? 0;
+    if (count > 0) counts.set(text, count - 1);
+    return count === 0;
+  });
+}
+
+export function changedColumns({ before, after }: Difference): string[] {
+  if (before === undefined || after === undefined) return [];
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (column) =>
+      JSON.stringify(before[column]) !== JSON.stringify(after[column]),
+  );
+}
+
+/** The names of the wanted differences in it. Nothing if a part is unknown. */
+export function explain(
+  difference: Difference,
+  wanted: readonly Wanted[],
+): string[] | undefined {
+  const { table, before, after, hasTwin = false } = difference;
+  if (before === undefined || after === undefined) {
+    const found = wanted.find(({ gone, added }) =>
+      before === undefined
+        ? added?.[table]?.(after!, hasTwin)
+        : gone?.[table]?.(before, hasTwin),
+    );
+    return found && [found.name];
+  }
+  const names = changedColumns(difference).map(
+    (column) =>
+      wanted.find(({ columns }) =>
+        columns?.[`${table}.${column}`]?.(
+          before[column] ?? null,
+          after[column] ?? null,
+          after,
+          before,
+        ),
+      )?.name,
+  );
+  return names.every((name) => name !== undefined) ? names : undefined;
+}
+
+/** Counts what is wanted and keeps the rest. */
+export class Findings {
+  readonly wanted = new Map<string, number>();
+  readonly unknown: Difference[] = [];
+  readonly #rules: readonly Wanted[];
+
+  constructor(place: "cases" | "projects") {
+    this.#rules = WANTED.filter(
+      ({ onlyInCases }) => place === "cases" || !onlyInCases,
+    );
+  }
+
+  add(differences: readonly Difference[]): void {
+    // The rules for changed rows ask which rows are new.
+    const isNew = ({ before }: Difference) => Number(before === undefined);
+    for (const difference of differences.toSorted(
+      (a, b) => isNew(b) - isNew(a),
+    )) {
+      const names = explain(difference, this.#rules);
+      if (names === undefined) this.unknown.push(difference);
+      for (const name of new Set(names)) {
+        this.wanted.set(name, (this.wanted.get(name) ?? 0) + 1);
+      }
+    }
+  }
+}
+
+/** For a person: the place, and what changed. */
+export function show(difference: Difference): string {
+  const { table, before, after } = difference;
+  const text = (row: Row | undefined) => JSON.stringify(row)?.slice(0, 900);
+  if (before === undefined) return `+ ${text(after)}`;
+  if (after === undefined) return `- ${text(before)}`;
+  const key = KEYS[table]!.map((column) => String(before[column])).join(" ");
+  const columns = changedColumns(difference).map(
+    (column) =>
+      `\n    ${column}: ${JSON.stringify(before[column] ?? null)} -> ${JSON.stringify(after[column] ?? null)}`,
+  );
+  return `~ ${key}${columns.join("")}`;
+}

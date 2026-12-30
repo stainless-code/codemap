@@ -13,7 +13,6 @@ use oxc::span::{GetSpan, SPAN, Span};
 use crate::ast::{Param, Params, annotation, binding_name, pattern_span};
 use crate::context::{Context, columns};
 use crate::rows::{FunctionParamRow, OwnerKind, SymbolKind, SymbolRow};
-use crate::type_text::write_type_parameter;
 use crate::value_type::{Step, ValueType};
 use crate::value_types::{Names, annotated_type, value_type_of};
 
@@ -71,7 +70,8 @@ impl<'a> Pattern<'a> {
                 }
             }
             Self::Param(Param::Rest(parameter)) => {
-                let rest = Binding { is_rest: true, path: None, ..whole };
+                let type_annotation = annotation(parameter.type_annotation.as_deref());
+                let rest = Binding { is_rest: true, type_annotation, path: None, ..whole };
                 collect(cx, &parameter.rest.argument, rest, &mut found);
             }
             Self::Variable(variable) => {
@@ -181,7 +181,7 @@ impl<'a> Binding<'a> {
     fn signature(&self, cx: &Context<'a>, shows_optional: bool) -> &'a str {
         let dots = if self.is_rest { "..." } else { "" };
         let mark = if self.is_optional && shows_optional { "?" } else { "" };
-        let written = self.type_annotation.and_then(|written| cx.type_text(written));
+        let written = self.type_annotation.map(|written| cx.type_text(written));
         match written {
             Some(text) => cx.arena.alloc_concat_strs_array([dots, self.name, mark, ": ", text]),
             None if dots.is_empty() && mark.is_empty() => self.name,
@@ -254,7 +254,7 @@ impl<'a> Context<'a> {
         let scope_id = self.scopes.declaration_id();
         for parameter in parameters.into_iter().flat_map(|parameters| &parameters.params) {
             let mut signature = String::new();
-            write_type_parameter(parameter, &mut signature);
+            self.write_type_parameter(parameter, &mut signature);
             let name = parameter.name.name.as_str();
             let (start, column_end) = columns(&self.lines, parameter.name.span);
             self.rows.symbols.push(SymbolRow {
@@ -345,12 +345,12 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// The names of `const { a, b } = …`, or of the variable of a loop.
+    /// The names of `const { a, b } = …`.
     pub(crate) fn push_destructured(
         &mut self,
         variable: &'a VariableDeclarator<'a>,
         value: Option<&'a Expression<'a>>,
-        kind: SymbolKind,
+        (kind, scope_id): (SymbolKind, u32),
         parent_name: Option<&'a str>,
         exported: impl Fn(&Self, &str) -> (bool, bool),
     ) {
@@ -358,7 +358,6 @@ impl<'a> Context<'a> {
         let pattern = Pattern::Variable(variable);
         let value = value.and_then(|value| value_type_of(self, value, names));
         let whole = pattern.value_type(self, names, value);
-        let scope_id = self.scopes.declaration_id();
         for binding in pattern.bindings(self) {
             let name = binding.name;
             let (start, column_end) = self.name_columns(name, binding.span, binding.is_followed());
@@ -383,7 +382,7 @@ impl<'a> Context<'a> {
     }
 
     /// The type as it is written, on one line and without comments.
-    fn written_type(&self, span: Span) -> &'a str {
+    pub(crate) fn written_type(&self, span: Span) -> &'a str {
         let mut text = Cow::Borrowed(self.text(span));
         let after = self.comments.partition_point(|comment| comment.span.start < span.start);
         let inside =

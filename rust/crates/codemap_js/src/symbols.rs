@@ -18,7 +18,6 @@ use crate::modules::Modules;
 use crate::object_paths::{ObjectPaths, object_paths};
 use crate::patterns::{Owner, Pattern, plain_symbol};
 use crate::rows::{OwnerKind, ScopeKind, SymbolKind, SymbolRow};
-use crate::type_text::{write_function, write_type_parameters};
 use crate::value_types::{aliased_type, constructed_by_interface, function_result, value_type_of};
 
 #[derive(Default)]
@@ -77,7 +76,7 @@ pub(crate) fn is_component_candidate(name: &str, has_jsx: bool) -> bool {
     has_jsx && name.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
-pub(crate) const fn variable_kind(kind: VariableDeclarationKind) -> SymbolKind {
+const fn variable_kind(kind: VariableDeclarationKind) -> SymbolKind {
     match kind {
         VariableDeclarationKind::Var => SymbolKind::Var,
         VariableDeclarationKind::Let => SymbolKind::Let,
@@ -112,7 +111,7 @@ impl<'a> Context<'a> {
     /// Fills in what only a function has.
     pub(crate) fn describe_function(&self, row: &mut SymbolRow<'a>, function: FunctionValue<'a>) {
         row.param_count = Some(function.params().count());
-        row.return_type = function.return_type().and_then(|node| self.type_text(node));
+        row.return_type = function.return_type().map(|node| self.type_text(node));
         row.is_async = function.is_async();
         row.is_generator = function.is_generator();
         row.value_type = function_result(self, function);
@@ -125,7 +124,7 @@ impl<'a> Context<'a> {
         function: FunctionValue<'a>,
     ) -> &'a str {
         let mut text = String::from(prefix);
-        write_function(name, function, &mut text);
+        self.write_function(name, function, &mut text);
         self.keep(&text)
     }
 }
@@ -235,10 +234,11 @@ impl<'a> Symbols<'a> {
         &mut self,
         cx: &mut Context<'a>,
         declaration: &'a VariableDeclaration<'a>,
-        components: &mut Components<'a>,
     ) {
         let kind = variable_kind(declaration.kind);
         let address = declaration.unstable_address();
+        let scope_id =
+            if kind == SymbolKind::Var { cx.scopes.var_id() } else { cx.scopes.declaration_id() };
         for variable in &declaration.declarations {
             let init = variable.init.as_ref();
             let name = binding_name(&variable.id).filter(|name| !name.is_empty());
@@ -246,7 +246,7 @@ impl<'a> Symbols<'a> {
                 let modules = &self.modules;
                 let parent = cx.scopes.innermost_name();
                 if variable.id.is_destructuring_pattern() {
-                    cx.push_destructured(variable, init, kind, parent, |cx, name| {
+                    cx.push_destructured(variable, init, (kind, scope_id), parent, |cx, name| {
                         modules.export_flags(cx, address, name)
                     });
                 }
@@ -264,7 +264,7 @@ impl<'a> Symbols<'a> {
                 is_default_export,
                 doc_comment: cx.doc_before(declaration.span.start),
                 parent_name: cx.scopes.innermost_name(),
-                scope_local_id: Some(cx.scopes.declaration_id()),
+                scope_local_id: Some(scope_id),
                 ..plain_symbol(name, kind, line_start)
             };
             let (start, column_end) =
@@ -274,7 +274,8 @@ impl<'a> Symbols<'a> {
             row.name_column_end = column_end;
             let symbol = cx.symbol_index();
             let Some(function) = function else {
-                row.signature = cx.arena.alloc_concat_strs_array([kind.as_str(), " ", name]);
+                let signature = cx.arena.alloc_concat_strs_array([kind.as_str(), " ", name]);
+                row.signature = self.modules.mark_global(cx, signature);
                 row.value = cx.literal_value(init);
                 let names = cx.names_here();
                 let value = init.and_then(|init| value_type_of(cx, init, names));
@@ -299,9 +300,6 @@ impl<'a> Symbols<'a> {
                 member: None,
                 is_inside_wrapper,
             });
-            if !is_inside_wrapper && is_component_candidate(name, cx.has_jsx) {
-                components.enter(name);
-            }
         }
     }
 
@@ -363,7 +361,7 @@ impl<'a> Symbols<'a> {
             return;
         }
         let mut signature = format!("type {name}");
-        write_type_parameters(alias.type_parameters.as_deref(), &mut signature);
+        cx.write_type_parameters(alias.type_parameters.as_deref(), &mut signature);
         let mut row = self.type_row(
             cx,
             SymbolKind::Type,
@@ -372,7 +370,7 @@ impl<'a> Symbols<'a> {
             alias.unstable_address(),
             alias.id.span,
         );
-        row.signature = cx.keep(&signature);
+        row.signature = self.modules.mark_global(cx, cx.keep(&signature));
         row.value_type = aliased_type(cx, alias);
         cx.rows.symbols.push(row);
         let whole = std::slice::from_ref(&alias.type_annotation);
@@ -398,7 +396,7 @@ impl<'a> Symbols<'a> {
             return None;
         }
         let mut signature = format!("interface {name}");
-        write_type_parameters(interface.type_parameters.as_deref(), &mut signature);
+        cx.write_type_parameters(interface.type_parameters.as_deref(), &mut signature);
         let bases = interface.extends.iter().map(|base| (&base.type_name, &base.type_arguments));
         cx.write_bases(" extends ", bases, &mut signature);
         let mut row = self.type_row(
@@ -409,7 +407,7 @@ impl<'a> Symbols<'a> {
             interface.unstable_address(),
             interface.id.span,
         );
-        row.signature = cx.keep(&signature);
+        row.signature = self.modules.mark_global(cx, cx.keep(&signature));
         row.value_type = constructed_by_interface(cx, interface);
         let symbol = cx.symbol_index();
         cx.rows.symbols.push(row);
@@ -445,7 +443,8 @@ impl<'a> Symbols<'a> {
         }
         let address = node.unstable_address();
         let mut row = self.type_row(cx, SymbolKind::Enum, name, node.span, address, node.id.span);
-        row.signature = cx.arena.alloc_concat_strs_array(["enum ", name]);
+        let signature = cx.arena.alloc_concat_strs_array(["enum ", name]);
+        row.signature = self.modules.mark_global(cx, signature);
         row.members = enum_members(cx, node);
         cx.rows.symbols.push(row);
     }

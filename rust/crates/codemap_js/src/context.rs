@@ -126,7 +126,7 @@ impl<'a> Context<'a> {
         let mut scope_id = self.scopes.lookup_id();
         while scope_id != 0 {
             let scope = self.scopes.row(scope_id);
-            if scope.kind != ScopeKind::Namespace
+            if !matches!(scope.kind, ScopeKind::Namespace | ScopeKind::Block)
                 && scope.owner_symbol_name.is_some()
                 && !self.scopes.is_member_function(scope_id)
             {

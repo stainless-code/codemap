@@ -41,7 +41,7 @@ impl Lookup {
 }
 
 /// `export default () => {}` has a name that isn't in the file.
-fn is_spelled_out(name: &str) -> bool {
+pub(super) fn is_spelled_out(name: &str) -> bool {
     static NAME: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^#?[\p{ID_Start}$_][\p{ID_Continue}$]*$").expect("a valid pattern")
     });

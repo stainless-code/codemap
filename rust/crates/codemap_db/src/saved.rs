@@ -12,15 +12,17 @@ pub fn forget(db: &Connection) -> rusqlite::Result<()> {
 }
 
 /// Copies it into another index, which has nothing saved yet. Gives the tables
-/// whose rows don't fit there.
-pub fn take_over(old: &Connection, new: &mut Connection) -> rusqlite::Result<Vec<&'static str>> {
+/// whose rows don't fit there, or can't be read.
+pub fn take_over(old: &Connection, new: &mut Connection) -> Vec<&'static str> {
     let mut lost = Vec::new();
     for table in TABLES {
-        if old.table_exists(None, table)? && take_over_table(table, old, new).is_err() {
+        let is_there = old.table_exists(None, table);
+        // If nobody can tell whether it is there, its rows can't be read either.
+        if is_there != Ok(false) && take_over_table(table, old, new).is_err() {
             lost.push(table);
         }
     }
-    Ok(lost)
+    lost
 }
 
 /// All rows, or none if one of them doesn't fit.

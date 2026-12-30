@@ -39,7 +39,7 @@ pub(crate) fn fit(database: &Path, config: &Config, folder: &Path, commit: &str)
         }
         Ok(Fit::Changed(changed.len()))
     };
-    compare().unwrap_or_else(|problem| Fit::Misfit(problem.to_string()))
+    compare().unwrap_or_else(|problem| Fit::Misfit(problem.about_a_copy()))
 }
 
 /// Why no other index can start with this one, whatever the files say.
@@ -84,7 +84,7 @@ pub(crate) fn copy(
     settings::forget(&transaction)?;
     transaction.commit()?;
     if let Some(replaced) = replaced.filter(|path| path.exists()) {
-        let lost = saved::take_over(&codemap_db::open_read_only(replaced)?, &mut copy)?;
+        let lost = saved::take_over(&codemap_db::open_read_only(replaced)?, &mut copy);
         if !lost.is_empty() {
             let lost = lost.join(" and ");
             let reason = format!("what is saved in {lost} doesn't fit into the copy");
