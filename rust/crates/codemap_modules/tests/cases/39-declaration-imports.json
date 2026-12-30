@@ -1,0 +1,34 @@
+{
+  "files": {
+    "node_modules/foo/package.json": "{ \"name\": \"foo\" }",
+    "node_modules/foo/bar.js": "export const x = 1;\n",
+    "tsconfig.json": "{ \"compilerOptions\": { \"paths\": { \"foo/*\": [\"./types/foo/*\"] } } }",
+    "use.ts": "import type { X } from \"foo/bar\";\nexport type Y = X;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["tsconfig.json","json",0],
+      ["use.ts","ts",0]
+    ],
+    "symbols": [
+      ["use.ts","Y","type",0]
+    ],
+    "imports": [
+      [1,"use.ts","foo/bar","import",1,"node_modules/foo/bar.js"]
+    ],
+    "import_specifiers": [
+      ["use.ts",1,"X","X","named",1]
+    ],
+    "exports": [
+      [1,"use.ts","Y",0,1,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

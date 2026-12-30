@@ -1,0 +1,45 @@
+{
+  "files": {
+    "consumer.ts": "import \"./pkg\";\nconst legacy = require(\"./pkg\");\n",
+    "pkg/cjs.js": "module.exports = 2;\n",
+    "pkg/esm.js": "export const value = 1;\n",
+    "pkg/package.json": "{\"module\":\"./esm.js\",\"main\":\"./cjs.js\"}"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["consumer.ts","ts",0],
+      ["pkg/cjs.js","js",0],
+      ["pkg/esm.js","js",0],
+      ["pkg/package.json","json",0]
+    ],
+    "symbols": [
+      ["consumer.ts","legacy","const",0],
+      ["pkg/esm.js","value","const",0]
+    ],
+    "imports": [
+      [1,"consumer.ts","./pkg","import",0,"pkg/esm.js"],
+      [2,"consumer.ts","./pkg","require",0,"pkg/cjs.js"]
+    ],
+    "import_specifiers": [
+      ["consumer.ts",1,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"pkg/esm.js","value",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["consumer.ts","pkg/cjs.js","static"],
+      ["consumer.ts","pkg/esm.js","static"]
+    ],
+    "package_entries": [
+      ["pkg/package.json",null,1,"export",".","pkg/cjs.js"],
+      ["pkg/package.json",null,1,"export",".","pkg/esm.js"],
+      ["pkg/package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

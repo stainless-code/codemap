@@ -1,0 +1,77 @@
+{
+  "files": {
+    "tools/run.ts": "import \"rootonly/sub/path\";\n",
+    "node_modules/zod/package.json": "{\n  \"name\": \"zod\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/rootonly/package.json": "{\n  \"name\": \"rootonly\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/lost/package.json": "{\n  \"name\": \"lost\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/vitest/package.json": "{\n  \"name\": \"vitest\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"vitest\": \"v.js\"\n  }\n}\n",
+    "node_modules/shared/package.json": "{\n  \"name\": \"shared\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/stray/index.js": "",
+    "node_modules/stray/package.json": "{\n  \"name\": \"stray\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"name\": \"root\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  },\n  \"dependencies\": {\n    \"shared\": \"1.0.0\",\n    \"zod\": \"1.0.0\",\n    \"rootonly\": \"1.0.0\"\n  }\n}\n",
+    "apps/a/package.json": "{\n  \"name\": \"@own/a\",\n  \"dependencies\": {\n    \"zod\": \"1.0.0\",\n    \"@own/b\": \"1.0.0\",\n    \"b-link\": \"workspace:*\"\n  }\n}\n",
+    "apps/a/src/a.ts": "import { z } from \"zod\";\nimport \"shared\";\n",
+    "apps/c/c.ts": "import \"stray\";\n",
+    "apps/c/package.json": "{\n  \"name\": \"@own/c\"\n}\n",
+    "apps/b/package.json": "{\n  \"name\": \"@own/b\",\n  \"dependencies\": {\n    \"zod\": \"1.0.0\",\n    \"shared\": \"1.0.0\",\n    \"vitest\": \"1.0.0\",\n    \"lost\": \"1.0.0\"\n  },\n  \"peerDependencies\": {\n    \"lost\": \"1.0.0\",\n    \"stray\": \"1.0.0\"\n  }\n}\n"
+  },
+  "libraries": [
+    ["apps/a/src/a.ts","zod"],
+    ["apps/a/src/a.ts","shared"],
+    ["apps/c/c.ts","stray"],
+    ["tools/run.ts","rootonly/sub/path"]
+  ],
+  "rows": {
+    "files": [
+      ["apps/a/package.json","json",0],
+      ["apps/a/src/a.ts","ts",0],
+      ["apps/b/package.json","json",0],
+      ["apps/c/c.ts","ts",0],
+      ["apps/c/package.json","json",0],
+      ["package.json","json",0],
+      ["tools/run.ts","ts",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"apps/a/src/a.ts","zod","import",0,null],
+      [2,"apps/a/src/a.ts","shared","import",0,null],
+      [3,"apps/c/c.ts","stray","import",0,"node_modules/stray/index.js"],
+      [4,"tools/run.ts","rootonly/sub/path","import",0,null]
+    ],
+    "import_specifiers": [
+      ["apps/a/src/a.ts",1,"z","z","named",0],
+      ["apps/a/src/a.ts",2,"","","side-effect",0],
+      ["apps/c/c.ts",3,"","","side-effect",0],
+      ["tools/run.ts",4,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["apps/a/package.json","@own/a",0,"package",null,null],
+      ["apps/b/package.json","@own/b",0,"package",null,null],
+      ["apps/c/package.json","@own/c",0,"package",null,null],
+      ["package.json","root",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["apps/a/package.json","@own/b","dependencies","1.0.0","@own/b",null,null,"[]"],
+      ["apps/a/package.json","b-link","dependencies","workspace:*","b-link",null,null,null],
+      ["apps/a/package.json","zod","dependencies","1.0.0","zod",null,"[]","[]"],
+      ["apps/b/package.json","lost","dependencies","1.0.0","lost",null,"[]","[]"],
+      ["apps/b/package.json","lost","peerDependencies","1.0.0","lost",null,"[]","[]"],
+      ["apps/b/package.json","shared","dependencies","1.0.0","shared",null,"[]","[]"],
+      ["apps/b/package.json","stray","peerDependencies","1.0.0","stray",null,"[]","[]"],
+      ["apps/b/package.json","vitest","dependencies","1.0.0","vitest",null,"[\"vitest\"]","[]"],
+      ["apps/b/package.json","zod","dependencies","1.0.0","zod",null,"[]","[]"],
+      ["package.json","rootonly","dependencies","1.0.0","rootonly",null,"[]","[]"],
+      ["package.json","shared","dependencies","1.0.0","shared",null,"[]","[]"],
+      ["package.json","zod","dependencies","1.0.0","zod",null,"[]","[]"]
+    ],
+    "package_mentions": [
+      ["apps/c/c.ts","stray",1,"stray",0],
+      ["package.json","vitest",4,"vitest",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

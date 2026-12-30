@@ -1,0 +1,41 @@
+{
+  "files": {
+    "node_modules/tsx/package.json": "{\n  \"name\": \"tsx\",\n  \"version\": \"1.0.0\",\n  \"bin\": \"t.js\"\n}\n",
+    "node_modules/typescript/package.json": "{\n  \"name\": \"typescript\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"tsc\": \"t.js\"\n  }\n}\n",
+    "node_modules/add/package.json": "{\n  \"name\": \"add\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/eslint/package.json": "{\n  \"name\": \"eslint\",\n  \"version\": \"1.0.0\",\n  \"bin\": \"e.js\"\n}\n",
+    "node_modules/remark-cli/package.json": "{\n  \"name\": \"remark-cli\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"remark\": \"r.js\"\n  }\n}\n",
+    "node_modules/tmp/package.json": "{\n  \"name\": \"tmp\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"devDependencies\": {\n    \"add\": \"1.0.0\",\n    \"eslint\": \"1.0.0\",\n    \"remark-cli\": \"1.0.0\",\n    \"tmp\": \"1.0.0\",\n    \"tsx\": \"1.0.0\",\n    \"typescript\": \"1.0.0\"\n  }\n}\n",
+    "check.sh": "eslint ."
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["check.sh","sh",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","add","devDependencies","1.0.0","add",null,"[]","[]"],
+      ["package.json","eslint","devDependencies","1.0.0","eslint",null,"[\"eslint\"]","[]"],
+      ["package.json","remark-cli","devDependencies","1.0.0","remark-cli",null,"[\"remark\"]","[]"],
+      ["package.json","tmp","devDependencies","1.0.0","tmp",null,"[]","[]"],
+      ["package.json","tsx","devDependencies","1.0.0","tsx",null,"[\"tsx\"]","[]"],
+      ["package.json","typescript","devDependencies","1.0.0","typescript",null,"[\"tsc\"]","[]"]
+    ],
+    "package_mentions": [
+      ["check.sh","eslint",1,"eslint",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

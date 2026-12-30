@@ -1,0 +1,103 @@
+{
+  "files": {
+    "esm.mts": "export const esm = 1;\n",
+    "source.ts": "export const source = 1;\n",
+    "dist/generated.js": "export const built = 1;\n",
+    "consumer.ts": "import \"./a.js\";\nimport \"./view.js\";\nimport \"./esm.mjs\";\nimport \"./common.cjs\";\nimport \"./legacy.js\";\nimport \"./native.mjs\";\nimport \"./native.cjs\";\nimport \"codemap-resolution-fixture\";\nimport \"codemap-resolution-fixture/v4\";\nimport \"codemap-resolution-fixture/source\";\nimport \"codemap-resolution-fixture/built\";\nimport \"codemap-resolution-fixture/missing\";\n",
+    "legacy.js": "export const legacy = 1;\n",
+    "view.tsx": "export const view = 1;\n",
+    "package.json": "{\n  \"name\": \"codemap-resolution-fixture\",\n  \"type\": \"module\",\n  \"exports\": {\n    \".\": \"./a.js\",\n    \"./v4\": {\n      \"import\": \"./a.js\"\n    },\n    \"./source\": \"./source.ts\",\n    \"./built\": \"./dist/generated.js\",\n    \"./missing\": \"./dist/missing.js\"\n  }\n}\n",
+    "a.ts": "export const a = 1;\n",
+    "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"module\": \"NodeNext\",\n    \"moduleResolution\": \"NodeNext\",\n    \"jsx\": \"preserve\"\n  }\n}\n",
+    "native.mjs": "export const native = 1;\n",
+    "native.cjs": "exports.native = 1;\n",
+    "common.cts": "export const common = 1;\n",
+    "a.tsx": "export const a = 2;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["a.ts","ts",0],
+      ["a.tsx","tsx",0],
+      ["common.cts","cts",0],
+      ["consumer.ts","ts",0],
+      ["esm.mts","mts",0],
+      ["legacy.js","js",0],
+      ["native.cjs","cjs",0],
+      ["native.mjs","mjs",0],
+      ["package.json","json",0],
+      ["source.ts","ts",0],
+      ["tsconfig.json","json",0],
+      ["view.tsx","tsx",0]
+    ],
+    "symbols": [
+      ["a.ts","a","const",0],
+      ["a.tsx","a","const",0],
+      ["common.cts","common","const",0],
+      ["esm.mts","esm","const",0],
+      ["legacy.js","legacy","const",0],
+      ["native.mjs","native","const",0],
+      ["source.ts","source","const",0],
+      ["view.tsx","view","const",0]
+    ],
+    "imports": [
+      [1,"consumer.ts","./a.js","import",0,"a.ts"],
+      [2,"consumer.ts","./view.js","import",0,"view.tsx"],
+      [3,"consumer.ts","./esm.mjs","import",0,"esm.mts"],
+      [4,"consumer.ts","./common.cjs","import",0,"common.cts"],
+      [5,"consumer.ts","./legacy.js","import",0,"legacy.js"],
+      [6,"consumer.ts","./native.mjs","import",0,"native.mjs"],
+      [7,"consumer.ts","./native.cjs","import",0,"native.cjs"],
+      [8,"consumer.ts","codemap-resolution-fixture","import",0,"a.ts"],
+      [9,"consumer.ts","codemap-resolution-fixture/v4","import",0,"a.ts"],
+      [10,"consumer.ts","codemap-resolution-fixture/source","import",0,"source.ts"],
+      [11,"consumer.ts","codemap-resolution-fixture/built","import",0,"dist/generated.js"],
+      [12,"consumer.ts","codemap-resolution-fixture/missing","import",0,null]
+    ],
+    "import_specifiers": [
+      ["consumer.ts",1,"","","side-effect",0],
+      ["consumer.ts",2,"","","side-effect",0],
+      ["consumer.ts",3,"","","side-effect",0],
+      ["consumer.ts",4,"","","side-effect",0],
+      ["consumer.ts",5,"","","side-effect",0],
+      ["consumer.ts",6,"","","side-effect",0],
+      ["consumer.ts",7,"","","side-effect",0],
+      ["consumer.ts",8,"","","side-effect",0],
+      ["consumer.ts",9,"","","side-effect",0],
+      ["consumer.ts",10,"","","side-effect",0],
+      ["consumer.ts",11,"","","side-effect",0],
+      ["consumer.ts",12,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"a.ts","a",0,0,null,null,null],
+      [2,"a.tsx","a",0,0,null,null,null],
+      [3,"common.cts","common",0,0,null,null,null],
+      [4,"esm.mts","esm",0,0,null,null,null],
+      [5,"legacy.js","legacy",0,0,null,null,null],
+      [6,"native.mjs","native",0,0,null,null,null],
+      [7,"source.ts","source",0,0,null,null,null],
+      [8,"view.tsx","view",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["consumer.ts","a.ts","static"],
+      ["consumer.ts","common.cts","static"],
+      ["consumer.ts","esm.mts","static"],
+      ["consumer.ts","legacy.js","static"],
+      ["consumer.ts","native.cjs","static"],
+      ["consumer.ts","native.mjs","static"],
+      ["consumer.ts","source.ts","static"],
+      ["consumer.ts","view.tsx","static"]
+    ],
+    "package_entries": [
+      ["package.json","codemap-resolution-fixture",0,"export",".","a.ts"],
+      ["package.json","codemap-resolution-fixture",0,"export","./source","source.ts"],
+      ["package.json","codemap-resolution-fixture",0,"export","./v4","a.ts"],
+      ["package.json","codemap-resolution-fixture",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "files": {
+    "lib/a.d.ts": "export interface X { a: string }\n",
+    "lib/package.json": "{ \"typings\": \"./a.d.ts\" }",
+    "lib/b.d.ts": "export interface X { a: string }\n",
+    "use.ts": "import type { X } from \"./lib\";\nexport type Y = X;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["lib/a.d.ts","ts",0],
+      ["lib/b.d.ts","ts",0],
+      ["lib/package.json","json",0],
+      ["use.ts","ts",0]
+    ],
+    "symbols": [
+      ["lib/a.d.ts","X","interface",0],
+      ["lib/a.d.ts","a","property",1],
+      ["lib/b.d.ts","X","interface",0],
+      ["lib/b.d.ts","a","property",1],
+      ["use.ts","Y","type",0]
+    ],
+    "imports": [
+      [1,"use.ts","./lib","import",1,"lib/a.d.ts"]
+    ],
+    "import_specifiers": [
+      ["use.ts",1,"X","X","named",1]
+    ],
+    "exports": [
+      [1,"lib/a.d.ts","X",0,1,null,null,null],
+      [2,"lib/b.d.ts","X",0,1,null,null,null],
+      [3,"use.ts","Y",0,1,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["use.ts","lib/a.d.ts","static"]
+    ],
+    "package_entries": [
+      ["lib/package.json",null,1,"export",".","lib/a.d.ts"],
+      ["lib/package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

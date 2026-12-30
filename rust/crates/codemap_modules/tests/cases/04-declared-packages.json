@@ -1,0 +1,32 @@
+{
+  "files": {
+    "App.vue": "<template>prettier</template>",
+    "broken/package.json": "{ \"dependencies\": {",
+    "node_modules/prettier/package.json": "{\n  \"name\": \"prettier\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"scripts\": {\n    \"build\": \"tsc\"\n  },\n  \"dependencies\": {\n    \"typescript\": \"1.0.0\",\n    \"prettier\": \"1.0.0\"\n  }\n}\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["App.vue","vue",0],
+      ["broken/package.json","json",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","prettier","dependencies","1.0.0","prettier",null,"[]","[]"],
+      ["package.json","typescript","dependencies","1.0.0","typescript",null,null,null]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

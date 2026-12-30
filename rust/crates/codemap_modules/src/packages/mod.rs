@@ -1,0 +1,170 @@
+//! What each `package.json` offers and asks for, and where the packages it asks
+//! for are named: in scripts, in configs, in stylesheets.
+
+mod commands;
+mod config_files;
+mod entries;
+mod facts;
+mod lockfile;
+mod mentions;
+
+use std::path::Path;
+
+use indexmap::{IndexMap, IndexSet};
+use rusqlite::{Connection, params};
+
+use crate::json::{self, Object};
+use crate::manifest::DEPENDENCY_FIELDS;
+use crate::paths::name_of;
+use facts::PackageFacts;
+use mentions::{Mention, SoughtNames};
+
+/// A `package.json` that is an object. Any other says nothing.
+pub(crate) struct ManifestFile {
+    pub(crate) path: String,
+    pub(crate) text: String,
+    pub(crate) fields: Object,
+}
+
+type Manifests = IndexMap<String, ManifestFile>;
+
+impl ManifestFile {
+    fn read(root: &Path, path: &str) -> Option<Self> {
+        let text = read_text(&root.join(path))?;
+        let text = text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text);
+        Some(Self { path: path.to_owned(), fields: json::parse_object(&text)?, text })
+    }
+
+    fn name(&self) -> Option<&str> {
+        self.fields.get("name")?.as_str()
+    }
+}
+
+fn read_text(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    Some(
+        String::from_utf8(bytes)
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()),
+    )
+}
+
+/// Fills `package_entries`, `declared_packages` and `package_mentions`.
+pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<()> {
+    let files = db
+        .prepare("SELECT path FROM files")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<IndexSet<String>>>()?;
+    let manifests: Manifests = files
+        .iter()
+        .filter(|path| name_of(path) == "package.json")
+        .filter_map(|path| Some((path.clone(), ManifestFile::read(root, path)?)))
+        .collect();
+    for manifest in manifests.values() {
+        entries::write_entries(db, manifest, &files)?;
+    }
+    let sought = write_declared(db, root, &manifests)?;
+    write_mentions(db, root, &files, &manifests, &sought)
+}
+
+fn write_declared(
+    db: &Connection,
+    root: &Path,
+    manifests: &Manifests,
+) -> rusqlite::Result<SoughtNames> {
+    let mut insert = db.prepare(
+        "INSERT INTO declared_packages
+           (declared_in, package, kind, version, imported_as, short_name, commands, required_peers)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )?;
+    let facts = PackageFacts::new(root, manifests);
+    let mut sought = SoughtNames::default();
+    for manifest in manifests.values() {
+        for kind in DEPENDENCY_FIELDS {
+            let declared = manifest.fields.get(kind).and_then(|declared| declared.as_object());
+            for (name, version) in declared.into_iter().flatten() {
+                let Some(version) = version.as_str() else {
+                    continue;
+                };
+                let imported_as = mentions::imported_name(name);
+                let short_name = mentions::short_name(name);
+                let (commands, peers) = facts.of(manifest, name);
+                insert.execute(params![
+                    manifest.path,
+                    name,
+                    kind,
+                    without_url_details(version),
+                    imported_as,
+                    short_name,
+                    commands.as_deref().map(json_list),
+                    peers.as_deref().map(json_list),
+                ])?;
+                sought.add(name, &imported_as, short_name.as_deref(), commands.as_deref());
+            }
+        }
+    }
+    Ok(sought)
+}
+
+fn write_mentions(
+    db: &Connection,
+    root: &Path,
+    files: &IndexSet<String>,
+    manifests: &Manifests,
+    sought: &SoughtNames,
+) -> rusqlite::Result<()> {
+    let mut insert = db.prepare(
+        "INSERT INTO package_mentions (file_path, package, line_number, word, is_possible)
+         VALUES (?, ?, ?, ?, ?)",
+    )?;
+    for path in files.iter().filter(|path| config_files::is_config_file(path, files)) {
+        let names = if name_of(path) == "package.json" {
+            manifests.get(path).map(|manifest| mentions::names_in_manifest(manifest, sought))
+        } else {
+            read_text(&root.join(path)).map(|text| mentions::names_in_file(path, &text, sought))
+        };
+        let Some(names) = names else {
+            continue;
+        };
+        let mut mentions: Vec<_> = sought.mentions(&names).into_iter().collect();
+        mentions.sort_unstable_by_key(|(package, _)| *package);
+        for (package, Mention { word, line, is_possible }) in mentions {
+            insert.execute(params![path, package, line, word, is_possible])?;
+        }
+    }
+    Ok(())
+}
+
+fn json_list(texts: &[String]) -> String {
+    let mut texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    texts.sort_by(|a, b| json::compare(a, b));
+    serde_json::Value::from(texts).to_string()
+}
+
+/// `git+https://user:token@host/x#main` becomes `git+https://host`.
+fn without_url_details(version: &str) -> String {
+    let Some((protocol, rest)) = version.split_once("://") else {
+        return version.to_owned();
+    };
+    let first = rest.split('/').next().unwrap_or_default();
+    let host = first.rsplit('@').next().unwrap_or_default();
+    let is_host = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
+    let end = host.find(|c| !is_host(c)).unwrap_or(host.len());
+    format!("{protocol}://{}", &host[..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_version_keeps_no_secrets() {
+        for (version, kept) in [
+            ("^1.0.0", "^1.0.0"),
+            ("git+https://user:to@ken@host.com/x#main", "git+https://host.com"),
+            ("https://host:80/a@b", "https://host"),
+            ("a://b\nc", "a://b"),
+        ] {
+            assert_eq!(without_url_details(version), kept);
+        }
+    }
+}

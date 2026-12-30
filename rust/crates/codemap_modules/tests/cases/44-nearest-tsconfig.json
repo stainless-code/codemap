@@ -1,0 +1,45 @@
+{
+  "files": {
+    "config/base.json": "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"${configDir}/src/*\"]}}}",
+    ".gitignore": ".codemap/\n",
+    "apps/web/new/util.ts": "export const util = 1;\n",
+    "apps/web/tsconfig.json": "{\"extends\":\"../../config/base\"}",
+    "apps/web/src/page.ts": "import { util } from \"@/util\";\nexport const x = util;\n",
+    "apps/web/src/util.ts": "export const util = 1;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["apps/web/new/util.ts","ts",0],
+      ["apps/web/src/page.ts","ts",0],
+      ["apps/web/src/util.ts","ts",0],
+      ["apps/web/tsconfig.json","json",0],
+      ["config/base.json","json",0]
+    ],
+    "symbols": [
+      ["apps/web/new/util.ts","util","const",0],
+      ["apps/web/src/page.ts","x","const",0],
+      ["apps/web/src/util.ts","util","const",0]
+    ],
+    "imports": [
+      [1,"apps/web/src/page.ts","@/util","import",0,"apps/web/src/util.ts"]
+    ],
+    "import_specifiers": [
+      ["apps/web/src/page.ts",1,"util","util","named",0]
+    ],
+    "exports": [
+      [1,"apps/web/new/util.ts","util",0,0,null,null,null],
+      [2,"apps/web/src/page.ts","x",0,0,null,null,null],
+      [3,"apps/web/src/util.ts","util",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["apps/web/src/page.ts","apps/web/src/util.ts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

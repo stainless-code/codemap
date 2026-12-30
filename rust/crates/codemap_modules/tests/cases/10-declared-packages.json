@@ -1,0 +1,46 @@
+{
+  "files": {
+    "node_modules/added/package.json": "{\n  \"name\": \"added\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/old/package.json": "{\n  \"name\": \"old\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/used/package.json": "{\n  \"name\": \"used\",\n  \"version\": \"1.0.0\"\n}\n",
+    ".gitignore": "node_modules\n",
+    "package.json": "{\n  \"dependencies\": {\n    \"added\": \"1.0.0\",\n    \"old\": \"1.0.0\",\n    \"used\": \"1.0.0\"\n  }\n}\n",
+    "src/a.ts": "import \"used\";\nimport \"undeclared\";\nimport \"known\";\n"
+  },
+  "libraries": [
+    ["src/a.ts","used"],
+    ["src/a.ts","undeclared"],
+    ["src/a.ts","known"]
+  ],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["src/a.ts","ts",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"src/a.ts","used","import",0,null],
+      [2,"src/a.ts","undeclared","import",0,null],
+      [3,"src/a.ts","known","import",0,null]
+    ],
+    "import_specifiers": [
+      ["src/a.ts",1,"","","side-effect",0],
+      ["src/a.ts",2,"","","side-effect",0],
+      ["src/a.ts",3,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","added","dependencies","1.0.0","added",null,"[]","[]"],
+      ["package.json","old","dependencies","1.0.0","old",null,"[]","[]"],
+      ["package.json","used","dependencies","1.0.0","used",null,"[]","[]"]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

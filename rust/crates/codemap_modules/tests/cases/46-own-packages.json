@@ -1,0 +1,50 @@
+{
+  "files": {
+    "app/node_modules/@me/lib/index.js": "export const x = 1;\n",
+    "app/node_modules/@me/lib/package.json": "{\"name\":\"@me/lib\",\"main\":\"index.js\"}",
+    "app/package.json": "{\"name\":\"app\"}",
+    "app/use.ts": "import { x } from \"@me/lib\";\nexport const y = x;\n",
+    ".gitignore": "node_modules\n",
+    "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\",\"app\"]}",
+    "packages/lib/package.json": "{\"name\":\"@me/lib\",\"version\":\"2.0.0\",\"main\":\"src/index.ts\"}",
+    "packages/lib/src/index.ts": "export const x = 1;\n"
+  },
+  "libraries": [
+    ["app/use.ts","@me/lib"]
+  ],
+  "rows": {
+    "files": [
+      ["app/package.json","json",0],
+      ["app/use.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/lib/package.json","json",0],
+      ["packages/lib/src/index.ts","ts",0]
+    ],
+    "symbols": [
+      ["app/use.ts","y","const",0],
+      ["packages/lib/src/index.ts","x","const",0]
+    ],
+    "imports": [
+      [1,"app/use.ts","@me/lib","import",0,"app/node_modules/@me/lib/index.js"]
+    ],
+    "import_specifiers": [
+      ["app/use.ts",1,"x","x","named",0]
+    ],
+    "exports": [
+      [1,"app/use.ts","y",0,0,null,null,null],
+      [2,"packages/lib/src/index.ts","x",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["app/package.json","app",0,"package",null,null],
+      ["package.json",null,1,"package",null,null],
+      ["packages/lib/package.json","@me/lib",0,"export",".","packages/lib/src/index.ts"],
+      ["packages/lib/package.json","@me/lib",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

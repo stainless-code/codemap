@@ -1,0 +1,40 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"css-app\"}",
+    "src/main.css": "\n@import \"./c.css\";\n",
+    "src/c.css": "",
+    "src/QUERY.CSS": "@import \"./a.css?inline\";\n@import \"./c.css?inline\";\n",
+    "src/a.css": ""
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["src/QUERY.CSS","css",0],
+      ["src/a.css","css",0],
+      ["src/c.css","css",0],
+      ["src/main.css","css",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"src/QUERY.CSS","./a.css?inline","import",0,"src/a.css"],
+      [2,"src/QUERY.CSS","./c.css?inline","import",0,"src/c.css"],
+      [3,"src/main.css","./c.css","import",0,"src/c.css"]
+    ],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["src/QUERY.CSS","src/a.css","static"],
+      ["src/QUERY.CSS","src/c.css","static"],
+      ["src/main.css","src/c.css","static"]
+    ],
+    "package_entries": [
+      ["package.json","css-app",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

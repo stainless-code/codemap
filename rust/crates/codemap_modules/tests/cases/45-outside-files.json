@@ -1,0 +1,43 @@
+{
+  "files": {
+    ".gitignore": ".codemap/\nsrc/gen/\nsrc/y.ts\n",
+    "src/y.tsx": "export const y = 1;\n",
+    "src/again.ts": "export * from \"./y\";\n",
+    "src/a.ts": "import \"./x.scss\";\nimport { g } from \"./gen/g\";\ng;\n",
+    "src/x.scss": "a {}\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["src/a.ts","ts",0],
+      ["src/again.ts","ts",1],
+      ["src/y.tsx","tsx",0]
+    ],
+    "symbols": [
+      ["src/y.tsx","y","const",0]
+    ],
+    "imports": [
+      [1,"src/a.ts","./x.scss","import",0,"src/x.scss"],
+      [2,"src/a.ts","./gen/g","import",0,null]
+    ],
+    "import_specifiers": [
+      ["src/a.ts",1,"","","side-effect",0],
+      ["src/a.ts",2,"g","g","named",0]
+    ],
+    "exports": [
+      [1,"src/again.ts","*",1,0,"./y",null,"src/y.tsx"],
+      [2,"src/y.tsx","y",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["src/again.ts","src/y.tsx","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": [
+      ["src/again.ts","y","src/y.tsx","y",1,0]
+    ]
+  }
+}

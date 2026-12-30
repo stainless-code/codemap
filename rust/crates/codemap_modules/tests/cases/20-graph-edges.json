@@ -1,0 +1,60 @@
+{
+  "files": {
+    "package.json": "{}",
+    "src/both-parent.ts": "import { child } from \"./lazy-child\";\nexport const lazy = () => import(\"./lazy-child\");\nvoid child;\n",
+    "src/lazy-parent.ts": "export const load = () => import(\"./lazy-child\");\n",
+    "src/static-parent.ts": "import { child } from \"./lazy-child\";\nexport const value = child;\n",
+    "src/lazy.test.ts": "import { load } from \"./lazy-parent\";\nvoid load;\n",
+    "src/lazy-child.ts": "export const child = 1;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["src/both-parent.ts","ts",0],
+      ["src/lazy-child.ts","ts",0],
+      ["src/lazy-parent.ts","ts",0],
+      ["src/lazy.test.ts","ts",0],
+      ["src/static-parent.ts","ts",0]
+    ],
+    "symbols": [
+      ["src/both-parent.ts","lazy","function",0],
+      ["src/lazy-child.ts","child","const",0],
+      ["src/lazy-parent.ts","load","function",0],
+      ["src/static-parent.ts","value","const",0]
+    ],
+    "imports": [
+      [1,"src/both-parent.ts","./lazy-child","import",0,"src/lazy-child.ts"],
+      [2,"src/lazy.test.ts","./lazy-parent","import",0,"src/lazy-parent.ts"],
+      [3,"src/static-parent.ts","./lazy-child","import",0,"src/lazy-child.ts"]
+    ],
+    "import_specifiers": [
+      ["src/both-parent.ts",1,"child","child","named",0],
+      ["src/lazy.test.ts",2,"load","load","named",0],
+      ["src/static-parent.ts",3,"child","child","named",0]
+    ],
+    "exports": [
+      [1,"src/both-parent.ts","lazy",0,0,null,null,null],
+      [2,"src/lazy-child.ts","child",0,0,null,null,null],
+      [3,"src/lazy-parent.ts","load",0,0,null,null,null],
+      [4,"src/static-parent.ts","value",0,0,null,null,null]
+    ],
+    "dynamic_imports": [
+      [1,"src/both-parent.ts","literal","./lazy-child","src/lazy-child.ts"],
+      [2,"src/lazy-parent.ts","literal","./lazy-child","src/lazy-child.ts"]
+    ],
+    "dependencies": [
+      ["src/both-parent.ts","src/lazy-child.ts","static"],
+      ["src/lazy-parent.ts","src/lazy-child.ts","dynamic"],
+      ["src/lazy.test.ts","src/lazy-parent.ts","static"],
+      ["src/static-parent.ts","src/lazy-child.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}
