@@ -17,6 +17,8 @@ case $target in
     tools=$(echo "${ANDROID_NDK_HOME:?has to be the folder of the Android NDK}"/toolchains/llvm/prebuilt/*/bin)
     clang="$tools/${target/armv7-/armv7a-}24-clang"
     export "$linker=$clang" "CC_$variable=$clang" "AR_$variable=$tools/llvm-ar"
+    # Newer devices have pages of 16 KB. From NDK 28 on, this is the default.
+    [ "$target" != aarch64-linux-android ] || export "$flags=-Clink-arg=-Wl,-z,max-page-size=16384"
     ;;
   *ohos)
     native=${OHOS_SDK_NATIVE:?has to be the folder "native" of the OpenHarmony SDK}

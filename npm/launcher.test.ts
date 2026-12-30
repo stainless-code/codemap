@@ -136,7 +136,25 @@ describe("without the program", () => {
     expect(code).toBe(1);
     expect(stderr).toContain(`${packageName(here[0]!)}@${VERSION}`);
     expect(stderr).toContain("--omit=optional");
+    // Bun and pnpm don't look for it again as long as these are there.
+    expect(stderr).toContain("delete node_modules and the lockfile");
   });
+
+  test.if(process.platform !== "win32").each(Object.entries(WAYS))(
+    "it isn't allowed to run, %s",
+    (_, flags) => {
+      const launcher = install(here);
+      const modules = join(launcher, "../../../..");
+      const programs = here.map((platform) =>
+        join(modules, packageName(platform), programFile(platform)),
+      );
+      for (const program of programs) chmodSync(program, 0o644);
+      const { code, stderr } = start(launcher, ["--version"], { flags });
+      expect(code).toBe(1);
+      expect(stderr).toStartWith("codemap: ");
+      expect(stderr).toContain("chmod +x");
+    },
+  );
 
   test("it was installed on another machine", () => {
     const { code, stderr } = start(install([elsewhere]), ["--version"]);
