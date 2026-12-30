@@ -45,19 +45,19 @@
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"child.ts","./barrel","import","barrel.ts","[\"API\",\"Base\"]",1],
 [2,"child.ts","./barrel","import","barrel.ts","[\"* as NS\"]",2]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"child.ts",1,"./barrel","API","API","named"],
-[2,"child.ts",1,"./barrel","Base","Base","named"],
-[3,"child.ts",2,"./barrel","*","NS","namespace"]]},
-"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","local_line","local_column","is_re_export"], "rows": [
-[1,"barrel.ts","*","./mid","mid.ts",null,null,null,1],
-[2,"barrel.ts","*","./other","other.ts",null,null,null,1],
-[3,"mid.ts","*","./provider","provider.ts",null,null,null,1],
-[4,"other.ts","unrelated",null,null,null,1,13,0],
-[5,"provider.ts","Base",null,null,null,1,13,0],
-[6,"provider.ts","Shape",null,null,null,2,17,0],
-[7,"provider.ts","API",null,null,null,3,17,0],
-[8,"provider.ts","default",null,null,"Fallback",7,21,0]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"child.ts",1,"./barrel",1,9,"API","API","named"],
+[2,"child.ts",1,"./barrel",1,14,"Base","Base","named"],
+[3,"child.ts",2,"./barrel",2,12,"*","NS","namespace"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","line_start","column_start","local_line","local_column","is_re_export","is_type_only"], "rows": [
+[1,"barrel.ts","*","./mid","mid.ts",null,1,0,null,null,1,0],
+[2,"barrel.ts","*","./other","other.ts",null,2,0,null,null,1,0],
+[3,"mid.ts","*","./provider","provider.ts",null,1,0,null,null,1,0],
+[4,"other.ts","unrelated",null,null,null,1,13,1,13,0,0],
+[5,"provider.ts","Base",null,null,null,1,13,1,13,0,0],
+[6,"provider.ts","Shape",null,null,null,2,17,2,17,0,1],
+[7,"provider.ts","API",null,null,null,3,17,3,17,0,0],
+[8,"provider.ts","default",null,null,"Fallback",7,7,7,21,0,0]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
 [1,"child.ts","API",1,9,"value",0,0],
 [2,"child.ts","Base",1,14,"value",0,0],

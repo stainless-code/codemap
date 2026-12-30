@@ -25,12 +25,12 @@
 ["use.ts",0,"module",null,1,null]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"use.ts","./store","import","store.ts","[\"Store\",\"plain\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"use.ts",1,"./store","Store","Store","named"],
-[2,"use.ts",1,"./store","plain","plain","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"store.ts","Store",1,13],
-[2,"store.ts","plain",2,16]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"use.ts",1,"./store",1,9,"Store","Store","named"],
+[2,"use.ts",1,"./store",1,16,"plain","plain","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"store.ts","Store",1,13,1,13],
+[2,"store.ts","plain",2,16,2,16]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
 [1,"use.ts","Store",1,9,"value",0],
 [2,"use.ts","plain",1,16,"value",0],

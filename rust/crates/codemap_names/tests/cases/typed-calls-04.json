@@ -74,17 +74,17 @@
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"src/contained.ts","./di","import","src/di.ts","[\"Shelf\",\"create\"]",1],
 [2,"src/contained.ts","./barrel","import","src/barrel.ts","[\"Runner\"]",2]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"src/contained.ts",1,"./di","Shelf","Shelf","named"],
-[2,"src/contained.ts",1,"./di","create","create","named"],
-[3,"src/contained.ts",2,"./barrel","Runner","Runner","named"]]},
-"exports": {"columns": ["id","file_path","name","re_export_source","local_line","local_column","is_re_export"], "rows": [
-[1,"src/barrel.ts","*","./other",null,null,1],
-[2,"src/contained.ts","later",null,6,22,0],
-[3,"src/di.ts","Identifier",null,3,12,0],
-[4,"src/di.ts","Newable",null,4,17,0],
-[5,"src/di.ts","Shelf",null,14,13,0],
-[6,"src/di.ts","create",null,15,16,0]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"src/contained.ts",1,"./di",1,9,"Shelf","Shelf","named"],
+[2,"src/contained.ts",1,"./di",1,16,"create","create","named"],
+[3,"src/contained.ts",2,"./barrel",2,9,"Runner","Runner","named"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","line_start","column_start","local_line","local_column","is_re_export","is_type_only"], "rows": [
+[1,"src/barrel.ts","*","./other",1,0,null,null,1,0],
+[2,"src/contained.ts","later",null,6,22,6,22,0,0],
+[3,"src/di.ts","Identifier",null,3,12,3,12,0,1],
+[4,"src/di.ts","Newable",null,4,17,4,17,0,1],
+[5,"src/di.ts","Shelf",null,14,13,14,13,0,0],
+[6,"src/di.ts","create",null,15,16,15,16,0,0]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write","unindexed_scope_local_id"], "rows": [
 [1,"src/contained.ts","Shelf",1,9,"value",0,0,null],
 [2,"src/contained.ts","create",1,16,"value",0,0,null],

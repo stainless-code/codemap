@@ -111,6 +111,8 @@ const CHANGES: readonly (readonly [table: string, change: string])[] = [
     "import_specifiers",
     "imported_name = $other.imported_name, local_name = $name",
   ],
+  ["import_specifiers", "is_type_only = 1"],
+  ["exports", "is_type_only = 1 - is_type_only"],
   ["exports", "name = 'default'"],
   ["exports", "name = $name"],
   [

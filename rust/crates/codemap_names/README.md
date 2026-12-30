@@ -60,20 +60,9 @@ Copied, so that both give the same rows. To be fixed there first.
    }
    ```
 
-2. **An imported name with a type and a value leads to whichever is declared first.** In nest, six `new NodeRouter()` lead to an interface. cal.com has 80 references to the wrong one of the two.
+2. **`import console = require("./a")` counts as the global `console`,** because such an import has no specifier. The same goes for `process`, `module` and every other name in `GLOBALS`.
 
-   ```ts
-   // a.ts
-   export type Only = string;
-   export function Only() {}
-   // b.ts
-   import { Only } from "./a";
-   Only(); // leads to `type Only`
-   ```
-
-3. **`import console = require("./a")` counts as the global `console`,** because such an import has no specifier. The same goes for `process`, `module` and every other name in `GLOBALS`.
-
-4. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.
+3. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.
 
    ```ts
    import * as api from "./a";
@@ -82,4 +71,4 @@ Copied, so that both give the same rows. To be fixed there first.
    }
    ```
 
-5. **The type of an overloaded method depends on who asks first.** The type is remembered by symbol, but two classes with one name and an interface see different overloads. Found by reading; no project has it.
+4. **The type of an overloaded method depends on who asks first.** The type is remembered by symbol, but two classes with one name and an interface see different overloads. Found by reading; no project has it.

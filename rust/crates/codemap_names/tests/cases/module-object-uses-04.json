@@ -40,15 +40,15 @@
 ["uses-made.ts",0,"module",null,1,null]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"uses-made.ts","./made","import","made.ts","[\"* as x\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"uses-made.ts",1,"./made","*","x","namespace"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"langs/en.ts","hello",1,16],
-[2,"lib.ts","a",1,13],
-[3,"lib.ts","b",2,13],
-[4,"lib.ts","T",3,17],
-[5,"lib.ts","c",4,13],
-[6,"made.ts","made",1,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"uses-made.ts",1,"./made",1,12,"*","x","namespace"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column","is_type_only"], "rows": [
+[1,"langs/en.ts","hello",1,16,1,16,0],
+[2,"lib.ts","a",1,13,1,13,0],
+[3,"lib.ts","b",2,13,2,13,0],
+[4,"lib.ts","T",3,17,3,17,1],
+[5,"lib.ts","c",4,13,4,13,0],
+[6,"made.ts","made",1,13,1,13,0]]},
 "dynamic_imports": {"columns": ["id","file_path","line_start","source_kind","source_text","resolved_path"], "rows": [
 [1,"lib.test.ts",1,"literal","./lib","lib.ts"],
 [2,"main.ts",1,"template","`./langs/${lang}.ts`",null],

@@ -11,7 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::libraries::{Libraries, TestGlobals};
 use self::receivers::{MemberCall, Receivers, Target};
-use crate::index::{Binding, Index, Kind, Site, Space, Symbol};
+use crate::index::{Binding, Form, Index, Kind, Need, Site, Space, Symbol};
 use crate::sql::Columns;
 use crate::texts::{File, Name, Texts};
 
@@ -186,16 +186,21 @@ impl<'a> Resolver<'a> {
         if let Some(symbol) = required.and_then(|module| self.export_of(module, member)) {
             return Ok(Answer::imported(symbol));
         }
-        let namespace = binding
-            .symbol()
-            .map(|symbol| self.index.namespace_of_signature(symbol).unwrap_or(symbol))
-            .filter(|symbol| symbol.kind == Kind::Namespace);
-        let Some(namespace) = namespace else { return self.typed_method(call) };
-        Ok(self.index.namespace_value(namespace, member).map_or(UNRESOLVED, |symbol| Answer {
-            symbol: Some(symbol.id),
-            kind: Some(binding.kind()),
-            receiver: None,
-        }))
+        let Some(symbol) = binding.symbol() else { return self.typed_method(call) };
+        let in_namespace = |namespace: Option<&Symbol>| {
+            let found = self.index.namespace_value(namespace?, member)?;
+            Some(Answer { symbol: Some(found.id), kind: Some(binding.kind()), receiver: None })
+        };
+        if symbol.kind == Kind::Namespace {
+            return Ok(in_namespace(Some(symbol)).unwrap_or(UNRESOLVED));
+        }
+        let namespace = self.index.namespace_beside(symbol);
+        if symbol.form == Form::Signature && namespace.is_some() {
+            return Ok(in_namespace(namespace).unwrap_or(UNRESOLVED));
+        }
+        let in_namespace = in_namespace(namespace).filter(|_| symbol.kind == Kind::Class);
+        let own = self.typed_method(call)?;
+        Ok(if own == UNKNOWN { in_namespace.unwrap_or(UNKNOWN) } else { own })
     }
 
     /// Follows the types of the object.
@@ -242,7 +247,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn export_of(&self, module: File, name: Name) -> Option<&'a Symbol> {
-        self.index.exported(module, name, Space::Value)?.symbol()
+        self.index.exported(module, name, Need::Value)?.symbol()
     }
 
     /// `import * as run from "…"; run()` calls what the module exports as a whole.

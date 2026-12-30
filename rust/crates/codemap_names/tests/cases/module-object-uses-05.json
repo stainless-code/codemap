@@ -34,18 +34,18 @@
 [1,"lib/mocked.test.ts","./mocked","import","lib/mocked.ts","[\"* as all\"]",1],
 [2,"ui/main.ts","./passed","import","ui/passed.ts","[\"* as passed\"]",1],
 [3,"ui/main.ts","./passed","import","ui/passed.ts","[\"used\"]",2]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"lib/mocked.test.ts",1,"./mocked","*","all","namespace"],
-[2,"ui/main.ts",2,"./passed","*","passed","namespace"],
-[3,"ui/main.ts",3,"./passed","used","used","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"lib/mocked.ts","real",1,13],
-[2,"ui/passed.ts","one",1,13],
-[3,"ui/passed.ts","two",2,13],
-[4,"ui/passed.ts","used",3,13],
-[5,"ui/passed.ts","Three",4,12],
-[6,"ui/passed.ts","idle",5,16],
-[7,"ui/passed.ts","busy",6,16]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"lib/mocked.test.ts",1,"./mocked",1,12,"*","all","namespace"],
+[2,"ui/main.ts",2,"./passed",1,12,"*","passed","namespace"],
+[3,"ui/main.ts",3,"./passed",2,9,"used","used","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column","is_type_only"], "rows": [
+[1,"lib/mocked.ts","real",1,13,1,13,0],
+[2,"ui/passed.ts","one",1,13,1,13,0],
+[3,"ui/passed.ts","two",2,13,2,13,0],
+[4,"ui/passed.ts","used",3,13,3,13,0],
+[5,"ui/passed.ts","Three",4,12,4,12,1],
+[6,"ui/passed.ts","idle",5,16,5,16,0],
+[7,"ui/passed.ts","busy",6,16,6,16,0]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
 [1,"lib/mocked.test.ts","all",1,12,"value",0],
 [2,"lib/mocked.test.ts","use",2,0,"value",0],

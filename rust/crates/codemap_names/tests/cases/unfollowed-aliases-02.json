@@ -35,18 +35,18 @@
 [5,"app/pages/index.vue","#i18n","import","[\"useI18n\"]",0,8],
 [6,"app/pages/index.vue","~icons/utils/price","import","[\"icons\"]",0,9],
 [7,"app/pages/index.vue","virtual:utils/price","import","[\"pwa\"]",0,10]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
-[1,"app/pages/index.vue",1,"~/utils/price","price","price","named",0],
-[2,"app/pages/index.vue",2,"#shared/types","Price","Price","named",1],
-[3,"app/pages/index.vue",3,"#imports","ref","ref","named",0],
-[4,"app/pages/index.vue",4,"#components","NuxtLink","NuxtLink","named",0],
-[5,"app/pages/index.vue",5,"#i18n","useI18n","useI18n","named",0],
-[6,"app/pages/index.vue",6,"~icons/utils/price","default","icons","default",0],
-[7,"app/pages/index.vue",7,"virtual:utils/price","default","pwa","default",0]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"app/i18n.ts","own",1,13],
-[2,"app/utils/price.ts","price",1,16],
-[3,"shared/types/index.ts","Price",1,12]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"app/pages/index.vue",1,"~/utils/price",2,9,"price","price","named",0],
+[2,"app/pages/index.vue",2,"#shared/types",5,14,"Price","Price","named",1],
+[3,"app/pages/index.vue",3,"#imports",6,9,"ref","ref","named",0],
+[4,"app/pages/index.vue",4,"#components",7,9,"NuxtLink","NuxtLink","named",0],
+[5,"app/pages/index.vue",5,"#i18n",8,9,"useI18n","useI18n","named",0],
+[6,"app/pages/index.vue",6,"~icons/utils/price",9,7,"default","icons","default",0],
+[7,"app/pages/index.vue",7,"virtual:utils/price",10,7,"default","pwa","default",0]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column","is_type_only"], "rows": [
+[1,"app/i18n.ts","own",1,13,1,13,0],
+[2,"app/utils/price.ts","price",1,16,1,16,0],
+[3,"shared/types/index.ts","Price",1,12,1,12,1]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
 [1,"app/i18n.ts","own",1,13,"value",1]]}
 },

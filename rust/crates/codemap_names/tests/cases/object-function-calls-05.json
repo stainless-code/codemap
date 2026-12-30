@@ -21,10 +21,10 @@
 ["use.ts",1,"function",0,2,"user"]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"use.ts","./lib","import","lib.ts","[\"api\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"use.ts",1,"./lib","api","api","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"lib.ts","api",1,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"use.ts",1,"./lib",1,9,"api","api","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"lib.ts","api",1,13,1,13]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
 [1,"lib.ts","api",1,13,"value",0,1],
 [2,"lib.ts","later",1,35,"value",0,0],

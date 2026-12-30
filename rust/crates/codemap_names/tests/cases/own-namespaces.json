@@ -104,16 +104,16 @@
 ["src/b.ts",29,"interface",0,5,"V"]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"src/b.ts","./a","import","src/a.d.ts","[\"late\",\"early\",\"Both\",\"Third\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"src/b.ts",1,"./a","late","late","named"],
-[2,"src/b.ts",1,"./a","early","early","named"],
-[3,"src/b.ts",1,"./a","Both","Both","named"],
-[4,"src/b.ts",1,"./a","Third","Third","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"src/a.d.ts","late",4,9],
-[2,"src/a.d.ts","early",4,15],
-[3,"src/a.d.ts","Both",4,22],
-[4,"src/a.d.ts","Third",4,28]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"src/b.ts",1,"./a",1,9,"late","late","named"],
+[2,"src/b.ts",1,"./a",1,15,"early","early","named"],
+[3,"src/b.ts",1,"./a",1,22,"Both","Both","named"],
+[4,"src/b.ts",1,"./a",1,28,"Third","Third","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"src/a.d.ts","late",4,9,4,9],
+[2,"src/a.d.ts","early",4,15,4,15],
+[3,"src/a.d.ts","Both",4,22,4,22],
+[4,"src/a.d.ts","Third",4,28,4,28]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write","is_qualifier"], "rows": [
 [1,"src/a.d.ts","late",1,95,"type",4,0,1],
 [2,"src/a.d.ts","Result",1,100,"member",4,0,0],

@@ -17,14 +17,14 @@
 ["main.ts",0,"module",1]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"main.ts","./colors","import","colors.ts","[\"BLUE\",\"Kind\",\"RED\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"main.ts",1,"./colors","BLUE","BLUE","named"],
-[2,"main.ts",1,"./colors","Kind","Kind","named"],
-[3,"main.ts",1,"./colors","RED","RED","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"colors.ts","RED",1,13],
-[2,"colors.ts","BLUE",2,13],
-[3,"colors.ts","Kind",3,12]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"main.ts",1,"./colors",1,9,"BLUE","BLUE","named"],
+[2,"main.ts",1,"./colors",1,15,"Kind","Kind","named"],
+[3,"main.ts",1,"./colors",1,21,"RED","RED","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"colors.ts","RED",1,13,1,13],
+[2,"colors.ts","BLUE",2,13,2,13],
+[3,"colors.ts","Kind",3,12,3,12]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write","unindexed_scope_local_id"], "rows": [
 [1,"colors.ts","RED",1,13,"value",1,null],
 [2,"colors.ts","BLUE",2,13,"value",1,null],

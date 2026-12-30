@@ -1,6 +1,6 @@
 use super::Index;
 use super::exports::Modules;
-use super::symbols::{Form, Kind, Symbol};
+use super::symbols::{Kind, Symbol};
 use crate::texts::{File, Name};
 
 /// TypeScript looks names up in two spaces: `class` is in both.
@@ -29,8 +29,7 @@ pub(crate) struct Site {
     /// The innermost scope around it. Without one, no declaration of the file is found.
     pub(crate) scope: Option<u32>,
     pub(crate) space: Space,
-    /// The `name` in `export { name }`, which stands for whatever it denotes.
-    pub(crate) is_export: bool,
+    pub(crate) link: Option<Link>,
     /// The `A` in the type `A.B`.
     pub(crate) is_qualifier: bool,
     /// The scope declares the name in a way that has no symbol. Nothing
@@ -38,9 +37,62 @@ pub(crate) struct Site {
     pub(crate) hidden_from: Option<u32>,
 }
 
+/// A name in an import or an export, which can stand for a value and a type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Link {
+    /// `export { name }`
+    Export,
+    /// `export type { name }`
+    TypeExport,
+    /// `import type { name }`. It names what it brings, never a declaration of
+    /// its own file.
+    TypeImport,
+}
+
+/// What a use asks a name for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Need {
+    Value,
+    Type,
+    /// The `A` in the type `A.B`.
+    Qualifier,
+}
+
+impl Need {
+    /// How well a declaration fits, the best first. No name leads to a member.
+    fn rank(self, kind: Kind) -> u8 {
+        let is_namespace = kind == Kind::Namespace;
+        match self {
+            _ if kind == Kind::Member => 3,
+            Self::Value | Self::Type if is_namespace => 1,
+            Self::Value if Space::Value.has(kind) => 0,
+            Self::Value => 2,
+            Self::Type | Self::Qualifier => u8::from(!Space::Type.has(kind)),
+        }
+    }
+}
+
 impl Site {
+    /// Where to look, the first one first.
+    fn spaces(&self) -> &'static [Space] {
+        match (self.link, self.space) {
+            (Some(Link::Export), _) => &[Space::Value, Space::Type],
+            (Some(Link::TypeExport), _) => &[Space::Type, Space::Value],
+            (Some(Link::TypeImport), _) | (None, Space::Type) => &[Space::Type],
+            (None, Space::Value) => &[Space::Value],
+        }
+    }
+
+    fn need(&self, space: Space) -> Need {
+        match space {
+            Space::Value => Need::Value,
+            Space::Type if self.is_qualifier => Need::Qualifier,
+            Space::Type => Need::Type,
+        }
+    }
+
     pub(crate) fn new(file: File, name: Name, scope: Option<u32>, space: Space) -> Self {
-        Self { file, name, scope, space, is_export: false, is_qualifier: false, hidden_from: None }
+        Self { file, name, scope, space, link: None, is_qualifier: false, hidden_from: None }
     }
 }
 
@@ -83,7 +135,10 @@ impl<'a> Binding<'a> {
 
 impl Index {
     pub(crate) fn resolve(&self, site: Site) -> Binding<'_> {
-        let candidates = self.symbols.named(site.file, site.name);
+        let candidates = match site.link {
+            Some(Link::TypeImport) => &[],
+            _ => self.symbols.named(site.file, site.name),
+        };
         if let Some(symbol) = self.declaration_around(candidates, site) {
             return Binding::SameFile(symbol);
         }
@@ -96,10 +151,11 @@ impl Index {
             return Binding::SameFile(namespace);
         }
         if let Some(import) = self.imports.named(site.file, site.name) {
+            let need = site.need(site.spaces()[0]);
             return self
                 .imports
                 .target_of(site.file, import)
-                .and_then(|target| self.exported(target, import.imported, site.space))
+                .and_then(|target| self.exported(target, import.imported, need))
                 .unwrap_or(Binding::Outside);
         }
         if self.globals.has(site.name, site.space) { Binding::Global } else { Binding::Unresolved }
@@ -107,20 +163,20 @@ impl Index {
 
     /// What a file publishes under a name: `Imported` if it declares it itself,
     /// `ReExported` if another one does, nothing if it has no such export.
-    pub(crate) fn exported(&self, file: File, name: Name, space: Space) -> Option<Binding<'_>> {
+    pub(crate) fn exported(&self, file: File, name: Name, need: Need) -> Option<Binding<'_>> {
         if let Some(local) = self.exports.local(file, name) {
-            return Some(Binding::Imported(self.top_level(file, local, space)));
+            return Some(Binding::Imported(self.top_level(file, local, need)));
         }
         if let Some((file, name)) = self.exports.origin(file, name, Modules::AsNames) {
-            return Some(Binding::ReExported(self.top_level(file, name, space)));
+            return Some(Binding::ReExported(self.top_level(file, name, need)));
         }
         self.exports.re_export(file, name).map(|_| Binding::Imported(None))
     }
 
-    fn top_level(&self, file: File, name: Name, space: Space) -> Option<&Symbol> {
+    fn top_level(&self, file: File, name: Name, need: Need) -> Option<&Symbol> {
         let candidates = self.symbols.named(file, name);
         let first = candidates.iter().find(|symbol| symbol.scope == 0)?;
-        Some(in_space(candidates, first, space))
+        Some(best_for(need, candidates, first))
     }
 
     fn declaration_around<'a>(&self, candidates: &'a [Symbol], site: Site) -> Option<&'a Symbol> {
@@ -133,7 +189,6 @@ impl Index {
             && site.hidden_from != Some(scope)
         {
             if let Some(symbol) = self.declaration_in(candidates, scope, site) {
-                let symbol = in_space(candidates, symbol, site.space);
                 return Some(with_body(candidates, symbol));
             }
             next = if scope == 0 { None } else { scopes.parent(scope) };
@@ -152,19 +207,18 @@ impl Index {
             let mut found = candidates.iter().filter(here);
             found.clone().find(|symbol| !symbol.is_global()).or_else(|| found.next())
         };
-        let is_type = site.space == Space::Type;
-        find(&|symbol| site.space.has(symbol.kind) && !(is_type && symbol.kind == Kind::Namespace))
-            .or_else(|| {
-                let only_type = |symbol: &Symbol| {
-                    Space::Type.has(symbol.kind) && !Space::Value.has(symbol.kind)
-                };
-                site.is_export.then(|| find(&only_type)).flatten()
+        let first = site.spaces().iter().find_map(|&space| {
+            let is_type = space == Space::Type;
+            let first = find(&|symbol| {
+                space.has(symbol.kind) && !(is_type && symbol.kind == Kind::Namespace)
+            })?;
+            Some(best_for(site.need(space), candidates, first))
+        });
+        first.or_else(|| {
+            self.scopes.merged_member(candidates, scope, |symbol| {
+                symbol.kind != Kind::Namespace && site.space.has(symbol.kind)
             })
-            .or_else(|| {
-                self.scopes.merged_member(candidates, scope, |symbol| {
-                    symbol.kind != Kind::Namespace && site.space.has(symbol.kind)
-                })
-            })
+        })
     }
 
     fn namespace_around<'a>(&self, candidates: &'a [Symbol], site: Site) -> Option<&'a Symbol> {
@@ -208,13 +262,10 @@ impl Index {
         })
     }
 
-    /// `declare function f(): f.Result` and `declare namespace f { … }` are one.
-    pub(crate) fn namespace_of_signature(&self, symbol: &Symbol) -> Option<&Symbol> {
-        if symbol.form != Form::Signature {
-            return None;
-        }
-        self.symbols.named(symbol.file, symbol.name).iter().find(|candidate| {
-            candidate.kind == Kind::Namespace && candidate.scope == 0 && !candidate.is_global()
+    /// The namespace that shares its name with a function or a class.
+    pub(crate) fn namespace_beside(&self, symbol: &Symbol) -> Option<&Symbol> {
+        self.symbols.named(symbol.file, symbol.name).iter().find(|other| {
+            other.kind == Kind::Namespace && other.scope == symbol.scope && !other.is_global()
         })
     }
 }
@@ -223,23 +274,19 @@ fn is_value(symbol: &Symbol) -> bool {
     Space::Value.has(symbol.kind)
 }
 
-/// Of a signature and a type with one name at the top of the module, the one
-/// that the space asks for.
-fn in_space<'a>(candidates: &'a [Symbol], first: &'a Symbol, space: Space) -> &'a Symbol {
-    let is_signature = first.form == Form::Signature;
-    if first.scope != 0 {
+/// Of the declarations with one name at the top of the module, the first that
+/// fits best. A class and an enum are everything that a name can stand for.
+fn best_for<'a>(need: Need, candidates: &'a [Symbol], first: &'a Symbol) -> &'a Symbol {
+    if first.scope != 0 || matches!(first.kind, Kind::Class | Kind::Enum) {
         return first;
     }
-    let better = match space {
-        Space::Type if is_signature => {
-            candidates.iter().find(|symbol| symbol.scope == 0 && symbol.form != Form::Signature)
+    let mut best = first;
+    for other in candidates.iter().filter(|symbol| symbol.scope == 0) {
+        if need.rank(other.kind) < need.rank(best.kind) {
+            best = other;
         }
-        Space::Value if matches!(first.kind, Kind::Interface | Kind::Type | Kind::Namespace) => {
-            candidates.iter().find(|symbol| symbol.form == Form::Signature)
-        }
-        _ => None,
-    };
-    better.unwrap_or(first)
+    }
+    best
 }
 
 /// An overload stands for the function with the body.
