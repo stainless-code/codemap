@@ -76,7 +76,7 @@ By reading, not seen in a check:
 - On Windows a file has no inode and no change time here, so the hashes differ from the TypeScript version.
 - A manifest that nests more than 128 levels deep, or that has half of an emoji as `\ud83d`, counts as unreadable.
 - An inner wildcard in `workspaces` together with `@(a|b)`, `!(a)` or `+(a)` finds nothing.
-- Windows is untested.
+- A tsconfig that the config names goes into the fingerprint as its way from the project, with `/`. So the hash stays the same for `C:\a`, `c:/a` and `\\?\C:\a`, and if the project is reached through a link. A file outside of the project counts where it really is; the TypeScript version takes its path as it is written.
 
 ## Checks
 

@@ -16,6 +16,8 @@ use serde_json::{Map, Value, json};
 /// The task reads the same settings.
 #[path = "../../../tasks/modules/src/given.rs"]
 mod given;
+#[path = "../../../tasks/link.rs"]
+mod link;
 
 /// What the crate fills. Everything else is its input.
 const FILLED_COLUMNS: [&str; 3] = ["is_barrel", "resolved_path", "re_export_resolved_path"];
@@ -110,7 +112,7 @@ impl Project {
             fs::write(place(path), text.as_str().unwrap()).unwrap();
         }
         for (path, target) in case.get("links").and_then(Value::as_object).into_iter().flatten() {
-            link(&root.join(target.as_str().unwrap()), &place(path));
+            link::link(root.join(target.as_str().unwrap()), &place(path)).unwrap();
         }
         Self(root)
     }
@@ -120,16 +122,6 @@ impl Drop for Project {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
     }
-}
-
-#[cfg(unix)]
-fn link(target: &Path, path: &Path) {
-    std::os::unix::fs::symlink(target, path).unwrap();
-}
-
-#[cfg(windows)]
-fn link(target: &Path, path: &Path) {
-    std::os::windows::fs::symlink_dir(target, path).unwrap();
 }
 
 /// An index with the input alone.
