@@ -6,8 +6,8 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use serde_json::Value;
 
-use crate::json::is_truthy;
-use crate::manifest::{Found, Manifest};
+use crate::json::{is_truthy, texts};
+use crate::manifest::{Found, Manifest, entry_of, replace_stars};
 use crate::memo::Memo;
 use crate::paths::{self, ends_with_one, folder_of, folders_up_from, is_in_folder};
 use crate::specifier::package_name;
@@ -47,13 +47,40 @@ impl OwnPackages {
         let name = package_name(specifier);
         let key = (folder.to_owned(), name.to_owned());
         let found = self.named.get(&key, || {
-            let is_own_code = !folder.split('/').any(|part| matches!(part, "node_modules" | ".."));
-            let found = is_own_code.then(|| self.find_package(folder, name)).flatten()?;
+            let found = if is_own_code(folder) { self.find_package(folder, name) } else { None }?;
             // A copy from npm goes before the source beside it.
             (!found.is_installed || !self.is_copy_installed(folder, &found.package))
                 .then_some(found)
         });
         found.map(|found| found.package)
+    }
+
+    /// Where the `imports` of the package around `folder` lead for a `#name`.
+    pub(crate) fn private_import_places(&self, folder: &str, specifier: &str) -> Vec<String> {
+        let manifest = folders_up_from(folder).find_map(|folder| match self.manifest_in(folder) {
+            Found::Manifest(manifest) => Some(manifest),
+            _ => None,
+        });
+        let Some(manifest) = manifest else {
+            return Vec::new();
+        };
+        let entry = manifest.fields.get("imports").map(|imports| entry_of(imports, specifier));
+        let Some((Some(entry), star)) = entry else {
+            return Vec::new();
+        };
+        let targets = texts(entry).into_iter();
+        targets.map(|target| paths::join(&manifest.folder, &replace_stars(target, star))).collect()
+    }
+
+    /// The package whose `package.json` is in this very folder.
+    pub(crate) fn named_package_in(&self, folder: &str) -> Option<Rc<Manifest>> {
+        if !is_own_code(folder) {
+            return None;
+        }
+        match self.manifest_in(folder) {
+            Found::Manifest(manifest) if manifest.name().is_some() => Some(manifest),
+            _ => None,
+        }
     }
 
     fn manifest_in(&self, folder: &str) -> Found {
@@ -147,7 +174,11 @@ impl OwnPackages {
     }
 }
 
-fn links_own_package(range: Option<&Value>, version: Option<&Value>) -> bool {
+fn is_own_code(folder: &str) -> bool {
+    !folder.starts_with('/') && !folder.split('/').any(|part| matches!(part, "node_modules" | ".."))
+}
+
+pub(crate) fn links_own_package(range: Option<&Value>, version: Option<&Value>) -> bool {
     let Some(range) = range.and_then(Value::as_str) else {
         return false;
     };

@@ -9,6 +9,30 @@
     "packages/lib/tsconfig.json": "{\"references\":[{\"path\":\"./tsconfig.build.json\"}]}",
     "packages/lib/src/util.ts": "export const x = 1;\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 1,
+      "resolved": 1,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "packages/lib",
+      "packages/lib/src"
+    ],
+    "tsconfig_files": [
+      "packages/lib/tsconfig.build.json",
+      "packages/lib/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "98fccaeb801cdbc828ccfcc89955e484b22d59da11e61f5b00a2290cee7b346a"
+  },
   "libraries": [],
   "rows": {
     "files": [

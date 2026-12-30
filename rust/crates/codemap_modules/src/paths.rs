@@ -40,6 +40,15 @@ pub(crate) fn inside(root: &Path, path: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+/// The way from a folder to a path, with `..` if it leads out. `.` for itself.
+pub(crate) fn relative(folder: &Path, path: &Path) -> String {
+    let (from, to): (Vec<_>, Vec<_>) = (folder.iter().collect(), path.iter().collect());
+    let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let up = from[same..].iter().map(|_| "..".into());
+    let parts: Vec<_> = up.chain(to[same..].iter().map(|part| part.to_string_lossy())).collect();
+    if parts.is_empty() { ".".to_owned() } else { parts.join("/") }
+}
+
 pub(crate) fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -128,6 +137,13 @@ mod tests {
             ("..", ".", "..", ""),
         ] {
             assert_eq!((folder_of(path), name_of(path), extension(path)), (folder, name, end));
+        }
+    }
+
+    #[test]
+    fn a_way_can_lead_out_of_a_folder() {
+        for (path, way) in [("/a/b/c", "c"), ("/a/b", "."), ("/a/c", "../c"), ("/", "../..")] {
+            assert_eq!(relative(Path::new("/a/b"), Path::new(path)), way);
         }
     }
 

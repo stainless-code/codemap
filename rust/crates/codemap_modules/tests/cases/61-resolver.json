@@ -14,6 +14,38 @@
     "common.cts": "export const common = 1;\n",
     "a.tsx": "export const a = 2;\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 12,
+      "resolved": 10,
+      "external": 0,
+      "not_indexed": 1,
+      "unresolved": 1,
+      "unresolved_ratio": 0.167,
+      "top_unresolved": [
+        {
+          "specifier": "codemap-resolution-fixture/missing",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": [
+        {
+          "specifier": "codemap-resolution-fixture/built",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      ".",
+      "dist"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "f300985e9524e673b0b85fc45b39dc4a8e67f3d0b61322ba5c7005b36317779f"
+  },
   "libraries": [],
   "rows": {
     "files": [

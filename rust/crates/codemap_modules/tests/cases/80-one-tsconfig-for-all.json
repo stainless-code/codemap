@@ -10,7 +10,41 @@
     "wrong/b.ts": "",
     "package.json": "{\"name\": \"p\", \"exports\": {\"source\": \"./src/b.ts\", \"default\": \"./wrong/b.ts\"}, \"imports\": {\"#only\": {\"source\": \"./only.js\"}}}"
   },
-  "tsconfigPath": "config/tsconfig.all.json",
+  "config": {
+    "tsconfigPath": "config/tsconfig.all.json"
+  },
+  "given": {
+    "tsconfigPath": "config/tsconfig.all.json"
+  },
+  "meta": {
+    "resolution_coverage": {
+      "total": 5,
+      "resolved": 4,
+      "external": 1,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      ".",
+      "wrong"
+    ],
+    "tsconfig_files": [
+      "config/tsconfig.all.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "4353f8e05693dae64358b16cd4994ac95fd3391757663b387cb9b148dc82949b",
+    "index_fingerprint": [
+      "bc2ecff589fe5a3f2b0ea5169c92ecc919858a0268816422973f4b5f10a80e08",
+      "744fd69c92f142dce54be1e24ef1a2c6bfbd9c2ba008079dac6fe5393dcb437a",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "89dde02d2f6d223de3817296a9551fdf2e548195ba5b15bbe078d088f1948d8b"
+    ]
+  },
   "libraries": [
     ["src/a.ts","~/b"],
     ["src/a.ts","src/b"]

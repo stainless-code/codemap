@@ -217,7 +217,9 @@ dependencies = [
  "regress",
  "rusqlite",
  "rustc-hash",
+ "serde",
  "serde_json",
+ "sha2",
  "unicode-normalization",
 ]
 
@@ -256,6 +258,7 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -884,6 +887,8 @@ version = "0.0.0"
 dependencies = [
  "codemap_db",
  "codemap_modules",
+ "rustc-hash",
+ "serde",
  "serde_json",
 ]
 

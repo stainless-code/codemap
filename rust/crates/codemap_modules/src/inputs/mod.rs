@@ -1,0 +1,142 @@
+//! Everything outside of the files themselves that decides where imports lead.
+//! If one of it changes, an update isn't enough.
+
+mod installed;
+mod manifests;
+
+use std::path::{Path, PathBuf};
+
+use indexmap::{IndexMap, IndexSet};
+use rustc_hash::FxHashSet;
+use serde_json::{Value, json};
+
+use crate::disk_state::{hash, hash_of_file};
+use crate::json;
+use crate::paths::{folder_of, inside, name_of, real_path, text};
+use crate::tsconfig::{Tsconfig, Tsconfigs};
+use crate::workspaces::pnpm_patterns;
+use installed::Installs;
+use manifests::{ProjectManifest, find_manifests, has_part, read_manifest};
+
+const MANIFEST: &str = "package.json";
+const TSCONFIG: &str = "tsconfig.json";
+
+/// The part of the settings that decides which manifests count.
+#[derive(Clone, Copy, Debug)]
+pub struct Project<'a> {
+    pub root: &'a Path,
+    pub tsconfig: &'a Tsconfig,
+    pub exclude_dir_names: &'a [String],
+    /// Those that also leave out files that Git tracks.
+    pub exclude_tracked_dir_names: &'a [String],
+}
+
+/// Read them before the files. What changes while a run reads is then seen by
+/// the next one.
+#[derive(Debug)]
+pub struct ResolverInputs {
+    /// Of all manifests and tsconfigs. If it changes, the index has to be new.
+    pub fingerprint: String,
+    /// Of what is installed. If it changes, imports of packages can lead
+    /// somewhere else.
+    pub installed: String,
+    /// Below the project, others as a full path. Always with `/`.
+    pub tsconfig_files: Vec<String>,
+    /// Manifests that Git tracks in a folder that is left out.
+    pub tracked_manifests: Vec<String>,
+}
+
+impl ResolverInputs {
+    /// `git_files` are the paths that Git tracks, and new ones that it doesn't
+    /// ignore. Empty without a repository.
+    pub fn read(project: &Project, git_files: &FxHashSet<String>) -> Self {
+        let root = &real_path(project.root);
+        let paths = find_manifests(root, project, git_files);
+        let above: Vec<&Path> = root.ancestors().skip(1).collect();
+
+        // Each with its path, or with a name for what is no single file.
+        let mut hashes: IndexMap<String, Option<String>> = IndexMap::new();
+        let mut manifests = Vec::new();
+        for path in paths.iter().filter(|path| name_of(path) == MANIFEST) {
+            let (hash, fields) = read_manifest(&root.join(path));
+            if hash.is_some() {
+                hashes.insert(path.clone(), hash);
+            }
+            let folder = folder_of(path).to_owned();
+            manifests.extend(fields.map(|fields| ProjectManifest { folder, fields }));
+        }
+        for manifest in above.iter().map(|folder| folder.join(MANIFEST)) {
+            if manifest.exists() {
+                hashes.insert(key_of(root, &manifest), read_manifest(&manifest).0);
+            }
+        }
+
+        let named = manifests.iter().filter(|manifest| manifest.has_workspaces());
+        let mut workspaces: IndexSet<&str> = named.map(|one| one.folder.as_str()).collect();
+        let folders = std::iter::once(".").chain(paths.iter().map(|path| folder_of(path)));
+        let folders: IndexSet<&str> = folders.collect();
+        for folder in &folders {
+            let patterns = pnpm_patterns(&root.join(folder));
+            if !patterns.is_empty() {
+                workspaces.insert(folder);
+                let hash = hash(&Value::from(patterns).to_string());
+                hashes.insert(format!("{folder}/pnpm-workspace.yaml"), Some(hash));
+            }
+        }
+
+        let installs = Installs::find(root, &manifests, &above);
+        let copies = installed::npm_copies(&manifests);
+        let own = installs.own_packages(root, &manifests, &workspaces, &copies);
+        hashes.insert(
+            "npm copies of own packages".to_owned(),
+            Some(hash_of_all(
+                copies
+                    .iter()
+                    .map(|(folder, name)| json!({ "folder": folder, "name": name }).to_string()),
+            )),
+        );
+        hashes.insert("installed own packages".to_owned(), Some(hash_of_all(own.into_iter())));
+
+        let tsconfigs = paths.iter().filter(|path| name_of(path) == TSCONFIG);
+        let tsconfigs = std::iter::once(root.join(TSCONFIG))
+            .chain(tsconfigs.map(|path| root.join(path)))
+            .chain(above.iter().map(|folder| folder.join(TSCONFIG)).filter(|path| path.exists()));
+        let mut tsconfig_files = Vec::new();
+        for path in tsconfig_inputs(project.tsconfig, tsconfigs.collect()) {
+            let key = key_of(root, &path);
+            hashes.insert(key.clone(), hash_of_file(&path));
+            tsconfig_files.push(key);
+        }
+        tsconfig_files.sort_by(|a, b| json::compare(a, b));
+
+        hashes.sort_by(|a, _, b, _| json::compare(a, b));
+        let hashes: Vec<_> = hashes.iter().collect();
+        // `true` says that the folders could be listed.
+        let fingerprint = hash(&json!([hashes, true]).to_string());
+        let is_tracked = |path: &&String| has_part(path, project.exclude_dir_names);
+        let tracked_manifests = paths.iter().filter(is_tracked).cloned().collect();
+        Self { fingerprint, installed: installs.hash(), tsconfig_files, tracked_manifests }
+    }
+}
+
+/// The configs that count, with all that they extend or refer to.
+fn tsconfig_inputs(setting: &Tsconfig, nearest: Vec<PathBuf>) -> Vec<PathBuf> {
+    let configs = match setting {
+        Tsconfig::None => return Vec::new(),
+        Tsconfig::File(path) => vec![path.clone()],
+        Tsconfig::Nearest => nearest,
+    };
+    let mut inputs = Tsconfigs::new(setting.clone()).inputs_of(configs);
+    inputs.retain(|path| !path.iter().any(|part| part == "node_modules"));
+    inputs
+}
+
+fn key_of(root: &Path, path: &Path) -> String {
+    inside(root, path).unwrap_or_else(|| text(path).replace(std::path::MAIN_SEPARATOR, "/"))
+}
+
+fn hash_of_all(texts: impl Iterator<Item = String>) -> String {
+    let mut texts: Vec<String> = texts.collect();
+    texts.sort_by(|a, b| json::compare(a, b));
+    hash(&Value::from(texts).to_string())
+}

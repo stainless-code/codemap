@@ -7,6 +7,28 @@
     "packages/lib/src/sub/index.ts": "export const x = 1;\n",
     "packages/lib/src/other.ts": "export const x = 1;\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 1,
+      "resolved": 1,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "packages/lib",
+      "packages/lib/src"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "814ab252851cd566d12b53f465b1aec43aa266bb0d578d070c2eafd98f5d813c"
+  },
   "libraries": [],
   "rows": {
     "files": [

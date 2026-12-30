@@ -22,7 +22,58 @@
     "x.css": "",
     "v.vue": "<script setup lang=\"ts\">\nimport \"./b.js\";\nimport \"./index\";\n</script>"
   },
-  "tsconfigPath": null,
+  "config": {
+    "tsconfigPath": null
+  },
+  "given": {
+    "tsconfigPath": null
+  },
+  "meta": {
+    "resolution_coverage": {
+      "total": 27,
+      "resolved": 20,
+      "external": 3,
+      "not_indexed": 0,
+      "unresolved": 4,
+      "unresolved_ratio": 0.167,
+      "top_unresolved": [
+        {
+          "specifier": "",
+          "count": 1
+        },
+        {
+          "specifier": "./b",
+          "count": 1
+        },
+        {
+          "specifier": "/b.css",
+          "count": 1
+        },
+        {
+          "specifier": "C.CSS",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      ".",
+      "./",
+      "..",
+      "g"
+    ],
+    "tsconfig_files": [],
+    "tracked_manifests": [],
+    "inputs": "39fe89df4fde0cfd31378320d38d653e871448f4bed108a05768f86bca693fbc",
+    "index_fingerprint": [
+      "452a52e7776d2d4d46220abebbf709d03a36031f9dde3cf94a562e72b7405e86",
+      "140bddeffa3353304a0e792061ada991297d0a018b4eb0deb6c4abc470ca480c",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "89dde02d2f6d223de3817296a9551fdf2e548195ba5b15bbe078d088f1948d8b"
+    ]
+  },
   "libraries": [
     ["a.css","lib/b.css"],
     ["a.css","https://x/b.css"],

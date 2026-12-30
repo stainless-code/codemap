@@ -11,7 +11,47 @@
   "links": {
     "node_modules/@me/lib": "packages/lib"
   },
-  "tsconfigPath": "tsconfig.all.json",
+  "config": {
+    "tsconfigPath": "tsconfig.all.json"
+  },
+  "given": {
+    "tsconfigPath": "tsconfig.all.json"
+  },
+  "meta": {
+    "resolution_coverage": {
+      "total": 1,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 1,
+      "unresolved": 0,
+      "unresolved_ratio": 1,
+      "top_unresolved": [],
+      "top_not_indexed": [
+        {
+          "specifier": "@me/lib",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      "packages/lib/src",
+      "packages/lib/dist",
+      "packages/lib"
+    ],
+    "tsconfig_files": [
+      "tsconfig.all.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "f7c9301a97f91a9c22e06a8cf9e54b8fefa278be5969798d96aea6ccde977270",
+    "index_fingerprint": [
+      "47d031d6e52d7db48e8fc32ed19e49643f774499942bf5c4f895346e0a9a54a6",
+      "0e3c0982551948d8e09a020c33ef6fd4bf6b14cf2860baa98c54478d95df92d1",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "89dde02d2f6d223de3817296a9551fdf2e548195ba5b15bbe078d088f1948d8b"
+    ]
+  },
   "libraries": [],
   "rows": {
     "files": [

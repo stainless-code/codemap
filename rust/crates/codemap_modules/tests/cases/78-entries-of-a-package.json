@@ -23,6 +23,25 @@
     "t/index/index.ts": "",
     "t/index.css": ""
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 0,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "0c9f5d6e0cb6258f6bcc0e3bbbd8f0715f50ba976e763e7f46375577c0bba56b"
+  },
   "libraries": [],
   "rows": {
     "files": [
