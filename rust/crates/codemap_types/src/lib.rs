@@ -56,15 +56,17 @@ fn leave_out_null(schema: &mut Schema) {
 
 /// The same as types of TypeScript.
 pub fn answers_for_typescript() -> String {
-    format!(
-        "{HEAD}
-/** The version of these answers: `codemap version --json` says which one a program has. */
-export type AnswerFormat = {ANSWER_FORMAT};
-{}
-export {{}};
-",
-        typescript::render(answers(), &["Answers", "ErrorAnswer"])
-    )
+    let answers = answers();
+    let format = typescript::render(
+        json!({
+            "title": "AnswerFormat",
+            "description": answers.pointer("/$defs/VersionAnswer/properties/answer_format/description"),
+            "const": ANSWER_FORMAT,
+        }),
+        &["AnswerFormat"],
+    );
+    let answers = typescript::render(answers, &["Answers", "ErrorAnswer"]);
+    format!("{HEAD}{format}{answers}\nexport {{}};\n")
 }
 
 /// The JSON Schema of the config file.

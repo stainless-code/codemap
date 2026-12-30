@@ -3,7 +3,8 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use crate::{beside, remove};
+use crate::own::refuse_foreign;
+use crate::{UNFINISHED, beside, remove};
 
 /// Copies the index that `source` reads. A disk that can clone files does it
 /// without copying anything, which `VACUUM INTO` and the backup of SQLite can't.
@@ -20,8 +21,11 @@ pub fn copy(source: &Connection, to: &Path) -> io::Result<()> {
     if log.exists() { copy_file(&log, &beside(to, "-wal")) } else { Ok(()) }
 }
 
-/// Nobody may have the index open.
+/// Nobody may have the index open. A file that isn't one stays.
 pub fn delete(path: &Path) -> io::Result<()> {
+    if !path.to_string_lossy().ends_with(UNFINISHED) {
+        refuse_foreign(path).map_err(io::Error::other)?;
+    }
     ["", "-wal", "-shm"].into_iter().try_for_each(|end| remove(&beside(path, end)))
 }
 

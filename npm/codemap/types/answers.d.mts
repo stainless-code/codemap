@@ -1,6 +1,11 @@
 // Written by `just types` from the Rust program. Don't change it by hand.
 
-/** The version of these answers: `codemap version --json` says which one a program has. */
+/**
+ * The version of the JSON that codemap prints: `codemap version --json` has
+ * it. It goes up when a field that an answer had is gone, has another name or
+ * another type. New fields and new values don't change it, so ignore what you
+ * don't know.
+ */
 export type AnswerFormat = 1;
 
 /**
@@ -1524,7 +1529,12 @@ type WhyUnknown = "malformed" | "not-in-surface" | "missing";
 interface VersionAnswer {
   /** Of codemap. */
   version: string;
-  /** Of the JSON that it prints. */
+  /**
+   * The version of the JSON that codemap prints: `codemap version --json` has
+   * it. It goes up when a field that an answer had is gone, has another name or
+   * another type. New fields and new values don't change it, so ignore what you
+   * don't know.
+   */
   answer_format: number;
 }
 

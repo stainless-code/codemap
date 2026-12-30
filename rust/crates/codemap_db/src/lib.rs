@@ -3,7 +3,9 @@
 mod copy;
 mod erase;
 mod insert;
+mod own;
 pub mod rows;
+pub mod saved;
 mod store;
 pub mod unfollowed;
 
@@ -16,6 +18,7 @@ use std::{fs, io};
 pub use copy::{copy, delete};
 pub use erase::{Erased, erase};
 pub use insert::{Insert, Values};
+pub use own::{NotAnIndex, find_foreign, find_link};
 pub use rusqlite;
 use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
@@ -56,10 +59,15 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
 }
 
+const UNFINISHED: &str = ".codemap-new";
+
 /// How long to wait for another program that writes.
 const BUSY: Duration = Duration::from_millis(600);
 
+/// Creates a file that is missing. One that isn't an index stays as it is: even
+/// these settings would change it.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    own::refuse_foreign(path)?;
     let db = Connection::open(path)?;
     db.busy_timeout(BUSY)?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
@@ -68,6 +76,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+    own::refuse_link(path)?;
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(BUSY)?;
     if !can_share(&db) && !has_wal(path) {
@@ -106,7 +115,7 @@ fn immutable(path: &Path) -> String {
 
 /// Deletes the index, so that [`create_tables`] can start anew.
 pub fn drop_index(db: &Connection) -> rusqlite::Result<()> {
-    let saved = erase::SAVED.map(|table| format!("'{table}'")).join(", ");
+    let saved = saved::TABLES.map(|table| format!("'{table}'")).join(", ");
     let drops: Vec<String> = db
         .prepare(&format!(
             "SELECT format('DROP %s \"%w\"', type, name) FROM sqlite_schema
@@ -126,6 +135,13 @@ pub fn is_outdated(db: &Connection) -> rusqlite::Result<bool> {
     Ok(version.is_some_and(|version| version != SCHEMA_VERSION))
 }
 
+/// Whether there are tables, and nothing says that this version made them.
+pub fn is_of_unknown_version(db: &Connection) -> rusqlite::Result<bool> {
+    let has_meta = db.table_exists(None, "meta")?;
+    let version = if has_meta { meta(db, "schema_version")? } else { None };
+    Ok(version.as_deref() != Some(SCHEMA_VERSION) && db.table_exists(None, "files")?)
+}
+
 /// What SQLite says, without what `rusqlite` adds.
 pub fn message(error: &rusqlite::Error) -> String {
     match error {
@@ -141,6 +157,7 @@ pub fn message(error: &rusqlite::Error) -> String {
 }
 
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {
+    own::mark(db)?;
     db.execute_batch(TABLES)
 }
 
@@ -233,17 +250,28 @@ pub fn create<T, E: From<rusqlite::Error> + From<io::Error>>(
     path: &Path,
     write: impl FnOnce(&Transaction) -> Result<T, E>,
 ) -> Result<T, E> {
-    let unfinished = beside(path, ".new");
+    let unfinished = unfinished(path);
     delete(&unfinished)?;
     let result = write_new(&unfinished, write);
     if result.is_err() {
         delete(&unfinished)?;
         return result;
     }
+    put_in_place(&unfinished, path)?;
+    result
+}
+
+/// Where the next index at `path` is written before it is complete. Nobody else
+/// has a file with such a name, so what a killed run left there can go.
+pub fn unfinished(path: &Path) -> PathBuf {
+    beside(path, UNFINISHED)
+}
+
+/// Gives a complete index its name. Whoever calls this holds the lock.
+pub fn put_in_place(unfinished: &Path, path: &Path) -> io::Result<()> {
     // SQLite would replay the log of a deleted index into the new one.
     delete(path)?;
-    fs::rename(&unfinished, path)?;
-    result
+    fs::rename(unfinished, path)
 }
 
 fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
@@ -358,6 +386,7 @@ mod tests {
         let db = open(&path).unwrap();
         db.execute_batch(
             "PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 20;
+             PRAGMA application_id = 0x63646d70;
              CREATE TABLE t (n INTEGER, filler TEXT);
              WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 400)
              INSERT INTO t SELECT 0, printf('%400d', i) FROM c;",

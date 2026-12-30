@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use codemap_index::Lock;
-use codemap_project::Refusal;
+use codemap_project::{Refusal, state};
 
 use crate::Project;
 use crate::output::{note, print};
@@ -37,7 +37,9 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
             }
         }
     }
-    let was_there = Lock::remove(&project.state_dir(), is_forced)?;
+    let state_dir = project.state_dir();
+    state::check_folder(&state_dir)?;
+    let was_there = Lock::remove(&state_dir, is_forced)?;
     note(if was_there { "Index lock removed." } else { "No index lock present." });
     Ok(ExitCode::SUCCESS)
 }

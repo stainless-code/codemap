@@ -34,7 +34,7 @@ Only `Answers`, `ErrorAnswer` and `AnswerFormat` can be imported. The other name
 
 ## The version of the format
 
-`ANSWER_FORMAT` goes up when a field that an answer had is gone, has another name or another type; new fields and new values don't change it.
+`ANSWER_FORMAT` goes up when a field that an answer had is gone, has another name or another type; new fields and new values don't change it. Readers see this rule at `AnswerFormat` and `answer_format` in the published types.
 
 `codemap version --json` prints it as `answer_format`, `GET /health` has it, and the schema as `x-answer-format`. The answers themselves don't, because many of them are lists, which have no room for it.
 
