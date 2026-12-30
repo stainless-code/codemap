@@ -61,6 +61,8 @@ The price: no gain reaches users before the Rust program can replace the old one
 | R.10 | **Languages are built in.** Nothing to install, nothing to register. This replaces the public adapter API of [#314](https://github.com/stainless-code/codemap/issues/314) and the separate package of [#315](https://github.com/stainless-code/codemap/issues/315). | One download that knows your project beats a list of packages. It stays small: the parsers of twelve languages (Python, Go, Java, C#, Ruby, PHP, Rust, C, C++, Kotlin, Swift, Scala) add 2.6 MB to the download, 31.5 MB on disk. And no foreign code runs while indexing ([Floors](../roadmap.md#floors-v1-product-shape)). What people add themselves is text, in [packs](./packs.md). |
 | R.11 | **Each language has a [level](#levels-of-a-language), and the answer says which.**                                                                                                                                                                                  | Unknown stays unknown.                                                                                                                                                                                                                                                                                                                                                                   |
 | R.12 | **Tables, recipes and SQL stay the contract.**                                                                                                                                                                                                                      | [Moat A](../roadmap.md#moats-load-bearing)                                                                                                                                                                                                                                                                                                                                               |
+| R.14 | **A first question in a project without an index reads only the files it needs,** as today. It says that the answer comes from a part. The first question that needs the whole project builds the full index.                                                       | A full index of a large project still takes too long for one answer: 74 to 142 s for a rare name in n8n on a busy machine, against 10 to 20 s for a part of it with the TypeScript version.                                                                                                                                                                                              |
+| R.15 | **`createCodemap()` goes with the switch.** `defineConfig` and the types of the settings stay in the npm package. Every `--json` answer gets published types, generated from the Rust code, with a version for the format.                                          | It only ran SQL, indexing and gates, for one project in each process, and we found no use of it outside our own repositories. A script gets the same from `--json`, in any language: 25 ms for a query from Node, 6 ms without the look for changes (685 files, busy laptop). Generated types leave the way open for clients later.                                                      |
 
 **How it is built and written** follows [oxc](https://github.com/oxc-project/oxc), [Vite+](https://github.com/voidzero-dev/vite-plus) and [rolldown](https://github.com/rolldown/rolldown): small crates, strict lints, a pinned compiler, `just ready`. The style follows [BeautifulRust](https://github.com/morganlinton/BeautifulRust). Details: [`rust/README.md`](../../rust/README.md).
 
@@ -219,12 +221,6 @@ The release kit asks the finished program, not the code: about 1,580 checks of c
 ---
 
 - **Other sessions on `main`.** The TypeScript version goes on while this is built. The comparison always runs against the current `main`, not against the state on the first day.
-
----
-
-## Open questions
-
-**The API for JavaScript** (`createCodemap()`, `Codemap`): a thin wrapper around the program, or gone? Who uses it?
 
 ---
 

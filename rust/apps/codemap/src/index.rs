@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use codemap_index::{Line, is_indexed, is_known_extension, run_files, run_full, run_update};
-use codemap_project::{Config, Refusal, TypedPaths, git, paths};
+use codemap_project::{Config, DiskSpelling, Refusal, TypedPaths, git, paths};
 
 use crate::Project;
 use crate::args::{self, IndexOptions, Run, refusal};
@@ -34,6 +34,7 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
 fn choose(config: &Config, typed: &[String]) -> Result<Option<Vec<String>>, Refusal> {
     let root = &config.root;
     let typed_paths = TypedPaths::new(root);
+    let spelling = DiskSpelling::of(root);
     let mut wrong = Vec::new();
     let mut named = Vec::new();
     for typed in typed {
@@ -43,6 +44,7 @@ fn choose(config: &Config, typed: &[String]) -> Result<Option<Vec<String>>, Refu
             wrong.push(format!("\"{typed}\" is not a file inside the project {}", root.display()));
             continue;
         }
+        let path = spelling.as_ref().map_or_else(|| path.clone(), |disk| disk.spell(&path));
         // With a slash at the end, only a folder is there.
         let place = if typed.ends_with('/') { format!("{path}/") } else { path.clone() };
         match fs::metadata(root.join(place)) {

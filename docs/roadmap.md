@@ -7,6 +7,8 @@ Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [READM
 ## Next
 
 - **More languages, built in** — codemap becomes one Rust program, then Python comes first. Plan: [`plans/rust.md`](./plans/rust.md).
+- **After version 1: bring your own facts** — load a table about files or symbols (owners, errors in production, feature flags) and join it with SQL, as `ingest-coverage` does for coverage. A command first, and no code of others runs. Effort: M.
+- **After version 1: what if** — ask `impact`, `affected` or a recipe about text that isn't written yet, on a copy of the index. **First a probe:** in [our trial](../scripts/agent-eval/change-trial.md) a list of affected places helped agents no more than a plain question, so it has to show that asking before the edit is different. Effort: M.
 - **Agent tooling** — evaluate [TanStack Intent](https://tanstack.com/intent/latest/docs/overview) for versioned skills in `node_modules` (optional; **`codemap agents install`** remains the default).
 
 ---
@@ -77,6 +79,7 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 - [ ] **An answer to a plain question** (trigger-gated) — rank functions by fixed rules, then give their code and how they call each other. In [our trial](../scripts/agent-eval/understand-trial.md#result-29-december-2026) agents found as much without it, and Haiku stopped searching too early with it. **Trigger:** a kind of question that agents get wrong without a tool. The rules have to be readable as SQL over the index and the table `hits` ([Moat A](#moats-load-bearing)). Effort: M.
 - [ ] **Places that know the same thing** — code that isn't called or imported from the changed code, and still has to change with it: a second pattern for the same format, a limit that is written down twice. It was behind most of what agents forgot in the trial above. Trigger: an idea for fixed rules that finds at least half of those places, tried on [its tasks](../scripts/agent-eval/change-trial.json), without more than ten others beside them. Effort: L.
 - [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Effort: L.
+- [ ] **Clients for other languages** (trigger-gated) — a thin library that starts the program and talks to it, for JavaScript and Python first, generated from the types of the answers ([R.15](./plans/rust.md#decisions)). It never does more than the commands. **Trigger:** someone outside shows a script that `--json` makes awkward. Effort: M.
 - [ ] **Cross-project MCP root** — optional `root` on tools + DB cache. Plan: [`plans/cross-project-mcp-root.md`](./plans/cross-project-mcp-root.md). Effort: M.
 
 ### Agent session & warm-path economics

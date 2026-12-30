@@ -20,12 +20,14 @@ crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelt
 crates/codemap_mentions which texts name a file that nothing imports
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
+crates/codemap_plan     which files a run of a recipe needs: --print-plan
 crates/codemap_project  root, config, Git, and which files count
 crates/codemap_serve    `mcp` and `serve`: the tools for agents and scripts
-crates/codemap_query    `query`: asks a question, and what is done with its rows
+crates/codemap_query    `query`: asks a question, and what is done with its rows. `verify`
 crates/codemap_recipes  the recipes of codemap and of a project, with their parameters
-crates/codemap_search   `search` for a text and the function around it, `show`, `context`
+crates/codemap_search   `search` for a text and the function around it, `show`, `file`, `context`
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
+crates/codemap_watch    notices that files may have changed
 tasks/compare.ts        compares two indexes row by row
 tasks/compare-impact.ts compares the answers of impact in both versions
 tasks/extract           prints what single files hold, for the comparison

@@ -1,0 +1,32 @@
+[package]
+name = "codemap_plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+codemap_answers.workspace = true
+codemap_db.workspace = true
+codemap_impact.workspace = true
+codemap_index.workspace = true
+codemap_project.workspace = true
+codemap_recipes.workspace = true
+codemap_text.workspace = true
+memchr.workspace = true
+rayon.workspace = true
+regex.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dunce.workspace = true
+tempfile.workspace = true
