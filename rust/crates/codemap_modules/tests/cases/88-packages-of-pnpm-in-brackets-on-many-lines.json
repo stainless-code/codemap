@@ -1,0 +1,74 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"top\"}",
+    "pnpm-workspace.yaml": "packages: [\r\n  # libraries\r\n  \"packages/*\",\r\n\r\n  tools,\r\n]\r\n",
+    "packages/core/package.json": "{\"name\":\"@w/core\",\"exports\":\"./a.ts\"}",
+    "packages/core/a.ts": "export const a = 1;\n",
+    "tools/package.json": "{\"name\":\"@w/tools\",\"exports\":\"./a.ts\"}",
+    "tools/a.ts": "export const a = 1;\n",
+    "src/b.ts": "import \"@w/core\";\nimport \"@w/tools\";\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 0,
+      "external": 2,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "5c0cd673c0b7a7bd7542af71d616ea6a9cab020026d6a606f235e97115a851d9"
+  },
+  "libraries": [
+    ["src/b.ts","@w/core"],
+    ["src/b.ts","@w/tools"]
+  ],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["packages/core/a.ts","ts",0],
+      ["packages/core/package.json","json",0],
+      ["pnpm-workspace.yaml","yaml",0],
+      ["src/b.ts","ts",0],
+      ["tools/a.ts","ts",0],
+      ["tools/package.json","json",0]
+    ],
+    "symbols": [
+      ["packages/core/a.ts","a","const",0],
+      ["tools/a.ts","a","const",0]
+    ],
+    "imports": [
+      [1,"src/b.ts","@w/core","import",0,null],
+      [2,"src/b.ts","@w/tools","import",0,null]
+    ],
+    "import_specifiers": [
+      ["src/b.ts",1,"","","side-effect",0],
+      ["src/b.ts",2,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"packages/core/a.ts","a",0,0,null,null,null],
+      [2,"tools/a.ts","a",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json","top",0,"package",null,null],
+      ["packages/core/package.json","@w/core",0,"export",".","packages/core/a.ts"],
+      ["packages/core/package.json","@w/core",0,"package",null,null],
+      ["tools/package.json","@w/tools",0,"export",".","tools/a.ts"],
+      ["tools/package.json","@w/tools",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

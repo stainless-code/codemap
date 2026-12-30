@@ -77,32 +77,10 @@ function make(p: Both) {
 
 `src/` was corrected after the release (`d8451d085`), so no test of today sees a difference, and `tests/cases/own-type-and-value.json` holds it for both. A comparison with the npm package does: in nest it is `NodeRouter`, with 6 rows in `calls` and 13 in `bindings`.
 
-## Bugs in the TypeScript version
+## Different on purpose
 
-Copied, so that both give the same rows. To be fixed there first.
+Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, by the same name, so a comparison reports only what else differs. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_names` writes it.
 
-1. **A block has no scope, so its names count in the whole function.** The answer is wrong and looks certain.
-
-   ```ts
-   function save() {}
-   function outer(flag: boolean) {
-     save(); // leads to the `const` below
-     if (flag) {
-       const save = () => 2;
-       save();
-     }
-   }
-   ```
-
-2. **`import console = require("./a")` counts as the global `console`,** because such an import has no specifier. The same goes for `process`, `module` and every other name in `GLOBALS`.
-
-3. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.
-
-   ```ts
-   import * as api from "./a";
-   function run(api: any) {
-     api.load();
-   }
-   ```
-
-4. **The type of an overloaded method depends on who asks first.** The type is remembered by symbol, but two classes with one name and an interface see different overloads. Found by reading; no project has it.
+- **`import name = require("…")` is an import** like `import * as name`. There, such a name is unresolved, or the global if there is one with that name: `console`, `process`, `module`.
+- **What hides `import * as name` isn't the module.** For `function run(api: Own) { api.load() }`, the call leads to the method of `Own`, and without a type its target is unknown. There, it is `unresolved`, as if the module had no `load`.
+- **The type of an overloaded method doesn't depend on who asks first.** There, it is remembered by symbol, although two classes with one name and an interface see different overloads. Only in code that TypeScript refuses, so the comparison has no rule for it.

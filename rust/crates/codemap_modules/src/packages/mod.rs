@@ -34,7 +34,6 @@ type Manifests = IndexMap<String, ManifestFile>;
 impl ManifestFile {
     fn read(root: &Path, path: &str) -> Option<Self> {
         let text = read_text(&root.join(path))?;
-        let text = text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text);
         Some(Self { path: path.to_owned(), fields: json::parse_object(&text)?, text })
     }
 

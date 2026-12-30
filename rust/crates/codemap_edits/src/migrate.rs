@@ -12,6 +12,7 @@ use rusqlite::{Connection, params};
 use rustc_hash::FxHashSet;
 
 use crate::ask::Ask;
+use crate::module_names::find_module_names;
 use crate::rename::exports::Exports;
 use crate::rename::modules::Lookup;
 use crate::rename::skipped::{Search, Unseen, broken_files, in_order, sort};
@@ -38,7 +39,7 @@ impl Migration<'_> {
         let found = match recipe {
             "migrate-deprecated" => self.deprecated(&ask, rows, unseen),
             "migrate-jsx-prop" => self.jsx_prop(&ask),
-            "migrate-import-source" => Ok(self.dynamic_imports(&ask)),
+            "migrate-import-source" => Ok(self.other_names(&ask, rows)),
             _ => Ok(Vec::new()),
         };
         ask.finish()?;
@@ -63,13 +64,13 @@ impl Migration<'_> {
         wanted.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
 
-    fn dynamic_imports(&self, ask: &Ask) -> Vec<Place> {
-        self.in_file(ask.list(
-            "SELECT file_path, line_start FROM dynamic_imports
-             WHERE source_kind IN ('literal', 'type') AND source_text = ?",
-            [self.text(0)],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ))
+    /// Where the module is named and no row changes it.
+    fn other_names(&self, ask: &Ask, rows: &[Row]) -> Vec<Place> {
+        let edited: FxHashSet<(&str, u32)> =
+            rows.iter().filter_map(Site::of).map(|site| (site.file, site.line)).collect();
+        let mut places = find_module_names(ask, self.root, self.text(0).unwrap_or_default());
+        places.retain(|(file, line)| !edited.contains(&(&**file, *line)));
+        self.in_file(places)
     }
 
     /// An element with both attributes keeps them.

@@ -1,0 +1,10 @@
+[
+  {
+    "name": "--color-brand",
+    "value": "#3366cc"
+  },
+  {
+    "name": "--spacing-md",
+    "value": "1rem"
+  }
+]

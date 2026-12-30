@@ -96,8 +96,6 @@ impl<'a> ValueType<'a> {
                     return Some(*settled);
                 }
                 Path::Step(before, Step::Promise) => return Some(Self::Path(before)),
-                // The TypeScript version takes the variable for the step.
-                Path::Root(Root::Variable("promise")) => return Some(self),
                 _ => {}
             }
         }

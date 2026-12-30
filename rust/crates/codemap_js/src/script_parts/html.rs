@@ -229,21 +229,9 @@ fn element_end(source: &str, name: &str, from: usize) -> usize {
     from
 }
 
-/// The TypeScript version uses the name as a pattern, where `.` is any character.
 fn after_name<'s>(text: &'s str, name: &str) -> Option<&'s str> {
-    let mut rest = text.chars();
-    for expected in name.chars() {
-        let found = rest.next()?;
-        let is_same = if expected == '.' {
-            !matches!(found, '\n' | '\r' | '\u{2028}' | '\u{2029}')
-        } else {
-            found.eq_ignore_ascii_case(&expected)
-        };
-        if !is_same {
-            return None;
-        }
-    }
-    Some(rest.as_str())
+    let found = text.get(..name.len())?;
+    found.eq_ignore_ascii_case(name).then(|| &text[name.len()..])
 }
 
 impl<'s> Script<'s> {
@@ -265,7 +253,8 @@ impl<'s> Script<'s> {
     fn part(&self, source: &str) -> Option<Part> {
         let Tag { start, rest, end, .. } = self.tag;
         let Some(src) = self.attribute("src") else {
-            return Some(Part { start: end, text: source[end..self.end].to_owned() });
+            let text = &source[end..self.end];
+            return (!text.is_empty()).then(|| Part { start: end, text: text.to_owned() });
         };
         if !is_module_path(src) {
             return None;

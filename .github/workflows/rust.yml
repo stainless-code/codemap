@@ -14,6 +14,8 @@ on:
       - src/markers.ts
       - npm/**
       - release/contract.json
+      - scripts/install.ps1
+      - scripts/install-ps1.test.mjs
       - .github/workflows/rust.yml
   pull_request:
     branches:
@@ -130,6 +132,14 @@ jobs:
         if: ${{ !cancelled() && matrix.launcher }}
         working-directory: .
         run: bun test npm
+
+      - name: Test the PowerShell installer
+        if: ${{ !cancelled() && matrix.launcher && runner.os == 'Windows' }}
+        working-directory: .
+        run: |
+          for shell in powershell pwsh; do
+            CODEMAP_TEST_SHELL=$shell bun test --isolate scripts/install-ps1.test.mjs
+          done
 
   # A cache is never replaced, only joined by the next one. GitHub deletes the
   # oldest when all of them take 10 GB, also those of other workflows.

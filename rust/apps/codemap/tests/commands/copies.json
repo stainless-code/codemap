@@ -197,7 +197,17 @@
               "code": 0,
               "out": "[{\"name\":\"one\",\"kind\":\"function\",\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":37,\"body_hash\":\"4392a4b5ab3ef0f3db162be87c0bb84cf62c096b1501270f9220cbb4e7b27130\",\"body_line_count\":37,\"duplicate_count\":2},{\"name\":\"two\",\"kind\":\"function\",\"file_path\":\"src/a_b/two.ts\",\"line_start\":1,\"line_end\":37,\"body_hash\":\"4392a4b5ab3ef0f3db162be87c0bb84cf62c096b1501270f9220cbb4e7b27130\",\"body_line_count\":37,\"duplicate_count\":2},{\"name\":\"four\",\"kind\":\"function\",\"file_path\":\"src/four.ts\",\"line_start\":1,\"line_end\":33,\"body_hash\":\"d49f3525f2750645058ca3cb54bd422de165058055fa1dceba77418df694197f\",\"body_line_count\":33,\"duplicate_count\":2},{\"name\":\"seven\",\"kind\":\"function\",\"file_path\":\"src/seven.ts\",\"line_start\":1,\"line_end\":32,\"body_hash\":\"d49f3525f2750645058ca3cb54bd422de165058055fa1dceba77418df694197f\",\"body_line_count\":32,\"duplicate_count\":2}]\n",
               "err": "@codemap/actions [{\"type\":\"review-duplicate-bodies\",\"auto_fixable\":false,\"description\":\"These function bodies have the same structure; names and literal values may differ. Compare them with `codemap show <name> --source`.\"}]\n"
-            }
+            },
+            "better": [
+              {
+                "before": "4392a4b5ab3ef0f3db162be87c0bb84cf62c096b1501270f9220cbb4e7b27130",
+                "after": "b85bc9d522bba05b32b7abf377b6ece922639fd1cb186ceb9746b48c2db12cd0"
+              },
+              {
+                "before": "d49f3525f2750645058ca3cb54bd422de165058055fa1dceba77418df694197f",
+                "after": "2fa3eda4a9d93f970158fbf18c19e23e8c1ea05ce168e4f8db344d497f05145e"
+              }
+            ]
           }
         ],
         "write": {

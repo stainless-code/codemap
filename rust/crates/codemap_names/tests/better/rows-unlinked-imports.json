@@ -1,0 +1,38 @@
+{
+  "gone": [
+    "value one at src/equals.ts:1:7 is unresolved",
+    "value two at src/equals.ts:1:37 is unresolved",
+    "value twice at src/equals.ts:1:67 is unresolved",
+    "value console at src/equals.ts:2:7 is global, not in the project",
+    "value one at src/equals.ts:2:34 is unresolved",
+    "value one at src/equals.ts:2:41 is unresolved",
+    "value two at src/equals.ts:2:54 is unresolved",
+    "value console at src/equals.ts:2:61 is global, not in the project",
+    "value console at src/equals.ts:2:72 is global, not in the project",
+    "value twice at src/equals.ts:2:87 is unresolved",
+    "value twice at src/equals2.ts:1:7 is unresolved",
+    "value twice at src/equals2.ts:1:53 is unresolved",
+    "value twice at src/equals2.ts:1:81 is unresolved",
+    "console() at src/equals.ts:2:61 is global",
+    "twice() at src/equals2.ts:1:81 is unresolved",
+    "V.deep() at src/types.ts:2:69 is unresolved"
+  ],
+  "new": [
+    "value one at src/equals.ts:1:7 is imported, not in the project",
+    "value two at src/equals.ts:1:37 is imported, not in the project",
+    "value twice at src/equals.ts:1:67 is imported, not in the project",
+    "value console at src/equals.ts:2:7 is imported, not in the project",
+    "value one at src/equals.ts:2:34 is imported, not in the project",
+    "value one at src/equals.ts:2:41 is imported, not in the project",
+    "value two at src/equals.ts:2:54 is imported, not in the project",
+    "value console at src/equals.ts:2:61 is imported, not in the project",
+    "value console at src/equals.ts:2:72 is imported, not in the project",
+    "value twice at src/equals.ts:2:87 is imported, not in the project",
+    "value twice at src/equals2.ts:1:7 is imported, not in the project",
+    "value twice at src/equals2.ts:1:53 is imported, not in the project",
+    "value twice at src/equals2.ts:1:81 is imported, not in the project",
+    "console() at src/equals.ts:2:61 is imported, #10 function run at src/fn.ts:1:24",
+    "twice() at src/equals2.ts:1:81 is imported",
+    "V.deep() at src/types.ts:2:69 is unknown"
+  ]
+}

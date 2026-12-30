@@ -141,6 +141,13 @@ function setFailure(status, contains) {
   );
   failArmed = true;
 }
+function actAsProxyOnlyFor(login) {
+  writeFileSync(
+    join(serveRoot, "control.json"),
+    JSON.stringify({ latestVersion: "1.2.3", proxyLogin: login }),
+  );
+  failArmed = true;
+}
 async function refusedBase() {
   const probe = createServer();
   await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -165,7 +172,7 @@ beforeAll(async () => {
   const serverScript = join(serveRoot, "server.mjs");
   writeFileSync(
     serverScript,
-    `import { readFileSync } from 'node:fs';
+    `import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 const root = process.env.SERVE_ROOT;
@@ -174,6 +181,11 @@ const server = createServer((req, res) => {
   const send = (code, body, head) => { res.writeHead(code, head || {}); res.end(body); };
   const path = new URL(req.url, 'http://127.0.0.1').pathname;
   const c = JSON.parse(readFileSync(join(root, 'control.json'), 'utf8'));
+  if (c.proxyLogin) {
+    const login = 'Basic ' + Buffer.from(c.proxyLogin).toString('base64');
+    if (!req.url.startsWith('http://files.invalid/')) return send(500, 'not asked as a proxy');
+    if (req.headers['proxy-authorization'] !== login) return send(407, null, { 'proxy-authenticate': 'Basic realm="proxy"' });
+  }
   if (c.failStatus && path.includes(c.failContains || '')) return send(c.failStatus, 'injected failure');
   if (path.endsWith('/latest')) {
     return send(302, null, { location: '/releases/tag/@stainless-code%2Fcodemap@' + c.latestVersion });
@@ -183,6 +195,10 @@ const server = createServer((req, res) => {
   const rel = decodeURIComponent(path.slice('/releases/download/'.length));
   try { return send(200, readFileSync(join(root, rel))); } catch { return send(404, 'not found'); }
   } catch { try { res.writeHead(500); res.end('server error'); } catch {} }
+});
+server.on('connect', (req, socket) => {
+  writeFileSync(join(root, 'connected.txt'), req.url);
+  socket.end('HTTP/1.1 502 Bad Gateway\\r\\n\\r\\n');
 });
 server.listen(0, '127.0.0.1', () => console.log(server.address().port));
 `,
@@ -394,6 +410,66 @@ describePwsh("install.ps1", () => {
       "no standalone archive for codemap (latest release) yet",
     );
     expect(r.out).toContain(NPM_HINT);
+  });
+
+  describe("behind a proxy", () => {
+    const proxyWith = (login) =>
+      `http://${login}@${new URL(downloadBase).host}`;
+    const outside = (scheme) => `${scheme}://files.invalid/releases/download`;
+
+    it.each(["1.2.3", "latest"])(
+      "installs %s through HTTP_PROXY",
+      (version) => {
+        publish("1.2.3");
+        actAsProxyOnlyFor("me:p@ss");
+        const r = runPinned(baseEnv(), version, {
+          env: {
+            CODEMAP_DOWNLOAD_URL: outside("http"),
+            HTTP_PROXY: proxyWith("me:p%40ss"),
+          },
+        });
+        ok(r);
+        expect(shimVersion(r.install)).toBe("1.2.3");
+      },
+    );
+
+    it("asks HTTPS_PROXY for https, and shows no password", () => {
+      const r = runPinned(baseEnv(), "1.2.3", {
+        env: {
+          CODEMAP_DOWNLOAD_URL: outside("https"),
+          HTTPS_PROXY: proxyWith("me:secret"),
+        },
+      });
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("download failed:");
+      expect(r.out).not.toContain("secret");
+      expect(readAt(join(serveRoot, "connected.txt"))).toBe(
+        "files.invalid:443",
+      );
+    });
+
+    it("shows no password of an address that is none", () => {
+      const r = runPinned(baseEnv(), "1.2.3", {
+        env: {
+          CODEMAP_DOWNLOAD_URL: outside("http"),
+          HTTP_PROXY: "http://me:secret@",
+        },
+      });
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("HTTP_PROXY is not the address of a proxy");
+      expect(r.out).not.toContain("secret");
+    });
+
+    it("goes past it for NO_PROXY", async () => {
+      publish("1.2.3");
+      const r = runPinned(baseEnv(), "1.2.3", {
+        env: {
+          HTTP_PROXY: new URL(await refusedBase()).origin,
+          NO_PROXY: "example.com, 127.0.0.1",
+        },
+      });
+      ok(r);
+    });
   });
 
   it("the shim passes arguments and exit code through unchanged", () => {

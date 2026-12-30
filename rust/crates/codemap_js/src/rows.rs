@@ -66,6 +66,7 @@ texts!(ExportKind { ReExport = "re-export", Type = "type", Value = "value", });
 
 texts!(ScopeKind {
     Arrow = "arrow",
+    Block = "block",
     Catch = "catch",
     Class = "class",
     For = "for",

@@ -111,6 +111,13 @@ impl<'a> Scopes<'a> {
         });
     }
 
+    /// For a block that declares names of its own. It belongs to whatever is around it.
+    pub(crate) fn push_block(&mut self, lines: (u32, u32)) {
+        self.push(ScopeKind::Block, "", lines);
+        let block = self.declaration_id();
+        self.recorded[block as usize].row.owner_symbol_name = self.innermost_name();
+    }
+
     pub(crate) fn pop(&mut self) {
         self.open.pop();
     }
@@ -150,6 +157,9 @@ impl<'a> Scopes<'a> {
         let mut path = known.and_then(|at| self.open[at].path.get()).unwrap_or_default();
         for scope in &self.open[known.map_or(0, |at| at + 1)..] {
             let OpenScope { name, local_id, is_member, .. } = scope;
+            if self.row(*local_id).kind == ScopeKind::Block {
+                continue;
+            }
             let dot = if path.is_empty() { "" } else { "." };
             path = match (is_member, *name) {
                 (true, name) => arena.alloc_str(&format!("{path}{dot}$member_{local_id}.{name}")),
@@ -212,6 +222,15 @@ impl<'a> Scopes<'a> {
     /// The scope that a declaration here belongs to.
     pub(crate) fn declaration_id(&self) -> u32 {
         self.open.last().map_or(0, |scope| scope.local_id)
+    }
+
+    /// The scope that a `var` here belongs to, outside of blocks and loops.
+    pub(crate) fn var_id(&self) -> u32 {
+        let is_function = |scope: &&OpenScope| {
+            let kind = self.row(scope.local_id).kind;
+            !matches!(kind, ScopeKind::Block | ScopeKind::For | ScopeKind::Catch)
+        };
+        self.open.iter().rev().find(is_function).map_or(0, |scope| scope.local_id)
     }
 
     /// The scope where looking up a name starts.
