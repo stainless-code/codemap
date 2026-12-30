@@ -137,14 +137,14 @@ pub struct Churn {
 }
 
 /// A test that reads files instead of importing them.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct TestReads {
     pub test: String,
     /// Patterns for `GLOB` in SQLite.
     pub globs: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Boundary {
     pub name: String,
     pub from_glob: String,
@@ -153,7 +153,7 @@ pub struct Boundary {
     pub action: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Rule {
     BannedImport {
@@ -241,8 +241,9 @@ pub struct Overrides {
     pub churn_since: Option<String>,
 }
 
-/// Those settings of the file that are used so far. All are checked.
-#[derive(Clone, Debug, Default, Deserialize)]
+/// Those settings of the file that are used so far. All are checked. Written as
+/// JSON, they are the same settings for another program.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UserConfig {
     pub gates: Vec<Gate>,
@@ -250,6 +251,7 @@ pub struct UserConfig {
     include: Option<Vec<String>>,
     exclude_dir_names: Option<Vec<String>>,
     skip_bundled_files: Option<bool>,
+    #[serde(skip_serializing_if = "TsconfigPath::is_not_set")]
     tsconfig_path: TsconfigPath,
     clones: UserClones,
     churn: UserChurn,
@@ -262,20 +264,20 @@ pub struct UserConfig {
     apply: UserApply,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 struct UserApply {
     auto_apply_recipes: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 struct UserClones {
     enabled: Option<bool>,
     min_tokens: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 struct UserChurn {
     half_life_days: Option<f64>,
@@ -284,12 +286,19 @@ struct UserChurn {
     file: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 enum TsconfigPath {
     #[default]
     NotSet,
     Null,
     Path(String),
+}
+
+impl TsconfigPath {
+    fn is_not_set(&self) -> bool {
+        *self == Self::NotSet
+    }
 }
 
 impl<'de> Deserialize<'de> for TsconfigPath {
@@ -519,6 +528,9 @@ mod tests {
             let mut warn = |line: &str| warnings.push(line.to_owned());
             let is = parse("Codemap config", case["config"].clone(), &mut warn)
                 .and_then(|user| {
+                    // As another program gets them.
+                    let user =
+                        serde_json::from_str(&serde_json::to_string(&user).unwrap()).unwrap();
                     let state = root.join(".codemap");
                     Config::resolve(root, &state, user, &Overrides::default(), &mut warn)
                 })
