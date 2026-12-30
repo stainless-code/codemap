@@ -8,7 +8,7 @@ on:
       - main
     paths: &paths
       - rust/**
-      - src/css-cases.test.ts
+      - src/*-cases.test.ts
       - src/css-parser.ts
       - src/markers.ts
       - .github/workflows/rust.yml
