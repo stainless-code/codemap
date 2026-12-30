@@ -28,6 +28,7 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import * as httpServer from "../../src/application/http-server";
 import * as mcpServer from "../../src/application/mcp-server";
 import * as config from "../../src/config";
+import * as runtime from "../../src/runtime";
 import { noteStart } from "./note-start";
 
 interface Options {
@@ -42,16 +43,30 @@ interface Options {
 const folder = mkdtempSync(join(tmpdir(), "codemap-against-rust-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-/** The settings that a test gives to the runtime, by project. */
+/**
+ * The settings that a test gives to the runtime, by project. Not of each config
+ * that is resolved: `gate` also resolves the one of the base.
+ */
 const settings = new Map<string, string>();
+const resolvedFrom = new WeakMap<object, { root: string; given: string }>();
 const { resolveCodemapConfig } = config;
+const { initCodemap } = runtime;
 mock.module("../../src/config", () => ({
   ...config,
   resolveCodemapConfig(...args: Parameters<typeof resolveCodemapConfig>) {
+    const resolved = resolveCodemapConfig(...args);
     const given = JSON.stringify(args[1] ?? {});
-    if (given === "{}") settings.delete(args[0]);
-    else settings.set(args[0], given);
-    return resolveCodemapConfig(...args);
+    resolvedFrom.set(resolved, { root: args[0], given });
+    return resolved;
+  },
+}));
+mock.module("../../src/runtime", () => ({
+  ...runtime,
+  initCodemap(resolved: Parameters<typeof initCodemap>[0]) {
+    const from = resolvedFrom.get(resolved);
+    if (from?.given === "{}") settings.delete(from.root);
+    else if (from !== undefined) settings.set(from.root, from.given);
+    initCodemap(resolved);
   },
 }));
 
