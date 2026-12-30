@@ -17,6 +17,7 @@ mod schema;
 pub mod signals;
 mod surface;
 mod tables;
+pub mod verify;
 
 pub use as_json::Shape;
 pub use baselines::{

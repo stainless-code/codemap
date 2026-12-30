@@ -14,6 +14,7 @@ use oxc::span::{GetSpan, SourceType, Span};
 use oxc::syntax::scope::ScopeFlags;
 
 use crate::depth::with_stack;
+use crate::parse::Lang;
 
 /// In the order of the file, a body before those inside it.
 #[derive(Debug, Default)]
@@ -31,7 +32,9 @@ pub struct Outline {
 pub fn outline(source: &str, path: &str) -> Outline {
     let arena = Allocator::default();
     let source_type = SourceType::from_path(path).unwrap_or_default();
-    with_stack(source, || {
+    let lang =
+        if source_type.is_typescript() && !source_type.is_jsx() { Lang::Ts } else { Lang::Jsx };
+    with_stack(source, lang, || {
         let options = ParseOptions { preserve_parens: true, ..ParseOptions::default() };
         let parsed = Parser::new(&arena, source, source_type).with_options(options).parse();
         read(&parsed.program)

@@ -2,7 +2,7 @@
 //! means everything in it, and in `include` a wildcard finds no name with a
 //! leading dot, no package folder and no `.min.js`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
 use serde_json::Value;
@@ -14,7 +14,8 @@ use crate::paths::{extension, resolve, text};
 const PACKAGE_FOLDERS: [&str; 3] = ["node_modules", "bower_components", "jspm_packages"];
 
 pub(super) struct Inclusion {
-    listed: FxHashSet<String>,
+    /// As paths, because on Windows `/` and `\` are the same in them.
+    listed: FxHashSet<PathBuf>,
     included: Vec<Pattern>,
     excluded: Vec<Pattern>,
     reads_javascript: bool,
@@ -22,9 +23,9 @@ pub(super) struct Inclusion {
 
 impl Inclusion {
     pub(super) fn new(lists: &FileLists, options: &Options, folder: &Path) -> Self {
-        let place = |path: &str| text(&resolve(folder, fill(path, folder)));
+        let place = |path: &str| resolve(folder, fill(path, folder));
         let compile = |paths: &[String], role| {
-            paths.iter().filter_map(|path| Pattern::of(&place(path), role)).collect()
+            paths.iter().filter_map(|path| Pattern::of(&text(&place(path)), role)).collect()
         };
         let outputs = || {
             let outputs = [&options.out_dir, &options.declaration_dir].into_iter().flatten();
@@ -43,10 +44,10 @@ impl Inclusion {
     }
 
     pub(super) fn has(&self, file: &Path) -> bool {
-        let path = text(file);
-        if self.listed.contains(&path) {
+        if self.listed.contains(file) {
             return true;
         }
+        let path = text(file);
         if !self.reads_javascript && is_javascript(&path) {
             return false;
         }

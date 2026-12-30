@@ -3,9 +3,7 @@
 use std::cell::OnceCell;
 
 use codemap_answers::Row;
-use codemap_commits::{
-    Base, BaseIndex, Place, changed_since, changed_to_working_tree, moved_paths,
-};
+use codemap_commits::{Base, Place, changed_since, changed_to_working_tree, moved_paths};
 use codemap_db::rusqlite::Connection;
 use codemap_project::config::{Gate, GateLevel, GateScope};
 use codemap_project::{Config, Refusal, state};
@@ -18,6 +16,7 @@ use super::changes::{GateChanges, Trial};
 use super::limits::{BaseLimits, Limits, refuse_committed_index};
 use super::result::{BrokenGate, CountedGate, GateOutcome, GateResult, Status};
 use crate::cycles::{CycleRow, GrownCycle, compare_cycles};
+use crate::then::Then;
 
 pub const STARTER_HINT: &str = "`codemap gate --init` shows gates to start with.";
 
@@ -89,38 +88,16 @@ struct Run<'a> {
     moved: OnceCell<Result<FxHashMap<String, String>, String>>,
 }
 
-/// The project at the merge base.
-struct Then {
-    index: BaseIndex,
-    /// All files, if a gate reads those that the index doesn't have.
-    files: Option<Vec<String>>,
-}
-
-impl Then {
-    /// Together with the index of the project.
-    fn open<T>(
-        config: &Config,
-        limits: &Limits,
-        base: &BaseLimits,
-        open: impl FnMut() -> Result<T, Refusal>,
-    ) -> Result<(T, Result<Self, Refusal>), Refusal> {
-        let BaseLimits { commit, user, .. } = base;
-        let mut introduced = limits.all().filter(|gate| gate.scope == Some(GateScope::Introduced));
-        let reads_all_files = |sql: &str| Question { sql, ..Question::default() }.reads_all_files();
-        let needs_all = introduced.any(|gate| {
-            let id = gate.recipe.as_deref().unwrap_or_default();
-            let recipes = [&limits.recipes, &base.new_recipes].map(|recipes| recipes.find(id));
-            recipes.iter().flatten().any(|recipe| reads_all_files(&recipe.sql))
-                || gate.sql.as_deref().is_some_and(reads_all_files)
-        });
-        let (now, index) =
-            Base { config, commit, user, with_all_files: needs_all }.open_with(open)?;
-        let then = index.and_then(|mut index| {
-            let files = needs_all.then(|| index.write_all_files(config, commit)).transpose()?;
-            Ok(Self { index, files })
-        });
-        Ok((now, then))
-    }
+/// Whether a gate reads files at the base that the index doesn't have.
+fn reads_all_files(limits: &Limits, base: &BaseLimits) -> bool {
+    let reads = |sql: &str| Question { sql, ..Question::default() }.reads_all_files();
+    let mut introduced = limits.all().filter(|gate| gate.scope == Some(GateScope::Introduced));
+    introduced.any(|gate| {
+        let id = gate.recipe.as_deref().unwrap_or_default();
+        let recipes = [&limits.recipes, &base.new_recipes].map(|recipes| recipes.find(id));
+        recipes.iter().flatten().any(|recipe| reads(&recipe.sql))
+            || gate.sql.as_deref().is_some_and(reads)
+    })
 }
 
 impl<'a> Run<'a> {
@@ -147,7 +124,10 @@ impl<'a> Run<'a> {
         let (db, index) = match base.filter(|_| introduced.is_some()) {
             None => (open()?, None),
             Some(base) => {
-                let (db, then) = Then::open(config, limits, base, open)?;
+                let BaseLimits { commit, user, .. } = base;
+                let with_all_files = reads_all_files(limits, base);
+                let base = Base { config, commit, user, with_all_files };
+                let (db, then) = Then::open_with(&base, open)?;
                 (db, Some(then.map_err(|reason| format!("--base: {reason}"))))
             }
         };

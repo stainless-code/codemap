@@ -4,7 +4,7 @@ use oxc::allocator::Allocator;
 use oxc::ast::ast::{BinaryOperator, Expression, Program};
 use oxc::str::JSStr;
 
-use crate::depth::with_stack;
+use crate::depth::Stack;
 use crate::parse::{self, Lang, Parsed};
 use crate::script_parts::PartKind;
 use codemap_text::Lines;
@@ -12,6 +12,7 @@ use codemap_text::Lines;
 pub struct Source<'a> {
     pub text: &'a str,
     pub program: &'a Program<'a>,
+    stack: Stack,
     /// Then the tree isn't complete.
     pub has_errors: bool,
     pub lines: Lines,
@@ -33,10 +34,14 @@ impl<'a> Source<'a> {
     }
 
     fn parse(arena: &'a Allocator, text: &'a str, lang: Lang) -> Self {
-        let parsed = with_stack(text, || parse::parse(arena, text, lang))
-            .unwrap_or_else(|| Parsed::too_deep(arena, lang));
+        let stack = Stack::for_code(text, lang);
+        let parsed = match stack {
+            Some(stack) => stack.run(|| parse::parse(arena, text, lang)),
+            None => Parsed::too_deep(arena, lang),
+        };
         Self {
             text,
+            stack: stack.unwrap_or(Stack::SMALLEST),
             program: parsed.program,
             has_errors: !parsed.errors.is_empty(),
             lines: Lines::of(text),
@@ -46,8 +51,7 @@ impl<'a> Source<'a> {
     /// Every walk over the tree goes through this: deeply nested code needs a
     /// large stack.
     pub fn walk<T>(&self, walk: impl FnOnce(&'a Program<'a>) -> T) -> T {
-        with_stack(self.text, || walk(self.program))
-            .expect("a file that is too deep has an empty tree")
+        self.stack.run(|| walk(self.program))
     }
 }
 

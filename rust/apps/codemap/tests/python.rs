@@ -57,6 +57,13 @@ const GATES: &str = r#"[
 ]"#;
 
 fn project(python: bool) -> (TempDir, PathBuf) {
+    let (folder, root) = without_index(python);
+    let run = codemap(&root, &["--full"]);
+    assert_eq!(run.code, Some(0), "{}", run.err);
+    (folder, root)
+}
+
+fn without_index(python: bool) -> (TempDir, PathBuf) {
     let (folder, root) = project::make(false);
     let setting = if python { r#""python":true,"# } else { "" };
     let config = format!("{{{setting}\"gates\":{GATES}}}");
@@ -69,8 +76,6 @@ fn project(python: bool) -> (TempDir, PathBuf) {
         write(path, text);
     }
     write(".codemap/config.json", &config);
-    let run = codemap(&root, &["--full"]);
-    assert_eq!(run.code, Some(0), "{}", run.err);
     (folder, root)
 }
 
@@ -173,6 +178,57 @@ fn answers_about_typescript_stay_as_they_are() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
+/// The table in the README of `codemap_python`. The other recipes need only what
+/// is in a file.
+const NEED_LINKS: [&str; 27] = [
+    "call-path",
+    "circular-imports",
+    "deprecated-symbols",
+    "exported-functions-without-callers",
+    "exports-by-coverage",
+    "fan-in",
+    "fan-out",
+    "find-barrel-files",
+    "find-dynamic-imports",
+    "find-export-sites",
+    "find-import-sites",
+    "find-references",
+    "find-symbol-references",
+    "importers-of-file",
+    "migrate-deprecated",
+    "migrate-import-source",
+    "package-mismatches",
+    "package-usage",
+    "public-api",
+    "rename-preview",
+    "rule-violations",
+    "type-ancestors",
+    "type-descendants",
+    "unimported-exports",
+    "unreached-files",
+    "unused-imports",
+    "index-summary",
+];
+
+#[test]
+fn recipes_that_need_links_say_what_they_leave_out() {
+    let (_folder, root) = project(true);
+    let mut wrong = Vec::new();
+    let summary = ["query", "--json", "--recipe", "index-summary"].map(ToOwned::to_owned);
+    for question in questions().into_iter().chain([summary.to_vec()]) {
+        let ["query", "--json", "--recipe", recipe, ..] =
+            question.iter().map(String::as_str).collect::<Vec<_>>()[..]
+        else {
+            continue;
+        };
+        let says_so = codemap(&root, &question).err.contains(LEFT_OUT);
+        if says_so != NEED_LINKS.contains(&recipe) {
+            wrong.push(format!("{recipe}: {says_so}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 #[test]
 fn what_needs_to_follow_names_is_refused_for_python() {
     let (_folder, root) = project(true);
@@ -215,6 +271,32 @@ fn an_empty_list_does_not_pass_for_an_answer() {
     let rows: Value = serde_json::from_str(&deprecated.out).unwrap();
     let row = rows.as_array().unwrap().iter().find(|row| row["name"] == "only_python").unwrap();
     assert_eq!((&row["uses"], &row["reason"]), (&Value::Null, &json!("unfollowed_import")));
+}
+
+/// Without an index, a question about one file reads only a part of the project.
+#[test]
+fn a_first_answer_says_as_much_as_a_later_one() {
+    let (_folder, root) = without_index(true);
+    let question = "query --json --recipe importers-of-file --params target=web/save.ts";
+    let question: Vec<_> = question.split(' ').collect();
+    let (first, later) = (codemap(&root, &question), codemap(&root, &question));
+    assert_eq!(first.out, later.out);
+    for answer in [first, later] {
+        assert!(answer.err.contains(LEFT_OUT), "{}", answer.err);
+    }
+}
+
+#[test]
+fn a_file_says_what_its_empty_lists_mean() {
+    let (_folder, root) = project(true);
+    let note = |path| {
+        let answer = codemap(&root, &["file", path]);
+        let file: Value = serde_json::from_str(&answer.out).unwrap();
+        file["note"].as_str().map(ToOwned::to_owned)
+    };
+    assert_eq!(note("web/save.ts"), None);
+    let said = note("app/save.py").unwrap();
+    assert!(said.contains("doesn't follow its imports and names yet"), "{said}");
 }
 
 #[test]

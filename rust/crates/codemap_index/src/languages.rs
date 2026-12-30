@@ -19,6 +19,10 @@ pub(crate) trait Language: Sync {
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted;
 
+    /// Adds only the rows that say which other files it loads. Nothing for a
+    /// language whose imports nobody follows. `place` is the path of the file.
+    fn add_imports(&self, _path: &str, _source: &str, _rows: &mut Rows, _place: Cell) {}
+
     /// In the message when it crashes.
     fn parser(&self) -> &'static str {
         "parser"
@@ -96,6 +100,14 @@ impl Language for Script {
         add_script(rows, path, &found);
         Extracted { failure, clone_tokens, markers: None }
     }
+
+    fn add_imports(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+        let arena = Allocator::new();
+        let FileRows { imports, exports, dynamic_imports, .. } =
+            codemap_js::extract(&arena, source, path);
+        let parts = ScriptRows { imports, exports, dynamic_imports, ..Default::default() };
+        add_script_parts(rows, place, &parts);
+    }
 }
 
 /// Vue, Svelte, Astro and MDX: only what their scripts import.
@@ -114,6 +126,13 @@ impl Language for ScriptParts {
         add_script_parts(rows, path, &parts);
         Extracted { failure, ..Extracted::default() }
     }
+
+    fn add_imports(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+        let arena = Allocator::new();
+        if let Some(parts) = codemap_js::extract_script_parts(&arena, source, path) {
+            add_script_parts(rows, place, &parts);
+        }
+    }
 }
 
 impl Language for Css {
@@ -123,7 +142,7 @@ impl Language for Css {
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
         let path = (file.add_to)(rows, false);
-        if depth_of(file.source) > MAX_DEPTH {
+        if is_too_deep(file.source) {
             let failure = add_failure(rows, path, "the CSS parser crashed on this file");
             return Extracted { failure: Some(failure), ..Extracted::default() };
         }
@@ -131,6 +150,13 @@ impl Language for Css {
         add_errors(rows, path, &[]);
         add_stylesheet(rows, path, &sheet);
         Extracted::default()
+    }
+
+    fn add_imports(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+        if !is_too_deep(source) {
+            let Stylesheet { imports, .. } = codemap_css::extract(source, path);
+            add_stylesheet(rows, place, &Stylesheet { imports, ..Stylesheet::default() });
+        }
     }
 
     fn parser(&self) -> &'static str {
@@ -190,8 +216,9 @@ fn text_format(path: &str) -> &'static str {
     }
 }
 
-/// Brackets in texts and comments count too: too many are better than too few.
-fn depth_of(source: &str) -> usize {
+/// Whether the CSS parser would need more stack than there is. Brackets in texts
+/// and comments count too: too many are better than too few.
+fn is_too_deep(source: &str) -> bool {
     let mut depth = 0_usize;
     let mut deepest = 0;
     for byte in source.bytes() {
@@ -204,5 +231,5 @@ fn depth_of(source: &str) -> usize {
             _ => {}
         }
     }
-    deepest
+    deepest > MAX_DEPTH
 }

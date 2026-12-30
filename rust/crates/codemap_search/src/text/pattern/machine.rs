@@ -2,6 +2,7 @@
 //! the specification of JavaScript says, and stops when the time is up.
 
 use std::cell::Cell;
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use codemap_text::js;
@@ -242,7 +243,14 @@ impl Machine {
         line: &str,
         clock: &Clock,
     ) -> Result<Option<(usize, usize)>, TooSlow> {
-        let mut run = Run { steps: &self.steps, line, clock, places: Vec::new(), undo: Vec::new() };
+        let mut run = Run {
+            steps: &self.steps,
+            line,
+            clock,
+            places: Vec::new(),
+            undo: Vec::new(),
+            known: Vec::new(),
+        };
         for (start, _) in line.char_indices().chain([(line.len(), ' ')]) {
             clock.spend(1)?;
             run.undo.clear();
@@ -301,12 +309,26 @@ enum Undo {
 /// 100 MB for one line. Such an expression takes too long as well.
 const MOST_UNDO: usize = 4 << 20;
 
+/// What a step without a limit, such as `.*`, found out about the line. Each
+/// start of `e(?!.*;)` would ask the same again, all the way to the end.
+#[derive(Clone, Debug, Default)]
+struct Known {
+    /// Entered anywhere in here, it ends at the end.
+    run: Range<usize>,
+    /// The last way back: from the end to where the next step had a chance, or
+    /// as far as it looked.
+    back: Range<usize>,
+    has_chance: bool,
+}
+
 struct Run<'a> {
     steps: &'a [Step],
     line: &'a str,
     clock: &'a Clock,
     places: Vec<usize>,
     undo: Vec<Undo>,
+    /// One for each step, as soon as there is something to know.
+    known: Vec<Known>,
 }
 
 impl Run<'_> {
@@ -454,6 +476,32 @@ impl Run<'_> {
     /// At least one character less, and as many as the next step needs to have a
     /// chance. Nothing if it has none.
     fn give_back(
+        &mut self,
+        step: usize,
+        least: usize,
+        at: usize,
+    ) -> Result<Option<usize>, TooSlow> {
+        let run = self.known.get(step).map(|known| &known.run);
+        let is_known_run = run.is_some_and(|run| !run.is_empty() && run.end == at);
+        // Only this step asks for nothing but the next character.
+        if !is_known_run || !matches!(self.steps[step + 1], Step::Many { .. }) {
+            return self.look_back(step, least, at);
+        }
+        let Known { back, has_chance, .. } = &self.known[step];
+        let (back, mut has_chance) = (back.clone(), *has_chance);
+        let mut start = back.start;
+        if back.end != at || !has_chance && least < start {
+            let from = if back.end == at { start } else { at };
+            let found = self.look_back(step, least, from)?;
+            has_chance = found.is_some();
+            start = found.unwrap_or(least);
+            self.known[step].back = start..at;
+            self.known[step].has_chance = has_chance;
+        }
+        Ok((has_chance && start >= least).then_some(start))
+    }
+
+    fn look_back(
         &self,
         step: usize,
         least: usize,
@@ -515,7 +563,11 @@ impl Run<'_> {
         let left = max - min;
         if *is_greedy {
             let least = at;
-            let (at, _) = self.skip_most(class, at, left, *is_backward)?;
+            let at = if *max == u32::MAX && !is_backward {
+                self.end_of_run(step, class, at)?
+            } else {
+                self.skip_most(class, at, left, *is_backward)?.0
+            };
             if at != least {
                 self.undo.push(Undo::Fewer { step, least, at });
             }
@@ -525,6 +577,19 @@ impl Run<'_> {
             self.undo.push(Undo::More { step, at, left });
         }
         Ok(Some((step + 1, at)))
+    }
+
+    fn end_of_run(&mut self, step: usize, class: &Characters, at: usize) -> Result<usize, TooSlow> {
+        if self.known.is_empty() {
+            self.known.resize(self.steps.len(), Known::default());
+        }
+        let run = &self.known[step].run;
+        if run.start <= at && at < run.end {
+            return Ok(run.end);
+        }
+        let (end, _) = self.skip_most(class, at, u32::MAX, false)?;
+        self.known[step].run = at..end;
+        Ok(end)
     }
 
     /// As many characters of a class as there are, and how many that was.

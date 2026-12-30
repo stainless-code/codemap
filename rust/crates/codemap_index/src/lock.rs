@@ -107,6 +107,23 @@ impl Lock {
         })
     }
 
+    /// `codemap unlock`: removes what a stopped run left. `false` if there is
+    /// nothing. With `is_forced`, the run may still be going on.
+    pub fn remove(state_dir: &Path, is_forced: bool) -> Result<bool, Refusal> {
+        let path = state_dir.join(LOCK);
+        if let Some(held) = Content::read(&path).filter(|held| !is_forced && !held.is_stale()) {
+            return Err(Refusal(format!(
+                "Index lock held by live pid {}. Use `codemap unlock --force` to remove anyway.",
+                held.pid
+            )));
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(state::cannot_write(state_dir, &error)),
+        }
+    }
+
     fn try_acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Failure> {
         let path = state_dir.join(LOCK);
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
@@ -230,6 +247,27 @@ mod tests {
         assert!(first.read().is_some(), "the refused run must not delete the lock");
         drop(first);
         assert!(acquire(folder.path()).is_ok());
+    }
+
+    #[test]
+    fn unlock_removes_what_a_stopped_run_left() {
+        let folder = tempfile::tempdir().unwrap();
+        let remove = |is_forced| Lock::remove(folder.path(), is_forced).map_err(|error| error.0);
+        assert_eq!(remove(false), Ok(false));
+
+        let lock = acquire(folder.path()).unwrap();
+        let pid = process::id();
+        let refused = format!(
+            "Index lock held by live pid {pid}. Use `codemap unlock --force` to remove anyway."
+        );
+        assert_eq!(remove(false), Err(refused));
+        assert_eq!(remove(true), Ok(true));
+        drop(lock);
+
+        for left in [r#"{"pid":999999999,"started_at":"2999-01-01T00:00:00.000Z"}"#, "", "{"] {
+            fs::write(folder.path().join(LOCK), left).unwrap();
+            assert_eq!(remove(false), Ok(true), "{left}");
+        }
     }
 
     #[test]

@@ -60,13 +60,17 @@ impl Work for Files {
         if let Some(limit) = positive_number("CODEMAP_PARSE_TIMEOUT_MS") {
             return Duration::from_millis(limit);
         }
-        let size = fs::metadata(self.root.join(&self.paths[index])).map_or(0, |found| found.len());
-        Duration::from_millis((10_000 + size / 50_000).min(30_000))
+        time_limit(&self.root.join(&self.paths[index]))
     }
 
     fn read(&self, index: usize) -> Self::Output {
         read(&self.root, &self.paths[index], Attempt::First, self.wants)
     }
+}
+
+pub(crate) fn time_limit(file: &Path) -> Duration {
+    let size = fs::metadata(file).map_or(0, |found| found.len());
+    Duration::from_millis((10_000 + size / 50_000).min(30_000))
 }
 
 /// A whole number from 1 on.

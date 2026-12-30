@@ -107,7 +107,6 @@ named!(Format {
     Codeclimate = "codeclimate",
     Badge = "badge",
 });
-named!(BadgeStyle { Markdown = "markdown", Json = "json" });
 named!(GroupBy { Owner = "owner", Directory = "directory", Package = "package" });
 
 /// The name of a baseline, which can be left to the recipe.
@@ -124,7 +123,7 @@ struct Typed {
     search: Search,
     json: bool,
     format: Option<Format>,
-    badge_style: Option<BadgeStyle>,
+    badge_is_json: bool,
     ci: bool,
     no_auto_index: bool,
     ephemeral: bool,
@@ -267,12 +266,16 @@ impl Typed {
                 }
             }
             "--badge-style" => {
-                let known = BadgeStyle::NAMES;
-                let needs = format!("\"{name}\" requires a value ({}).", known.join(" | "));
-                let value = left.value(inline, &needs)?;
-                self.badge_style = Some(BadgeStyle::read(value).ok_or_else(|| {
-                    format!("unknown {name} \"{value}\". Known styles: {}.", known.join(", "))
-                })?);
+                let needs = format!("\"{name}\" requires a value (markdown | json).");
+                self.badge_is_json = match left.value(inline, &needs)? {
+                    "json" => true,
+                    "markdown" => false,
+                    value => {
+                        return Err(format!(
+                            "unknown {name} \"{value}\". Known styles: markdown, json."
+                        ));
+                    }
+                };
             }
             "--format" => {
                 let known = Format::NAMES;
@@ -490,6 +493,9 @@ impl Typed {
         if self.no_auto_index {
             return Err("--ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.".into());
         }
+        if self.base.is_some() {
+            return Err("ephemeral mode writes no base index under <state-dir>/, so it has no --base path; run without ephemeral.".into());
+        }
         Ok(())
     }
 
@@ -571,7 +577,7 @@ impl Typed {
             || self.ci
             || self.format.is_some()
             || self.no_auto_index
-            || self.badge_style == Some(BadgeStyle::Json)
+            || self.badge_is_json
             || self.row_keys
         {
             return Err("--print-plan composes only with --recipe, --params, and --json (it neither runs the query nor writes an index).".into());
@@ -639,7 +645,7 @@ impl Typed {
             )
             .into());
         }
-        if self.badge_style == Some(BadgeStyle::Json) && format != Format::Badge {
+        if self.badge_is_json && format != Format::Badge {
             return Err(r#""--badge-style" is only valid with --format badge."#.into());
         }
         Ok(format)
@@ -671,7 +677,7 @@ impl Typed {
             params: self.params.unwrap_or_default(),
             search: self.search,
             format,
-            badge_is_json: self.badge_style == Some(BadgeStyle::Json),
+            badge_is_json: self.badge_is_json,
             ci: self.ci,
             auto_index: !self.no_auto_index,
             ephemeral: self.ephemeral,

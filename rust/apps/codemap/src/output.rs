@@ -22,12 +22,16 @@ pub(crate) fn note(line: impl Display) {
 /// Why there is no answer. A program that asked for JSON gets it as JSON, in
 /// the place of the answer.
 pub(crate) fn fail(reason: impl Display, as_json: bool) -> ExitCode {
+    explain(reason, as_json);
+    ExitCode::FAILURE
+}
+
+pub(crate) fn explain(reason: impl Display, as_json: bool) {
     if as_json {
         print(serde_json::json!({ "error": reason.to_string() }));
     } else {
         note(reason);
     }
-    ExitCode::FAILURE
 }
 
 pub(crate) fn json(answer: &impl Serialize) -> String {

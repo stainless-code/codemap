@@ -1,5 +1,7 @@
+import * as sqlite from "bun:sqlite";
 import { mock } from "bun:test";
 import * as childProcess from "node:child_process";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { useServersOf } from "./servers-in-rust";
@@ -54,4 +56,26 @@ for (const name of ["spawn", "spawnSync"] as const) {
       ? start({ ...first, cmd: toRust(first.cmd) })
       : start(toRust(first), options);
   Object.defineProperty(Bun, name, { value: redirected });
+}
+
+/**
+ * Bun takes the SQLite of macOS. That one leaves the files `-wal` and `-shm`
+ * beside an index, and can't open one without them if it may only read.
+ */
+class Database extends sqlite.Database {
+  constructor(...args: ConstructorParameters<typeof sqlite.Database>) {
+    const [path, options] = args;
+    const mayOnlyRead = typeof options === "object" && options.readonly;
+    if (mayOnlyRead && path !== undefined && existsSync(path)) {
+      const db = new sqlite.Database(path);
+      db.query("SELECT 1 FROM sqlite_schema").get();
+      db.close();
+    }
+    super(...args);
+  }
+}
+if (process.platform === "darwin") {
+  // `require` gets the default export, and looks for the others in it.
+  Object.assign(Database, { ...sqlite, Database, default: Database });
+  mock.module("bun:sqlite", () => ({ ...sqlite, Database, default: Database }));
 }

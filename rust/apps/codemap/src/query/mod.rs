@@ -1,19 +1,18 @@
 //! `codemap query`: SQL and recipes on the index, which they can only read.
 
 mod answer;
-#[expect(dead_code, reason = "some options are only checked so far")]
 mod args;
 mod baselines;
 mod batch;
+mod plan;
 
 use std::process::ExitCode;
 
-use codemap_project::{Refusal, TypedPaths};
+use codemap_project::TypedPaths;
 use codemap_query::Measured;
 use codemap_recipes::{Catalog, read_typed};
 
 use crate::Project;
-use crate::args::refusal;
 use crate::output::{fail, note, print};
 use args::Asked;
 
@@ -46,17 +45,16 @@ pub(crate) fn run(project: &Project) -> ExitCode {
             read_typed(&mut params, &TypedPaths::new(&project.root));
             catalog.notes(Some(&recipe.id)).iter().for_each(note);
             match Measured::new(&recipe, &params, &project.root, &catalog) {
-                Ok(measured) => print(measured.position_sql()),
+                Ok(measured) => print(measured.sql(true, false)),
                 Err(reason) => return fail(reason, false),
             }
         }
-        Asked::PrintPlan { is_json, .. } => return fail(not_yet("--print-plan"), is_json),
+        Asked::PrintPlan { recipe, params, is_json } => {
+            catalog.notes(Some(&recipe.id)).iter().for_each(note);
+            return plan::print_plan(project, &recipe, params, is_json);
+        }
         Asked::Baselines { is_json } => return baselines::list(project, is_json),
         Asked::DropBaseline { name, is_json } => return baselines::drop(project, &name, is_json),
     }
     ExitCode::SUCCESS
-}
-
-fn not_yet(option: &str) -> Refusal {
-    refusal(&format!("this version doesn't have {option} yet. Run codemap query --help for usage."))
 }

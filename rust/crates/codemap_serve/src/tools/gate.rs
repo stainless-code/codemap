@@ -42,12 +42,8 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
         server.index.prepare_base(&base, call)?;
     }
     let mut opened = Opened::default();
-    let found = run_gates(
-        &limits,
-        config,
-        || opened.take(open(server, limits.need_churn(), call)),
-        &mut |line| log(line),
-    );
+    let open = || opened.take(open(server, limits.need_churn(), call));
+    let found = run_gates(&limits, config, open, &mut |line| log(line));
     let result = opened.found(found)?;
     // The result says everything else, so there is nothing to add if all is well.
     opened.freshness.take_if(|(_, has_news)| !*has_news);

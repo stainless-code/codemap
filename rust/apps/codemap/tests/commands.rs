@@ -7,8 +7,10 @@ mod project;
 
 use std::fs;
 use std::path::Path;
+use std::thread;
 
 use project::{Answer, codemap};
+use regex::Regex;
 use serde::Deserialize;
 
 /// Each command has a file of cases there.
@@ -44,14 +46,21 @@ struct Run {
 
 #[test]
 fn commands_print_the_same_as_in_the_typescript_version() {
-    let mut wrong = Vec::new();
-    for file in fs::read_dir(CASES).unwrap() {
-        let text = fs::read_to_string(file.unwrap().path()).unwrap();
-        for case in serde_json::from_str::<Vec<Case>>(&text).unwrap() {
-            check(&case, &mut wrong);
-        }
-    }
+    let files = fs::read_dir(CASES).unwrap().map(|file| file.unwrap().path());
+    let wrong: Vec<String> = thread::scope(|scope| {
+        let checks: Vec<_> = files.map(|file| scope.spawn(move || check_file(&file))).collect();
+        checks.into_iter().flat_map(|check| check.join().unwrap()).collect()
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+fn check_file(file: &Path) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let text = fs::read_to_string(file).unwrap();
+    for case in serde_json::from_str::<Vec<Case>>(&text).unwrap() {
+        check(&case, &mut wrong);
+    }
+    wrong
 }
 
 fn check(case: &Case, wrong: &mut Vec<String>) {
@@ -99,14 +108,17 @@ fn first_difference<'a>(is: &'a str, should: &'a str) -> (&'a str, &'a str) {
     (shown(is), shown(should))
 }
 
-/// Without the folder and the version.
+/// Without the folder, the version and the times.
 fn as_shown(answer: Answer, root: &Path) -> Answer {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
     let root = root.to_str().unwrap();
     // JSON writes each `\` of a path on Windows twice.
     let in_json = root.replace('\\', r"\\");
+    let time = Regex::new(r" in \d+ms\.").unwrap();
     let shown = |text: String| {
-        text.replace(&in_json, "<root>").replace(root, "<root>").replace(&version, "\"<version>\"")
+        let text = text.replace(&in_json, "<root>").replace(root, "<root>");
+        let text = text.replace(&version, "\"<version>\"");
+        time.replace_all(&text, " in <time>.").into_owned()
     };
     Answer { out: shown(answer.out), err: shown(answer.err), ..answer }
 }

@@ -15,6 +15,13 @@ allow = [
   "Unicode-DFS-2016",
   "Zlib",
 ]
+exceptions = [
+  # In the public domain, as far as the law allows.
+  { allow = ["CC0-1.0"], crate = "notify" },
+  # `notify` needs them on Linux, where codemap doesn't use it.
+  { allow = ["ISC"], crate = "inotify" },
+  { allow = ["ISC"], crate = "inotify-sys" },
+]
 confidence-threshold = 0.9
 
 [bans]

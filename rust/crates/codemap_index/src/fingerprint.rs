@@ -21,17 +21,23 @@ pub fn tsconfig(config: &Config) -> Tsconfig {
 /// Two indexes of `commit` with the same text here hold the same rows, as far as
 /// the settings decide it.
 pub fn settings_of(config: &Config, commit: &str) -> String {
+    let clones = serde_json::to_string(&config.clones).expect("plain values");
+    format!("{}{clones}", without_inputs(config, commit))
+}
+
+/// The part of the fingerprint that comes from the settings alone.
+pub(crate) fn settings(config: &Config) -> String {
+    without_inputs(config, "").settings
+}
+
+fn without_inputs(config: &Config, commit: &str) -> Fingerprint {
     let nothing = ResolverInputs {
         fingerprint: String::new(),
         installed: String::new(),
         tsconfig_files: Vec::new(),
         tracked_manifests: Vec::new(),
     };
-    let clones = serde_json::to_string(&config.clones).expect("plain values");
-    format!(
-        "{}{clones}",
-        with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
-    )
+    with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
 }
 
 /// To ask where an import leads, by the settings of the project.

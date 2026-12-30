@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Once, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use codemap_answers::errors;
@@ -24,8 +25,8 @@ pub struct Project {
     /// It was found above the folder that the server started in.
     pub is_above_here: bool,
     pub place: Place,
-    /// Whether to follow the files from the start.
-    pub watches: bool,
+    /// Follows the files, and waits this long until they are quiet.
+    pub watch: Option<Duration>,
 }
 
 /// It lives as long as the program.
@@ -40,7 +41,6 @@ pub(crate) struct Server {
     pub(crate) schema: OnceLock<String>,
     /// Whether the log names the recipes that can't be used.
     has_named_broken_recipes: Once,
-    pub(crate) watches: bool,
 }
 
 /// One question to a tool or a resource.
@@ -60,6 +60,13 @@ impl Call {
         Self::new(stop.clone(), Arc::clone(config))
     }
 
+    /// For work that nobody waits for.
+    pub(crate) fn without_end(config: &Config) -> Self {
+        const LONG: Duration = Duration::from_hours(24);
+        let config = Arc::new(config.clone());
+        Self { stop: Stop::default(), deadline: Instant::now() + LONG, config }
+    }
+
     fn new(stop: Stop, config: Arc<Config>) -> Self {
         Self { stop, deadline: Instant::now() + PATIENCE, config }
     }
@@ -71,7 +78,7 @@ impl Server {
         label: &'static str,
         after_signal: &'static str,
     ) -> Result<&'static Self, Refusal> {
-        let Project { root, is_above_here, place, watches } = project;
+        let Project { root, is_above_here, place, watch } = project;
         let server = Box::new(Self {
             root,
             is_above_here,
@@ -80,14 +87,18 @@ impl Server {
             life: Life::new(label),
             schema: OnceLock::new(),
             has_named_broken_recipes: Once::new(),
-            watches,
         });
         let server: &'static Self = Box::leak(server);
         life::on_signal(move |signal| {
             server.end(&format!("{signal}{after_signal}"), PATIENCE_AT_SIGNAL);
         });
-        if watches {
-            server.index.prepare(&*server.settings.now()?);
+        if let Some(quiet) = watch {
+            let follow = move || {
+                server.index.watch.follow(&server.index, &server.settings, quiet, label, false);
+            };
+            if let Err(error) = thread::Builder::new().spawn(follow) {
+                log(format!("{label}: no thread for the file watcher: {error}"));
+            }
         }
         Ok(server)
     }

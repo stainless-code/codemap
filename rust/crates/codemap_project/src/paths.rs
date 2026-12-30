@@ -10,10 +10,10 @@ use crate::git;
 #[path = "../../../tasks/link.rs"]
 mod link;
 
-/// Without `.` and `..`, and without a look at the disk.
+/// Without `.`, `..` and the `\\?\` of Windows, and without a look at the disk.
 pub fn resolve(base: &Path, path: impl AsRef<Path>) -> PathBuf {
     let mut resolved = PathBuf::new();
-    for part in base.join(path).components() {
+    for part in dunce::simplified(&base.join(path)).components() {
         match part {
             Component::CurDir => {}
             Component::ParentDir => {
@@ -250,6 +250,7 @@ mod tests {
         }
         if cfg!(windows) {
             assert_eq!(in_project_or_as_written(&root, r"src\new.ts"), "src/new.ts");
+            assert_eq!(resolve(&root, format!(r"\\?\{full}\src")), root.join("src"));
         }
     }
 

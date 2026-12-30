@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -161,6 +162,41 @@ fn of_two_runs_at_once_one_writes_the_index() {
         assert!(said.starts_with("Index already running (lock held by pid "), "{said}");
     }
     assert_eq!(classes(root), format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
+}
+
+/// SQLite lets one write while others read, and each sees one state.
+#[test]
+fn questions_are_answered_while_a_run_writes() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let write = |class: usize| {
+        let text = format!(".c{class} {{}}\n");
+        fs::write(root.join("a.css"), &text).unwrap();
+        fs::write(root.join("b.css"), &text).unwrap();
+    };
+    write(0);
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    let sql = "SELECT count(DISTINCT name) AS names, count(*) AS n FROM css_classes";
+    let is_done = AtomicBool::new(false);
+    let ask = || {
+        while !is_done.load(Ordering::Relaxed) {
+            let query = ["query", "--no-auto-index", "--json", sql];
+            let answer = codemap(root, &query).output().unwrap();
+            assert_eq!(text(&answer), "[{\"names\":1,\"n\":2}]\n");
+        }
+    };
+    thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(ask);
+        }
+        for class in 1..=8 {
+            write(class);
+            let run = codemap(root, &["--files", "a.css", "b.css"]).output().unwrap();
+            // First, so that the others end when this fails.
+            is_done.store(!run.status.success() || class == 8, Ordering::Relaxed);
+            assert!(run.status.success(), "{}", text(&run));
+        }
+    });
 }
 
 #[test]

@@ -29,6 +29,14 @@ The index of another commit, for `changes` and `gate`, is made the same way (`ba
 
 If another program makes the index, the run waits for it. A call waits up to 20 seconds, then it says how far the index is.
 
+## The watcher
+
+`watch.rs` keeps the index up to date while nobody asks, for the servers and for `codemap watch`. It has the same run made that a question would have made, see [`codemap_watch`](../codemap_watch/README.md) for when. **No answer trusts it:** each question still looks at the files, so an answer is right however late the system reports a change.
+
+- **`watch_active`** says that it is at work. `pending_sync`, `pending_paths` and `reindex_in_flight` are for `/health`, and for answers with `"autoIndex": false`. An answer that has looked itself has nothing pending.
+- **It never runs a `config.ts`.** Nobody has asked, and the branch that was just checked out may be somebody else's. The next question runs it, as a command would.
+- **With `"autoIndex": false`** it still updates an index that is there, as today.
+
 ## Who may ask
 
 - A server listens on `127.0.0.1` unless told otherwise, and any other address needs a token.
@@ -40,8 +48,9 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 - **A newer index is left alone.** With two versions in use, two servers of the TypeScript version write the index anew in turns, each time somebody asks. Here the older server says that a newer version wrote it, and to restart. `codemap --full` still replaces it.
 - **A server follows its config file.** The TypeScript version notices only `entryFiles`. Change `include` there, and the server answers by the old list until it starts again, while each command makes the index by the new one.
-- **The first question makes the whole index.** The TypeScript version first indexes only the files around the question, and says `"coverage": "partial"`.
 - **A text search needs no program of its own,** and there may be more than two at a time. For the regular expression `(\w+HIT)` on a word with 3 million letters, the TypeScript version gives up after a second for each file. Here it has the answer after 0.03 seconds.
+- **`codemap serve` watches from the start,** not from the first question on.
+- **`codemap watch` ends at once.** It doesn't finish what is left to do, because the next command does.
 - **A cancelled query ends.** `notifications/cancelled`, or an HTTP client that leaves, stops the SQL that is running. In the TypeScript version it runs to its end, and nobody else gets an answer meanwhile.
 - **Calls don't wait for each other,** so answers may come in another order than the questions. MCP allows that.
 - **A script that closes the input** still gets the answers that take less than half a second.
@@ -55,5 +64,4 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 ## Not here yet
 
-- The tool `verify`, the resource `codemap://files/{path}`, and in `query`, `query_batch` and `query_recipe` the arguments `texts`, `position`, `base` and the formats `diff` and `diff-json`. They wait for the crates that answer.
-- The watcher, and with it `--debounce` and the fields `watch_active`, `pending_sync`, `pending_paths` and `reindex_in_flight`. Until then each question looks at the files first.
+- **An index of only the files around a question.** The first question makes the whole index. The TypeScript version starts with a part, and says `"coverage": "partial"`.

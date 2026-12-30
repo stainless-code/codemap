@@ -1,0 +1,55 @@
+//! The files for a first answer, when there is no complete index yet.
+
+use codemap_index::Part;
+use codemap_project::{Config, find_files};
+use codemap_recipes::{Anchor, FILE_PARAMS, Recipe, Resolved, SYMBOL_PARAMS};
+use codemap_text::js;
+use serde_json::Value;
+
+use crate::{Plan, Problem, Unusable};
+
+impl Plan<'_> {
+    /// Nothing if the recipe takes the whole project, or if a part of it could
+    /// give a wrong answer.
+    pub fn part_for(
+        config: &Config,
+        recipe: &Recipe,
+        resolved: &Resolved,
+    ) -> Result<Option<Part>, Problem> {
+        // An answer says how many Python files it leaves out, and a part of the
+        // project doesn't have all of them.
+        if recipe.anchor() == Anchor::Global || config.python {
+            return Ok(None);
+        }
+        let plan = Plan::make(config, recipe, resolved)?;
+        let is_enough = plan.anchor == Anchor::File || plan.needs_only_mentions();
+        if !is_enough || plan.unusable == Some(Unusable::Unreadable) {
+            return Ok(None);
+        }
+        let anchors = plan.asked_for();
+        let Ok(files) = plan.files else { return Ok(None) };
+        let project = find_files(config)?.paths.into_iter().collect();
+        Ok(Some(Part { files, anchors, project }))
+    }
+
+    /// The names and paths in the parameters, each once.
+    fn asked_for(&self) -> Vec<String> {
+        let prefixes = self.recipe.plan.as_ref().map_or(&[][..], |plan| &plan.prefix_params);
+        let mut asked: Vec<String> = Vec::new();
+        for param in self.recipe.params() {
+            let name = &*param.name;
+            let is_anchor = FILE_PARAMS.contains(&name)
+                || SYMBOL_PARAMS.contains(&name)
+                || prefixes.contains(&param.name);
+            let Some(Value::String(text)) = self.values.get(name).filter(|_| is_anchor) else {
+                continue;
+            };
+            for value in text.split(['\u{1e}', '\r', '\n']).map(js::trim) {
+                if !(value.is_empty() || asked.iter().any(|known| known == value)) {
+                    asked.push(value.to_owned());
+                }
+            }
+        }
+        asked
+    }
+}
