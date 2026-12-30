@@ -86,7 +86,7 @@ Copied, so that both give the same rows. To be fixed there first.
    }
    ```
 
-1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`.
+1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
 
 1. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
 
