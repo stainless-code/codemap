@@ -20,6 +20,7 @@ crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelt
 crates/codemap_mentions which texts name a file that nothing imports
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
+crates/codemap_plan     which files a run of a recipe needs: --print-plan
 crates/codemap_project  root, config, Git, and which files count
 crates/codemap_serve    `mcp` and `serve`: the tools for agents and scripts
 crates/codemap_query    `query`: asks a question, and what is done with its rows
