@@ -70,21 +70,11 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **The variable of a loop is one symbol.** There, `for (const x of xs)` gives two symbols `x`, one without the function around it, and `file_metrics` counts both.
 - **`as const` names nothing.** There, `[1] as const` is a reference to a value named `const`, which leads nowhere.
 - **A rest parameter has its type:** `...names: string[]`. There it has no `type_text`, and the signature is `...names`.
+- **A parameter stands at its name, not at its decorator.** There, `@Query() page?: string` stands at `@`, and its reference too, also when the name is on another line.
 
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
-
-1. **An optional parameter with a decorator stands at its decorator.** The row says line 3, column 4, where `@Query` is, and the reference to `page` too.
-
-   ```ts
-   class Shop {
-     find(
-       @Query("page")
-       page?: string,
-     ) {}
-   }
-   ```
 
 1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
 

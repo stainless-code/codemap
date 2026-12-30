@@ -13,7 +13,7 @@ export interface Difference {
   hasTwin?: boolean;
 }
 
-type Column = (before: unknown, after: unknown, row: Row) => boolean;
+type Column = (before: unknown, after: unknown, row: Row, old: Row) => boolean;
 
 interface Wanted {
   /** As in the README of the crate, under "Different on purpose". */
@@ -69,6 +69,30 @@ const separatesMore: Column = (before, after) => {
   return hashBefore.get(after) === before;
 };
 
+const movedParams = new Set<string>();
+const placeIn = ({ name, line_start, column_start, name_column_start }: Row) =>
+  [name, line_start, column_start ?? name_column_start].join(" ");
+/** The key of a reference or symbol: the file, the name, the kind and the place. */
+const isMovedKey = (key: unknown) => {
+  const [name, , line, column] = String(key).split(" ").slice(-4);
+  return movedParams.has([name, line, column].join(" "));
+};
+const isMoved = (row: Row) => movedParams.has(placeIn(row));
+
+/** From the decorator to the name behind it. */
+const isBehindDecorator: Column = (_, __, row, old) => {
+  const distance =
+    (Number(row["line_start"]) - Number(old["line_start"])) * 10_000 +
+    Number(row["column_start"]) -
+    Number(old["column_start"]);
+  if (!row["is_optional"] || distance <= 0) return false;
+  movedParams.add(placeIn(row)).add(placeIn(old));
+  return true;
+};
+
+const leadsToMoved: Column = (before, after) =>
+  isMovedKey(before) && isMovedKey(after);
+
 export const WANTED: readonly Wanted[] = [
   {
     name: "Types are complete",
@@ -116,6 +140,29 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A parameter stands at its name, not at its decorator",
+    columns: {
+      "bindings.resolved_symbol_id": leadsToMoved,
+      "calls.callee_symbol_id": leadsToMoved,
+      "decorators.target_line_start": (before, after, { target_kind }) =>
+        target_kind === "parameter" && Number(before) < Number(after),
+      "decorators.target_symbol_id": leadsToMoved,
+      "function_params.column_end": isBehindDecorator,
+      "function_params.column_start": isBehindDecorator,
+      "function_params.line_start": isBehindDecorator,
+    },
+    gone: {
+      bindings: ({ reference_id }) => isMovedKey(reference_id),
+      references: isMoved,
+      symbols: isMoved,
+    },
+    added: {
+      bindings: ({ reference_id }) => isMovedKey(reference_id),
+      references: isMoved,
+      symbols: isMoved,
+    },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
@@ -126,6 +173,7 @@ export const KEYS: Record<string, readonly string[]> = {
   bindings: ["reference_id"],
   calls: ["file_path", "callee_name", "line_start", "column_start"],
   components: ["file_path", "name"],
+  decorators: ["file_path", "name", "line", "column_start"],
   file_metrics: ["file_path"],
   css_variables: ["file_path", "name", "scope", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
@@ -228,6 +276,7 @@ export function explain(
           before[column] ?? null,
           after[column] ?? null,
           after,
+          before,
         ),
       )?.name,
   );

@@ -123,7 +123,14 @@ if (expectedPath === undefined || actualPath === undefined) {
 const expected = new Index(expectedPath);
 const actual = new Index(actualPath);
 const known = new Set([...expected.tables(), ...actual.tables()]);
-const tables = wanted.length > 0 ? wanted : [...known];
+// Rules for symbols and references ask which parameters have moved.
+const tables =
+  wanted.length > 0
+    ? wanted
+    : [...known].toSorted(
+        (a, b) =>
+          Number(b === "function_params") - Number(a === "function_params"),
+      );
 
 const findings = new Findings();
 let different = 0;
