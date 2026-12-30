@@ -8,6 +8,7 @@ use codemap_commits::ChangedFile;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_text::js;
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Problem;
@@ -35,7 +36,8 @@ impl<'a> Side<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "DeclarationChange")]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Added,

@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
+use codemap_db::unfollowed;
 use codemap_js::{Allocator, Source};
 use codemap_text::{count, js};
 use regex::Regex;
@@ -224,7 +225,12 @@ impl Search<'_, '_> {
     }
 
     fn loads(&self, sql: &str, values: impl rusqlite::Params) -> Vec<Load> {
-        self.ask.list(sql, values, |row| {
+        let sql = format!(
+            "WITH loads(file, source, path) AS ({sql})
+             SELECT * FROM loads WHERE file NOT IN {}",
+            unfollowed::PATHS
+        );
+        self.ask.list(&sql, values, |row| {
             Ok(Load { file: row.get(0)?, source: row.get(1)?, path: row.get(2)? })
         })
     }
@@ -339,7 +345,12 @@ fn namespace_names(ask: &Ask) -> FxHashSet<String> {
 
 /// Files with a syntax error in which the name stands, or that can't be read.
 pub(crate) fn broken_files(ask: &Ask, sources: &Sources, name: &str) -> Vec<String> {
-    let mut files = ask.texts("SELECT DISTINCT file_path FROM parse_errors ORDER BY file_path", []);
+    let sql = format!(
+        "SELECT DISTINCT file_path FROM parse_errors
+         WHERE file_path NOT IN {} ORDER BY file_path",
+        unfollowed::PATHS
+    );
+    let mut files = ask.texts(&sql, []);
     files.retain(|file| sources.text(file).is_none_or(|text| has_name(&text, name)));
     files
 }

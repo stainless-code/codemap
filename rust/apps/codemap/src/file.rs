@@ -6,9 +6,8 @@ use codemap_answers::errors;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths, paths};
-use codemap_search::file;
+use codemap_search::file::{self, FileAnswer};
 use codemap_text::js;
-use serde_json::Value;
 
 use crate::Project;
 use crate::open::open_index;
@@ -66,7 +65,7 @@ fn read(rest: &[String]) -> Result<Option<Request<'_>>, Refusal> {
     }
 }
 
-fn answer(project: &Project, path: &str) -> Result<Value, Refusal> {
+fn answer(project: &Project, path: &str) -> Result<FileAnswer, Refusal> {
     let config = project.config(&Overrides::default())?;
     let need = Need { reader: "codemap file", churn: false, no_update: false };
     let db = open_index(&config, &need)?;

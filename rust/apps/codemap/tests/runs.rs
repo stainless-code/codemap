@@ -65,6 +65,29 @@ fn a_run_that_is_killed_leaves_the_old_index() {
     assert!(!lock.exists());
 }
 
+/// Each version of the schema has tables and views that an older one lacks.
+#[test]
+fn an_index_of_an_older_version_is_made_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join("a.ts"), "export function first() {}\n").unwrap();
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    let index = codemap_db::open(&root.join(".codemap/index.db")).unwrap();
+    index.execute_batch("DROP VIEW structure_only_files").unwrap();
+    codemap_db::set_meta(&index, "schema_version", "54").unwrap();
+    drop(index);
+
+    fs::write(root.join("a.ts"), "export function second() {}\n").unwrap();
+    let old = codemap(root, &["query", "--no-auto-index", "SELECT 1"]).output().unwrap();
+    assert!(text(&old).contains("The index is from an older build. Run `codemap --full`."));
+
+    let run = codemap(root, &[]).output().unwrap();
+    assert!(run.status.success(), "{}", text(&run));
+    assert!(text(&run).contains("Codemap (full rebuild)"), "{}", text(&run));
+    let names = codemap(root, &["query", "--json", "SELECT name FROM symbols"]).output().unwrap();
+    assert_eq!(text(&names), "[{\"name\":\"second\"}]\n");
+}
+
 #[test]
 fn a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index() {
     let folder = tempfile::tempdir().unwrap();
@@ -174,6 +197,28 @@ fn questions_are_answered_while_a_run_writes() {
             assert!(run.status.success(), "{}", text(&run));
         }
     });
+}
+
+/// It knows nothing of the lock of codemap, as a tool that looks into the index.
+#[test]
+fn a_run_waits_while_another_program_writes_for_a_moment() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join("a.css"), ".old {}\n").unwrap();
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    fs::write(root.join("a.css"), ".new {}\n").unwrap();
+
+    let other = codemap_db::open(&root.join(".codemap/index.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let run = codemap(root, &["--files", "a.css"]).spawn().unwrap();
+    while !root.join(".codemap/index.lock").exists() {
+        thread::sleep(Duration::from_millis(1));
+    }
+    thread::sleep(Duration::from_millis(150));
+    other.execute_batch("ROLLBACK").unwrap();
+    let run = run.wait_with_output().unwrap();
+    assert!(run.status.success(), "{}", text(&run));
+    assert!(classes(root).contains("new"));
 }
 
 #[test]

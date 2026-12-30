@@ -4,6 +4,7 @@ pub(crate) mod groups;
 pub(crate) mod notes;
 mod reach;
 mod text;
+mod unfollowed;
 
 use std::cmp::Reverse;
 
@@ -12,6 +13,7 @@ use codemap_text::locale_compare;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::coverage::ResolutionCoverage;
@@ -62,7 +64,8 @@ pub struct ImpactQuestion<'a> {
     pub index_warning: Option<&'a str>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ImpactAnswer")]
 pub struct Impact {
     pub answer: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -90,14 +93,18 @@ pub struct Impact {
     pub not_checked: Option<NotChecked>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// A folder with direct callers.
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "CallerFolder")]
 pub struct Folder {
     pub folder: String,
     #[serde(flatten)]
     pub callers: Callers,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+/// The folders that `folders` leaves out.
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "MoreCallerFolders")]
 pub struct MoreFolders {
     pub folders: usize,
     #[serde(flatten)]
@@ -105,14 +112,15 @@ pub struct MoreFolders {
 }
 
 /// How many direct callers there are.
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "CallerCount")]
 pub struct Callers {
     pub direct: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub uncertain: usize,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct ImpactMatch {
     pub depth: u32,
     pub direction: Direction,
@@ -143,7 +151,8 @@ pub struct ImpactMatch {
     pub code: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ImpactSummary")]
 pub struct Summary {
     pub nodes: usize,
     pub max_depth_reached: u32,
@@ -167,7 +176,10 @@ pub fn find_impact(
     project: Option<&Config>,
     question: &ImpactQuestion,
 ) -> Result<Impact, Problem> {
-    in_snapshot(db, || answer(db, project, question))
+    in_snapshot(db, || match unfollowed::answer(db, project, question)? {
+        Some(impact) => Ok(impact),
+        None => answer(db, project, question),
+    })
 }
 
 fn answer(
@@ -248,6 +260,7 @@ fn answer(
         no_function: no_function.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
+    doubts.notes.extend(unfollowed::namesakes_note(db, &walk.target, question)?);
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
         let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);

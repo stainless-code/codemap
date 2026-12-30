@@ -10,6 +10,7 @@ use codemap_modules::Modules;
 use codemap_text::js;
 use indexmap::IndexSet;
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Problem;
@@ -17,13 +18,13 @@ use super::compare::{Change, Side};
 use super::unread::Unread;
 use crate::sql::{list, rows};
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
 pub struct Users {
     pub files: Vec<String>,
     pub test_files: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct LostUse {
     pub kind: String,
     /// Nothing for a whole file.

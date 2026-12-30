@@ -7,7 +7,7 @@ use oxc::ast::ast::{
 };
 use oxc::span::{GetSpan, Span};
 
-use crate::context::Context;
+use crate::context::{Context, columns};
 use crate::rows::{JsxAttributeRow, JsxElementRow, JsxValueKind};
 
 #[derive(Default)]
@@ -139,7 +139,7 @@ fn push_attributes<'a>(cx: &mut Context<'a>, opening: &'a JSXOpeningElement<'a>,
                 (name, span, kind, text)
             }
         };
-        let (start, column_end) = cx.lines.columns(span);
+        let (start, column_end) = columns(&cx.lines, span);
         cx.rows.jsx_attributes.push(JsxAttributeRow {
             element_local_id: element,
             name,

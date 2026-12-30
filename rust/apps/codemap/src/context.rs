@@ -100,10 +100,5 @@ fn give(project: &Project, request: &Request) -> Result<String, Refusal> {
     let setting = Setting { config: &config, version: VERSION, recipes: &catalog.all(), freshness };
     let answer = answer(&db, setting, request)
         .map_err(|error| Refusal(codemap_answers::errors::message(&error)))?;
-    let text = if request.is_compact {
-        serde_json::to_string(&answer)
-    } else {
-        serde_json::to_string_pretty(&answer)
-    };
-    Ok(text.expect("all keys are texts"))
+    Ok(if request.is_compact { js::stringify(&answer) } else { js::stringify_pretty(&answer) })
 }

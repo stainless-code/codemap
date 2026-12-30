@@ -7,7 +7,6 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_project::{Config, Refusal, find_files};
 
 use crate::coverage::{self, IndexCoverage};
-use crate::fingerprint::modules;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
 use crate::imports_only::read_imports;
@@ -111,7 +110,7 @@ pub fn open_imports(
     let started = Instant::now();
     let paths = find_files(config)?.paths;
     let files = paths.len();
-    let db = read_imports(config.root.clone(), paths, &modules(config))?;
+    let db = read_imports(config, paths)?;
     let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
     let auto_indexed = Some(AutoIndexed { mode: Mode::Imports, files, elapsed_ms });
     let freshness = Freshness { auto_indexed, ..Freshness::read(&db, config)? };
@@ -292,7 +291,7 @@ fn refuse_partial(
         );
     }
     format!(
-        "{reader} reads the whole index, but the index is partial — {share} — so the answer would be incomplete. Run `codemap --full` for a complete index."
+        "{reader} reads the whole index, but the index is partial — {share} — so the answer would be incomplete. Run `codemap --full` for a complete index, or turn on `autoIndex` in your codemap config."
     )
 }
 

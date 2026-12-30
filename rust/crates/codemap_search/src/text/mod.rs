@@ -20,11 +20,12 @@ use codemap_project::{Config, DiskSpelling, Refusal, git, is_bundled_text, paths
 use codemap_text::{count, js};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use format::{Style, describe_gaps, to_text};
 
-use crate::enclosing::{Enclosing, EnclosingSymbol, has_functions};
+use crate::enclosing::{Enclosing, EnclosingSymbol};
 use crate::files::{self, Problem, Wanted};
 use pattern::{Clock, Pattern, TooSlow};
 
@@ -78,7 +79,7 @@ pub struct Most {
     pub units: Option<usize>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Section {
     Code,
@@ -98,7 +99,8 @@ impl Section {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchAnswer")]
 pub struct Answer {
     /// In the sections that were asked for.
     #[serde(flatten)]
@@ -113,19 +115,21 @@ pub struct Answer {
     pub hashes: Vec<(String, String)>,
     pub languages_without_functions: Vec<String>,
     pub searched_files: usize,
-    /// If there is no hit, but one with [`Request::ignore_case`].
+    /// If there is no hit, but there would be one in another case.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_case: Option<Count>,
     pub left_out: LeftOut,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "SearchCount")]
 pub struct Count {
     pub lines: usize,
     pub files: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchSection")]
 pub struct SectionCount {
     pub section: Section,
     #[serde(flatten)]
@@ -133,21 +137,24 @@ pub struct SectionCount {
     pub not_shown: NotShown,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchNotShown")]
 pub struct NotShown {
     #[serde(flatten)]
     pub count: Count,
     pub folders: Vec<Folder>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchFolder")]
 pub struct Folder {
     pub folder: String,
     #[serde(flatten)]
     pub count: Count,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchHit")]
 pub struct Hit {
     pub file_path: String,
     pub line_start: u32,
@@ -167,20 +174,22 @@ pub struct Hit {
 }
 
 /// Which part of a long line `text` is.
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SearchCut")]
 pub struct Cut {
     pub column_start: u32,
     pub line_length: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct MoreInSymbol {
     pub lines: usize,
     pub first_lines: Vec<u32>,
 }
 
 /// What wasn't searched, and why.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, JsonSchema, Serialize)]
+#[schemars(rename = "SearchLeftOut")]
 pub struct LeftOut {
     pub binary: usize,
     pub repositories: Vec<String>,
@@ -509,7 +518,7 @@ fn choose_and_name(
         count,
         shown: hits.len(),
         sections: choice::count_sections(&files, &hits),
-        languages_without_functions: without_functions(&hits),
+        languages_without_functions: without_functions(&Enclosing::new(index), &hits)?,
         hits,
         unparsed,
         hashes,
@@ -523,16 +532,19 @@ fn indexed_tests(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     db.prepare("SELECT path FROM test_files")?.query_map([], |row| row.get(0))?.collect()
 }
 
-fn without_functions(hits: &[Hit]) -> Vec<String> {
-    let mut endings: Vec<_> = hits
-        .iter()
-        .map(|hit| &hit.file_path)
-        .filter(|path| section::is_code(path) && !has_functions(path))
-        .filter_map(|path| section::ending(path))
-        .collect();
+fn without_functions(enclosing: &Enclosing, hits: &[Hit]) -> rusqlite::Result<Vec<String>> {
+    let mut endings = Vec::new();
+    for Hit { file_path, .. } in hits {
+        if let Some(ending) = section::ending(file_path)
+            && section::is_code(file_path)
+            && !endings.contains(&ending)
+            && !enclosing.has_functions(file_path)?
+        {
+            endings.push(ending);
+        }
+    }
     endings.sort_unstable_by(|a, b| js::compare(a, b));
-    endings.dedup();
-    endings.into_iter().map(|ending| format!(".{ending}")).collect()
+    Ok(endings.into_iter().map(|ending| format!(".{ending}")).collect())
 }
 
 fn check_size(found: usize, request: &Request) -> Result<(), Refusal> {
@@ -646,7 +658,7 @@ impl<'a> Reader<'a> {
             });
         }
         self.read.insert(file.path.clone(), hits.len());
-        if self.request.as_rows && !hits.is_empty() && has_functions(&file.path) {
+        if self.request.as_rows && !hits.is_empty() && self.enclosing.has_functions(&file.path)? {
             self.hashes.push((file.path.clone(), codemap_text::hash(text)));
         }
         Ok(hits)

@@ -130,12 +130,14 @@ judged AS (
     c.files AS found_files,
     f.first_use,
     CASE
+      WHEN d.file_path IN (SELECT path FROM structure_only_files) THEN 'unfollowed_import'
       -- CROSS JOIN starts at the name and not at all unresolved imports.
       WHEN (d.is_exported OR d.is_default_export) AND EXISTS (
         SELECT 1
         FROM import_specifiers isp
         CROSS JOIN imports i ON i.id = isp.import_id
         WHERE isp.imported_name = d.name AND i.resolved_path IS NULL
+          AND i.file_path NOT IN (SELECT path FROM structure_only_files)
       ) THEN 'unfollowed_import'
       WHEN d.is_default_export AND EXISTS (
         SELECT 1
@@ -143,6 +145,7 @@ judged AS (
         CROSS JOIN imports i ON i.id = isp.import_id
         WHERE isp.local_name = d.name AND isp.kind = 'default'
           AND i.resolved_path IS NULL
+          AND i.file_path NOT IN (SELECT path FROM structure_only_files)
       ) THEN 'unfollowed_import'
       WHEN c.uses > 0 THEN 'used'
       -- With no use found, a file loaded at run time could hold one.

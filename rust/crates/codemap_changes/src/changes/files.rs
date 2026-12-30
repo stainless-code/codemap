@@ -5,12 +5,13 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::compare::{Change, Side};
 use crate::sql::{list, rows};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct WithoutCode {
     pub extension: String,
     pub files: usize,

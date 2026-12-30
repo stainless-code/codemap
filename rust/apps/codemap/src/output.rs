@@ -3,7 +3,8 @@ use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
-use serde::Serialize;
+use codemap_answers::ErrorAnswer;
+use codemap_text::js;
 
 /// A reader such as `head` may stop early, which is no failure.
 pub(crate) fn print(line: impl Display) {
@@ -28,19 +29,10 @@ pub(crate) fn fail(reason: impl Display, as_json: bool) -> ExitCode {
 
 pub(crate) fn explain(reason: impl Display, as_json: bool) {
     if as_json {
-        print(serde_json::json!({ "error": reason.to_string() }));
+        print(js::stringify(&ErrorAnswer { error: reason.to_string() }));
     } else {
         note(reason);
     }
-}
-
-pub(crate) fn json(answer: &impl Serialize) -> String {
-    serde_json::to_string(answer).expect("an answer has only plain values")
-}
-
-/// On several lines, for a person to read.
-pub(crate) fn json_lines(answer: &impl Serialize) -> String {
-    serde_json::to_string_pretty(answer).expect("an answer has only plain values")
 }
 
 pub(crate) fn has_colors() -> bool {

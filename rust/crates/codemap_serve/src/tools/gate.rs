@@ -1,11 +1,12 @@
 use codemap_changes::gate::{Format, Limits, run_gates};
 use codemap_index::{Freshness, Need, has_index};
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::search::MOST_HITS;
 use super::{Opened, read};
-use crate::answer::{Answer, Failure, PLAIN, SARIF, to_json};
+use crate::answer::{Answer, Failure, PLAIN, SARIF};
 use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
@@ -50,7 +51,7 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     // The result says everything else, so there is nothing to add if all is well.
     opened.freshness.take_if(|(_, has_news)| !*has_news);
     Ok(opened.describe(match format {
-        Wanted::Json => Answer::json(to_json(&result)),
+        Wanted::Json => Answer::json(js::stringify(&result)),
         Wanted::Sarif => Answer::text(result.to_format(Format::Sarif), SARIF),
         Wanted::Annotations => Answer::text(result.to_format(Format::Annotations), PLAIN),
         Wanted::Markdown => Answer::text(result.to_format(Format::Markdown), PLAIN),

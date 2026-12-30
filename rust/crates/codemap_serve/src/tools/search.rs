@@ -1,9 +1,10 @@
 use codemap_search::text::{Limit, Most, Request, Section, Style, open_index, search, to_text};
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::{Format, read};
-use crate::answer::{Answer, Failure, PLAIN, to_json};
+use crate::answer::{Answer, Failure, PLAIN};
 use crate::server::Call;
 
 /// `limit: -1` has an end here, because an agent has to read the answer.
@@ -51,7 +52,7 @@ pub(super) fn answer(args: Value, call: &Call) -> Result<Answer, Failure> {
     let found = search(config, open_index(config).as_ref(), &request)
         .map_err(|refusal| Failure::new(400, refusal.0))?;
     Ok(match args.format {
-        Format::Json => Answer::json(to_json(&found)),
+        Format::Json => Answer::json(js::stringify(&found)),
         Format::Text => Answer::text(to_text(&found, &request, Style::Plain), PLAIN),
     })
 }

@@ -2,7 +2,6 @@
 
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 
@@ -11,10 +10,11 @@ use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_project::Config;
 use codemap_text::js;
 
+use crate::languages::{Language, language_of};
 use crate::now;
 use crate::phases::Phase;
 use crate::pool::{Finished, Pool};
-use crate::read::{Attempt, Content, Files, Unreadable, is_stylesheet, positive_number, read};
+use crate::read::{Attempt, Content, Files, Unreadable, Wants, positive_number, read};
 use crate::report::Stored;
 use crate::run::Problem;
 use crate::session::Session;
@@ -37,7 +37,7 @@ pub(crate) fn read_files(
     let files = Arc::new(Files {
         root: config.root.clone(),
         paths: paths.to_vec(),
-        wants_clone_tokens: config.clones.enabled,
+        wants: Wants { clone_tokens: config.clones.enabled, python: config.python },
     });
     let mut pool = Pool::start(files, total, threads())?;
     let mut stored = Stored::default();
@@ -51,7 +51,7 @@ pub(crate) fn read_files(
         if let Finished::Crashed(reason) = &finished {
             log_error(config, path, &format!("the parser panicked: {reason}"), session);
         }
-        let content = match content_of(&config.root, path, finished) {
+        let content = match content_of(config, path, finished) {
             Ok(content) => content,
             Err(Unreadable { reason }) => {
                 stored.unreadable.extend(reason.map(|reason| (path.clone(), reason)));
@@ -103,19 +103,25 @@ pub(crate) fn threads() -> usize {
 }
 
 fn content_of(
-    root: &Path,
+    config: &Config,
     path: &str,
     finished: Finished<Result<Content, Unreadable>>,
 ) -> Result<Content, Unreadable> {
+    let wants = Wants { clone_tokens: false, python: config.python };
     match finished {
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
-            let parser = if is_stylesheet(path) { "CSS parser" } else { "parser" };
-            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")), false)
+            let parser = language_of(path, "", config.python).0.map_or("parser", Language::parser);
+            read(
+                &config.root,
+                path,
+                Attempt::Crashed(&format!("the {parser} crashed on this file")),
+                wants,
+            )
         }
         Finished::TimedOut(limit) => {
             let failure = format!("parse timed out after {}ms", limit.as_millis());
-            read(root, path, Attempt::TimedOut(&failure), false)
+            read(&config.root, path, Attempt::TimedOut(&failure), wants)
         }
     }
 }

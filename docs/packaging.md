@@ -65,11 +65,13 @@ There is no archive for musl Linux, because the official Node needs glibc. There
 | Homebrew      | The archive instead of the npm package, and no Node.                                                                                                                                             |
 | GitHub Action | Nothing changes: it goes through npm.                                                                                                                                                            |
 
+**The types.** The package has no code for scripts except `defineConfig`. It brings the types of every answer in JSON and of the settings, and the JSON schemas `@stainless-code/codemap/answers.schema.json` and `config.schema.json`. All of them come from the Rust program: [`codemap_types`](../rust/crates/codemap_types/README.md).
+
 **The launcher** ([`codemap.js`](../npm/codemap/bin/codemap.js)) gives its process to the program, so Node doesn't stay in between. Windows, Bun and Node before 22.15 can't do that. There it waits, and passes signals and the exit code on. There is no install script, because pnpm and Bun don't run them without being asked. If the program is missing, the launcher says why: left out with `--omit=optional`, installed for another machine or under Rosetta, no glibc, or a platform that we don't build.
 
 **Linux.** The programs for glibc need 2.17 or newer, on RISC-V 2.27 and on PowerPC 2.32, because Zig builds with the newer `long double` there. Those for musl need nothing from the system, so they also run where there is glibc. That is why the archives hold them: one file for Debian, Alpine and NixOS.
 
-**The release profile** is the fastest we found. Measured on 30 December 2026 with a first index of cal.com, macOS arm64, in processor cycles because the machine was busy:
+**The release profile** stays as it is: nothing that we tried was faster. Measured on 30 December 2026 with a first index of cal.com, macOS arm64, median of three. The machine was busy, so these are processor cycles, and a few percent are noise:
 
 | Change                          | Program | Cycles                          |
 | ------------------------------- | ------- | ------------------------------- |
@@ -81,6 +83,8 @@ There is no archive for musl Linux, because the official Node needs glibc. There
 | `opt-level = "s"`               | 7.9 MB  | 5 % more                        |
 | `strip = "none"`                | 12.3 MB | not measured                    |
 | With mimalloc, not in a profile | 10.5 MB | 11 % more, and 12 % more memory |
+
+The table is from the day when the program could only index. With the answers and the servers of the second wave it has 18.4 MB, 8.3 MB packed. No single library is behind that.
 
 **Try it locally.** Zig and `cargo-zigbuild` build for Linux and FreeBSD on any machine:
 
@@ -95,7 +99,8 @@ bun npm/try-install.ts <out>                          # npm, pnpm, yarn and Bun 
 
 1. **Create the packages on npm.** A package has to exist before [`npm trust`](https://docs.npmjs.com/cli/v12/commands/npm-trust/) can allow a workflow to publish it. So publish a first version of each platform package by hand, such as `0.0.0`, then run `npm trust github` for each. Do it right before the first release: a [new trust that isn't used within two days](https://docs.npmjs.com/trusted-publishers) expires.
 2. **Add the step that publishes:** the platforms first, then wait until npm serves each of them, the main package last. Someone who installs in between would get a launcher without a program.
-3. **At the switch,** let `release.yml` call this workflow instead of `standalone.yml`, copy `codemap.rb` into the tap, and take the refusal of musl out of `install.sh`.
+3. **Know what old versions do with a [version pin](https://stainless-code.com/codemap/reference/install#pin-a-version).** Up to 0.18.1 they look for Node in the archive. If a project pins a Rust version, they stop, name the npm command and change nothing.
+4. **At the switch,** let `release.yml` call this workflow instead of `standalone.yml`, copy `codemap.rb` into the tap, and take the refusal of musl out of `install.sh`.
 
 ## Releases
 

@@ -18,7 +18,9 @@ impl Plan<'_> {
     ) -> Result<Option<Part>, Problem> {
         let mut plan = Plan::empty(recipe, resolved);
         // A plan reads much of the project, so it isn't made for nothing.
-        if !(plan.anchor == Anchor::File || plan.needs_only_mentions()) {
+        // It says how many Python files it leaves out, and a part of the project
+        // doesn't have all of them.
+        if config.python || !(plan.anchor == Anchor::File || plan.needs_only_mentions()) {
             return Ok(None);
         }
         plan.choose(config)?;

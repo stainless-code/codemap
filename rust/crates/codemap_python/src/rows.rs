@@ -1,0 +1,264 @@
+//! The facts as rows of the index.
+
+use codemap_db::rows::{Cell, Rows, Table};
+use codemap_text::count;
+
+use crate::facts::{Facts, Function, Metrics, ParseError};
+
+const NULL: Cell = Cell::Null;
+
+fn id(table: Table, place: usize) -> Cell {
+    Cell::Id(table, count(place))
+}
+
+pub(crate) fn add(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::ParseErrors, &facts.errors, |row, ParseError { line, column, message }| {
+        row.add(&[&path, line, column, message]);
+    });
+    add_symbols(rows, path, facts);
+    add_imports(rows, path, facts);
+    add_names(rows, path, facts);
+    add_metrics(rows, path, facts);
+    add_calls(rows, path, facts);
+    add_behavior(rows, path, facts);
+}
+
+fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::Symbols, &facts.symbols, |row, symbol| {
+        let function = symbol.function.as_ref();
+        let number = |read: fn(&Function) -> u32| function.map(read);
+        let flag = |read: fn(&Function) -> bool| function.is_some_and(read);
+        row.add(&[
+            &path,
+            &symbol.name,
+            &Cell::Fixed(symbol.kind),
+            &symbol.line_start,
+            &symbol.line_end,
+            &symbol.signature,
+            // Which names others may use is a question of level 2.
+            &false,
+            &false,
+            &NULL,
+            &symbol.doc,
+            &symbol.value,
+            &symbol.parent,
+            &NULL,
+            &number(|function| function.complexity),
+            &number(|function| function.cognitive),
+            &symbol.name_at.line,
+            &symbol.name_at.column,
+            &symbol.name_end,
+            &symbol.scope,
+            &function.map(|_| symbol.line_end - symbol.line_start + 1),
+            &number(|function| count(function.params)),
+            &number(|function| function.nesting),
+            &function.and_then(|function| function.return_type),
+            &flag(|function| function.is_async),
+            &flag(|function| function.is_generator),
+            &function.and_then(|function| function.body_hash.as_ref()),
+            &symbol.class_scope,
+            &NULL,
+            &NULL,
+        ]);
+    });
+}
+
+fn add_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::Imports, &facts.imports, |row, import| {
+        let kind = Cell::Fixed("import");
+        let (start, end) = (import.line_start, import.line_end);
+        row.add(&[&path, &import.source, &kind, &import.names, &import.is_type_only, &start, &end]);
+    });
+    rows.table(Table::ImportSpecifiers, &facts.names, |row, name| {
+        let import = &facts.imports[name.import];
+        row.add(&[
+            &path,
+            &id(Table::Imports, name.import),
+            &import.source,
+            &name.at.line,
+            &name.at.column,
+            &name.end,
+            &name.name,
+            &name.name_at.line,
+            &name.name_at.column,
+            &name.local,
+            &Cell::Fixed(name.kind),
+            &import.is_type_only,
+            &name.name_at.column,
+            &name.name_end,
+        ]);
+    });
+}
+
+fn add_names(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::Scopes, facts.scopes.iter().enumerate(), |row, (local_id, scope)| {
+        row.add(&[
+            &path,
+            &count(local_id),
+            &Cell::Fixed(scope.kind),
+            &scope.parent,
+            &scope.line_start,
+            &scope.line_end,
+            &scope.owner,
+        ]);
+    });
+}
+
+fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::FileMetrics, [&facts.metrics], |row, Metrics { total, blank, comment }| {
+        let of_kind =
+            |kind: &str| count(facts.symbols.iter().filter(|one| one.kind == kind).count());
+        row.add(&[
+            &path,
+            total,
+            &(total - blank - comment),
+            blank,
+            comment,
+            &0_u32,
+            &of_kind("const"),
+            &of_kind("var"),
+            &of_kind("function"),
+            &0_u32,
+            &of_kind("class"),
+            &0_u32,
+            &0_u32,
+        ]);
+    });
+    rows.table(Table::FunctionParams, &facts.params, |row, param| {
+        row.add(&[
+            &path,
+            &param.function,
+            &Cell::Fixed(param.function_kind),
+            &count(param.position),
+            &param.name,
+            &param.annotation,
+            &param.default,
+            &param.is_rest,
+            &param.default.is_some(),
+            &param.at.line,
+            &param.at.column,
+            &param.end,
+        ]);
+    });
+    rows.table(Table::RuntimeMarkers, &facts.runtime_markers, |row, marker| {
+        let kind = Cell::Fixed(marker.kind);
+        let (at, detail) = (marker.at, marker.detail.as_deref());
+        row.add(&[&path, &kind, &at.line, &at.column, &marker.end, &detail, &marker.scope]);
+    });
+    add_tests(rows, path, facts);
+}
+
+pub(crate) fn add_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::TestSuites, &facts.suites, |row, suite| {
+        row.add(&[
+            &path,
+            &suite.name,
+            &Cell::Fixed(if suite.is_class { "describe" } else { "test" }),
+            &suite.line_start,
+            &suite.line_end,
+            &suite.parent.map(|parent| id(Table::TestSuites, parent)),
+            &suite.is_skipped,
+            &false,
+            &false,
+            &suite.is_conditional,
+            &Cell::Fixed(suite.framework),
+        ]);
+    });
+}
+
+fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::TypeHeritage, &facts.bases, |row, base| {
+        let class = &facts.symbols[base.class];
+        let is_qualified = base.qualified.is_some();
+        row.add(&[
+            &path,
+            &class.name,
+            &Cell::Fixed("class"),
+            &class.line_start,
+            &class.scope,
+            &class.class_scope.unwrap_or(0),
+            &Cell::Fixed("extends"),
+            &base.name,
+            &base.qualified,
+            &Cell::Fixed(if is_qualified { "qualified-unresolved" } else { "unresolved" }),
+            &base.type_args,
+        ]);
+    });
+    rows.table(Table::Calls, &facts.calls, |row, call| {
+        row.add(&[
+            &path,
+            &call.caller_name,
+            &call.caller_path,
+            &call.callee,
+            &call.at.line,
+            &call.at.column,
+            &call.end,
+            &call.args.map(count),
+            &call.is_method,
+            // A call of a class looks like one of a function.
+            &false,
+            &false,
+            &false,
+            &Cell::Fixed("ast"),
+            &NULL,
+            &false,
+            &call.scope,
+            &NULL,
+            &call.caller.map(|symbol| id(Table::Symbols, symbol)),
+        ]);
+    });
+    rows.table(Table::DynamicImports, &facts.dynamic_imports, |row, import| {
+        row.add(&[
+            &path,
+            &import.at.line,
+            &import.at.column,
+            &Cell::Fixed(if import.is_literal { "literal" } else { "expression" }),
+            &import.source,
+            &import.in_async,
+            &import.scope,
+            &NULL,
+            &NULL,
+        ]);
+    });
+}
+
+fn add_behavior(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::AsyncCalls, &facts.awaits, |row, waiting| {
+        row.add(&[
+            &path,
+            &waiting.caller_path,
+            &waiting.expression,
+            &waiting.callee,
+            &waiting.at.line,
+            &waiting.at.column,
+            &waiting.in_loop,
+            &waiting.in_try,
+            &waiting.scope,
+        ]);
+    });
+    rows.table(Table::TryCatch, &facts.tries, |row, block| {
+        row.add(&[
+            &path,
+            &block.scope,
+            &block.line_start,
+            &block.line_end,
+            &block.has_except,
+            &block.name,
+            &block.raises_again,
+            &block.only_logs,
+            &block.is_empty,
+            &block.has_finally,
+        ]);
+    });
+    rows.table(Table::Decorators, &facts.decorators, |row, decorator| {
+        row.add(&[
+            &path,
+            &id(Table::Symbols, decorator.symbol),
+            &Cell::Fixed(decorator.target_kind),
+            &decorator.name,
+            &decorator.at.line,
+            &decorator.at.column,
+            &decorator.args,
+        ]);
+    });
+}
