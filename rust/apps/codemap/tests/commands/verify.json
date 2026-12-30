@@ -74,7 +74,7 @@
             ],
             "is": {
               "code": 0,
-              "out": "[{\"name\":\"entry\",\"file_path\":\"src/other.ts\"},{\"name\":\"same\",\"file_path\":\"src/same.ts\"},{\"name\":\"same\",\"file_path\":\"src/twin.ts\"},{\"name\":\"entry\",\"file_path\":\"src/entry.ts\"},{\"name\":\"gone\",\"file_path\":\"src/gone.ts\"}]\n",
+              "out": "[{\"name\":\"entry\",\"file_path\":\"src/other.ts\"},{\"name\":\"entry\",\"file_path\":\"src/entry.ts\"},{\"name\":\"gone\",\"file_path\":\"src/gone.ts\"},{\"name\":\"same\",\"file_path\":\"src/same.ts\"},{\"name\":\"same\",\"file_path\":\"src/twin.ts\"}]\n",
               "err": "Wrote decision surface sql.json (5 row(s), surface version 1).\n"
             }
           }
