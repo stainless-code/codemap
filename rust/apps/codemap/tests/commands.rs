@@ -4,6 +4,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod project;
+mod shown;
 
 use std::fs;
 use std::path::Path;
@@ -11,9 +12,10 @@ use std::thread;
 
 use codemap_types::Checker;
 use project::{Answer, codemap};
-use regex::{Captures, Regex};
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
+use shown::without_folder;
 
 /// Each command has a file of cases there.
 const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/commands");
@@ -132,15 +134,9 @@ fn first_difference<'a>(is: &'a str, should: &'a str) -> (&'a str, &'a str) {
 /// Without the folder, the version and the times.
 fn as_shown(answer: Answer, root: &Path) -> Answer {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
-    let root = root.to_str().unwrap();
-    // JSON writes each `\` of a path on Windows twice.
-    let in_json = root.replace('\\', r"\\");
-    let below_root = Regex::new(r#"<root>[^\s"]+"#).unwrap();
     let time = Regex::new(r" in \d+ms\.").unwrap();
     let shown = |text: String| {
-        let text = text.replace(&in_json, "<root>").replace(root, "<root>");
-        let text = below_root
-            .replace_all(&text, |path: &Captures| path[0].replace(r"\\", "/").replace('\\', "/"));
+        let text = without_folder(&text, root);
         let text = text.replace(&version, "\"<version>\"");
         time.replace_all(&text, " in <time>.").into_owned()
     };

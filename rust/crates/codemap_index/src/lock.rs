@@ -297,6 +297,10 @@ pub fn is_alive(pid: u32) -> bool {
 /// Whether a program with this number is running.
 #[cfg(not(unix))]
 pub fn is_alive(pid: u32) -> bool {
+    // Windows lists what it does when nothing runs as 0.
+    if pid == 0 {
+        return false;
+    }
     let filter = format!("PID eq {pid}");
     let listed =
         process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();
