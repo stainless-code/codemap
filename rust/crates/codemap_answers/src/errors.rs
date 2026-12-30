@@ -94,13 +94,16 @@ fn about_column(name: &str, db: &Connection, query: &str) -> rusqlite::Result<Hi
     let column = name.rsplit('.').next().unwrap_or(name);
     let sources = sql::sources(query);
     let removed = REMOVED_COLUMNS.iter().find(|(table, removed, _)| {
-        sources.iter().any(|source| source == table) && column.eq_ignore_ascii_case(removed)
+        sources.iter().any(|source| source.table == *table) && column.eq_ignore_ascii_case(removed)
     });
     if let Some((_, _, instead)) = removed {
         return Ok(Hint::Add(format!(" This column was removed: {instead}.")));
     }
     let mut columns: Vec<String> = Vec::new();
-    for table in tables(db)?.iter().filter(|table| sources.contains(&table.to_lowercase())) {
+    for table in tables(db)?.iter().filter(|table| {
+        let table = table.to_lowercase();
+        sources.iter().any(|source| source.table == table)
+    }) {
         let mut names = db.prepare("SELECT name FROM pragma_table_info(?)")?;
         for name in names.query_map([table], |row| row.get(0))? {
             let name = name?;

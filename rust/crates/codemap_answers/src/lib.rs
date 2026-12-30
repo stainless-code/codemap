@@ -6,4 +6,4 @@ mod rows;
 pub mod sql;
 mod table;
 
-pub use rows::{Row, Rows};
+pub use rows::{Row, Rows, objects_to_table};

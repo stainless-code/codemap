@@ -339,11 +339,14 @@ version = "0.0.0"
 dependencies = [
  "codemap_answers",
  "codemap_db",
+ "codemap_modules",
  "codemap_project",
  "codemap_recipes",
  "codemap_text",
+ "indexmap",
  "regex",
  "rustc-hash",
+ "serde",
  "serde_json",
  "sha2",
 ]

@@ -50,6 +50,19 @@ pub fn number(value: f64) -> String {
     ryu_js::Buffer::new().format(value).to_owned()
 }
 
+/// `12,345`
+pub fn with_commas(count: usize) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 /// `Number(text)`, or nothing for `NaN`.
 pub fn to_number(text: &str) -> Option<f64> {
     let text = trim(text);
