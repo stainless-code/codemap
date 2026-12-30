@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 use crate::frontmatter::text_of;
-use crate::recipe::{Param, ParamKind, Recipe};
+use crate::recipe::{Anchor, Param, ParamKind, Recipe};
 
 /// Parameters by name, as they are given: texts from a command, any JSON from
 /// a server.
@@ -69,6 +69,16 @@ impl Resolved {
         };
         let named = params.iter().zip(&self.0);
         named.filter_map(|(param, cell)| Some((param.name.clone(), json(cell)?))).collect()
+    }
+}
+
+impl Anchor {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Symbol => "symbol",
+            Self::File => "file",
+            Self::Global => "global",
+        }
     }
 }
 

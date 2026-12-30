@@ -20,6 +20,7 @@ codemap_js = { path = "crates/codemap_js" }
 codemap_modules = { path = "crates/codemap_modules" }
 codemap_names = { path = "crates/codemap_names" }
 codemap_project = { path = "crates/codemap_project" }
+codemap_query = { path = "crates/codemap_query" }
 codemap_recipes = { path = "crates/codemap_recipes" }
 codemap_text = { path = "crates/codemap_text" }
 

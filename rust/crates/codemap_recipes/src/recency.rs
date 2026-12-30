@@ -1,9 +1,9 @@
 //! `recipe_recency`: when each recipe ran last, for agents that choose one.
 
-use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use codemap_db::rusqlite::{self, Connection, TransactionBehavior};
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 /// What is older is forgotten.
@@ -33,7 +33,7 @@ fn record_at(db: &mut Connection, recipe: &str, now: i64) -> rusqlite::Result<()
 }
 
 /// By the id of the recipe.
-pub fn read_recency(db: &Connection) -> rusqlite::Result<HashMap<String, Recency>> {
+pub fn read_recency(db: &Connection) -> rusqlite::Result<FxHashMap<String, Recency>> {
     db.prepare(
         "SELECT recipe_id, last_run_at, run_count FROM recipe_recency WHERE last_run_at >= ?",
     )?
@@ -66,7 +66,10 @@ mod tests {
         record_at(&mut db, "fan-in", today - 5).unwrap();
         record_at(&mut db, "fan-in", today).unwrap();
         let expected = Recency { last_run_at: Some(today), run_count: 2 };
-        assert_eq!(read_recency(&db).unwrap(), HashMap::from([("fan-in".to_owned(), expected)]));
+        assert_eq!(
+            read_recency(&db).unwrap(),
+            FxHashMap::from_iter([("fan-in".to_owned(), expected)])
+        );
         let rows: i64 =
             db.query_row("SELECT count(*) FROM recipe_recency", [], |row| row.get(0)).unwrap();
         assert_eq!(rows, 1);

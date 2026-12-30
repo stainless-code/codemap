@@ -29,9 +29,8 @@ impl Recipe {
 fn filled(template: &str, values: &Values) -> String {
     static PLACE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}").expect("a valid pattern"));
-    let command = PLACE.replace_all(template, |place: &Captures| {
-        values.get(&place[1]).map(text_of).unwrap_or_default()
-    });
+    let command = PLACE
+        .replace_all(template, |place: &Captures| values.get(&place[1]).map_or_default(text_of));
     without_empty_params(&command)
 }
 

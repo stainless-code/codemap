@@ -34,7 +34,7 @@ impl TypedPaths {
 
     /// What may be a name too, and is a path only if there is such a file.
     pub fn in_project_if_file(&self, typed: &str) -> String {
-        self.from_here(typed)
+        self.moved(typed)
             .filter(|path| self.root.join(path).is_file())
             .unwrap_or_else(|| typed.to_owned())
     }
@@ -46,7 +46,7 @@ impl TypedPaths {
         if !here.exists() && in_project.exists() { in_project } else { here }
     }
 
-    fn from_here(&self, typed: &str) -> Option<String> {
+    fn moved(&self, typed: &str) -> Option<String> {
         if self.is_here_root || typed.is_empty() || Path::new(typed).is_absolute() {
             return None;
         }
@@ -58,7 +58,7 @@ impl TypedPaths {
 
     fn choose(&self, typed: &str, prefers_here: bool) -> String {
         let as_typed = || typed.to_owned();
-        let Some(path) = self.from_here(typed) else {
+        let Some(path) = self.moved(typed) else {
             return as_typed();
         };
         let missing = self.parts_missing(&path);
@@ -93,7 +93,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_counts_from_here_or_else_from_the_project() {
+    fn a_path_counts_moved_or_else_from_the_project() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();
         fs::create_dir_all(root.join("packages/a/src")).unwrap();

@@ -130,6 +130,8 @@ dependencies = [
  "codemap_db",
  "codemap_index",
  "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
  "codemap_text",
  "dunce",
  "serde",
@@ -263,6 +265,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_query"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_db",
+ "codemap_project",
+ "codemap_recipes",
+ "codemap_text",
+ "regex",
+ "rustc-hash",
+ "serde_json",
+]
+
+[[package]]
 name = "codemap_recipes"
 version = "0.0.0"
 dependencies = [
@@ -271,6 +287,7 @@ dependencies = [
  "codemap_project",
  "codemap_text",
  "regex",
+ "rustc-hash",
  "serde",
  "serde_json",
  "tempfile",

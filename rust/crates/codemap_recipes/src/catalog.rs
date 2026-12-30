@@ -1,7 +1,7 @@
-use std::collections::HashSet;
 use std::path::Path;
 
 use codemap_text::{did_you_mean, locale_compare};
+use rustc_hash::FxHashSet;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -56,7 +56,7 @@ impl Catalog {
     }
 
     pub fn ids(&self) -> Vec<&str> {
-        let own: HashSet<&str> = self.own.iter().map(|recipe| &*recipe.id).collect();
+        let own: FxHashSet<&str> = self.own.iter().map(|recipe| &*recipe.id).collect();
         let is_free =
             |id: &&str| !own.contains(id) && !self.broken.iter().any(|(broken, _)| broken == id);
         let mut ids: Vec<&str> = BUNDLED.iter().map(|(id, ..)| *id).filter(is_free).collect();

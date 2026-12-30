@@ -86,7 +86,7 @@ impl<'a> Head<'a> {
     /// The lines below `key:`.
     fn block(&self, key: &str) -> Option<&[&'a str]> {
         let start = self.lines.iter().position(|line| {
-            let rest = line.strip_prefix(key).map(|rest| js::trim(rest));
+            let rest = line.strip_prefix(key).map(js::trim);
             rest == Some(":")
         })?;
         Some(until_next_key(&self.lines[start + 1..]))
@@ -226,7 +226,7 @@ fn take(keys: &mut Vec<(&str, String)>, key: &str) -> Option<String> {
     Some(keys.swap_remove(at).1)
 }
 
-fn name_of<T: PartialEq>(value: T, known: &[(&'static str, T)]) -> &'static str {
+fn name_of<T: Copy + PartialEq>(value: T, known: &[(&'static str, T)]) -> &'static str {
     known.iter().find(|(_, other)| *other == value).map_or("", |(name, _)| name)
 }
 

@@ -1,171 +1,179 @@
-//! `codemap query "<SQL>"`: SQL on the index, which it can only read.
+//! `codemap query`: SQL and recipes on the index, which they can only read.
+
+#[expect(dead_code, reason = "some options are only checked so far")]
+mod args;
 
 use std::process::ExitCode;
 
 use codemap_answers::{Rows, errors, sql};
+use codemap_db::rusqlite::types::Value;
 use codemap_index::Need;
-use codemap_project::Refusal;
 use codemap_project::config::Overrides;
+use codemap_project::{Config, Refusal, TypedPaths};
+use codemap_query::{Findings, Question, add_row_keys, files_changed_since};
+use codemap_recipes::{Action, Catalog, read_typed, record_run};
 use codemap_text::js;
 
 use crate::Project;
 use crate::args::refusal;
 use crate::open::open_index;
-use crate::output::{self, print};
+use crate::output::{self, fail, note, print};
+use args::{Asked, Format, Run};
 
-const USAGE: &str = r#"Usage: codemap query [--json] "<SQL>"
-
-Read-only SQL on the index. This version doesn't have recipes yet.
-
-  --json          Print a JSON array of the rows
-  --help, -h      Show this help
-"#;
-const HOW: &str = r#"Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] "<SQL>" | codemap query [...] --recipe <id> | codemap query --print-sql <id>
-Run codemap query --help for more."#;
-
-const HOW_WITH_BASELINES: &str = r#"Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>"#;
-
-/// Options of the TypeScript version that aren't here yet.
-const LATER: [&str; 25] = [
-    "--text",
-    "--in",
-    "--regex",
-    "-i",
-    "-w",
-    "--with-row-keys",
-    "--ephemeral",
-    "--ci",
-    "--badge-style",
-    "--summary",
-    "--changed-since",
-    "--base",
-    "--position",
-    "--group-by",
-    "--surface",
-    "--save-baseline",
-    "--baseline",
-    "--baselines",
-    "--drop-baseline",
-    "--recipe",
-    "-r",
-    "--params",
-    "--print-sql",
-    "--print-plan",
-    "--format",
-];
-
-struct Request {
-    sql: String,
-    is_json: bool,
-    /// `--no-auto-index`
-    no_update: bool,
-}
+const HELP: &str = include_str!("help.txt").trim_ascii_end();
 
 pub(crate) fn run(project: &Project) -> ExitCode {
     let rest = &project.args.rest[1..];
-    let is_json = wants_json(rest);
-    let answer = match read_request(rest) {
-        Ok(None) => {
-            print(USAGE);
+    let catalog = Catalog::load(&project.state_dir());
+    let typed = TypedPaths::new(&project.root);
+    let recipe = match args::read(rest, &catalog) {
+        Err(refusal) => return fail(refusal, args::wants_json(rest)),
+        Ok(Asked::Help) => {
+            print(HELP);
             return ExitCode::SUCCESS;
         }
-        Ok(Some(request)) => answer(project, &request),
-        Err(refusal) => Err(refusal),
-    };
-    match answer {
-        Ok(text) => {
-            print(text);
-            ExitCode::SUCCESS
-        }
-        Err(refusal) => output::fail(refusal, is_json),
-    }
-}
-
-fn wants_json(rest: &[String]) -> bool {
-    let mut format = None;
-    for (index, arg) in rest.iter().enumerate() {
-        if arg == "--format" {
-            format = rest.get(index + 1).map(String::as_str);
-        } else if let Some(value) = arg.strip_prefix("--format=") {
-            format = Some(value);
-        }
-    }
-    format.map_or_else(|| rest.iter().any(|arg| arg == "--json"), |format| format == "json")
-}
-
-/// Nothing if someone asks for help.
-fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
-    if rest.is_empty() {
-        return Err(refusal(&format!("missing SQL or recipe. {HOW}")));
-    }
-    let mut request = Request { sql: String::new(), is_json: false, no_update: false };
-    let mut texts = Vec::new();
-    let mut left = rest.iter();
-    while let Some(arg) = left.next() {
-        match &**arg {
-            "--" => {
-                texts.extend(left);
-                break;
+        Ok(Asked::Run(mut run)) => {
+            read_typed(&mut run.params, &typed);
+            if let Some(recipe) = &run.recipe {
+                catalog.notes(Some(&recipe.id)).iter().for_each(note);
             }
-            "--help" | "-h" => return Ok(None),
-            "--json" | "--format=json" => request.is_json = true,
-            "--format=text" => request.is_json = false,
-            "--format" => match left.next().map(String::as_str) {
-                Some("json") => request.is_json = true,
-                Some("text") => request.is_json = false,
-                _ => return Err(not_yet(arg)),
-            },
-            "--no-auto-index" => request.no_update = true,
-            arg if arg.starts_with('-') && !is_sql_after_comment(arg) => {
-                let name = arg.split('=').next().unwrap_or(arg);
-                return Err(if LATER.contains(&name) { not_yet(name) } else { unknown(arg) });
-            }
-            _ => texts.push(arg),
+            return Answer::give(project, &run);
         }
-    }
-    if let Some(second) = texts.get(1) {
-        return Err(refusal(&format!(
-            "unexpected argument \"{second}\". Put the whole SQL in quotes: codemap query \"<SQL>\"."
-        )));
-    }
-    request.sql = texts.first().map_or_else(String::new, |sql| js::trim(sql).to_owned());
-    if request.sql.is_empty() {
-        return Err(refusal(&format!("missing SQL or recipe. {HOW_WITH_BASELINES}")));
-    }
-    Ok(Some(request))
-}
-
-/// A query may start with a comment, which looks like an option.
-fn is_sql_after_comment(arg: &str) -> bool {
-    arg.starts_with("--") && arg.contains('\n')
-}
-
-fn unknown(option: &str) -> Refusal {
-    let hint = if option.contains(js::is_space) {
-        "To pass it as SQL: codemap query -- \"<SQL>\". The SQL after a \"--\" comment starts on a new line."
-    } else {
-        "Run codemap query --help for usage."
+        Ok(Asked::PrintSql { recipe, measures: false, .. }) => {
+            catalog.notes(Some(&recipe.id)).iter().for_each(note);
+            print(recipe.sql);
+            return ExitCode::SUCCESS;
+        }
+        Ok(Asked::PrintSql { .. }) => "--position",
+        Ok(Asked::PrintPlan { .. }) => "--print-plan",
+        Ok(Asked::Baselines { .. }) => "--baselines",
+        Ok(Asked::DropBaseline { .. }) => "--drop-baseline",
     };
-    refusal(&format!("unknown option \"{option}\". {hint}"))
+    fail(not_yet(recipe), args::wants_json(rest))
 }
 
 fn not_yet(option: &str) -> Refusal {
     refusal(&format!("this version doesn't have {option} yet. Run codemap query --help for usage."))
 }
 
-fn answer(project: &Project, request: &Request) -> Result<String, Refusal> {
-    let config = project.config(&Overrides::default())?;
-    let sql = &request.sql;
-    let need =
-        Need { reader: "This query", churn: sql::reads_churn(sql), no_update: request.no_update };
-    let db = open_index(&config, &need)?;
-    let rows = sql::check(sql).and_then(|()| {
-        Rows::read(&db, sql, &[]).map_err(|error| errors::explain(&error, &db, sql, true))
-    });
-    match rows {
-        Ok(rows) if request.is_json => Ok(rows.to_json()),
-        Ok(rows) => Ok(rows.to_table(output::has_colors())),
-        Err(reason) if request.is_json => Err(Refusal(reason)),
-        Err(reason) => Err(Refusal(format!("Query error: {reason}"))),
+/// An option that this version can't do yet.
+fn missing(run: &Run) -> Option<&'static str> {
+    let options = [
+        ("--text", !run.search.texts.is_empty()),
+        ("--ephemeral", run.ephemeral),
+        ("--group-by", run.group_by.is_some()),
+        ("--save-baseline", run.save_baseline.is_some()),
+        ("--baseline", run.baseline.is_some()),
+        ("--surface", run.surface.is_some()),
+        ("--position", run.position),
+        ("--base", run.base.is_some()),
+        ("--format", !matches!(run.format, Format::Text | Format::Json)),
+    ];
+    options.into_iter().find(|(_, is_asked)| *is_asked).map(|(name, _)| name)
+}
+
+struct Answer<'a> {
+    run: &'a Run,
+    actions: Vec<Action>,
+}
+
+impl Answer<'_> {
+    fn give(project: &Project, run: &Run) -> ExitCode {
+        let is_json = run.format != Format::Text;
+        let config = match project.config(&Overrides::default()) {
+            Ok(config) => config,
+            Err(refusal) => return fail(refusal, is_json),
+        };
+        let answer = Answer { run, actions: Vec::new() };
+        match answer.print(&config) {
+            Ok(()) => {
+                record(run, &config);
+                ExitCode::SUCCESS
+            }
+            Err(reason) => fail(reason, is_json),
+        }
+    }
+
+    fn print(mut self, config: &Config) -> Result<(), String> {
+        let run = self.run;
+        if let Some(option) = missing(run) {
+            return Err(not_yet(option).0);
+        }
+        let changed_files = run
+            .changed_since
+            .as_deref()
+            .map(|since| files_changed_since(since, config))
+            .transpose()?;
+        let mut values: Vec<Value> = Vec::new();
+        if let Some(recipe) = &run.recipe {
+            values = recipe.resolve(&run.params, Some(&config.root))?.0;
+            self.actions = recipe.actions_for(&run.params);
+        }
+        let need = Need {
+            reader: "This query",
+            churn: sql::reads_churn(&run.sql),
+            no_update: !run.auto_index,
+        };
+        let db = open_index(config, &need).map_err(|refusal| refusal.0)?;
+        let question = Question {
+            sql: &run.sql,
+            recipe: run.recipe.as_ref(),
+            values: &values,
+            changed_files: changed_files.as_ref(),
+        };
+        let rows = question.rows(&db);
+        if run.row_keys {
+            let mut rows = rows?;
+            let identity = run.recipe.as_ref().and_then(|recipe| recipe.identity.as_ref());
+            add_row_keys(&mut rows, identity)?;
+            print(rows.to_json());
+            self.note_actions(&rows);
+            return Ok(());
+        }
+        let has_prefix = run.format == Format::Text;
+        self.print_rows(rows)
+            .map_err(|reason| if has_prefix { format!("Query error: {reason}") } else { reason })
+    }
+
+    fn print_rows(&self, rows: Result<Rows, String>) -> Result<(), String> {
+        let rows = rows?;
+        let is_json = self.run.format == Format::Json;
+        if self.run.summary {
+            let group = self.run.recipe.as_ref().and_then(|recipe| recipe.group.as_ref());
+            let Findings { count, in_words } = Findings::of(&rows, group)?;
+            if is_json {
+                print(format!("{{\"count\":{count}}}"));
+            } else {
+                print(format!("count: {in_words}"));
+            }
+        } else if is_json {
+            print(rows.to_json());
+            self.note_actions(&rows);
+        } else {
+            print(rows.to_table(output::has_colors()));
+        }
+        Ok(())
+    }
+
+    /// What to do with the rows goes to stderr, once, because the answer is a
+    /// list of rows and nothing else.
+    fn note_actions(&self, rows: &Rows) {
+        let has_own = rows.columns.iter().any(|column| column == "actions");
+        if !self.actions.is_empty() && !rows.rows.is_empty() && !has_own {
+            let actions = self.actions.iter().cloned().collect();
+            note(format!("@codemap/actions {}", js::stringify(&actions)));
+        }
+    }
+}
+
+/// Remembers that the recipe ran. Nobody misses it if that fails.
+fn record(run: &Run, config: &Config) {
+    let Some(recipe) = run.recipe.as_ref().filter(|_| config.recipe_recency) else {
+        return;
+    };
+    let recorded =
+        codemap_db::open(&config.database).and_then(|mut db| record_run(&mut db, &recipe.id));
+    if let Err(error) = recorded {
+        note(format!("[recency] write failed: {}", errors::message(&error)));
     }
 }

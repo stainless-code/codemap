@@ -14,9 +14,10 @@ fn main() -> io::Result<()> {
     files.sort();
     let mut list = "&[\n".to_owned();
     for sql in files {
-        let id = sql.file_stem().unwrap_or_default();
-        let about = sql.with_extension("md");
-        writeln!(list, "    ({id:?}, include_str!({sql:?}), include_str!({about:?})),")
+        let id = sql.file_stem().unwrap_or_default().display();
+        let (about, sql) = (sql.with_extension("md"), sql.display());
+        let about = about.display();
+        writeln!(list, "    (\"{id}\", include_str!(r\"{sql}\"), include_str!(r\"{about}\")),")
             .map_err(io::Error::other)?;
     }
     list.push_str("]\n");

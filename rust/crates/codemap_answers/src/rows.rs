@@ -104,7 +104,8 @@ pub(crate) fn number(value: ValueRef) -> Option<String> {
     }
 }
 
-fn value_as_json(value: &Value) -> String {
+/// As `JSON.stringify` writes it.
+pub fn value_as_json(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),
         Value::Real(number) if !number.is_finite() => "null".to_owned(),
