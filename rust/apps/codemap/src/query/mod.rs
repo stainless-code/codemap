@@ -4,6 +4,7 @@ mod answer;
 #[expect(dead_code, reason = "some options are only checked so far")]
 mod args;
 mod baselines;
+mod batch;
 
 use std::process::ExitCode;
 
@@ -19,6 +20,9 @@ const HELP: &str = include_str!("help.txt").trim_ascii_end();
 
 pub(crate) fn run(project: &Project) -> ExitCode {
     let rest = &project.args.rest[1..];
+    if rest.first().is_some_and(|first| first == "batch") {
+        return batch::run(project, &rest[1..]);
+    }
     let catalog = Catalog::load(&project.state_dir());
     let asked = match args::read(rest, &catalog) {
         Ok(asked) => asked,

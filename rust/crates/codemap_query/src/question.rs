@@ -88,6 +88,7 @@ impl<'a> Prepared<'a> {
     }
 
     /// For somebody who keeps only the rows about these files.
+    #[must_use]
     pub fn only(mut self, files: &'a FxHashSet<String>) -> Self {
         self.question.changed_files = Some(files);
         self

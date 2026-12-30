@@ -3,6 +3,7 @@
 
 mod as_json;
 mod baselines;
+mod batch;
 mod changed;
 mod diff;
 mod findings;
@@ -20,6 +21,7 @@ pub use as_json::Shape;
 pub use baselines::{
     Baseline, compare_with_baseline, drop_baseline, list_baselines, save_baseline,
 };
+pub use batch::{Answers, Batch};
 pub use changed::files_changed_since;
 pub use diff::{Difference, diff_rows, introduced_rows, path_columns};
 pub use findings::Findings;
