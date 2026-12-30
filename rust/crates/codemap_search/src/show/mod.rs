@@ -11,7 +11,7 @@ use std::{error, fmt};
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, params_from_iter};
 use codemap_project::paths;
-use codemap_text::{has_name_in_line, js};
+use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
@@ -96,8 +96,7 @@ impl Match {
 pub struct Source {
     #[serde(rename = "source", skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The file changed since it was indexed. There is no `source` if the name
-    /// isn't in its line any more.
+    /// The file changed since it was indexed.
     pub stale: bool,
     pub missing: bool,
 }
@@ -351,22 +350,11 @@ impl<'a> Sources<'a> {
         Self { db, root, files: FxHashMap::default() }
     }
 
-    /// The lines from `first` to `last`, which count from 1. If the file has
-    /// changed, they can hold the code of another symbol by now. So the name has to
-    /// be in its line, or there is no text.
-    pub fn read(
-        &mut self,
-        path: &str,
-        first: u32,
-        last: u32,
-        (name, line): (&str, u32),
-    ) -> rusqlite::Result<Source> {
+    /// The lines from `first` to `last`, which count from 1.
+    pub fn read(&mut self, path: &str, first: u32, last: u32) -> rusqlite::Result<Source> {
         let Some(file) = self.file(path)? else {
             return Ok(Source { text: None, stale: true, missing: true });
         };
-        if file.is_stale && !has_name_in_line(&file.text, line.max(first), name) {
-            return Ok(Source { text: None, stale: true, missing: false });
-        }
         let count = (last + 1).saturating_sub(first) as usize;
         let lines = file.text.split('\n').skip((first as usize).saturating_sub(1)).take(count);
         let text = lines.collect::<Vec<_>>().join("\n");
@@ -398,12 +386,7 @@ impl Answer {
     pub fn add_sources(&mut self, db: &Connection, root: &Path) -> rusqlite::Result<()> {
         let mut sources = Sources::new(db, root);
         for one in &mut self.matches {
-            one.source = Some(sources.read(
-                &one.file_path,
-                one.line_start,
-                one.line_end,
-                (&one.name, one.name_line),
-            )?);
+            one.source = Some(sources.read(&one.file_path, one.line_start, one.line_end)?);
         }
         Ok(())
     }

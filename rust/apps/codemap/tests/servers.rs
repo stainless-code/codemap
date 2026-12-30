@@ -773,37 +773,3 @@ fn an_answer_without_end_does_not_fill_the_memory() {
     assert!(text.contains("This answer has more than 32 MB"), "{}", &text[..200]);
     assert!(text.contains(r#"[{"n":1}]"#), "{text}");
 }
-
-/// An index that isn't updated knows old lines, and now they can belong to
-/// something else.
-#[test]
-fn old_lines_never_show_the_code_of_another_name() {
-    let folder = project();
-    let root = folder.path();
-    let wanted = "export function wanted() {\n  return 1;\n}\n";
-    let other = "export function other() {\n  return 2;\n}\n";
-    let file = root.join("a.ts");
-    fs::write(&file, format!("{wanted}{other}")).unwrap();
-    assert!(codemap(root, &["--full"]).output().unwrap().status.success());
-    fs::write(root.join(".codemap/config.json"), r#"{ "autoIndex": false }"#).unwrap();
-    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
-    let mut ask = |tool: &str, arguments: Value, list: &str| {
-        mcp.ask_tool(1, tool, &arguments);
-        let answer: Value = serde_json::from_str(&mcp.receive_text(1)).unwrap();
-        answer[list][0].clone()
-    };
-    for (now, source) in [
-        (format!("{wanted}{other}\n"), Value::from(wanted.trim_ascii_end())),
-        (format!("{other}{wanted}"), Value::Null),
-    ] {
-        fs::write(&file, now).unwrap();
-        for (tool, arguments, list) in [
-            ("show", json!({ "name": "wanted", "source": true }), "matches"),
-            ("explore", json!({ "names": ["wanted"] }), "snippets"),
-        ] {
-            let found = ask(tool, arguments, list);
-            assert_eq!(found["source"], source, "{tool}: {found}");
-            assert_eq!(found["stale"], true, "{tool}: {found}");
-        }
-    }
-}

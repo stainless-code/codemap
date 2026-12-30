@@ -379,7 +379,7 @@ fn signatures(
     let mut signatures = Vec::new();
     for (mut signature, line) in found {
         if let Some(sources) = &mut sources {
-            let source = sources.read(path, line, line, (&signature.name, line))?;
+            let source = sources.read(path, line, line)?;
             signature.snippet = source.text.map(|text| cut(&text, budget.signature_units));
             signature.missing = source.missing;
             signature.stale = source.stale && !source.missing;

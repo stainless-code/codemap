@@ -65,7 +65,6 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 - **A client of HTTP that closes only the side on which it sends,** like `printf … | nc -N`, gets the answers that take less than half a second. The system doesn't say whether such a client is gone. Node sends it nothing.
 - **A path of another checkout** gets an error with the folder that this server answers for. An agent can move into another worktree while its server stays. The TypeScript version says `No test file imports …`, which looks like an answer.
 - **An answer has at most 32 MB.** A join without a limit would fill the memory. The error says after how many rows it stopped, and what helps. The command `codemap query` has no such limit.
-- **Old lines don't show the code of another symbol.** With `"autoIndex": false`, a file can have changed since. If the name isn't in its line any more, `show`, `explore` and `trace` give no `source`, only `"stale": true`. The TypeScript version shows whatever stands in these lines now.
 - **`/health` without the token** of a server that has one says only `{"ok":true}`, and no answer without it names the version. In the TypeScript version, everybody gets the version and the state of the index.
 - **A header that comes twice,** if the server reads it, gets status 400. The TypeScript version takes the first `Authorization`.
 - **A server that is told to end** gives running calls 10 seconds.
