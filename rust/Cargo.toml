@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 codemap_agents = { path = "crates/codemap_agents" }
+codemap_answers = { path = "crates/codemap_answers" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_glob = { path = "crates/codemap_glob" }
@@ -32,6 +33,7 @@ lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features
   "serde",
   "visitor",
 ] }
+memchr = "2"
 memory-stats = { version = "1", features = ["always_use_statm"] }
 # The version that oxc-parser 0.155.0 on npm is built from. Raise them together.
 oxc = { version = "=0.155.0", features = ["ast_visit", "serialize"] }

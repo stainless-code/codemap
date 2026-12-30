@@ -4,8 +4,6 @@ import { dirname, extname, join } from "node:path";
 
 import { parseSync } from "oxc-parser";
 
-import { PART_SNIPPETS, SNIPPETS } from "./snippets";
-
 const USAGE = `usage: bun rust/tasks/shake-files.ts <folder> <list> <out> <first seed> <count>
 
 Takes files of a project and breaks them: cut off, mixed, with emoji, other line
@@ -17,6 +15,21 @@ if (count === undefined) {
   console.error(USAGE);
   process.exit(2);
 }
+/** Syntax that real projects rarely have. */
+function sourcesOf(cases: string): string[] {
+  const file = join(
+    import.meta.dir,
+    `../crates/codemap_js/tests/cases/${cases}.jsonl`,
+  );
+  const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+  return [
+    ...new Set(
+      lines.map((line) => (JSON.parse(line) as { source: string }).source),
+    ),
+  ];
+}
+const SNIPPETS = sourcesOf("syntax");
+const PART_SNIPPETS = sourcesOf("scripts");
 const LARGEST = 40_000;
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".cjs", ".d.ts"];
 const WITH_PARTS = [".vue", ".svelte", ".astro", ".mdx"];

@@ -22,7 +22,7 @@ const FROM_ENDS: [&str; 12] = [
 ];
 
 /// One statement that reads.
-pub(super) fn check(sql: &str) -> Result<(), String> {
+pub fn check(sql: &str) -> Result<(), String> {
     let keyword = first_keyword(sql);
     if !keyword.as_deref().is_some_and(|keyword| READS.contains(&keyword)) {
         let start = keyword.as_deref().unwrap_or("This statement");
@@ -38,7 +38,7 @@ pub(super) fn check(sql: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn first_keyword(sql: &str) -> Option<String> {
+pub fn first_keyword(sql: &str) -> Option<String> {
     let first = tokens(sql).into_iter().find(|token| *token != ";")?;
     let end = first.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(first.len());
     let is_word = first.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
@@ -63,7 +63,7 @@ fn tokens(sql: &str) -> Vec<&str> {
 }
 
 /// The tables that a query reads, in lower case, without its own `WITH` names.
-pub(super) fn sources(sql: &str) -> Vec<String> {
+pub fn sources(sql: &str) -> Vec<String> {
     let tokens = tokens(sql);
     let words: Vec<String> = tokens.iter().map(|token| token.to_uppercase()).collect();
     let own_names = names_of_with(&tokens, &words);

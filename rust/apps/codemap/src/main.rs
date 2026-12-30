@@ -1,6 +1,7 @@
 mod agents;
 mod args;
 mod index;
+mod open;
 mod output;
 mod query;
 mod skill;
