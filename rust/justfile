@@ -22,7 +22,7 @@ check:
 # Both versions read the same cases: Rust here, TypeScript with bun
 test *args:
   cargo test --workspace --locked {{args}}
-  cd .. && bun test src/*-cases.test.ts
+  cd .. && bun test src/*-cases.test.ts npm
 
 lint:
   CARGO_BUILD_WARNINGS=deny cargo lint
@@ -43,6 +43,10 @@ cases:
 # Tests of the TypeScript version that start codemap as a program, with this one
 outside *files: fast
   cd .. && bun test --preload ./rust/tasks/against-rust.ts {{files}}
+
+# npm packages, archives and the formula from programs in <programs>/<target>/, see npm/pack.ts
+pack *args:
+  cd .. && bun npm/pack.ts {{args}}
 
 # A build for comparing and measuring by hand
 fast:
