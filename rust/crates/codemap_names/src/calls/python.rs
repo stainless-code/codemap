@@ -134,6 +134,10 @@ impl<'a> Resolver<'a> {
                         return found.filter(is_outside);
                     };
                     self.receivers.members.reads.add(module);
+                    // Its names are only known once it is loaded.
+                    if !self.index.python.has(module) {
+                        return None;
+                    }
                     let name = self.receivers.members.texts.known_name(part);
                     found = name.and_then(|name| self.index.offered(module, name));
                 }

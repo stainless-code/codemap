@@ -42,7 +42,8 @@ pub(crate) fn offers_of(body: &[Stmt]) -> Vec<Offer<'_>> {
     let mut by_name: IndexMap<&str, Vec<&Binding>, FxBuildHasher> = IndexMap::default();
     for binding in &bindings {
         let known = by_name.entry(binding.name).or_default();
-        known.retain(|one| !one.arms.starts_with(&binding.arms));
+        // `from a import *` leaves the names of `from b import *` as they are.
+        known.retain(|one| binding.name == "*" || !one.arms.starts_with(&binding.arms));
         known.push(binding);
     }
     by_name.into_iter().map(|(name, left)| choose(name, &left)).collect()

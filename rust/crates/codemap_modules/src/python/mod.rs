@@ -168,6 +168,24 @@ impl PythonModules {
         above.is_some_and(is_there)
     }
 
+    /// Whether others who install the project can import this file, and nothing in
+    /// its name says that they shouldn't.
+    pub fn is_offered(&self, file: &str) -> bool {
+        let is_own = |name: &str| name.starts_with('_') && !name.starts_with("__");
+        if file.split('/').any(is_own) {
+            return false;
+        }
+        let folder = around(file);
+        if let Some(source) = self.roots.sources_around(folder) {
+            return self.roots.is_installed_from(source);
+        }
+        let mut top = folder;
+        while !top.is_empty() && self.is_package(top) {
+            top = around(top);
+        }
+        top != folder && self.roots.is_installed_from(top)
+    }
+
     /// Where a new file could change an answer that leads to no file.
     pub(crate) fn folders_of(&self, file: &str, module: &str) -> Vec<String> {
         let mut folders: Vec<String> = Vec::new();

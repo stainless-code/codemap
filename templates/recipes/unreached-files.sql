@@ -1,6 +1,6 @@
 -- Honors `// codemap-ignore-file unreached-files`: the file and what it imports count as reached.
-WITH RECURSIVE params(path_prefix, row_limit) AS (
-  SELECT ?, ?
+WITH RECURSIVE params(path_prefix, row_limit, include_uncertain) AS (
+  SELECT ?, ?, ?
 ),
 unlinked AS MATERIALIZED (
   SELECT path FROM unlinked_files
@@ -18,6 +18,28 @@ reached(path) AS (
   UNION
   SELECT l.to_path FROM reached r JOIN links l ON l.from_path = r.path
 ),
+-- Files that something else may load, and what they load.
+doubtful(path, why, seen_at) AS (
+  SELECT c.file_path, c.why, c.seen_at
+  FROM uncertain_uses c
+  WHERE c.name = '*' AND c.file_path IN (SELECT path FROM unlinked)
+  UNION
+  SELECT l.to_path, d.why, d.seen_at FROM doubtful d CROSS JOIN links l ON l.from_path = d.path
+  UNION
+  -- Python runs the package around a module first.
+  SELECT u.path, d.why, d.seen_at
+  FROM doubtful d
+  CROSS JOIN unlinked u ON u.path = rtrim(
+      iif(d.path GLOB '*/__init__.py', substr(d.path, 1, length(d.path) - 12), d.path),
+      replace(iif(d.path GLOB '*/__init__.py', substr(d.path, 1, length(d.path) - 12), d.path), '/', '')
+    ) || '__init__.py'
+  WHERE d.path GLOB '*.py'
+),
+doubts AS MATERIALIZED (
+  SELECT path, why, seen_at,
+    ROW_NUMBER() OVER (PARTITION BY path ORDER BY seen_at IS NULL, seen_at, why) AS position
+  FROM doubtful
+),
 names AS (
   SELECT
     path,
@@ -29,6 +51,9 @@ names AS (
 SELECT
   f.path AS file_path,
   f.line_count,
+  iif(d.path IS NULL, 'no', 'unknown') AS used,
+  ifnull(d.why, 'no_use_found') AS why,
+  d.seen_at,
   (
     SELECT COUNT(*) FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
   ) AS unreached_importers,
@@ -37,7 +62,9 @@ FROM unlinked u
 CROSS JOIN files f ON f.path = u.path
 CROSS JOIN params p
 LEFT JOIN names n ON n.path = f.path AND n.position = 1
+LEFT JOIN doubts d ON d.path = f.path AND d.position = 1
 WHERE f.path NOT IN (SELECT path FROM reached)
   AND substr(f.path, 1, length(p.path_prefix)) = p.path_prefix
+  AND (p.include_uncertain = 1 OR d.path IS NULL)
 ORDER BY named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path
 LIMIT (SELECT row_limit FROM params)

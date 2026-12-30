@@ -337,6 +337,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
              patch.object(tools, 'by_module')\n",
         ),
         ("app/settings.py", "# 'app.tools.in_comment'\nX = 'app.tools.in_settings'\n"),
+        ("app/more/urls.py", "urlpatterns = []\n"),
         ("app/management/commands/clean.py", "class Command: pass\nclass Other: pass\n"),
         ("pyproject.toml", "[project.scripts]\nrun = \"app.tools:started\"\n"),
         (
@@ -371,6 +372,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
         ["imported unknown called_from_outside -", "offered unknown called_from_outside -"]
     );
     assert_eq!(of("path_prefix=app/stars.py"), [""; 0]);
+    assert_eq!(of("path_prefix=app/more/"), ["urlpatterns unknown called_from_outside -"]);
     assert_eq!(
         of("path_prefix=app/management/"),
         ["Command unknown called_from_outside -", "Other no no_use_found -"]
@@ -428,6 +430,116 @@ fn functions_files_and_imports_that_nobody_uses() {
         |row: &Value| format!("{} {}", row["line_start"], row["unused_names"].as_str().unwrap());
     let imports: Vec<String> = imports.as_array().unwrap().iter().map(shown).collect();
     assert_eq!(imports, ["1 [\"os\"]", "2 [\"os.path\"]", "3 [\"j\"]", "4 [\"b\"]"]);
+}
+
+#[test]
+fn two_imports_with_a_star_both_pass_their_names_on() {
+    let (_folder, root) = project(&[
+        ("notes/__init__.py", "from notes.api import *\nfrom notes.levels import *\n"),
+        ("notes/api.py", "def warn(): pass\ndef quiet(): pass\n"),
+        ("notes/levels.py", "LOW = 1\nHIGH = 2\n"),
+        ("main.py", "import notes\nfrom notes import LOW\nnotes.warn()\nprint(LOW)\n"),
+    ]);
+    assert_eq!(callers(&root, "warn"), ["main.py <module>"]);
+    let list = |file: &str| {
+        unused(&root, "unimported-exports", &format!("path_prefix={file},include_uncertain=1"))
+    };
+    assert_eq!(list("notes/api.py"), ["quiet possibly passed_on notes/__init__.py:1"]);
+    assert_eq!(list("notes/levels.py"), ["HIGH possibly passed_on notes/__init__.py:2"]);
+}
+
+#[test]
+fn a_package_has_the_modules_that_it_loads() {
+    let (_folder, root) = project(&[
+        ("lib/geo/__init__.py", "from lib.geo.shapes import Point\nfrom .sizes import SMALL\n"),
+        (
+            "lib/geo/shapes.py",
+            "from lib.geo import late\nclass Point:\n    def make(): pass\nclass Line: pass\ndef area(): pass\ndef quiet(): pass\n",
+        ),
+        ("lib/geo/sizes.py", "SMALL = 1\nLARGE = 2\nHUGE = 3\n"),
+        ("lib/geo/late.py", "def draw(): pass\n"),
+        (
+            "main.py",
+            "from lib import geo\ngeo.shapes.area()\ngeo.shapes.Point.make()\n\
+             print(geo.sizes.LARGE)\ngeo.late.draw()\nx: geo.shapes.Line\n",
+        ),
+        ("tests/test_all.py", "from lib import geo\ndef test(): show(geo)\n"),
+    ]);
+    assert_eq!(callers(&root, "area"), ["main.py <module>"]);
+    assert_eq!(callers(&root, "make"), ["main.py <module>"]);
+    let list = unused(&root, "unimported-exports", "path_prefix=lib/,include_uncertain=1");
+    assert_eq!(list, ["HUGE no no_use_found -", "quiet no no_use_found -",]);
+}
+
+#[test]
+fn a_fixture_that_a_test_takes_is_used() {
+    let (_folder, root) = project(&[
+        (
+            "tests/conftest.py",
+            "import pytest\n@pytest.fixture\ndef folder(): pass\n\
+             @pytest.fixture\ndef file(folder): pass\n\
+             @pytest.fixture\ndef quiet(): pass\n@pytest.fixture\ndef nobody(): pass\n",
+        ),
+        (
+            "tests/test_a.py",
+            "import pytest\ndef test_a(file): pass\n\
+             @pytest.mark.usefixtures('quiet')\ndef test_b(): pass\n",
+        ),
+    ]);
+    let list = unused(&root, "unimported-exports", "path_prefix=tests/conftest.py");
+    assert_eq!(list, ["nobody no no_use_found -"]);
+}
+
+#[test]
+fn a_module_that_something_else_may_load_is_not_unused() {
+    let (_folder, root) = project(&[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"shop\"\n"),
+        (
+            "shop/__init__.py",
+            "from importlib import import_module\n\
+             def formats(place): return import_module('%s.formats' % place)\n\
+             def plugin(name): return import_module(f'shop._plugins.{name}')\n",
+        ),
+        ("shop/_de/__init__.py", ""),
+        ("shop/_de/formats.py", "from shop import _names\nDATE = 'd'\n"),
+        ("shop/_names.py", "DAYS = 7\n"),
+        ("shop/_plugins/mail.py", "def send(): pass\n"),
+        ("shop/api.py", "def order(): pass\n"),
+        ("shop/_old.py", "def gone(): pass\n"),
+        ("tools/once.py", "def main(): pass\n"),
+        ("tests/test_shop.py", "import shop\ndef test(): shop.formats('a'); shop.plugin('b')\n"),
+    ]);
+    let list = |more: &str| {
+        let rows = ask(&root, &format!("query --json --recipe unreached-files{more}"));
+        let text = |value: &Value| value.as_str().unwrap_or("-").to_owned();
+        let shown = |row: &Value| {
+            ["file_path", "used", "why", "seen_at"].map(|name| text(&row[name])).join(" ")
+        };
+        let mut rows: Vec<String> = rows.as_array().unwrap().iter().map(shown).collect();
+        rows.sort_unstable();
+        rows
+    };
+    let certain = ["shop/_old.py no no_use_found -", "tools/once.py no no_use_found -"];
+    assert_eq!(list(""), certain);
+    let by_formats = "unknown loaded_by_computed_name shop/__init__.py:2";
+    let by_plugin = "unknown loaded_by_computed_name shop/__init__.py:3";
+    let mut all = certain.map(str::to_owned).to_vec();
+    all.extend([
+        format!("shop/_de/__init__.py {by_formats}"),
+        format!("shop/_de/formats.py {by_formats}"),
+        format!("shop/_names.py {by_formats}"),
+        format!("shop/_plugins/mail.py {by_plugin}"),
+        "shop/api.py unknown called_from_outside -".to_owned(),
+    ]);
+    all.sort_unstable();
+    assert_eq!(list(" --params include_uncertain=1"), all);
+    let names = |file: &str| {
+        unused(&root, "unimported-exports", &format!("path_prefix={file},include_uncertain=1"))
+    };
+    assert_eq!(names("shop/_de/f"), [format!("DATE {by_formats}")]);
+    assert_eq!(names("shop/_plugins/"), [format!("send {by_plugin}")]);
+    assert_eq!(names("shop/api.py"), ["order unknown called_from_outside -"]);
+    assert_eq!(names("shop/_old.py"), ["gone no no_use_found -"]);
 }
 
 /// The texts that an agent reads.

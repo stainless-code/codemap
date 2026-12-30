@@ -1,10 +1,28 @@
--- The best reason for each name. Lower numbers say more.
+-- The best reason for each name. Lower numbers say more. The name '*' is the file
+-- itself.
 INSERT INTO temp.uncertain_uses
 WITH
 module AS MATERIALIZED (
   SELECT path, '/' || path AS place FROM other_language_files WHERE language = 'python'
 ),
+loaded AS MATERIALIZED (
+  -- `import_module(f"plugins.{name}")`
+  SELECT m.path, 'loaded_by_computed_name' AS why, MIN(c.seen_at) AS seen_at
+  FROM temp.computed_names c
+  CROSS JOIN module m ON replace(replace(m.place, '/__init__.py', ''), '.py', '') GLOB c.pattern
+  GROUP BY m.path
+  UNION ALL
+  SELECT path, 'called_from_outside', NULL FROM temp.offered_modules
+),
 found(rank, file_path, name, used, why, seen_at) AS (
+  SELECT 1, path, '*', 'unknown', why, seen_at FROM loaded
+  UNION ALL
+  -- Nothing in the project loads the module, so its names are for somebody else.
+  SELECT 5, l.path, e.name, 'unknown', l.why, l.seen_at
+  FROM loaded l CROSS JOIN exports e ON e.file_path = l.path
+  WHERE e.kind <> 'internal' AND e.name <> '*'
+    AND (l.seen_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = l.path))
+  UNION ALL
   -- `run = "app.main:run"`
   SELECT 1, path, name, 'unknown', 'called_from_outside', named_in || ':' || line_start
   FROM temp.name_mentions
@@ -17,6 +35,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
   WHERE (m.place GLOB '*/management/commands/*' AND s.name = 'Command')
     OR (m.place GLOB '*/migrations/*' AND s.name = 'Migration')
+    OR s.name = 'urlpatterns'
     OR (m.place GLOB '*/[aw]sgi.py' AND s.name = 'application')
     OR m.place GLOB '*/gunicorn.conf.py' OR m.place GLOB '*/docs/conf.py'
     OR m.place GLOB '*/docs/source/conf.py'
@@ -91,7 +110,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
 )
 SELECT file_path, name, used, why, seen_at
 FROM (
-  SELECT *, ROW_NUMBER() OVER (PARTITION BY file_path, name ORDER BY rank, why, seen_at) AS position
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY file_path, name ORDER BY rank, why DESC, seen_at) AS position
   FROM found
 )
 WHERE position = 1

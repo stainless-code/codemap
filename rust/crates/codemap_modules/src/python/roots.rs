@@ -17,6 +17,8 @@ struct Project {
     sources: Vec<String>,
     /// Packages that have another name than their folder.
     renamed: Vec<(String, String)>,
+    /// Others can install it.
+    is_package: bool,
 }
 
 /// What a manifest says about where the packages are, by its own folder.
@@ -45,10 +47,12 @@ impl Roots {
                     folder: folder.to_owned(),
                     sources: Vec::new(),
                     renamed: Vec::new(),
+                    is_package: false,
                 });
                 projects.len() - 1
             });
             let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            projects[at].is_package |= makes_package(name_of(path), &text);
             let Layout { mut sources, renamed } = layout_of(name_of(path), &text);
             let renamed = renamed.into_iter().map(|(name, place)| (name, join(folder, &place)));
             projects[at].renamed.extend(renamed);
@@ -73,6 +77,15 @@ impl Roots {
             .filter(|source| is_in(folder, source))
             .max_by_key(|source| source.len())
             .map(|s| &**s)
+    }
+
+    /// Whether a folder of sources, or one with a manifest, is of a project that
+    /// others can install.
+    pub(super) fn is_installed_from(&self, folder: &str) -> bool {
+        let mut projects = self.projects.iter().filter(|project| project.is_package);
+        projects.any(|project| {
+            project.folder == folder || project.sources.iter().any(|source| source == folder)
+        })
     }
 
     /// Of the projects around a folder, the innermost first, then of all others.
@@ -109,6 +122,23 @@ fn layout_of(name: &str, text: &str) -> Layout {
         "setup.py" => only(sources_of_setup(text)),
         "setup.cfg" | "pytest.ini" | "tox.ini" => only(sources_of_ini(text)),
         _ => Layout::default(),
+    }
+}
+
+/// An application often has a manifest too, but no way to build a package.
+fn makes_package(name: &str, text: &str) -> bool {
+    match name {
+        "pyproject.toml" => text.parse().is_ok_and(|table: Table| {
+            let is_private = texts(at(&table, "project.classifiers"))
+                .iter()
+                .any(|classifier| classifier.starts_with("Private ::"));
+            let is_no_package = ["tool.poetry.package-mode", "tool.uv.package"]
+                .iter()
+                .any(|key| at(&table, key).and_then(Value::as_bool) == Some(false));
+            table.contains_key("build-system") && !is_private && !is_no_package
+        }),
+        "setup.py" => text.contains("setup("),
+        _ => false,
     }
 }
 

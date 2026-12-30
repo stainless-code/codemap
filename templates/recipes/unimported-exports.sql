@@ -29,6 +29,8 @@ plain_re_exports AS MATERIALIZED (
     COALESCE(re_export_imported_name, '*') AS source_name
   FROM exports
   WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL
+    -- A module that a file of Python has loaded for itself.
+    AND (kind <> 'internal' OR re_export_imported_name IS NOT NULL)
   UNION ALL
   -- `import * as x` and `export { x }`
   SELECT e.file_path, e.name, i.resolved_path, '*'
@@ -85,6 +87,25 @@ reads(path, name, reader) AS (
   CROSS JOIN bindings b ON b.reference_id = r.id
   CROSS JOIN symbols s ON s.id = b.resolved_symbol_id AND s.file_path != f.file_path
   WHERE f.file_path NOT IN (SELECT path FROM ignored_files)
+  UNION
+  -- `package.module.name` in Python, where something else has loaded the module.
+  SELECT f.path, '*', 'whole object'
+  FROM other_language_files p
+  CROSS JOIN module_object_uses u ON u.module = p.path AND u.name <> '*'
+  CROSS JOIN files f ON f.path IN (
+    substr(p.path, 1, length(p.path) - 11) || u.name || '.py',
+    substr(p.path, 1, length(p.path) - 11) || u.name || '/__init__.py'
+  )
+  WHERE p.path GLOB '*__init__.py'
+    AND u.file_path NOT IN (SELECT path FROM ignored_files)
+    AND NOT EXISTS (SELECT 1 FROM exports e WHERE e.file_path = p.path AND e.name = u.name)
+  UNION
+  -- A test of pytest gets a fixture by the name of a parameter.
+  SELECT s.file_path, s.name, 'import'
+  FROM other_language_files f
+  CROSS JOIN calls c ON c.file_path = f.path AND c.provenance = 'fixture'
+  CROSS JOIN symbols s ON s.id = c.callee_symbol_id
+  WHERE f.path NOT IN (SELECT path FROM ignored_files)
   UNION
   -- An object that is handed on whole holds the values, not the types.
   SELECT module, name,

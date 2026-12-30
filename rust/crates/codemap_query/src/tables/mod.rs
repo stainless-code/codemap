@@ -1,6 +1,7 @@
 //! Tables that exist only while a query reads them, because filling them takes
 //! longer than most queries.
 
+mod computed;
 mod hits;
 mod uncertain;
 
@@ -8,11 +9,10 @@ use codemap_answers::{errors, sql};
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
 use codemap_db::{FILE_MENTIONS, MODULE_OBJECT_USES};
 use codemap_impact::all_module_object_uses;
-use codemap_mentions::{Problem, find_mentions, find_name_mentions};
+use codemap_mentions::{Problem, find_mentions};
 use codemap_project::{Config, Refusal};
 
 use codemap_text::has_python_ending;
-use rustc_hash::FxHashSet;
 
 use crate::Question;
 
@@ -96,20 +96,20 @@ fn fill_file_mentions(
         .query_map([], |row| row.get(0))?
         .collect();
     let unlinked = unlinked?;
-    let of_python: FxHashSet<String> =
-        unlinked.iter().filter(|path| has_python_ending(path)).cloned().collect();
+    let has_python = unlinked.iter().any(|path| has_python_ending(path));
     let mentions = find_mentions(db, config, unlinked, files)?;
     db.execute_batch(FILE_MENTIONS)?;
     let mut insert = db.prepare("INSERT INTO temp.file_mentions VALUES (?, ?, ?, ?)")?;
     for mention in mentions {
         insert.execute((mention.path, mention.named_in, mention.line, mention.is_note))?;
     }
-    if let Some(modules) = codemap_index::python_modules(config).filter(|_| !of_python.is_empty()) {
-        for mention in find_name_mentions(db, config, &modules, files)? {
-            if of_python.contains(&mention.path) {
-                insert.execute((mention.path, mention.named_in, mention.line, mention.is_note))?;
-            }
-        }
+    if let Some(modules) = codemap_index::python_modules(config).filter(|_| has_python) {
+        uncertain::add_name_mentions(db, config, &modules, files)?;
+        db.execute_batch(
+            "INSERT INTO temp.file_mentions
+             SELECT path, named_in, line_start, is_note FROM temp.name_mentions
+             WHERE path GLOB '*.py*' AND path IN (SELECT path FROM temp.unlinked_files)",
+        )?;
     }
     Ok(())
 }

@@ -1,6 +1,9 @@
 //! What a name means where it stands: a variable of the function, or something
 //! that others can see.
 
+use std::borrow::Cow;
+
+use codemap_text::Position;
 use ruff_python_ast::{Expr, ExprAttribute, ExprContext, ExprName, StringLiteral};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use rustc_hash::FxHashMap;
@@ -219,7 +222,9 @@ impl<'a> Walk<'a> {
                 let is_said = found.name_at != found.at && found.name == found.local;
                 let is_meant = is_listed(name)
                     || is_said
-                    || is_package && import.source.starts_with('.') && !name.starts_with('_');
+                    || is_package
+                        && !name.starts_with('_')
+                        && in_own_package(self.path, &import.source).is_some();
                 exports.push(Export {
                     name,
                     kind: if is_meant || name == "*" { "re-export" } else { INTERNAL },
@@ -250,8 +255,48 @@ impl<'a> Walk<'a> {
                 is_type_only: is_type,
             });
         }
+        if is_package {
+            self.add_loaded_modules(&mut exports);
+        }
         self.facts.exports = exports;
     }
+
+    /// After `from .shapes import Point` in an `__init__.py`, the package has the
+    /// name `shapes` too, although nobody has written it there.
+    fn add_loaded_modules(&self, exports: &mut Vec<Export<'a>>) {
+        for import in &self.facts.imports {
+            let Cow::Borrowed(source) = import.source else { continue };
+            if import.is_lazy || import.is_type_only {
+                continue;
+            }
+            let Some(module) = in_own_package(self.path, source) else { continue };
+            let name = module.split('.').next().unwrap_or(module);
+            if name.is_empty() || exports.iter().any(|export| export.name == name) {
+                continue;
+            }
+            let end = source.len() - module.len() + name.len();
+            exports.push(Export {
+                name,
+                kind: INTERNAL,
+                at: Position { line: import.line_start, column: 0 },
+                end: 0,
+                source: Some(source[..end].into()),
+                imported: None,
+                is_type_only: false,
+            });
+        }
+    }
+}
+
+/// `a.b` for `.a.b`, or for `shop.a.b` in `shop/__init__.py`.
+fn in_own_package<'a>(package: &str, source: &'a str) -> Option<&'a str> {
+    if let Some(module) = source.strip_prefix('.') {
+        return (!module.starts_with('.')).then_some(module);
+    }
+    let folder = package.rsplit_once('/')?.0;
+    let starts = std::iter::once(0).chain(folder.match_indices('/').map(|(at, _)| at + 1));
+    let mut names = starts.map(|start| folder[start..].replace('/', "."));
+    names.find_map(|name| source.strip_prefix(&*name)?.strip_prefix('.'))
 }
 
 /// The kind of an export that the module has, but doesn't offer: a name with `_`,
