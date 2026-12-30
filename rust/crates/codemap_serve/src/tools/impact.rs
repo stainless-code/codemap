@@ -1,4 +1,4 @@
-use codemap_impact::{Directions, Error, ImpactQuestion, Via, find_impact};
+use codemap_impact::{Directions, ImpactQuestion, Problem, Via, find_impact};
 use codemap_index::Need;
 use codemap_project::paths;
 use serde::Deserialize;
@@ -44,7 +44,7 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
         index_warning: open.news().and_then(|freshness| freshness.warning.as_deref()),
     };
     let impact = find_impact(&open.db, Some(config), &question).map_err(|error| {
-        let status = if matches!(error, Error::Refused(_)) { 400 } else { 500 };
+        let status = if matches!(error, Problem::Refused(_)) { 400 } else { 500 };
         Failure::new(status, error.to_string())
     })?;
     Ok(match args.format {
