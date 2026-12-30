@@ -59,7 +59,7 @@ Without a complete index, a run first looks at the other worktrees of the reposi
 
 - **What stays behind:** baselines, coverage, the recipes used last, and the options chosen there.
 - **What isn't copied:** an index that somebody else owns, or that a link leads to. And nothing replaces an incomplete index in which somebody has saved something.
-- **`codemap_db::copy_files`** takes no time on a disk that can clone, also while another program writes. The TypeScript version starts a process for that, because closing the file would drop SQLite's locks. Here the file stays open until the end.
+- **`codemap_db::copy`** takes no time on a disk that can clone, also while another program writes.
 
 ## The first index
 

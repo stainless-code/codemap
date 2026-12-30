@@ -26,15 +26,20 @@ pub struct Found {
     pub instances: usize,
 }
 
-/// Keeps the tokens of a file. Files with the same content share them.
+/// Keeps the tokens of a file. Files with the same content share them. One of
+/// them may have an ending that doesn't fit, and then a parser gives up on it.
+/// So the longest list counts, and not the last one.
 pub fn store_tokens(
     db: &Connection,
     content_hash: &str,
     tokens: &CloneTokens,
 ) -> rusqlite::Result<()> {
     db.prepare_cached(
-        "INSERT OR REPLACE INTO clone_token_streams (content_hash, mode, token_count, tokens, lines)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO clone_token_streams (content_hash, mode, token_count, tokens, lines)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE
+         SET token_count = excluded.token_count, tokens = excluded.tokens, lines = excluded.lines
+         WHERE excluded.token_count > token_count",
     )?
     .execute((content_hash, MODE, tokens.count, &tokens.tokens, &tokens.lines))?;
     Ok(())

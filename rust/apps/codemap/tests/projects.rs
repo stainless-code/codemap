@@ -42,6 +42,9 @@ fn index(root: &Path, case: &Case) -> Value {
     let Answer { code, out, err } = codemap(root, &case.args);
     let before_counts = out.split("\n\n  Codemap (full").next().unwrap();
     let mut said = format!("{before_counts}\n{err}").replace(root.to_str().unwrap(), "<root>");
+    if cfg!(windows) {
+        said = said.replace('\\', "/");
+    }
     // What follows depends on the version of Git.
     if let Some(start) = said.find("git log failed (fatal") {
         let end = start + said[start..].find("[<file>...]')").unwrap() + "[<file>...]')".len();
