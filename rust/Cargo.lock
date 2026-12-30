@@ -128,7 +128,6 @@ version = "0.0.0"
 dependencies = [
  "codemap_agents",
  "codemap_answers",
- "codemap_db",
  "codemap_index",
  "codemap_project",
  "codemap_text",
