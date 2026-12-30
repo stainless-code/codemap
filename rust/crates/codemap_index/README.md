@@ -8,6 +8,10 @@
 - **`codemap_modules`** and **`codemap_names`** in `Run::write`, at the two marked places.
 - `Run::store_files` owns the rows of each file until it has stored them. Someone who needs them later, for example the references for their bindings, can keep them there.
 
+## The first index
+
+It is written to `index.db.new`, without the log of SQLite, and gets its name when it is complete. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
+
 ## Files that a parser can't take
 
 A thread has 128 MB of stack, and only what it uses takes memory. A stylesheet with more than 4,000 open brackets isn't parsed at all, because nothing can catch a stack that is too small. A panic is caught. A file that takes too long keeps its thread, and a new thread takes its place. In all three cases the file is stored as text, with the message of the TypeScript version in `parse_errors`. The words of a panic are in `errors.log`.

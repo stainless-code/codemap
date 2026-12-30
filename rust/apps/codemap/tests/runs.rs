@@ -52,6 +52,18 @@ fn a_run_that_is_killed_leaves_the_old_index() {
     assert_eq!(old, format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
     write_files(root, "new");
 
+    kill_halfway(root);
+
+    assert_eq!(classes(root), old);
+    let next = codemap(root, &["--full"]).output().unwrap();
+    assert!(next.status.success());
+    assert!(text(&next).contains("[codemap] removing stale index lock (pid "));
+    assert_eq!(classes(root), format!("[{{\"start\":\"new\",\"n\":{FILES}}}]\n"));
+    assert!(!lock.exists());
+}
+
+fn kill_halfway(root: &Path) {
+    let lock = root.join(".codemap/index.lock");
     let mut run = codemap(root, &["--full"]).spawn().unwrap();
     // It has written rows as soon as it has finished some files.
     while !fs::read_to_string(&lock)
@@ -62,13 +74,24 @@ fn a_run_that_is_killed_leaves_the_old_index() {
     }
     run.kill().unwrap();
     run.wait().unwrap();
+}
 
-    assert_eq!(classes(root), old);
-    let next = codemap(root, &["--full"]).output().unwrap();
-    assert!(next.status.success());
-    assert!(text(&next).contains("[codemap] removing stale index lock (pid "));
-    assert_eq!(classes(root), format!("[{{\"start\":\"new\",\"n\":{FILES}}}]\n"));
-    assert!(!lock.exists());
+#[test]
+fn a_first_run_that_is_killed_leaves_no_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let unfinished = root.join(".codemap/index.db.new");
+    write_files(root, "old");
+
+    kill_halfway(root);
+
+    assert_eq!(classes(root), "{\"error\":\"There is no index. Run `codemap --full`.\"}\n");
+    assert!(unfinished.exists());
+    let ignored = fs::read_to_string(root.join(".codemap/.gitignore")).unwrap();
+    assert!(ignored.split('\n').any(|line| line == "index.db.new"));
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    assert_eq!(classes(root), format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
+    assert!(!unfinished.exists());
 }
 
 #[test]

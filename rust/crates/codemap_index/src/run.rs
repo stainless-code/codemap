@@ -1,3 +1,4 @@
+use std::env;
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -24,6 +25,9 @@ use crate::{Line, Lock, now, settings};
 const PROGRESS_EVERY: usize = 250;
 /// More don't help, because one thread writes all rows.
 const MAX_THREADS: usize = 8;
+/// For measuring: how long the first index takes when it is written like the
+/// later ones, through the log of SQLite.
+const LOG_THE_FIRST_INDEX: &str = "CODEMAP_LOG_FIRST_INDEX";
 const RULER: &str = "  ───────────────────────────────────";
 
 #[derive(Debug)]
@@ -73,25 +77,16 @@ pub fn run_full(config: &Config, report: &mut dyn FnMut(Line)) -> Result<(), Pro
     if let Some(folder) = config.database.parent() {
         fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
     }
-    let mut db = codemap_db::open(&config.database)?;
-    db.busy_timeout(Duration::from_secs(1))?;
-
     let listed_at = now();
-    let is_outdated = codemap_db::is_outdated(&db)?;
-    let config = settings::with_stored(&db, config);
-    if is_outdated {
-        report(Line::Note("  Index schema changed, rebuilding...".to_owned()));
-        if !codemap_db::erase(&mut db)? {
-            return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
-        }
+    let is_first = !config.database.exists() && env::var_os(LOG_THE_FIRST_INDEX).is_none();
+    if is_first {
+        let run = Run::prepare(config, listed_at, report)?;
+        codemap_db::create(&config.database, |db| run.write(db, &mut lock, report))?;
+    } else {
+        rebuild(config, listed_at, &mut lock, report)?;
     }
-    let commit = git::head(&config.root);
-    report(Line::Result("  Full rebuild requested...".to_owned()));
-    let paths = collect(&config, report)?;
-    let churn = Churn::start(&config, Arc::new(paths.iter().cloned().collect()))?;
-    let run = Run { config: &config, commit, listed_at, started: Instant::now() };
-    codemap_db::rebuild(&mut db, |db| run.write(db, paths, churn, &mut lock, report))?;
 
+    let db = codemap_db::open_read_only(&config.database)?;
     let files: i64 = db.query_row("SELECT count(*) FROM files", [], |row| row.get(0))?;
     let size: i64 = db.query_row(
         "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()",
@@ -105,6 +100,27 @@ pub fn run_full(config: &Config, report: &mut dyn FnMut(Line)) -> Result<(), Pro
         bytes(size),
     )));
     Ok(())
+}
+
+/// Replaces an index that others may be reading.
+fn rebuild(
+    config: &Config,
+    listed_at: i64,
+    lock: &mut Lock,
+    report: &mut dyn FnMut(Line),
+) -> Result<(), Problem> {
+    let mut db = codemap_db::open(&config.database)?;
+    db.busy_timeout(Duration::from_secs(1))?;
+    let is_outdated = codemap_db::is_outdated(&db)?;
+    let config = settings::with_stored(&db, config);
+    if is_outdated {
+        report(Line::Note("  Index schema changed, rebuilding...".to_owned()));
+        if !codemap_db::erase(&mut db)? {
+            return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
+        }
+    }
+    let run = Run::prepare(&config, listed_at, report)?;
+    codemap_db::rebuild(&mut db, |db| run.write(db, lock, report))
 }
 
 fn collect(config: &Config, report: &mut dyn FnMut(Line)) -> Result<Vec<String>, Refusal> {
@@ -127,9 +143,23 @@ struct Run<'a> {
     commit: String,
     listed_at: i64,
     started: Instant,
+    paths: Vec<String>,
+    churn: Churn,
 }
 
-impl Run<'_> {
+impl<'a> Run<'a> {
+    fn prepare(
+        config: &'a Config,
+        listed_at: i64,
+        report: &mut dyn FnMut(Line),
+    ) -> Result<Self, Problem> {
+        let commit = git::head(&config.root);
+        report(Line::Result("  Full rebuild requested...".to_owned()));
+        let paths = collect(config, report)?;
+        let churn = Churn::start(config, Arc::new(paths.iter().cloned().collect()))?;
+        Ok(Self { config, commit, listed_at, started: Instant::now(), paths, churn })
+    }
+
     /// Everything between the first and the last row, in one transaction. The
     /// steps of the other crates have their place here:
     ///
@@ -139,16 +169,14 @@ impl Run<'_> {
     /// 3. After them: `is_barrel`, packages, bindings, cycles, re-export
     ///    chains, heritage and calls, in this order.
     fn write(
-        &self,
+        self,
         db: &Connection,
-        paths: Vec<String>,
-        churn: Churn,
         lock: &mut Lock,
         report: &mut dyn FnMut(Line),
     ) -> Result<(), Problem> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
-        let files = self.store_files(db, paths, lock, report)?;
+        let files = self.store_files(db, lock, report)?;
         // 2. comes here.
         codemap_db::create_indexes(db)?;
         self.store_meta(db)?;
@@ -162,24 +190,23 @@ impl Run<'_> {
         }
         self.report_files(db, &files, report)?;
         store_rules(db, self.config)?;
-        churn.store(db, self.config, report)?;
+        self.churn.store(db, self.config, report)?;
         Ok(())
     }
 
     fn store_files(
         &self,
         db: &Connection,
-        paths: Vec<String>,
         lock: &mut Lock,
         report: &mut dyn FnMut(Line),
     ) -> Result<Stored, Problem> {
-        let total = paths.len();
+        let total = self.paths.len();
         let root = &self.config.root;
-        let files = Arc::new(Files { root: root.clone(), paths });
+        let files = Arc::new(Files { root: root.clone(), paths: self.paths.clone() });
         let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
         let mut store = Store::new(db)?;
         let mut stored = Stored::default();
-        for (index, path) in files.paths.iter().enumerate() {
+        for (index, path) in self.paths.iter().enumerate() {
             if index % PROGRESS_EVERY == 0 {
                 lock.report_progress(index, total);
             }

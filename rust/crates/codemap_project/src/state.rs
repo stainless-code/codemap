@@ -14,6 +14,7 @@ pub(crate) const CONFIGS: [&str; 3] = ["config.ts", "config.js", "config.json"];
 const IGNORED: &str = "# Managed by codemap — overwritten on next run.
 # Generated artifacts only; user-authored config (config.*, recipes/) stays tracked.
 index.db
+index.db.new
 index.db-shm
 index.db-wal
 index.lock
