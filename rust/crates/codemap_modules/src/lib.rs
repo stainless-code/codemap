@@ -40,6 +40,7 @@ pub use inputs::{Project, ResolverInputs};
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use tsconfig::Tsconfig;
+pub use workspaces::workspace_folders;
 
 /// The modules of one project, for one run: it remembers what it read from the
 /// disk, so the next run needs a new one.
