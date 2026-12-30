@@ -417,7 +417,8 @@ function readSession(path: string) {
         (usage.cache_read_input_tokens ?? 0) +
         (usage.output_tokens ?? 0);
     } else if (event.subtype === "hook_response") {
-      session.check ||= event.stdout ?? "";
+      if (event.stdout?.includes("Before you finish"))
+        session.check ||= event.stdout;
     }
     const content = event.message?.content;
     if (!Array.isArray(content)) continue;
@@ -502,7 +503,11 @@ function report(round: Round): void {
       (part) => part.filter((r) => r.session.check).length,
     );
     line("Tokens, median", (part) =>
-      count(median(part.map((r) => r.session.tokens))),
+      count(
+        median(
+          part.map((r) => r.session.tokens).filter((tokens) => tokens > 0),
+        ),
+      ),
     );
     line("Calls, median", (part) =>
       median(part.map((r) => r.session.calls.length)),

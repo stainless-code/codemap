@@ -1,6 +1,6 @@
 # Trial: do agents forget less when codemap checks their change?
 
-Written and committed before the first run. The runner is `change-trial.ts`, the prototype is `change-check.ts`.
+Written and committed before the first run. The runner is `change-trial.ts`, the prototype is `change-check.ts`, the tasks with their tests are in [`change-trial.json`](change-trial.json).
 
 **What it decides:** whether codemap gets a check that runs by itself after an agent has changed code. Today `codemap changes` has these facts, but only for those who ask, and [agents rarely ask](https://github.com/stainless-code/codemap/issues/766).
 
@@ -83,3 +83,42 @@ All were made before the comparison and before any session with the prototype.
 | **All**          | **70 of 352 (20 %)** | **3 of 176 (2 %)**  |
 
 In 19 tasks with 91 places at least one of the three sessions forgot something. These 19 are the comparison.
+
+## Round 2: the comparison, 30 December 2026
+
+**Limits 1 and 2 fail, so the check isn't built.** Codemap's list helped no more than the plain question. 171 sessions, 34 US dollars at list prices, Claude Code 2.1.358.
+
+| Haiku            | check            | none             | reminder         |
+| ---------------- | ---------------- | ---------------- | ---------------- |
+| Forgotten places | 42 of 182 (23 %) | 56 of 182 (31 %) | 40 of 182 (22 %) |
+| Complete changes | 21 of 38         | 12 of 38         | 19 of 38         |
+| Tokens, median   | 1,112,925        | 1,015,864        | 1,316,432        |
+| US dollars, all  | 2.05             | 1.44             | 1.76             |
+
+| Sonnet           | check         | none          | reminder      |
+| ---------------- | ------------- | ------------- | ------------- |
+| Forgotten places | 1 of 91 (1 %) | 5 of 91 (5 %) | 3 of 91 (3 %) |
+| Complete changes | 18 of 19      | 17 of 19      | 17 of 19      |
+| Tokens, median   | 899,538       | 643,921       | 1,037,779     |
+| US dollars, all  | 9.70          | 8.90          | 10.32         |
+
+| Limit                                                              | Measured                            |       |
+| ------------------------------------------------------------------ | ----------------------------------- | ----- |
+| 1. Haiku: a third fewer than `none`, in 90 % of the draws          | 25 % fewer, in 93 % of the draws    | fails |
+| 2. Both: 20 % fewer than `reminder`, in 80 % of the draws          | 43 and 43, in 50 % of the draws     | fails |
+| 3. Sonnet: no more than `none`                                     | 1, not 5                            | holds |
+| 4. At most two more sessions with a wrong centre or a broken guard | none in either                      | holds |
+| 5. At most 40 % more tokens than `none`                            | Haiku 10 % more, Sonnet 39.7 % more | holds |
+
+A second script gave the same numbers. The prototype's checksum was the same before and after. Four sessions reached the time limit, all in `nest-error-reason`: one with `check`, one with `none`, two with `reminder`. They have no count of tokens.
+
+### What it shows
+
+These were counted after the run.
+
+- **Being asked again helps, whoever asks.** The reminder alone brought 43 forgotten places instead of 61, in 99.8 % of the draws. It costs 30 % (Haiku) and 61 % (Sonnet) more tokens.
+- **The list didn't have what was missing.** 31 of the 43 places that `check` forgot stood in files that the list didn't name. Most of them are a second copy of the same knowledge: six places that compare names in their own way, five that know by themselves what a tag looks like. Nothing links them to the code that was changed, so callers and imports can't find them.
+- **Where the list named the file, it was ignored 12 times.** A list had 15 places at the median, and up to 51.
+- **Most repairs came from looking again, not from the list.** After the check Haiku repaired 6 places in files that it hadn't touched before, and only one of these files was in the list.
+
+**Not covered:** larger changes, languages without a type checker, other hosts, and a list that finds code that does the same without looking the same.
