@@ -12,6 +12,7 @@ mod server;
 mod settings;
 mod stop;
 mod tools;
+mod turns;
 mod watch;
 
 pub use helper::work_from_server;

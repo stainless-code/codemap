@@ -15,8 +15,8 @@ Flags:
   --token <secret>
                   Require Authorization: Bearer <secret> on every request.
                   Mandatory when binding a non-loopback address (e.g.
-                  --host 0.0.0.0). GET /health is exempt so liveness probes
-                  work without leaking the token. Use a long random string.
+                  --host 0.0.0.0). Without it, GET /health only says that the
+                  server is up. Use a long random string.
   --no-watch      Opt out of the default watcher. Use when you want
                   one-shot HTTP requests without following the files (CI
                   scripts that fire-and-forget). Same effect as CODEMAP_WATCH=0 /
@@ -26,8 +26,7 @@ Flags:
                   watcher is active (no-op with --no-watch).
   --help, -h      Show this help.
 
-The file watcher starts on the first authenticated non-/health
-request and stays open until the server stops.
+The file watcher starts and ends with the server.
 
 Routes (every MCP tool maps to POST /tool/<name>; HTTP returns each
 tool's native JSON payload directly — NOT the MCP {content: [...]}
@@ -51,7 +50,7 @@ wrapper):
   POST /tool/explore
   POST /tool/apply
   POST /tool/search
-  GET  /health                        Liveness probe (auth-exempt).
+  GET  /health                        Whether the server is up.
   GET  /tools                         Tool catalog.
   GET  /resources                     Resource catalog.
   GET  /resources/{encoded-uri}       Mirror of MCP resources:
@@ -68,7 +67,8 @@ wrapper):
 Errors are JSON: {"error": "<msg>"} with HTTP status 400 (bad input)
 / 401 (auth) / 403 (cross-origin / DNS rebinding) / 404 (unknown
 tool, recipe, or baseline) / 500 (engine fault).
-Every response carries X-Codemap-Version: <semver>.
+Every response carries X-Codemap-Version: <semver>, except to a client
+without the token.
 
 Examples:
   codemap serve
