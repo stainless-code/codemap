@@ -164,6 +164,20 @@ pub fn first_units(text: &str, units: u32) -> String {
     kept
 }
 
+/// Where a column is in a text, in bytes. The middle of a character counts as
+/// its start, and what is behind the end as the end.
+pub fn byte_at(text: &str, units: u32) -> usize {
+    let mut left = units;
+    for (at, c) in text.char_indices() {
+        let width = count(c.len_utf16());
+        if width > left {
+            return at;
+        }
+        left -= width;
+    }
+    text.len()
+}
+
 const DAY: i64 = 86_400_000;
 
 /// `toISOString()` of a date, from milliseconds since 1970.
