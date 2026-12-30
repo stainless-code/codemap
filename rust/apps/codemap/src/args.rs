@@ -12,6 +12,8 @@ This is the next version of codemap. It has these commands so far:
   codemap query [--json] --recipe <id>
   codemap recipes [<term>] [--json]   # browse or search recipes
   codemap schema [--compact]          # tables and columns of the index
+  codemap show <name> [--kind KIND] [--in PATH] [--source] [--json]
+  codemap context [--compact] [--for "<intent>"] [--include-snippets]
   codemap mcp
   codemap serve [--host <ip>] [--port <n>] [--token <secret>]
   codemap impact <target> [--json]

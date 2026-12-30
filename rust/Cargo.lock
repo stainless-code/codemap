@@ -456,8 +456,10 @@ version = "0.0.0"
 dependencies = [
  "codemap_db",
  "codemap_glob",
+ "codemap_index",
  "codemap_js",
  "codemap_project",
+ "codemap_recipes",
  "codemap_text",
  "memchr",
  "oxc",

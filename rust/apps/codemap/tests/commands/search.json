@@ -1,0 +1,1205 @@
+[
+  {
+    "name": "search all that Git doesn't ignore, by section and path",
+    "steps": [
+      {
+        "write": {
+          ".gitignore": "secret.txt\n",
+          "secret.txt": "HIT",
+          ".env": "KEY=HIT",
+          "index.html": "<p>HIT</p>",
+          "src/b.ts": "// HIT",
+          "src/a.vue": "HIT",
+          "src/b.test.ts": "// HIT",
+          "build/out.ts": "// HIT",
+          "tests/x.md": "HIT\n"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "7 lines in 7 files contain \"HIT\".\ncode: 3 lines in 3 files\nbuild/out.ts\n  1: // HIT\nsrc/a.vue\n  1: HIT\nsrc/b.ts\n  1: // HIT\n\ntests: 2 lines in 2 files\nsrc/b.test.ts\n  1: // HIT\ntests/x.md\n  1: HIT\n\nother files: 2 lines in 2 files\n.env\n  1: KEY=HIT\nindex.html\n  1: <p>HIT</p>\n\nFunctions are unknown in .vue files.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":7,\"files\":7,\"shown\":7,\"sections\":[{\"section\":\"code\",\"lines\":3,\"files\":3,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"tests\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"build/out.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/a.vue\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/b.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/b.test.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"tests\",\"symbol\":null},{\"file_path\":\"tests/x.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"tests\",\"symbol\":null},{\"file_path\":\".env\",\"line_start\":1,\"column_start\":4,\"column_end\":7,\"text\":\"KEY=HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"index.html\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"<p>HIT</p>\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[\".vue\"],\"searched_files\":8,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--only", "tests"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in tests.\ntests\nsrc/b.test.ts\n  1: // HIT\ntests/x.md\n  1: HIT\n\nLines elsewhere: code 3, other files 2.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--only", "tests"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":3,\"files\":3,\"not_shown\":{\"lines\":3,\"files\":3,\"folders\":[{\"folder\":\"src\",\"lines\":2,\"files\":2},{\"folder\":\"build\",\"lines\":1,\"files\":1}]}},{\"section\":\"tests\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":2,\"files\":2,\"folders\":[{\"folder\":\".\",\"lines\":2,\"files\":2}]}}],\"hits\":[{\"file_path\":\"src/b.test.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"tests\",\"symbol\":null},{\"file_path\":\"tests/x.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"tests\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":8,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--only=other"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in other files.\nother files\n.env\n  1: KEY=HIT\nindex.html\n  1: <p>HIT</p>\n\nLines elsewhere: code 3, tests 2.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--only=other"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":3,\"files\":3,\"not_shown\":{\"lines\":3,\"files\":3,\"folders\":[{\"folder\":\"src\",\"lines\":2,\"files\":2},{\"folder\":\"build\",\"lines\":1,\"files\":1}]}},{\"section\":\"tests\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":2,\"files\":2,\"folders\":[{\"folder\":\"src\",\"lines\":1,\"files\":1},{\"folder\":\"tests\",\"lines\":1,\"files\":1}]}},{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\".env\",\"line_start\":1,\"column_start\":4,\"column_end\":7,\"text\":\"KEY=HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"index.html\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"<p>HIT</p>\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":8,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "nothing like it"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"nothing like it\". Searched 8 text files, case-sensitive.\nA text built from parts isn't found as a whole: try a shorter part.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "nothing like it"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":0,\"files\":0,\"shown\":0,\"sections\":[],\"hits\":[],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":8,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "hit"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"hit\". Searched 8 text files, case-sensitive.\nIn any case (-i): 7 lines in 7 files.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "hit"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":0,\"files\":0,\"shown\":0,\"sections\":[],\"hits\":[],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":8,\"any_case\":{\"lines\":7,\"files\":7},\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "hit", "-i"],
+            "is": {
+              "code": 0,
+              "out": "7 lines in 7 files contain \"hit\" (any case).\ncode: 3 lines in 3 files\nbuild/out.ts\n  1: // HIT\nsrc/a.vue\n  1: HIT\nsrc/b.ts\n  1: // HIT\n\ntests: 2 lines in 2 files\nsrc/b.test.ts\n  1: // HIT\ntests/x.md\n  1: HIT\n\nother files: 2 lines in 2 files\n.env\n  1: KEY=HIT\nindex.html\n  1: <p>HIT</p>\n\nFunctions are unknown in .vue files.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "hit", "-i"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":7,\"files\":7,\"shown\":7,\"sections\":[{\"section\":\"code\",\"lines\":3,\"files\":3,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"tests\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"build/out.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/a.vue\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/b.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/b.test.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"tests\",\"symbol\":null},{\"file_path\":\"tests/x.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"tests\",\"symbol\":null},{\"file_path\":\".env\",\"line_start\":1,\"column_start\":4,\"column_end\":7,\"text\":\"KEY=HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"index.html\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"<p>HIT</p>\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[\".vue\"],\"searched_files\":8,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "KEY", "<p>"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"KEY\" or \"<p>\".\nother files\n.env\n  1: KEY=HIT\nindex.html\n  1: <p>HIT</p>\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "KEY", "<p>"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\".env\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"KEY=HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"index.html\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"<p>HIT</p>\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":8,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search leaves out what codemap wrote",
+    "steps": [
+      {
+        "write": {
+          ".codemap/audit-cache/abc/a.ts": "// HIT",
+          ".codemap/errors.log": "HIT",
+          ".codemap/recipes/hits.md": "HIT",
+          ".st/audit-cache/a.ts": "// HIT",
+          ".st/index.db": "HIT",
+          ".st/recipes/x.md": "HIT",
+          "a.ts": "// HIT",
+          "packages/a/.codemap/index.lock": "HIT"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "5 lines in 5 files contain \"HIT\".\ncode: 2 lines in 2 files\n.st/audit-cache/a.ts\n  1: // HIT\na.ts\n  1: // HIT\n\nother files: 3 lines in 3 files\n.codemap/recipes/hits.md\n  1: HIT\n.st/index.db\n  1: HIT\n.st/recipes/x.md\n  1: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":5,\"files\":5,\"shown\":5,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":3,\"files\":3,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\".st/audit-cache/a.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"a.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\".codemap/recipes/hits.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\".st/index.db\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\".st/recipes/x.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":5,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["--state-dir", ".st", "search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "3 lines in 3 files contain \"HIT\".\ncode: 1 line in 1 file\na.ts\n  1: // HIT\n\nother files: 2 lines in 2 files\n.codemap/recipes/hits.md\n  1: HIT\n.st/recipes/x.md\n  1: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["--state-dir", ".", "search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "5 lines in 5 files contain \"HIT\".\ncode: 2 lines in 2 files\n.st/audit-cache/a.ts\n  1: // HIT\na.ts\n  1: // HIT\n\nother files: 3 lines in 3 files\n.codemap/recipes/hits.md\n  1: HIT\n.st/index.db\n  1: HIT\n.st/recipes/x.md\n  1: HIT\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search without Git",
+    "hasNoGit": true,
+    "steps": [
+      {
+        "write": {
+          "a.ts": "// HIT",
+          "node_modules/x/index.js": "// HIT",
+          ".codemap/audit-cache/abc/a.ts": "// HIT",
+          ".codemap/config.json": "{}",
+          "b/c.ts": "HIT"
+        },
+        "link": {
+          "b/up": "..",
+          "b/same.ts": "c.ts"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\".\ncode\na.ts\n  1: // HIT\nb/c.ts\n  1: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"a.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"b/c.ts\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":3,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "b"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"HIT\" in b.\ncode\nb/c.ts\n  1: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "b"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":1,\"files\":1,\"shown\":1,\"sections\":[{\"section\":\"code\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"b/c.ts\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search says what it left out",
+    "steps": [
+      {
+        "write": {
+          "a.ts": "// HIT",
+          "picture.bin": "HIT\u0000",
+          "big.sql": ["a", 20971521],
+          "lib/x.min.js": "HIT",
+          "lib/y.min.js": "other",
+          "long.js": ["HIT ", 3000],
+          "old.txt": {
+            "hex": "636166e920484954"
+          },
+          "café.txt": "café HIT"
+        },
+        "git": ["init", "-q", "other"]
+      },
+      {
+        "write": {
+          "other/b.ts": "// HIT"
+        },
+        "git": ["-C", "other", "add", "."]
+      },
+      {
+        "git": ["-C", "other", "commit", "-q", "-m", "first"],
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "3 lines in 3 files contain \"HIT\".\ncode: 1 line in 1 file\na.ts\n  1: // HIT\n\nother files: 2 lines in 2 files\ncafé.txt\n  1: café HIT\nold.txt\n  1: caf� HIT\n\nAlso in generated files: lib/x.min.js, long.js\nNot searched: 1 binary file, 1 repository (other/), 1 file over 20 MB (big.sql).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":3,\"files\":3,\"shown\":3,\"sections\":[{\"section\":\"code\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"a.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"café.txt\",\"line_start\":1,\"column_start\":5,\"column_end\":8,\"text\":\"café HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"old.txt\",\"line_start\":1,\"column_start\":5,\"column_end\":8,\"text\":\"caf� HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":6,\"left_out\":{\"binary\":1,\"repositories\":[\"other/\"],\"links\":[],\"pipes\":[],\"generated\":[\"lib/x.min.js\",\"long.js\"],\"too_big\":[\"big.sql\"],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "café"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"café\".\nother files\ncafé.txt\n  1: café HIT\n\nNot searched: 1 binary file, 1 repository (other/), 1 file over 20 MB (big.sql), 1 file that isn't UTF-8 (old.txt).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "café"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":1,\"files\":1,\"shown\":1,\"sections\":[{\"section\":\"other\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"café.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":4,\"text\":\"café HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":6,\"left_out\":{\"binary\":1,\"repositories\":[\"other/\"],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[\"big.sql\"],\"unreadable\":[],\"not_utf8\":[\"old.txt\"],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--regex", "caf\\xe9"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file matches /caf\\xe9/.\nother files\ncafé.txt\n  1: café HIT\n\nNot searched: 1 binary file, 1 repository (other/), 1 file over 20 MB (big.sql), 1 file that isn't UTF-8 (old.txt).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "--regex", "caf\\xe9"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":1,\"files\":1,\"shown\":1,\"sections\":[{\"section\":\"other\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"café.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":4,\"text\":\"café HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":6,\"left_out\":{\"binary\":1,\"repositories\":[\"other/\"],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[\"big.sql\"],\"unreadable\":[],\"not_utf8\":[\"old.txt\"],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "café"],
+            "is": {
+              "code": 0,
+              "out": "3 lines in 3 files contain \"HIT\" or \"café\".\ncode: 1 line in 1 file\na.ts\n  1: // HIT\n\nother files: 2 lines in 2 files\ncafé.txt\n  1: café HIT\nold.txt\n  1: caf� HIT\n\nAlso in generated files: lib/x.min.js, long.js\nNot searched: 1 binary file, 1 repository (other/), 1 file over 20 MB (big.sql), 1 file that isn't UTF-8 (old.txt).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "café"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":3,\"files\":3,\"shown\":3,\"sections\":[{\"section\":\"code\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"a.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"café.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":4,\"text\":\"café HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"old.txt\",\"line_start\":1,\"column_start\":5,\"column_end\":8,\"text\":\"caf� HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":6,\"left_out\":{\"binary\":1,\"repositories\":[\"other/\"],\"links\":[],\"pipes\":[],\"generated\":[\"lib/x.min.js\",\"long.js\"],\"too_big\":[\"big.sql\"],\"unreadable\":[],\"not_utf8\":[\"old.txt\"],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "other"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"other\". Searched 6 text files, case-sensitive.\n\nOnly in generated files: lib/y.min.js\nNot searched: 1 binary file, 1 repository (other/), 1 file over 20 MB (big.sql).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "other"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":0,\"files\":0,\"shown\":0,\"sections\":[],\"hits\":[],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":6,\"left_out\":{\"binary\":1,\"repositories\":[\"other/\"],\"links\":[],\"pipes\":[],\"generated\":[\"lib/y.min.js\"],\"too_big\":[\"big.sql\"],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search finds a file behind a link where it is",
+    "steps": [
+      {
+        "write": {
+          "a.ts": "// HIT",
+          "folder/b.ts": "HIT"
+        },
+        "link": {
+          "link.ts": "a.ts",
+          "outside.ts": "/etc/hosts",
+          "broken.ts": "nowhere",
+          "folder-link": "folder"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\".\ncode\na.ts\n  1: // HIT\nfolder/b.ts\n  1: HIT\n\nNot searched: 1 link out of the project (outside.ts).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"a.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"folder/b.ts\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[\"outside.ts\"],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search --in",
+    "steps": [
+      {
+        "write": {
+          "app/[id]/page.tsx": "// HIT",
+          "app/i/page.tsx": "// HIT",
+          "app.ts": "// HIT",
+          "docs/a.css": "/* HIT */",
+          "readme.md": "HIT"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT", "--in", "app"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in app.\ncode\napp/[id]/page.tsx\n  1: // HIT\napp/i/page.tsx\n  1: // HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "app"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app/[id]/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"app/i/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "app/"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in app/.\ncode\napp/[id]/page.tsx\n  1: // HIT\napp/i/page.tsx\n  1: // HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "app/"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app/[id]/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"app/i/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "./app/[id]"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"HIT\" in ./app/[id].\ncode\napp/[id]/page.tsx\n  1: // HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "./app/[id]"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":1,\"files\":1,\"shown\":1,\"sections\":[{\"section\":\"code\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app/[id]/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "app.ts"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"HIT\" in app.ts.\ncode\napp.ts\n  1: // HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "app.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":1,\"files\":1,\"shown\":1,\"sections\":[{\"section\":\"code\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "*.css"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"HIT\" in *.css.\nother files\ndocs/a.css\n  1: /* HIT */\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "*.css"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":1,\"files\":1,\"shown\":1,\"sections\":[{\"section\":\"other\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"docs/a.css\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"/* HIT */\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "app/**/*.tsx"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in app/**/*.tsx.\ncode\napp/[id]/page.tsx\n  1: // HIT\napp/i/page.tsx\n  1: // HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "app/**/*.tsx"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app/[id]/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"app/i/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "*.{css,md}"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in *.{css,md}.\nother files\ndocs/a.css\n  1: /* HIT */\nreadme.md\n  1: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "*.{css,md}"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"docs/a.css\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"/* HIT */\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"readme.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "."],
+            "is": {
+              "code": 0,
+              "out": "5 lines in 5 files contain \"HIT\" in ..\ncode: 3 lines in 3 files\napp.ts\n  1: // HIT\napp/[id]/page.tsx\n  1: // HIT\napp/i/page.tsx\n  1: // HIT\n\nother files: 2 lines in 2 files\ndocs/a.css\n  1: /* HIT */\nreadme.md\n  1: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "."],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":5,\"files\":5,\"shown\":5,\"sections\":[{\"section\":\"code\",\"lines\":3,\"files\":3,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app.ts\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"app/[id]/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"app/i/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"docs/a.css\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"/* HIT */\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"readme.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":5,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "ap"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: No files in \"ap\".\n"
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "ap"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap search: No files in \\\"ap\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "*.scss"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: No files in \"*.scss\".\n"
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "*.scss"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap search: No files in \\\"*.scss\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "**/page.tsx"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in **/page.tsx.\ncode\napp/[id]/page.tsx\n  1: // HIT\napp/i/page.tsx\n  1: // HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "**/page.tsx"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app/[id]/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"app/i/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "docs/*"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"HIT\" in docs/*.\nother files\ndocs/a.css\n  1: /* HIT */\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "docs/*"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":1,\"files\":1,\"shown\":1,\"sections\":[{\"section\":\"other\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"docs/a.css\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"/* HIT */\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "app/*/page.tsx"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\" in app/*/page.tsx.\ncode\napp/[id]/page.tsx\n  1: // HIT\napp/i/page.tsx\n  1: // HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "app/*/page.tsx"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"app/[id]/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"app/i/page.tsx\",\"line_start\":1,\"column_start\":3,\"column_end\":6,\"text\":\"// HIT\",\"section\":\"code\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search has the places of lines and columns",
+    "steps": [
+      {
+        "write": {
+          "crlf.txt": "one\r\nHIT\r\n",
+          "mark.txt": "﻿HIT",
+          "script.txt": "größe 😀 HIT\n",
+          "last.txt": "a\nHIT",
+          "long.txt": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀aHITbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "start.txt": "HIT😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "around.txt": "1\n2\nHIT\n4\nHIT\n6\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "8 lines in 7 files contain \"HIT\".\nother files\naround.txt\n  3: HIT\n  5: HIT\ncrlf.txt\n  2: HIT\nlast.txt\n  2: HIT\nlong.txt\n  1: …😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀aHITbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…\nmark.txt\n  1: HIT\nscript.txt\n  1: größe 😀 HIT\nstart.txt\n  1: HIT😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":8,\"files\":7,\"shown\":8,\"sections\":[{\"section\":\"other\",\"lines\":8,\"files\":7,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"around.txt\",\"line_start\":3,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"around.txt\",\"line_start\":5,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"crlf.txt\",\"line_start\":2,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"last.txt\",\"line_start\":2,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"long.txt\",\"line_start\":1,\"column_start\":201,\"column_end\":204,\"text\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀aHITbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"cut\":{\"column_start\":162,\"line_length\":5204},\"section\":\"other\",\"symbol\":null},{\"file_path\":\"mark.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"script.txt\",\"line_start\":1,\"column_start\":9,\"column_end\":12,\"text\":\"größe 😀 HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"start.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"cut\":{\"column_start\":0,\"line_length\":403},\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":7,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--regex", "HIT$"],
+            "is": {
+              "code": 0,
+              "out": "6 lines in 5 files match /HIT$/.\nother files\naround.txt\n  3: HIT\n  5: HIT\ncrlf.txt\n  2: HIT\nlast.txt\n  2: HIT\nmark.txt\n  1: HIT\nscript.txt\n  1: größe 😀 HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "--regex", "HIT$"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":6,\"files\":5,\"shown\":6,\"sections\":[{\"section\":\"other\",\"lines\":6,\"files\":5,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"around.txt\",\"line_start\":3,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"around.txt\",\"line_start\":5,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"crlf.txt\",\"line_start\":2,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"last.txt\",\"line_start\":2,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"mark.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"script.txt\",\"line_start\":1,\"column_start\":9,\"column_end\":12,\"text\":\"größe 😀 HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":7,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--regex", "^", "--in", "crlf.txt"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 1 file match /^/ in crlf.txt.\nother files\ncrlf.txt\n  1: one\n  2: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "--regex", "^", "--in", "crlf.txt"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":1,\"shown\":2,\"sections\":[{\"section\":\"other\",\"lines\":2,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"crlf.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":0,\"text\":\"one\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"crlf.txt\",\"line_start\":2,\"column_start\":0,\"column_end\":0,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--regex", "$", "--in", "last.txt"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 1 file match /$/ in last.txt.\nother files\nlast.txt\n  1: a\n  2: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "--regex", "$", "--in", "last.txt"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":1,\"shown\":2,\"sections\":[{\"section\":\"other\",\"lines\":2,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"last.txt\",\"line_start\":1,\"column_start\":1,\"column_end\":1,\"text\":\"a\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"last.txt\",\"line_start\":2,\"column_start\":3,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "-C", "1"],
+            "is": {
+              "code": 0,
+              "out": "8 lines in 7 files contain \"HIT\".\nother files\naround.txt\n  2- 2\n  3: HIT\n  4- 4\n  5: HIT\n  6- 6\ncrlf.txt\n  1- one\n  2: HIT\nlast.txt\n  1- a\n  2: HIT\nlong.txt\n  1: …😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀aHITbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…\nmark.txt\n  1: HIT\nscript.txt\n  1: größe 😀 HIT\nstart.txt\n  1: HIT😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "-C", "1"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":8,\"files\":7,\"shown\":8,\"sections\":[{\"section\":\"other\",\"lines\":8,\"files\":7,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"around.txt\",\"line_start\":3,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[\"2\"],\"after\":[\"4\"]},{\"file_path\":\"around.txt\",\"line_start\":5,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[\"4\"],\"after\":[\"6\"]},{\"file_path\":\"crlf.txt\",\"line_start\":2,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[\"one\"],\"after\":[]},{\"file_path\":\"last.txt\",\"line_start\":2,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[\"a\"],\"after\":[]},{\"file_path\":\"long.txt\",\"line_start\":1,\"column_start\":201,\"column_end\":204,\"text\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀aHITbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"cut\":{\"column_start\":162,\"line_length\":5204},\"section\":\"other\",\"symbol\":null,\"before\":[],\"after\":[]},{\"file_path\":\"mark.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[],\"after\":[]},{\"file_path\":\"script.txt\",\"line_start\":1,\"column_start\":9,\"column_end\":12,\"text\":\"größe 😀 HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[],\"after\":[]},{\"file_path\":\"start.txt\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"cut\":{\"column_start\":0,\"line_length\":403},\"section\":\"other\",\"symbol\":null,\"before\":[],\"after\":[]}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":7,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "-C", "2", "--in", "around.txt"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 1 file contain \"HIT\" in around.txt.\nother files\naround.txt\n  1- 1\n  2- 2\n  3: HIT\n  4- 4\n  5: HIT\n  6- 6\n  7- xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "search",
+              "--json",
+              "HIT",
+              "-C",
+              "2",
+              "--in",
+              "around.txt"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":1,\"shown\":2,\"sections\":[{\"section\":\"other\",\"lines\":2,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"around.txt\",\"line_start\":3,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[\"1\",\"2\"],\"after\":[\"4\",\"HIT\"]},{\"file_path\":\"around.txt\",\"line_start\":5,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null,\"before\":[\"HIT\",\"4\"],\"after\":[\"6\",\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\"]}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":1,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "-w", "gr"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"gr\" (whole word). Searched 7 text files, case-sensitive.\nA text built from parts isn't found as a whole: try a shorter part.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "-w", "gr"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":0,\"files\":0,\"shown\":0,\"sections\":[],\"hits\":[],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":7,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "-w", "HIT", "--limit", "2"],
+            "is": {
+              "code": 0,
+              "out": "7 lines in 6 files contain \"HIT\" (whole word). Shown: 2. All: --limit -1. Narrower: --in <folder>.\nother files\naround.txt\n  3: HIT\n  5: HIT\n  not shown: 5 lines in 5 files: . 5\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "-w", "HIT", "--limit", "2"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":7,\"files\":6,\"shown\":2,\"sections\":[{\"section\":\"other\",\"lines\":7,\"files\":6,\"not_shown\":{\"lines\":5,\"files\":5,\"folders\":[{\"folder\":\".\",\"lines\":5,\"files\":5}]}}],\"hits\":[{\"file_path\":\"around.txt\",\"line_start\":3,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"around.txt\",\"line_start\":5,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":7,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--limit", "0"],
+            "is": {
+              "code": 0,
+              "out": "8 lines in 7 files contain \"HIT\". Shown: 0. All: --limit -1. Narrower: --in <folder>.\nother files\n  not shown: 8 lines in 7 files: . 8\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--limit", "0"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":8,\"files\":7,\"shown\":0,\"sections\":[{\"section\":\"other\",\"lines\":8,\"files\":7,\"not_shown\":{\"lines\":8,\"files\":7,\"folders\":[{\"folder\":\".\",\"lines\":8,\"files\":7}]}}],\"hits\":[],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":7,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search refuses",
+    "steps": [
+      {
+        "write": {
+          "a.ts": "HIT --root\n"
+        },
+        "runs": [
+          {
+            "args": ["search"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: what to search for? For example 'Cannot read'.\n"
+            }
+          },
+          {
+            "args": ["search", "--foo"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: unknown option \"--foo\". To search for it: codemap search -- '--foo'. All options: codemap search --help.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "--in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"--in\" needs a folder, file or pattern.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "--only", "docs"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"--only\" needs code, tests or other.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "-C", "-1"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"-C\" needs a number of lines.\n"
+            }
+          },
+          {
+            "args": ["search", "a", "--limit", "many"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: \"--limit\" needs a whole number, or -1 for all.\n"
+            }
+          },
+          {
+            "args": ["search", ""],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: An empty text is on every line.\n"
+            }
+          },
+          {
+            "args": ["search", "a\nb"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: Search goes line by line: a text can't have line breaks.\n"
+            }
+          },
+          {
+            "args": ["search", "--json", ""],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap search: An empty text is on every line.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "nowhere", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap search: No files in \\\"nowhere\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--", "--root", "other"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"--root\" or \"other\".\ncode\na.ts  (syntax error: functions unknown)\n  1: HIT --root\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--", "-i"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"-i\". Searched 1 text file, case-sensitive.\nA text built from parts isn't found as a whole: try a shorter part.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "-"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"-\".\ncode\na.ts  (syntax error: functions unknown)\n  1: HIT --root\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search with a damaged index",
+    "steps": [
+      {
+        "write": {
+          ".codemap/index.db": ["damaged ", 500],
+          "a.ts": "function save() {\n  HIT;\n}\n",
+          "a.checks.ts": "test(\"a\", () => {\n  HIT;\n});\n"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"HIT\".\ncode\na.checks.ts\n  test \"a\"  1-3\n    2: HIT;\na.ts\n  save  1-3\n    2: HIT;\n\nCallers: codemap impact <name> --in <file>\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":2,\"files\":2,\"shown\":2,\"sections\":[{\"section\":\"code\",\"lines\":2,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"a.checks.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"a\",\"inside\":null,\"kind\":\"test\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"a.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search chooses among many hits",
+    "steps": [
+      {
+        "write": {
+          "packages/a/src/1/file1.ts": "export function work1() {\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n}\n",
+          "packages/a/src/2/file2.ts": "export function work2() {\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n}\n",
+          "packages/b/src/3/file3.ts": "export function work3() {\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n}\n",
+          "packages/b/src/4/file4.ts": "export function work4() {\n  HIT;\n}\n",
+          "packages/c/src/5/file5.ts": "export function work5() {\n  HIT;\n  HIT;\n}\n",
+          "deep/a/x/0/a.md": "HIT\n",
+          "deep/a/x/1/a.md": "HIT\n",
+          "deep/b/x/0/a.md": "HIT\n",
+          "deep/b/x/1/a.md": "HIT\n",
+          "deep/c/x/0/a.md": "HIT\n",
+          "deep/c/x/1/a.md": "HIT\n",
+          "deep/d/x/0/a.md": "HIT\n",
+          "deep/d/x/1/a.md": "HIT\n",
+          "deep/e/x/0/a.md": "HIT\n",
+          "deep/e/x/1/a.md": "HIT\n",
+          "deep/f/x/0/a.md": "HIT\n",
+          "deep/f/x/1/a.md": "HIT\n",
+          "deep/g/x/0/a.md": "HIT\n",
+          "deep/g/x/1/a.md": "HIT\n",
+          "deep/h/x/0/a.md": "HIT\n",
+          "deep/h/x/1/a.md": "HIT\n",
+          "deep/i/x/0/a.md": "HIT\n",
+          "deep/i/x/1/a.md": "HIT\n",
+          "deep/j/x/0/a.md": "HIT\n",
+          "deep/j/x/1/a.md": "HIT\n",
+          "top.md": "HIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\nHIT\n",
+          "a.test.ts": "it(\"says something very long, so long that the name of the test is cut\", () => {\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n  HIT;\n});\n"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "112 lines in 27 files contain \"HIT\". Shown: 25. All: --limit -1. Narrower: --in <folder>.\ncode: 42 lines in 5 files\npackages/a/src/1/file1.ts\n  work1  1-32\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    +27 more here: 5, 6, 7, 8, 9, …\npackages/a/src/2/file2.ts\n  work2  1-7\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    +2 more here: 5, 6\npackages/b/src/3/file3.ts\n  work3  1-6\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    +1 more here: 5\npackages/b/src/4/file4.ts\n  work4  1-3\n    2: HIT;\npackages/c/src/5/file5.ts\n  work5  1-4\n    2: HIT;\n    3: HIT;\n  not shown: 30 lines in 3 files: packages/a/src/1 27, packages/a/src/2 2, packages/b/src/3 1\n\ntests: 20 lines in 1 file\na.test.ts\n  it \"says something very long, so long that the name of…\"  1-22\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    +17 more here: 5, 6, 7, 8, 9, …\n  not shown: 17 lines in 1 file: . 17\n\nother files: 50 lines in 21 files\ndeep/a/x/0/a.md\n  1: HIT\ndeep/a/x/1/a.md\n  1: HIT\ndeep/b/x/0/a.md\n  1: HIT\ndeep/b/x/1/a.md\n  1: HIT\ndeep/c/x/0/a.md\n  1: HIT\ndeep/c/x/1/a.md\n  1: HIT\ndeep/d/x/0/a.md\n  1: HIT\ndeep/d/x/1/a.md\n  1: HIT\ndeep/e/x/0/a.md\n  1: HIT\ndeep/e/x/1/a.md\n  1: HIT\n  not shown: 40 lines in 11 files: . 30, deep/f/x 2, deep/g/x 2, deep/h/x 2, deep/i/x 2, deep/j/x 2\n\nCallers: codemap impact <name> --in <file>\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":112,\"files\":27,\"shown\":25,\"sections\":[{\"section\":\"code\",\"lines\":42,\"files\":5,\"not_shown\":{\"lines\":30,\"files\":3,\"folders\":[{\"folder\":\"packages/a/src/1\",\"lines\":27,\"files\":1},{\"folder\":\"packages/a/src/2\",\"lines\":2,\"files\":1},{\"folder\":\"packages/b/src/3\",\"lines\":1,\"files\":1}]}},{\"section\":\"tests\",\"lines\":20,\"files\":1,\"not_shown\":{\"lines\":17,\"files\":1,\"folders\":[{\"folder\":\".\",\"lines\":17,\"files\":1}]}},{\"section\":\"other\",\"lines\":50,\"files\":21,\"not_shown\":{\"lines\":40,\"files\":11,\"folders\":[{\"folder\":\".\",\"lines\":30,\"files\":1},{\"folder\":\"deep/f/x\",\"lines\":2,\"files\":2},{\"folder\":\"deep/g/x\",\"lines\":2,\"files\":2},{\"folder\":\"deep/h/x\",\"lines\":2,\"files\":2},{\"folder\":\"deep/i/x\",\"lines\":2,\"files\":2},{\"folder\":\"deep/j/x\",\"lines\":2,\"files\":2}]}}],\"hits\":[{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32},\"more_in_symbol\":{\"lines\":27,\"first_lines\":[5,6,7,8,9]}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7},\"more_in_symbol\":{\"lines\":2,\"first_lines\":[5,6]}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6},\"more_in_symbol\":{\"lines\":1,\"first_lines\":[5]}},{\"file_path\":\"packages/b/src/4/file4.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work4\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"packages/c/src/5/file5.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work5\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":4}},{\"file_path\":\"packages/c/src/5/file5.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work5\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":4}},{\"file_path\":\"a.test.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22},\"more_in_symbol\":{\"lines\":17,\"first_lines\":[5,6,7,8,9]}},{\"file_path\":\"deep/a/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/a/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/b/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/b/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/c/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/c/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/d/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/d/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/e/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/e/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":27,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--only", "code"],
+            "is": {
+              "code": 0,
+              "out": "42 lines in 5 files contain \"HIT\" in code.\ncode\npackages/a/src/1/file1.ts\n  work1  1-32\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\n    6: HIT;\n    7: HIT;\n    8: HIT;\n    9: HIT;\n    10: HIT;\n    11: HIT;\n    12: HIT;\n    13: HIT;\n    14: HIT;\n    15: HIT;\n    16: HIT;\n    17: HIT;\n    18: HIT;\n    19: HIT;\n    20: HIT;\n    21: HIT;\n    22: HIT;\n    23: HIT;\n    24: HIT;\n    25: HIT;\n    26: HIT;\n    27: HIT;\n    28: HIT;\n    29: HIT;\n    30: HIT;\n    31: HIT;\npackages/a/src/2/file2.ts\n  work2  1-7\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\n    6: HIT;\npackages/b/src/3/file3.ts\n  work3  1-6\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\npackages/b/src/4/file4.ts\n  work4  1-3\n    2: HIT;\npackages/c/src/5/file5.ts\n  work5  1-4\n    2: HIT;\n    3: HIT;\n\nLines elsewhere: tests 20, other files 50.\nCallers: codemap impact <name> --in <file>\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--only", "code"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":42,\"files\":5,\"shown\":42,\"sections\":[{\"section\":\"code\",\"lines\":42,\"files\":5,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"tests\",\"lines\":20,\"files\":1,\"not_shown\":{\"lines\":20,\"files\":1,\"folders\":[{\"folder\":\".\",\"lines\":20,\"files\":1}]}},{\"section\":\"other\",\"lines\":50,\"files\":21,\"not_shown\":{\"lines\":50,\"files\":21,\"folders\":[{\"folder\":\".\",\"lines\":30,\"files\":1},{\"folder\":\"deep/a\",\"lines\":2,\"files\":2},{\"folder\":\"deep/b\",\"lines\":2,\"files\":2},{\"folder\":\"deep/c\",\"lines\":2,\"files\":2},{\"folder\":\"deep/d\",\"lines\":2,\"files\":2},{\"folder\":\"deep/e\",\"lines\":2,\"files\":2},{\"folder\":\"deep/f\",\"lines\":2,\"files\":2},{\"folder\":\"deep/g\",\"lines\":2,\"files\":2}]}}],\"hits\":[{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":6,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":7,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":8,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":9,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":10,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":11,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":12,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":13,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":14,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":15,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":16,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":17,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":18,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":19,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":20,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":21,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":22,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":23,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":24,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":25,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":26,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":27,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":28,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":29,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":30,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":31,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":6,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/4/file4.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work4\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"packages/c/src/5/file5.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work5\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":4}},{\"file_path\":\"packages/c/src/5/file5.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work5\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":4}}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":27,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--only", "other"],
+            "is": {
+              "code": 0,
+              "out": "50 lines in 21 files contain \"HIT\" in other files.\nother files\ndeep/a/x/0/a.md\n  1: HIT\ndeep/a/x/1/a.md\n  1: HIT\ndeep/b/x/0/a.md\n  1: HIT\ndeep/b/x/1/a.md\n  1: HIT\ndeep/c/x/0/a.md\n  1: HIT\ndeep/c/x/1/a.md\n  1: HIT\ndeep/d/x/0/a.md\n  1: HIT\ndeep/d/x/1/a.md\n  1: HIT\ndeep/e/x/0/a.md\n  1: HIT\ndeep/e/x/1/a.md\n  1: HIT\ndeep/f/x/0/a.md\n  1: HIT\ndeep/f/x/1/a.md\n  1: HIT\ndeep/g/x/0/a.md\n  1: HIT\ndeep/g/x/1/a.md\n  1: HIT\ndeep/h/x/0/a.md\n  1: HIT\ndeep/h/x/1/a.md\n  1: HIT\ndeep/i/x/0/a.md\n  1: HIT\ndeep/i/x/1/a.md\n  1: HIT\ndeep/j/x/0/a.md\n  1: HIT\ndeep/j/x/1/a.md\n  1: HIT\ntop.md\n  1: HIT\n  2: HIT\n  3: HIT\n  4: HIT\n  5: HIT\n  6: HIT\n  7: HIT\n  8: HIT\n  9: HIT\n  10: HIT\n  11: HIT\n  12: HIT\n  13: HIT\n  14: HIT\n  15: HIT\n  16: HIT\n  17: HIT\n  18: HIT\n  19: HIT\n  20: HIT\n  21: HIT\n  22: HIT\n  23: HIT\n  24: HIT\n  25: HIT\n  26: HIT\n  27: HIT\n  28: HIT\n  29: HIT\n  30: HIT\n\nLines elsewhere: code 42, tests 20.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--only", "other"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":50,\"files\":21,\"shown\":50,\"sections\":[{\"section\":\"code\",\"lines\":42,\"files\":5,\"not_shown\":{\"lines\":42,\"files\":5,\"folders\":[{\"folder\":\"packages/a/src/1\",\"lines\":30,\"files\":1},{\"folder\":\"packages/a/src/2\",\"lines\":5,\"files\":1},{\"folder\":\"packages/b/src/3\",\"lines\":4,\"files\":1},{\"folder\":\"packages/c/src/5\",\"lines\":2,\"files\":1},{\"folder\":\"packages/b/src/4\",\"lines\":1,\"files\":1}]}},{\"section\":\"tests\",\"lines\":20,\"files\":1,\"not_shown\":{\"lines\":20,\"files\":1,\"folders\":[{\"folder\":\".\",\"lines\":20,\"files\":1}]}},{\"section\":\"other\",\"lines\":50,\"files\":21,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"deep/a/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/a/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/b/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/b/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/c/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/c/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/d/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/d/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/e/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/e/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/f/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/f/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/g/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/g/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/h/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/h/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/i/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/i/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/j/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/j/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":2,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":3,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":4,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":5,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":6,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":7,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":8,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":9,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":10,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":11,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":12,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":13,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":14,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":15,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":16,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":17,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":18,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":19,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":20,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":21,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":22,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":23,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":24,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":25,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":26,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":27,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":28,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":29,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"top.md\",\"line_start\":30,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":27,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--only", "tests"],
+            "is": {
+              "code": 0,
+              "out": "20 lines in 1 file contain \"HIT\" in tests.\ntests\na.test.ts\n  it \"says something very long, so long that the name of…\"  1-22\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\n    6: HIT;\n    7: HIT;\n    8: HIT;\n    9: HIT;\n    10: HIT;\n    11: HIT;\n    12: HIT;\n    13: HIT;\n    14: HIT;\n    15: HIT;\n    16: HIT;\n    17: HIT;\n    18: HIT;\n    19: HIT;\n    20: HIT;\n    21: HIT;\n\nLines elsewhere: code 42, other files 50.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--only", "tests"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":20,\"files\":1,\"shown\":20,\"sections\":[{\"section\":\"code\",\"lines\":42,\"files\":5,\"not_shown\":{\"lines\":42,\"files\":5,\"folders\":[{\"folder\":\"packages/a/src/1\",\"lines\":30,\"files\":1},{\"folder\":\"packages/a/src/2\",\"lines\":5,\"files\":1},{\"folder\":\"packages/b/src/3\",\"lines\":4,\"files\":1},{\"folder\":\"packages/c/src/5\",\"lines\":2,\"files\":1},{\"folder\":\"packages/b/src/4\",\"lines\":1,\"files\":1}]}},{\"section\":\"tests\",\"lines\":20,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":50,\"files\":21,\"not_shown\":{\"lines\":50,\"files\":21,\"folders\":[{\"folder\":\".\",\"lines\":30,\"files\":1},{\"folder\":\"deep/a\",\"lines\":2,\"files\":2},{\"folder\":\"deep/b\",\"lines\":2,\"files\":2},{\"folder\":\"deep/c\",\"lines\":2,\"files\":2},{\"folder\":\"deep/d\",\"lines\":2,\"files\":2},{\"folder\":\"deep/e\",\"lines\":2,\"files\":2},{\"folder\":\"deep/f\",\"lines\":2,\"files\":2},{\"folder\":\"deep/g\",\"lines\":2,\"files\":2}]}}],\"hits\":[{\"file_path\":\"a.test.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":6,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":7,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":8,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":9,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":10,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":11,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":12,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":13,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":14,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":15,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":16,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":17,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":18,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":19,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":20,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":21,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":27,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--limit", "7"],
+            "is": {
+              "code": 0,
+              "out": "112 lines in 27 files contain \"HIT\". Shown: 7. All: --limit -1. Narrower: --in <folder>.\ncode: 42 lines in 5 files\npackages/a/src/1/file1.ts\n  work1  1-32\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\n    6: HIT;\n    7: HIT;\n    8: HIT;\n    +23 more here: 9, 10, 11, 12, 13, …\n  not shown: 35 lines in 5 files: packages/a/src/1 23, packages/a/src/2 5, packages/b/src/3 4, packages/c/src/5 2, packages/b/src/4 1\n\ntests: 20 lines in 1 file\n  not shown: 20 lines in 1 file: . 20\n\nother files: 50 lines in 21 files\n  not shown: 50 lines in 21 files: . 30, deep/a 2, deep/b 2, deep/c 2, deep/d 2, deep/e 2, deep/f 2, deep/g 2, other folders 6\n\nCallers: codemap impact <name> --in <file>\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--limit", "7"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":112,\"files\":27,\"shown\":7,\"sections\":[{\"section\":\"code\",\"lines\":42,\"files\":5,\"not_shown\":{\"lines\":35,\"files\":5,\"folders\":[{\"folder\":\"packages/a/src/1\",\"lines\":23,\"files\":1},{\"folder\":\"packages/a/src/2\",\"lines\":5,\"files\":1},{\"folder\":\"packages/b/src/3\",\"lines\":4,\"files\":1},{\"folder\":\"packages/c/src/5\",\"lines\":2,\"files\":1},{\"folder\":\"packages/b/src/4\",\"lines\":1,\"files\":1}]}},{\"section\":\"tests\",\"lines\":20,\"files\":1,\"not_shown\":{\"lines\":20,\"files\":1,\"folders\":[{\"folder\":\".\",\"lines\":20,\"files\":1}]}},{\"section\":\"other\",\"lines\":50,\"files\":21,\"not_shown\":{\"lines\":50,\"files\":21,\"folders\":[{\"folder\":\".\",\"lines\":30,\"files\":1},{\"folder\":\"deep/a\",\"lines\":2,\"files\":2},{\"folder\":\"deep/b\",\"lines\":2,\"files\":2},{\"folder\":\"deep/c\",\"lines\":2,\"files\":2},{\"folder\":\"deep/d\",\"lines\":2,\"files\":2},{\"folder\":\"deep/e\",\"lines\":2,\"files\":2},{\"folder\":\"deep/f\",\"lines\":2,\"files\":2},{\"folder\":\"deep/g\",\"lines\":2,\"files\":2}]}}],\"hits\":[{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":6,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":7,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":8,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32},\"more_in_symbol\":{\"lines\":23,\"first_lines\":[9,10,11,12,13]}}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":27,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--limit", "60"],
+            "is": {
+              "code": 0,
+              "out": "112 lines in 27 files contain \"HIT\". Shown: 60. All: --limit -1. Narrower: --in <folder>.\ncode: 42 lines in 5 files\npackages/a/src/1/file1.ts\n  work1  1-32\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\n    6: HIT;\n    7: HIT;\n    8: HIT;\n    9: HIT;\n    10: HIT;\n    11: HIT;\n    12: HIT;\n    13: HIT;\n    14: HIT;\n    15: HIT;\n    16: HIT;\n    17: HIT;\n    18: HIT;\n    19: HIT;\n    20: HIT;\n    21: HIT;\n    22: HIT;\n    23: HIT;\n    24: HIT;\n    25: HIT;\n    26: HIT;\n    27: HIT;\n    28: HIT;\n    29: HIT;\n    30: HIT;\n    31: HIT;\npackages/a/src/2/file2.ts\n  work2  1-7\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\n    6: HIT;\npackages/b/src/3/file3.ts\n  work3  1-6\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\npackages/b/src/4/file4.ts\n  work4  1-3\n    2: HIT;\npackages/c/src/5/file5.ts\n  work5  1-4\n    2: HIT;\n    3: HIT;\n\ntests: 20 lines in 1 file\na.test.ts\n  it \"says something very long, so long that the name of…\"  1-22\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\n    6: HIT;\n    7: HIT;\n    8: HIT;\n    9: HIT;\n    10: HIT;\n    11: HIT;\n    12: HIT;\n    13: HIT;\n    14: HIT;\n    15: HIT;\n    16: HIT;\n    17: HIT;\n    18: HIT;\n    19: HIT;\n    +2 more here: 20, 21\n  not shown: 2 lines in 1 file: . 2\n\nother files: 50 lines in 21 files\n  not shown: 50 lines in 21 files: . 30, deep/a 2, deep/b 2, deep/c 2, deep/d 2, deep/e 2, deep/f 2, deep/g 2, other folders 6\n\nCallers: codemap impact <name> --in <file>\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--limit", "60"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":112,\"files\":27,\"shown\":60,\"sections\":[{\"section\":\"code\",\"lines\":42,\"files\":5,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"tests\",\"lines\":20,\"files\":1,\"not_shown\":{\"lines\":2,\"files\":1,\"folders\":[{\"folder\":\".\",\"lines\":2,\"files\":1}]}},{\"section\":\"other\",\"lines\":50,\"files\":21,\"not_shown\":{\"lines\":50,\"files\":21,\"folders\":[{\"folder\":\".\",\"lines\":30,\"files\":1},{\"folder\":\"deep/a\",\"lines\":2,\"files\":2},{\"folder\":\"deep/b\",\"lines\":2,\"files\":2},{\"folder\":\"deep/c\",\"lines\":2,\"files\":2},{\"folder\":\"deep/d\",\"lines\":2,\"files\":2},{\"folder\":\"deep/e\",\"lines\":2,\"files\":2},{\"folder\":\"deep/f\",\"lines\":2,\"files\":2},{\"folder\":\"deep/g\",\"lines\":2,\"files\":2}]}}],\"hits\":[{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":6,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":7,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":8,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":9,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":10,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":11,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":12,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":13,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":14,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":15,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":16,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":17,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":18,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":19,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":20,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":21,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":22,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":23,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":24,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":25,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":26,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":27,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":28,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":29,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":30,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/1/file1.ts\",\"line_start\":31,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work1\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":32}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/a/src/2/file2.ts\",\"line_start\":6,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work2\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/4/file4.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work4\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"packages/c/src/5/file5.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work5\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":4}},{\"file_path\":\"packages/c/src/5/file5.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work5\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":4}},{\"file_path\":\"a.test.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":6,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":7,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":8,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":9,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":10,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":11,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":12,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":13,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":14,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":15,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":16,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":17,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":18,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22}},{\"file_path\":\"a.test.ts\",\"line_start\":19,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"says something very long, so long that the name of the test is cut\",\"inside\":null,\"kind\":\"it\",\"line_start\":1,\"line_end\":22},\"more_in_symbol\":{\"lines\":2,\"first_lines\":[20,21]}}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":27,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "deep"],
+            "is": {
+              "code": 0,
+              "out": "20 lines in 20 files contain \"HIT\" in deep.\nother files\ndeep/a/x/0/a.md\n  1: HIT\ndeep/a/x/1/a.md\n  1: HIT\ndeep/b/x/0/a.md\n  1: HIT\ndeep/b/x/1/a.md\n  1: HIT\ndeep/c/x/0/a.md\n  1: HIT\ndeep/c/x/1/a.md\n  1: HIT\ndeep/d/x/0/a.md\n  1: HIT\ndeep/d/x/1/a.md\n  1: HIT\ndeep/e/x/0/a.md\n  1: HIT\ndeep/e/x/1/a.md\n  1: HIT\ndeep/f/x/0/a.md\n  1: HIT\ndeep/f/x/1/a.md\n  1: HIT\ndeep/g/x/0/a.md\n  1: HIT\ndeep/g/x/1/a.md\n  1: HIT\ndeep/h/x/0/a.md\n  1: HIT\ndeep/h/x/1/a.md\n  1: HIT\ndeep/i/x/0/a.md\n  1: HIT\ndeep/i/x/1/a.md\n  1: HIT\ndeep/j/x/0/a.md\n  1: HIT\ndeep/j/x/1/a.md\n  1: HIT\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "deep"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":20,\"files\":20,\"shown\":20,\"sections\":[{\"section\":\"other\",\"lines\":20,\"files\":20,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"deep/a/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/a/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/b/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/b/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/c/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/c/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/d/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/d/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/e/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/e/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/f/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/f/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/g/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/g/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/h/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/h/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/i/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/i/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/j/x/0/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null},{\"file_path\":\"deep/j/x/1/a.md\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":20,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "HIT", "--in", "packages/b"],
+            "is": {
+              "code": 0,
+              "out": "5 lines in 2 files contain \"HIT\" in packages/b.\ncode\npackages/b/src/3/file3.ts\n  work3  1-6\n    2: HIT;\n    3: HIT;\n    4: HIT;\n    5: HIT;\npackages/b/src/4/file4.ts\n  work4  1-3\n    2: HIT;\n\nCallers: codemap impact <name> --in <file>\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--in", "packages/b"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":5,\"files\":2,\"shown\":5,\"sections\":[{\"section\":\"code\",\"lines\":5,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":3,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/3/file3.ts\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work3\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":6}},{\"file_path\":\"packages/b/src/4/file4.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"work4\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}}],\"unparsed\":[],\"languages_without_functions\":[],\"searched_files\":2,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search names the function around a hit",
+    "steps": [
+      {
+        "write": {
+          "src/aa.tsx": "export function save() {\n  HIT;\n}\n",
+          "src/ab.tsx": "class Store {\n  save() {\n    HIT;\n  }\n}\n",
+          "src/ac.tsx": "class Store {\n  onChange: Handler = (event) => {\n    HIT;\n  };\n}\n",
+          "src/ad.tsx": "register({\n  read() {\n    HIT;\n  },\n});\n",
+          "src/ae.tsx": "function save() {\n  items.map((item) => {\n    HIT;\n  });\n}\n",
+          "src/af.tsx": "function save() {\n  const write = () => {\n    HIT;\n  };\n}\n",
+          "src/ag.tsx": "class A {\n  b() {\n    const c = () => {\n      function d() {\n        HIT;\n      }\n    };\n  }\n}\n",
+          "src/ah.tsx": "export const Page = React.memo(() => {\n  return <a>HIT</a>;\n});\n",
+          "src/ai.tsx": "interface Props {\n  HIT: string;\n}\n",
+          "src/aj.tsx": "export const KEYS = {\n  theme: 'HIT',\n};\n",
+          "src/ak.tsx": "function save() {\n  const KEYS = {\n    theme: 'HIT',\n  };\n}\n",
+          "src/al.tsx": "import { HIT } from 'a';\nfunction b() {}\n",
+          "src/am.tsx": "/**\n * HIT\n */\nexport function save() {\n}\n",
+          "src/an.tsx": "const obj = {\n  nested: {\n    deepMethod() {\n      HIT;\n    },\n  },\n};\n",
+          "src/ao.tsx": "class Box {\n  *[Symbol.iterator]() {\n    HIT;\n  }\n}\n",
+          "src/ap.tsx": "function save() {\n  setTimeout(function later() {\n    HIT;\n  });\n}\n",
+          "src/aq.tsx": "class Store {\n  save() {\n    return async function* later<T>() {\n      HIT;\n    };\n  }\n}\n",
+          "src/ar.tsx": "module.exports = function save() {\n  HIT;\n};\n",
+          "src/as.tsx": "function save() {\n  return function later() {\n    const write = () => {\n      HIT;\n    };\n  };\n}\n",
+          "src/at.tsx": "const save = function later() {\n  HIT;\n};\n",
+          "src/au.tsx": "export const Page = memo(function Inner() {\n  HIT;\n});\n",
+          "src/av.tsx": "class Store {\n  save() {\n    return function later() {\n      HIT;\n    };\n  }\n}\nconst client = create(async function load() {\n  HIT;\n});\napp.get(\"/\", function list() {\n  HIT;\n});\n",
+          "src/aw.tsx": "function start() {\n  app.get(\"/HIT\", async function list$(HIT) {\n    return HIT;\n  }, function\n  HITfailed() {\n  });\n}\n",
+          "src/ax.tsx": "function start() {\n  trace(function run() {\n    HIT();\n  }, \"HIT\");\n  each(function one() { HIT; }, \"beside\");\n  each(function two() {}, \"HIT\");\n}\n",
+          "src/ay.tsx": "declare module \"store\" {\n  export function save(HIT: string): void;\n}\nexport function load(HIT: string): void;\n",
+          "src/az.tsx": "function f() {\n  return { get: () => HIT, set: () => 1 };\n}\nfunction g() {\n  return { get: () => 1, set: () => HIT };\n}\n",
+          "src/ba.tsx": "class A {\n  static async HIT() {\n  }\n}\nexport const go = (HIT) => {\n};\n",
+          "src/bb.tsx": "function ( { HIT\n",
+          "src/bc.tsx": "const 😀 = 'HIT'\n",
+          "src/a.test.ts": "describe(\"store\", () => {\n  it(\"saves\", () => {\n    HIT;\n  });\n  it(\"loads\", async function loading() {\n    HIT;\n  });\n});\n",
+          "b.checks.ts": "test(\"HIT\", () => {});\n",
+          "c.py": "HIT",
+          "d.css": ".HIT {}",
+          "e.vue": "HIT"
+        },
+        "runs": [
+          {
+            "args": ["search", "HIT", "--limit", "-1"],
+            "is": {
+              "code": 0,
+              "out": "45 lines in 34 files contain \"HIT\".\ncode: 42 lines in 32 files\nb.checks.ts\n  1: test(\"HIT\", () => {});\nc.py\n  1: HIT\ne.vue\n  1: HIT\nsrc/aa.tsx\n  save  1-3\n    2: HIT;\nsrc/ab.tsx\n  save  2-4  in Store\n    3: HIT;\nsrc/ac.tsx\n  onChange  2-4  in Store\n    3: HIT;\nsrc/ad.tsx\n  read  2-4\n    3: HIT;\nsrc/ae.tsx\n  save  1-5\n    3: HIT;\nsrc/af.tsx\n  write  2-4  in save\n    3: HIT;\nsrc/ag.tsx\n  d  4-6  in A.b > c\n    5: HIT;\nsrc/ah.tsx\n  Page  1-3\n    2: return <a>HIT</a>;\nsrc/ai.tsx\n  Props  1-3\n    2: HIT: string;\nsrc/aj.tsx\n  KEYS  1-3\n    2: theme: 'HIT',\nsrc/ak.tsx\n  save  1-5\n    3: theme: 'HIT',\nsrc/al.tsx\n  1: import { HIT } from 'a';\nsrc/am.tsx\n  2: * HIT\nsrc/an.tsx\n  deepMethod  3-5  in obj\n    4: HIT;\nsrc/ao.tsx\n  Box  1-5\n    3: HIT;\nsrc/ap.tsx\n  save > later  2-4\n    3: HIT;\nsrc/aq.tsx\n  save > later  3-5  in Store\n    4: HIT;\nsrc/ar.tsx\n  <module> > save  1-3\n    2: HIT;\nsrc/as.tsx\n  write  3-5  in save > later\n    4: HIT;\nsrc/at.tsx\n  save  1-3\n    2: HIT;\nsrc/au.tsx\n  Page  1-3\n    2: HIT;\nsrc/av.tsx\n  save > later  3-5  in Store\n    4: HIT;\n  client > load  8-10\n    9: HIT;\n  <module> > list  11-13\n    12: HIT;\nsrc/aw.tsx\n  start  1-7\n    2: app.get(\"/HIT\", async function list$(HIT) {\n  start > list$  2-4\n    3: return HIT;\n  start > HITfailed  4-6\n    5: HITfailed() {\nsrc/ax.tsx\n  start > run  2-4\n    3: HIT();\n  start  1-7\n    4: }, \"HIT\");\n    5: each(function one() { HIT; }, \"beside\");\n    6: each(function two() {}, \"HIT\");\nsrc/ay.tsx\n  store  1-3\n    2: export function save(HIT: string): void;\n  4: export function load(HIT: string): void;\nsrc/az.tsx\n  2: return { get: () => HIT, set: () => 1 };\n  5: return { get: () => 1, set: () => HIT };\nsrc/ba.tsx\n  HIT  2-3  in A\n    2: static async HIT() {\n  5-6: export const go = (HIT) => {\nsrc/bb.tsx  (syntax error: functions unknown)\n  1: function ( { HIT\nsrc/bc.tsx  (syntax error: functions unknown)\n  1: const 😀 = 'HIT'\n\ntests: 2 lines in 1 file\nsrc/a.test.ts\n  it \"saves\"  2-4\n    3: HIT;\n  it \"loads\"  5-7\n    6: HIT;\n\nother files: 1 line in 1 file\nd.css\n  1: .HIT {}\n\nFunctions are unknown in .py, .vue files.\nCallers: codemap impact <name> --in <file>. Of \"a > b\" take a: b has no entry in the index.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--limit", "-1"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":45,\"files\":34,\"shown\":45,\"sections\":[{\"section\":\"code\",\"lines\":42,\"files\":32,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"tests\",\"lines\":2,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"b.checks.ts\",\"line_start\":1,\"column_start\":6,\"column_end\":9,\"text\":\"test(\\\"HIT\\\", () => {});\",\"section\":\"code\",\"symbol\":{\"name\":\"HIT\",\"inside\":null,\"kind\":\"test\",\"line_start\":1,\"line_end\":1}},{\"file_path\":\"c.py\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"e.vue\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/aa.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ab.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ac.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"onChange\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ad.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"read\",\"inside\":null,\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ae.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/af.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"write\",\"inside\":\"save\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ag.tsx\",\"line_start\":5,\"column_start\":8,\"column_end\":11,\"text\":\"        HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"d\",\"inside\":\"A.b > c\",\"kind\":\"function\",\"line_start\":4,\"line_end\":6}},{\"file_path\":\"src/ah.tsx\",\"line_start\":2,\"column_start\":12,\"column_end\":15,\"text\":\"  return <a>HIT</a>;\",\"section\":\"code\",\"symbol\":{\"name\":\"Page\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ai.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT: string;\",\"section\":\"code\",\"symbol\":{\"name\":\"Props\",\"inside\":null,\"kind\":\"interface\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/aj.tsx\",\"line_start\":2,\"column_start\":10,\"column_end\":13,\"text\":\"  theme: 'HIT',\",\"section\":\"code\",\"symbol\":{\"name\":\"KEYS\",\"inside\":null,\"kind\":\"const\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ak.tsx\",\"line_start\":3,\"column_start\":12,\"column_end\":15,\"text\":\"    theme: 'HIT',\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/al.tsx\",\"line_start\":1,\"column_start\":9,\"column_end\":12,\"text\":\"import { HIT } from 'a';\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/am.tsx\",\"line_start\":2,\"column_start\":3,\"column_end\":6,\"text\":\" * HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/an.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"deepMethod\",\"inside\":\"obj\",\"kind\":\"method\",\"line_start\":3,\"line_end\":5}},{\"file_path\":\"src/ao.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"Box\",\"inside\":null,\"kind\":\"class\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/ap.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"save\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}}},{\"file_path\":\"src/aq.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"Store.save\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5,\"indexed_as\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":6}}},{\"file_path\":\"src/ar.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3,\"indexed_as\":null}},{\"file_path\":\"src/as.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"write\",\"inside\":\"save > later\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5}},{\"file_path\":\"src/at.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/au.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"Page\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/av.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"Store.save\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5,\"indexed_as\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":6}}},{\"file_path\":\"src/av.tsx\",\"line_start\":9,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"load\",\"inside\":\"client\",\"kind\":\"function\",\"line_start\":8,\"line_end\":10,\"indexed_as\":{\"name\":\"client\",\"inside\":null,\"kind\":\"const\",\"line_start\":8,\"line_end\":10}}},{\"file_path\":\"src/av.tsx\",\"line_start\":12,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"list\",\"inside\":null,\"kind\":\"function\",\"line_start\":11,\"line_end\":13,\"indexed_as\":null}},{\"file_path\":\"src/aw.tsx\",\"line_start\":2,\"column_start\":12,\"column_end\":15,\"text\":\"  app.get(\\\"/HIT\\\", async function list$(HIT) {\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/aw.tsx\",\"line_start\":3,\"column_start\":11,\"column_end\":14,\"text\":\"    return HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"list$\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/aw.tsx\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HITfailed() {\",\"section\":\"code\",\"symbol\":{\"name\":\"HITfailed\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":4,\"line_end\":6,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT();\",\"section\":\"code\",\"symbol\":{\"name\":\"run\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"  }, \\\"HIT\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/ax.tsx\",\"line_start\":5,\"column_start\":24,\"column_end\":27,\"text\":\"  each(function one() { HIT; }, \\\"beside\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"one\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":5,\"line_end\":5,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":6,\"column_start\":27,\"column_end\":30,\"text\":\"  each(function two() {}, \\\"HIT\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/ay.tsx\",\"line_start\":2,\"column_start\":23,\"column_end\":26,\"text\":\"  export function save(HIT: string): void;\",\"section\":\"code\",\"symbol\":{\"name\":\"store\",\"inside\":null,\"kind\":\"namespace\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ay.tsx\",\"line_start\":4,\"column_start\":21,\"column_end\":24,\"text\":\"export function load(HIT: string): void;\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/az.tsx\",\"line_start\":2,\"column_start\":22,\"column_end\":25,\"text\":\"  return { get: () => HIT, set: () => 1 };\",\"section\":\"code\",\"symbol\":{\"name\":\"get\",\"inside\":\"f\",\"kind\":\"method\",\"line_start\":2,\"line_end\":2}},{\"file_path\":\"src/az.tsx\",\"line_start\":5,\"column_start\":36,\"column_end\":39,\"text\":\"  return { get: () => 1, set: () => HIT };\",\"section\":\"code\",\"symbol\":{\"name\":\"set\",\"inside\":\"g\",\"kind\":\"method\",\"line_start\":5,\"line_end\":5}},{\"file_path\":\"src/ba.tsx\",\"line_start\":2,\"column_start\":15,\"column_end\":18,\"text\":\"  static async HIT() {\",\"section\":\"code\",\"symbol\":{\"name\":\"HIT\",\"inside\":\"A\",\"kind\":\"method\",\"line_start\":2,\"line_end\":3}},{\"file_path\":\"src/ba.tsx\",\"line_start\":5,\"column_start\":19,\"column_end\":22,\"text\":\"export const go = (HIT) => {\",\"section\":\"code\",\"symbol\":{\"name\":\"go\",\"inside\":null,\"kind\":\"function\",\"line_start\":5,\"line_end\":6}},{\"file_path\":\"src/bb.tsx\",\"line_start\":1,\"column_start\":13,\"column_end\":16,\"text\":\"function ( { HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/bc.tsx\",\"line_start\":1,\"column_start\":12,\"column_end\":15,\"text\":\"const 😀 = 'HIT'\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/a.test.ts\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"saves\",\"inside\":null,\"kind\":\"it\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/a.test.ts\",\"line_start\":6,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"loads\",\"inside\":null,\"kind\":\"it\",\"line_start\":5,\"line_end\":7}},{\"file_path\":\"d.css\",\"line_start\":1,\"column_start\":1,\"column_end\":4,\"text\":\".HIT {}\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[\"src/bb.tsx\",\"src/bc.tsx\"],\"languages_without_functions\":[\".py\",\".vue\"],\"searched_files\":34,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": ["search", "HIT", "--limit", "-1"],
+            "is": {
+              "code": 0,
+              "out": "45 lines in 34 files contain \"HIT\".\ncode: 41 lines in 31 files\nc.py\n  1: HIT\ne.vue\n  1: HIT\nsrc/aa.tsx\n  save  1-3\n    2: HIT;\nsrc/ab.tsx\n  save  2-4  in Store\n    3: HIT;\nsrc/ac.tsx\n  onChange  2-4  in Store\n    3: HIT;\nsrc/ad.tsx\n  read  2-4\n    3: HIT;\nsrc/ae.tsx\n  save  1-5\n    3: HIT;\nsrc/af.tsx\n  write  2-4  in save\n    3: HIT;\nsrc/ag.tsx\n  d  4-6  in A.b > c\n    5: HIT;\nsrc/ah.tsx\n  Page  1-3\n    2: return <a>HIT</a>;\nsrc/ai.tsx\n  Props  1-3\n    2: HIT: string;\nsrc/aj.tsx\n  KEYS  1-3\n    2: theme: 'HIT',\nsrc/ak.tsx\n  save  1-5\n    3: theme: 'HIT',\nsrc/al.tsx\n  1: import { HIT } from 'a';\nsrc/am.tsx\n  2: * HIT\nsrc/an.tsx\n  deepMethod  3-5  in obj\n    4: HIT;\nsrc/ao.tsx\n  Box  1-5\n    3: HIT;\nsrc/ap.tsx\n  save > later  2-4\n    3: HIT;\nsrc/aq.tsx\n  save > later  3-5  in Store\n    4: HIT;\nsrc/ar.tsx\n  <module> > save  1-3\n    2: HIT;\nsrc/as.tsx\n  write  3-5  in save > later\n    4: HIT;\nsrc/at.tsx\n  save  1-3\n    2: HIT;\nsrc/au.tsx\n  Page  1-3\n    2: HIT;\nsrc/av.tsx\n  save > later  3-5  in Store\n    4: HIT;\n  client > load  8-10\n    9: HIT;\n  <module> > list  11-13\n    12: HIT;\nsrc/aw.tsx\n  start  1-7\n    2: app.get(\"/HIT\", async function list$(HIT) {\n  start > list$  2-4\n    3: return HIT;\n  start > HITfailed  4-6\n    5: HITfailed() {\nsrc/ax.tsx\n  start > run  2-4\n    3: HIT();\n  start  1-7\n    4: }, \"HIT\");\n    5: each(function one() { HIT; }, \"beside\");\n    6: each(function two() {}, \"HIT\");\nsrc/ay.tsx\n  store  1-3\n    2: export function save(HIT: string): void;\n  4: export function load(HIT: string): void;\nsrc/az.tsx\n  2: return { get: () => HIT, set: () => 1 };\n  5: return { get: () => 1, set: () => HIT };\nsrc/ba.tsx\n  HIT  2-3  in A\n    2: static async HIT() {\n  5-6: export const go = (HIT) => {\nsrc/bb.tsx  (syntax error: functions unknown)\n  1: function ( { HIT\nsrc/bc.tsx  (syntax error: functions unknown)\n  1: const 😀 = 'HIT'\n\ntests: 3 lines in 2 files\nb.checks.ts\n  1: test(\"HIT\", () => {});\nsrc/a.test.ts\n  it \"saves\"  2-4\n    3: HIT;\n  it \"loads\"  5-7\n    6: HIT;\n\nother files: 1 line in 1 file\nd.css\n  1: .HIT {}\n\nFunctions are unknown in .py, .vue files.\nCallers: codemap impact <name> --in <file>. Of \"a > b\" take a: b has no entry in the index.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "--json", "HIT", "--limit", "-1"],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":45,\"files\":34,\"shown\":45,\"sections\":[{\"section\":\"code\",\"lines\":41,\"files\":31,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"tests\",\"lines\":3,\"files\":2,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"other\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}}],\"hits\":[{\"file_path\":\"c.py\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"e.vue\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/aa.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ab.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ac.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"onChange\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ad.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"read\",\"inside\":null,\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ae.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/af.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"write\",\"inside\":\"save\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ag.tsx\",\"line_start\":5,\"column_start\":8,\"column_end\":11,\"text\":\"        HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"d\",\"inside\":\"A.b > c\",\"kind\":\"function\",\"line_start\":4,\"line_end\":6}},{\"file_path\":\"src/ah.tsx\",\"line_start\":2,\"column_start\":12,\"column_end\":15,\"text\":\"  return <a>HIT</a>;\",\"section\":\"code\",\"symbol\":{\"name\":\"Page\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ai.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT: string;\",\"section\":\"code\",\"symbol\":{\"name\":\"Props\",\"inside\":null,\"kind\":\"interface\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/aj.tsx\",\"line_start\":2,\"column_start\":10,\"column_end\":13,\"text\":\"  theme: 'HIT',\",\"section\":\"code\",\"symbol\":{\"name\":\"KEYS\",\"inside\":null,\"kind\":\"const\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ak.tsx\",\"line_start\":3,\"column_start\":12,\"column_end\":15,\"text\":\"    theme: 'HIT',\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/al.tsx\",\"line_start\":1,\"column_start\":9,\"column_end\":12,\"text\":\"import { HIT } from 'a';\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/am.tsx\",\"line_start\":2,\"column_start\":3,\"column_end\":6,\"text\":\" * HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/an.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"deepMethod\",\"inside\":\"obj\",\"kind\":\"method\",\"line_start\":3,\"line_end\":5}},{\"file_path\":\"src/ao.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"Box\",\"inside\":null,\"kind\":\"class\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/ap.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"save\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}}},{\"file_path\":\"src/aq.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"Store.save\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5,\"indexed_as\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":6}}},{\"file_path\":\"src/ar.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3,\"indexed_as\":null}},{\"file_path\":\"src/as.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"write\",\"inside\":\"save > later\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5}},{\"file_path\":\"src/at.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/au.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"Page\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/av.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"Store.save\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5,\"indexed_as\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":6}}},{\"file_path\":\"src/av.tsx\",\"line_start\":9,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"load\",\"inside\":\"client\",\"kind\":\"function\",\"line_start\":8,\"line_end\":10,\"indexed_as\":{\"name\":\"client\",\"inside\":null,\"kind\":\"const\",\"line_start\":8,\"line_end\":10}}},{\"file_path\":\"src/av.tsx\",\"line_start\":12,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"list\",\"inside\":null,\"kind\":\"function\",\"line_start\":11,\"line_end\":13,\"indexed_as\":null}},{\"file_path\":\"src/aw.tsx\",\"line_start\":2,\"column_start\":12,\"column_end\":15,\"text\":\"  app.get(\\\"/HIT\\\", async function list$(HIT) {\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/aw.tsx\",\"line_start\":3,\"column_start\":11,\"column_end\":14,\"text\":\"    return HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"list$\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/aw.tsx\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HITfailed() {\",\"section\":\"code\",\"symbol\":{\"name\":\"HITfailed\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":4,\"line_end\":6,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT();\",\"section\":\"code\",\"symbol\":{\"name\":\"run\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"  }, \\\"HIT\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/ax.tsx\",\"line_start\":5,\"column_start\":24,\"column_end\":27,\"text\":\"  each(function one() { HIT; }, \\\"beside\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"one\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":5,\"line_end\":5,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":6,\"column_start\":27,\"column_end\":30,\"text\":\"  each(function two() {}, \\\"HIT\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/ay.tsx\",\"line_start\":2,\"column_start\":23,\"column_end\":26,\"text\":\"  export function save(HIT: string): void;\",\"section\":\"code\",\"symbol\":{\"name\":\"store\",\"inside\":null,\"kind\":\"namespace\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ay.tsx\",\"line_start\":4,\"column_start\":21,\"column_end\":24,\"text\":\"export function load(HIT: string): void;\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/az.tsx\",\"line_start\":2,\"column_start\":22,\"column_end\":25,\"text\":\"  return { get: () => HIT, set: () => 1 };\",\"section\":\"code\",\"symbol\":{\"name\":\"get\",\"inside\":\"f\",\"kind\":\"method\",\"line_start\":2,\"line_end\":2}},{\"file_path\":\"src/az.tsx\",\"line_start\":5,\"column_start\":36,\"column_end\":39,\"text\":\"  return { get: () => 1, set: () => HIT };\",\"section\":\"code\",\"symbol\":{\"name\":\"set\",\"inside\":\"g\",\"kind\":\"method\",\"line_start\":5,\"line_end\":5}},{\"file_path\":\"src/ba.tsx\",\"line_start\":2,\"column_start\":15,\"column_end\":18,\"text\":\"  static async HIT() {\",\"section\":\"code\",\"symbol\":{\"name\":\"HIT\",\"inside\":\"A\",\"kind\":\"method\",\"line_start\":2,\"line_end\":3}},{\"file_path\":\"src/ba.tsx\",\"line_start\":5,\"column_start\":19,\"column_end\":22,\"text\":\"export const go = (HIT) => {\",\"section\":\"code\",\"symbol\":{\"name\":\"go\",\"inside\":null,\"kind\":\"function\",\"line_start\":5,\"line_end\":6}},{\"file_path\":\"src/bb.tsx\",\"line_start\":1,\"column_start\":13,\"column_end\":16,\"text\":\"function ( { HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/bc.tsx\",\"line_start\":1,\"column_start\":12,\"column_end\":15,\"text\":\"const 😀 = 'HIT'\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"b.checks.ts\",\"line_start\":1,\"column_start\":6,\"column_end\":9,\"text\":\"test(\\\"HIT\\\", () => {});\",\"section\":\"tests\",\"symbol\":{\"name\":\"HIT\",\"inside\":null,\"kind\":\"test\",\"line_start\":1,\"line_end\":1}},{\"file_path\":\"src/a.test.ts\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"saves\",\"inside\":null,\"kind\":\"it\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/a.test.ts\",\"line_start\":6,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"tests\",\"symbol\":{\"name\":\"loads\",\"inside\":null,\"kind\":\"it\",\"line_start\":5,\"line_end\":7}},{\"file_path\":\"d.css\",\"line_start\":1,\"column_start\":1,\"column_end\":4,\"text\":\".HIT {}\",\"section\":\"other\",\"symbol\":null}],\"unparsed\":[\"src/bb.tsx\",\"src/bc.tsx\"],\"languages_without_functions\":[\".py\",\".vue\"],\"searched_files\":34,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/aa.tsx": "\n\nfunction after() {\n  HIT;\n}\n",
+          "src/new.ts": "function added() {\n  HIT;\n}\n"
+        },
+        "delete": ["src/ab.tsx"],
+        "runs": [
+          {
+            "args": ["search", "HIT", "--limit", "-1", "--only", "code"],
+            "is": {
+              "code": 0,
+              "out": "41 lines in 31 files contain \"HIT\" in code.\ncode\nc.py\n  1: HIT\ne.vue\n  1: HIT\nsrc/aa.tsx\n  after  3-5\n    4: HIT;\nsrc/ac.tsx\n  onChange  2-4  in Store\n    3: HIT;\nsrc/ad.tsx\n  read  2-4\n    3: HIT;\nsrc/ae.tsx\n  save  1-5\n    3: HIT;\nsrc/af.tsx\n  write  2-4  in save\n    3: HIT;\nsrc/ag.tsx\n  d  4-6  in A.b > c\n    5: HIT;\nsrc/ah.tsx\n  Page  1-3\n    2: return <a>HIT</a>;\nsrc/ai.tsx\n  Props  1-3\n    2: HIT: string;\nsrc/aj.tsx\n  KEYS  1-3\n    2: theme: 'HIT',\nsrc/ak.tsx\n  save  1-5\n    3: theme: 'HIT',\nsrc/al.tsx\n  1: import { HIT } from 'a';\nsrc/am.tsx\n  2: * HIT\nsrc/an.tsx\n  deepMethod  3-5  in obj\n    4: HIT;\nsrc/ao.tsx\n  Box  1-5\n    3: HIT;\nsrc/ap.tsx\n  save > later  2-4\n    3: HIT;\nsrc/aq.tsx\n  save > later  3-5  in Store\n    4: HIT;\nsrc/ar.tsx\n  <module> > save  1-3\n    2: HIT;\nsrc/as.tsx\n  write  3-5  in save > later\n    4: HIT;\nsrc/at.tsx\n  save  1-3\n    2: HIT;\nsrc/au.tsx\n  Page  1-3\n    2: HIT;\nsrc/av.tsx\n  save > later  3-5  in Store\n    4: HIT;\n  client > load  8-10\n    9: HIT;\n  <module> > list  11-13\n    12: HIT;\nsrc/aw.tsx\n  start  1-7\n    2: app.get(\"/HIT\", async function list$(HIT) {\n  start > list$  2-4\n    3: return HIT;\n  start > HITfailed  4-6\n    5: HITfailed() {\nsrc/ax.tsx\n  start > run  2-4\n    3: HIT();\n  start  1-7\n    4: }, \"HIT\");\n    5: each(function one() { HIT; }, \"beside\");\n    6: each(function two() {}, \"HIT\");\nsrc/ay.tsx\n  store  1-3\n    2: export function save(HIT: string): void;\n  4: export function load(HIT: string): void;\nsrc/az.tsx\n  2: return { get: () => HIT, set: () => 1 };\n  5: return { get: () => 1, set: () => HIT };\nsrc/ba.tsx\n  HIT  2-3  in A\n    2: static async HIT() {\n  5-6: export const go = (HIT) => {\nsrc/bb.tsx  (syntax error: functions unknown)\n  1: function ( { HIT\nsrc/bc.tsx  (syntax error: functions unknown)\n  1: const 😀 = 'HIT'\nsrc/new.ts\n  added  1-3\n    2: HIT;\n\nLines elsewhere: tests 3, other files 1.\nFunctions are unknown in .py, .vue files.\nCallers: codemap impact <name> --in <file>. Of \"a > b\" take a: b has no entry in the index.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "search",
+              "--json",
+              "HIT",
+              "--limit",
+              "-1",
+              "--only",
+              "code"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\"lines\":41,\"files\":31,\"shown\":41,\"sections\":[{\"section\":\"code\",\"lines\":41,\"files\":31,\"not_shown\":{\"lines\":0,\"files\":0,\"folders\":[]}},{\"section\":\"tests\",\"lines\":3,\"files\":2,\"not_shown\":{\"lines\":3,\"files\":2,\"folders\":[{\"folder\":\"src\",\"lines\":2,\"files\":1},{\"folder\":\".\",\"lines\":1,\"files\":1}]}},{\"section\":\"other\",\"lines\":1,\"files\":1,\"not_shown\":{\"lines\":1,\"files\":1,\"folders\":[{\"folder\":\".\",\"lines\":1,\"files\":1}]}}],\"hits\":[{\"file_path\":\"c.py\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"e.vue\",\"line_start\":1,\"column_start\":0,\"column_end\":3,\"text\":\"HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/aa.tsx\",\"line_start\":4,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"after\",\"inside\":null,\"kind\":\"function\",\"line_start\":3,\"line_end\":5}},{\"file_path\":\"src/ac.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"onChange\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ad.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"read\",\"inside\":null,\"kind\":\"method\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ae.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/af.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"write\",\"inside\":\"save\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4}},{\"file_path\":\"src/ag.tsx\",\"line_start\":5,\"column_start\":8,\"column_end\":11,\"text\":\"        HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"d\",\"inside\":\"A.b > c\",\"kind\":\"function\",\"line_start\":4,\"line_end\":6}},{\"file_path\":\"src/ah.tsx\",\"line_start\":2,\"column_start\":12,\"column_end\":15,\"text\":\"  return <a>HIT</a>;\",\"section\":\"code\",\"symbol\":{\"name\":\"Page\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ai.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT: string;\",\"section\":\"code\",\"symbol\":{\"name\":\"Props\",\"inside\":null,\"kind\":\"interface\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/aj.tsx\",\"line_start\":2,\"column_start\":10,\"column_end\":13,\"text\":\"  theme: 'HIT',\",\"section\":\"code\",\"symbol\":{\"name\":\"KEYS\",\"inside\":null,\"kind\":\"const\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ak.tsx\",\"line_start\":3,\"column_start\":12,\"column_end\":15,\"text\":\"    theme: 'HIT',\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/al.tsx\",\"line_start\":1,\"column_start\":9,\"column_end\":12,\"text\":\"import { HIT } from 'a';\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/am.tsx\",\"line_start\":2,\"column_start\":3,\"column_end\":6,\"text\":\" * HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/an.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"deepMethod\",\"inside\":\"obj\",\"kind\":\"method\",\"line_start\":3,\"line_end\":5}},{\"file_path\":\"src/ao.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"Box\",\"inside\":null,\"kind\":\"class\",\"line_start\":1,\"line_end\":5}},{\"file_path\":\"src/ap.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"save\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":5}}},{\"file_path\":\"src/aq.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"Store.save\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5,\"indexed_as\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":6}}},{\"file_path\":\"src/ar.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3,\"indexed_as\":null}},{\"file_path\":\"src/as.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"write\",\"inside\":\"save > later\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5}},{\"file_path\":\"src/at.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"save\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/au.tsx\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"Page\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/av.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"      HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"later\",\"inside\":\"Store.save\",\"kind\":\"function\",\"line_start\":3,\"line_end\":5,\"indexed_as\":{\"name\":\"save\",\"inside\":\"Store\",\"kind\":\"method\",\"line_start\":2,\"line_end\":6}}},{\"file_path\":\"src/av.tsx\",\"line_start\":9,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"load\",\"inside\":\"client\",\"kind\":\"function\",\"line_start\":8,\"line_end\":10,\"indexed_as\":{\"name\":\"client\",\"inside\":null,\"kind\":\"const\",\"line_start\":8,\"line_end\":10}}},{\"file_path\":\"src/av.tsx\",\"line_start\":12,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"list\",\"inside\":null,\"kind\":\"function\",\"line_start\":11,\"line_end\":13,\"indexed_as\":null}},{\"file_path\":\"src/aw.tsx\",\"line_start\":2,\"column_start\":12,\"column_end\":15,\"text\":\"  app.get(\\\"/HIT\\\", async function list$(HIT) {\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/aw.tsx\",\"line_start\":3,\"column_start\":11,\"column_end\":14,\"text\":\"    return HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"list$\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/aw.tsx\",\"line_start\":5,\"column_start\":2,\"column_end\":5,\"text\":\"  HITfailed() {\",\"section\":\"code\",\"symbol\":{\"name\":\"HITfailed\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":4,\"line_end\":6,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":3,\"column_start\":4,\"column_end\":7,\"text\":\"    HIT();\",\"section\":\"code\",\"symbol\":{\"name\":\"run\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":2,\"line_end\":4,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":4,\"column_start\":6,\"column_end\":9,\"text\":\"  }, \\\"HIT\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/ax.tsx\",\"line_start\":5,\"column_start\":24,\"column_end\":27,\"text\":\"  each(function one() { HIT; }, \\\"beside\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"one\",\"inside\":\"start\",\"kind\":\"function\",\"line_start\":5,\"line_end\":5,\"indexed_as\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}}},{\"file_path\":\"src/ax.tsx\",\"line_start\":6,\"column_start\":27,\"column_end\":30,\"text\":\"  each(function two() {}, \\\"HIT\\\");\",\"section\":\"code\",\"symbol\":{\"name\":\"start\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":7}},{\"file_path\":\"src/ay.tsx\",\"line_start\":2,\"column_start\":23,\"column_end\":26,\"text\":\"  export function save(HIT: string): void;\",\"section\":\"code\",\"symbol\":{\"name\":\"store\",\"inside\":null,\"kind\":\"namespace\",\"line_start\":1,\"line_end\":3}},{\"file_path\":\"src/ay.tsx\",\"line_start\":4,\"column_start\":21,\"column_end\":24,\"text\":\"export function load(HIT: string): void;\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/az.tsx\",\"line_start\":2,\"column_start\":22,\"column_end\":25,\"text\":\"  return { get: () => HIT, set: () => 1 };\",\"section\":\"code\",\"symbol\":{\"name\":\"get\",\"inside\":\"f\",\"kind\":\"method\",\"line_start\":2,\"line_end\":2}},{\"file_path\":\"src/az.tsx\",\"line_start\":5,\"column_start\":36,\"column_end\":39,\"text\":\"  return { get: () => 1, set: () => HIT };\",\"section\":\"code\",\"symbol\":{\"name\":\"set\",\"inside\":\"g\",\"kind\":\"method\",\"line_start\":5,\"line_end\":5}},{\"file_path\":\"src/ba.tsx\",\"line_start\":2,\"column_start\":15,\"column_end\":18,\"text\":\"  static async HIT() {\",\"section\":\"code\",\"symbol\":{\"name\":\"HIT\",\"inside\":\"A\",\"kind\":\"method\",\"line_start\":2,\"line_end\":3}},{\"file_path\":\"src/ba.tsx\",\"line_start\":5,\"column_start\":19,\"column_end\":22,\"text\":\"export const go = (HIT) => {\",\"section\":\"code\",\"symbol\":{\"name\":\"go\",\"inside\":null,\"kind\":\"function\",\"line_start\":5,\"line_end\":6}},{\"file_path\":\"src/bb.tsx\",\"line_start\":1,\"column_start\":13,\"column_end\":16,\"text\":\"function ( { HIT\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/bc.tsx\",\"line_start\":1,\"column_start\":12,\"column_end\":15,\"text\":\"const 😀 = 'HIT'\",\"section\":\"code\",\"symbol\":null},{\"file_path\":\"src/new.ts\",\"line_start\":2,\"column_start\":2,\"column_end\":5,\"text\":\"  HIT;\",\"section\":\"code\",\"symbol\":{\"name\":\"added\",\"inside\":null,\"kind\":\"function\",\"line_start\":1,\"line_end\":3}}],\"unparsed\":[\"src/bb.tsx\",\"src/bc.tsx\"],\"languages_without_functions\":[\".py\",\".vue\"],\"searched_files\":34,\"left_out\":{\"binary\":0,\"repositories\":[],\"links\":[],\"pipes\":[],\"generated\":[],\"too_big\":[],\"unreadable\":[],\"not_utf8\":[],\"too_slow\":[]}}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
