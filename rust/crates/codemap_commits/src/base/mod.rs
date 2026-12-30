@@ -16,6 +16,7 @@ mod installed;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use codemap_db::is_damage;
 use codemap_db::rusqlite::Connection;
 use codemap_index::{CommitToIndex, create_base_folder, index_commit, remove_base, settings_of};
 use codemap_modules::Moved;
@@ -124,7 +125,7 @@ impl Base<'_> {
     fn find(&self, entry: &Path) -> Option<Found> {
         let top = git::find_top(&self.config.root)?;
         let is_behind_link = entry.parent().is_some_and(state::is_link);
-        if is_behind_link || !entry.join(state::DATABASE).exists() {
+        if is_behind_link || !is_readable(&entry.join(state::DATABASE)) {
             return None;
         }
         let record = fs::read_to_string(entry.join(RECORD)).ok()?;
@@ -219,6 +220,13 @@ impl Base<'_> {
         let database = state_dir.join(state::DATABASE);
         Ok(Config { database, clones: self.config.clones.clone(), ..config })
     }
+}
+
+/// Nobody saves anything in this index, so a damaged one counts as none. Whoever
+/// reads one that is locked gets the reason.
+fn is_readable(database: &Path) -> bool {
+    let look = || codemap_db::open_read_only(database)?.table_exists(None, "files");
+    database.exists() && look().unwrap_or_else(|error| !is_damage(&error))
 }
 
 impl BaseIndex {

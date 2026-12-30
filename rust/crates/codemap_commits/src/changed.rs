@@ -12,6 +12,7 @@ use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::git::{Given, cannot_start, missing_files_message, project_folder, run};
+use crate::revision::{NoBase, merge_base, way_out};
 
 /// A file with its path at the commit and in the working tree. One of them is
 /// missing for a new or deleted file.
@@ -56,7 +57,11 @@ pub fn changed_since(
     let found = ask(&["rev-parse", "--show-prefix", "--verify", &commit])?;
     if !found.is_success {
         let reason = because(&found.stderr);
-        return Err(refuse(format!(r#"cannot resolve "{name}" to a commit{reason}"#)));
+        let way_out = way_out(place.root, name);
+        let stop = if way_out.is_empty() { "" } else { "." };
+        return Err(refuse(format!(
+            r#"cannot resolve "{name}" to a commit{reason}{stop}{way_out}"#
+        )));
     }
     let range = format!("{name}...HEAD");
     let mut args = vec!["diff", "--name-only", "-z", "--relative"];
@@ -66,6 +71,9 @@ pub fn changed_since(
     args.push(&range);
     let committed = ask(&args)?;
     if !committed.is_success {
+        if let Err(NoBase::NotFound(reason)) = merge_base(place.root, name) {
+            return Err(refuse(reason));
+        }
         return Err(refuse(
             missing_files_message(name, &committed.stderr)
                 .unwrap_or_else(|| format!("git diff failed{}", because(&committed.stderr))),

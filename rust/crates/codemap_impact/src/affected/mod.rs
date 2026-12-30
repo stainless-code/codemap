@@ -17,6 +17,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::coverage::ResolutionCoverage;
+use crate::module_objects::patterns::find_loads;
+use crate::place::Place;
 use crate::sql::has_rows;
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
@@ -253,7 +255,8 @@ fn answer(
     }
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
     let unfollowed = Unfollowed::among(db, changed.iter().map(String::as_str))?;
-    let gone = find_gone_files(db, root, modules, changed)?;
+    let mut gone = find_gone_files(db, root, modules, changed)?;
+    gone.add_unindexed(db, modules, changed)?;
     let mut tests = Tests::default();
     tests.add_importing(db, changed, &filter, max_depth, 0)?;
     let importers = gone.all_importers();
@@ -279,6 +282,7 @@ fn answer(
         if matches.is_empty() && !is_all_unfollowed { ResolutionCoverage::read(db)? } else { None };
 
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
+    open_ends.extend(possible_loads(&walk.possible_loads));
     open_ends.extend(unfollowed.as_ref().map(|files| {
         format!(
             "codemap affected: nothing follows the imports in {files} of this change yet, so tests that concern {} may be missing.",
@@ -373,6 +377,8 @@ struct Walk {
     deepest: u32,
     /// There is more behind `max_depth`.
     is_cut: bool,
+    /// Where such a file may be loaded, by a name that is put together.
+    possible_loads: Vec<(String, Place)>,
     unreadable: IndexSet<String>,
 }
 
@@ -422,6 +428,9 @@ impl Walk {
                 });
             }
         }
+        let reached: Vec<&str> = followed.keys().map(String::as_str).collect();
+        walk.possible_loads = find_loads(db, &reached)?;
+        walk.possible_loads.retain(|(_, place)| !followed.contains_key(&place.file_path));
         Ok(walk)
     }
 
@@ -457,6 +466,23 @@ fn open_ends(unmappable: &[String], unreadable: &IndexSet<String>) -> Vec<String
         ));
     }
     warnings
+}
+
+/// ``import(`./pages/${name}.ts`)`` can take any of these files.
+fn possible_loads(loads: &[(String, Place)]) -> Option<String> {
+    let (file, first) = loads.first()?;
+    let places: IndexSet<String> = loads
+        .iter()
+        .map(|(_, Place { file_path, line_start })| format!("`{file_path}:{line_start}`"))
+        .collect();
+    let more = match places.len() - 1 {
+        0 => String::new(),
+        others => format!(" and {}", count(others, "other place")),
+    };
+    Some(format!(
+        "codemap affected: `{}:{}`{more} may load `{file}` or others of this change, by a name that is only known when the code runs, so tests may be missing.",
+        first.file_path, first.line_start
+    ))
 }
 
 fn sorted<'a>(texts: impl Iterator<Item = &'a String>) -> Vec<&'a str> {

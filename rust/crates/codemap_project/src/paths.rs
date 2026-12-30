@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs::{self, Metadata};
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::time::SystemTime;
@@ -98,6 +99,38 @@ pub fn in_project(root: &Path, path: &str) -> String {
         }
         _ => candidate,
     }
+}
+
+/// A name as Git lists it. `git diff --name-only` puts one with an umlaut, a tab
+/// or a quote into quotes, with the bytes as numbers: `"a\\303\\261o.ts"`.
+pub fn unquoted(listed: &str) -> Cow<'_, str> {
+    let read = || {
+        let quoted = listed.strip_prefix('"')?.strip_suffix('"')?;
+        let mut bytes = quoted.bytes();
+        let mut name = Vec::new();
+        while let Some(byte) = bytes.next() {
+            let byte = match byte {
+                b'\\' => match bytes.next()? {
+                    b'a' => 7,
+                    b'b' => 8,
+                    b't' => b'\t',
+                    b'n' => b'\n',
+                    b'v' => 11,
+                    b'f' => 12,
+                    b'r' => b'\r',
+                    escaped @ (b'"' | b'\\') => escaped,
+                    first => {
+                        let digits = [first, bytes.next()?, bytes.next()?];
+                        u8::from_str_radix(str::from_utf8(&digits).ok()?, 8).ok()?
+                    }
+                },
+                byte => byte,
+            };
+            name.push(byte);
+        }
+        String::from_utf8(name).ok()
+    };
+    read().map_or(Cow::Borrowed(listed), Cow::Owned)
 }
 
 /// The start of all paths in a folder, `""` for the project itself.
@@ -251,6 +284,22 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(in_project_or_as_written(&root, r"src\new.ts"), "src/new.ts");
             assert_eq!(resolve(&root, format!(r"\\?\{full}\src")), root.join("src"));
+        }
+    }
+
+    #[test]
+    fn a_name_in_quotes_is_the_name_itself() {
+        for (listed, name) in [
+            ("a b.ts", "a b.ts"),
+            (r#""a\303\261o.ts""#, "a\u{f1}o.ts"),
+            (r#""say \"hi\"\\\t.ts""#, "say \"hi\"\\\t.ts"),
+            // Git wouldn't write these.
+            ("\"", "\""),
+            (r#""a\x.ts""#, r#""a\x.ts""#),
+            (r#""a\377.ts""#, r#""a\377.ts""#),
+            (r#""a\"#, r#""a\"#),
+        ] {
+            assert_eq!(unquoted(listed), name);
         }
     }
 
