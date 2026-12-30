@@ -164,6 +164,7 @@ fn golden_questions_have_their_rows() {
     };
     let mut wrong: Vec<String> = thread::scope(|scope| {
         let parts = others.chunks(others.len().div_ceil(4));
+        #[expect(clippy::needless_collect, reason = "all of them have to start first")]
         let parts: Vec<_> = parts.map(|part| scope.spawn(|| answers(part))).collect();
         parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
     });

@@ -33,18 +33,16 @@ pub fn index_commit(target: CommitToIndex, project: &Config) -> Result<(), Probl
     // The files alone have all that it takes, whatever is wrong with the other
     // index.
     let start = Start::look(&target, project).ok().flatten();
-    match start.filter(|start| start.copy(&target, project).unwrap_or(false)) {
-        Some(Start { snapshot, .. }) => {
-            let db = codemap_db::open(&target.config.database)?;
-            // Nobody misses it if the computer stops now.
-            db.execute_batch("PRAGMA synchronous = OFF")?;
-            let plan = Plan::of_commit(snapshot, target.moved.to_vec());
-            write_changes(db, target.config, plan, &mut session)?;
-        }
-        None => {
-            remove_index(&target.config.database)?;
-            write_new_of_commit(target, &mut session)?;
-        }
+    let start = start.filter(|start| start.copy(&target, project).unwrap_or(false));
+    if let Some(Start { snapshot, .. }) = start {
+        let db = codemap_db::open(&target.config.database)?;
+        // Nobody misses it if the computer stops now.
+        db.execute_batch("PRAGMA synchronous = OFF")?;
+        let plan = Plan::of_commit(snapshot, target.moved.to_vec());
+        write_changes(db, target.config, plan, &mut session)?;
+    } else {
+        remove_index(&target.config.database)?;
+        write_new_of_commit(target, &mut session)?;
     }
     Ok(())
 }
