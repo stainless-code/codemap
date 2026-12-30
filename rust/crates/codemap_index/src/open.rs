@@ -291,7 +291,7 @@ fn refuse_partial(
         );
     }
     format!(
-        "{reader} reads the whole index, but the index is partial — {share} — so the answer would be incomplete. Run `codemap --full` for a complete index."
+        "{reader} reads the whole index, but the index is partial — {share} — so the answer would be incomplete. Run `codemap --full` for a complete index, or turn on `autoIndex` in your codemap config."
     )
 }
 
