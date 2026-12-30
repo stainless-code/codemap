@@ -583,3 +583,29 @@ fn after_a_first_run_no_question_has_anything_to_do() {
         assert!(index() == before, "{attempt}, {first:?}: the question wrote");
     }
 }
+
+/// An old index could let something pass that isn't right any more.
+#[cfg(unix)]
+#[test]
+fn a_gate_fails_when_the_index_cannot_follow_the_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Project::new();
+    let gates = r#"{ "gates": [{ "name": "few", "level": "error", "sql": "SELECT path FROM files", "max": 9 }] }"#;
+    project.write(".codemap/config.json", gates);
+    let passed = project.codemap(&["gate", "--json"]);
+    assert!(passed.out.contains(r#""status":"pass""#), "{}", passed.out);
+
+    project.write("new.css", ".new {}");
+    let state_dir = project.root.join(".codemap");
+    let set_mode =
+        |mode| fs::set_permissions(&state_dir, fs::Permissions::from_mode(mode)).unwrap();
+    set_mode(0o555);
+    // Root may write anywhere.
+    let is_root = fs::write(state_dir.join("probe"), "").is_ok();
+    let failed = project.codemap(&["gate", "--json"]);
+    set_mode(0o755);
+    if !is_root {
+        assert!(failed.out.contains("can't write to"), "{}", failed.out);
+        assert!(!failed.out.contains("status"), "{}", failed.out);
+    }
+}
