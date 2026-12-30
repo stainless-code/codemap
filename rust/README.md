@@ -8,6 +8,7 @@ crates/codemap_css      stylesheets
 crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
 crates/codemap_glob     finds files by patterns
 crates/codemap_index    a full run: reads all files and fills the index
+crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelte, Astro and MDX
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
 crates/codemap_project  root, config, Git, and which files count

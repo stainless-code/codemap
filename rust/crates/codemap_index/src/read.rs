@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use codemap_css::Stylesheet;
-use codemap_db::rows::{FileRow, ParseError, ScriptRows};
-use codemap_text::{Marker, Suppression, markers, suppressions};
+use codemap_db::rows::{Cell, Rows, Table};
+use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
+use codemap_text::{markers, suppressions};
 use sha2::{Digest, Sha256};
 
 use crate::now;
 use crate::pool::Work;
+use crate::rows::{add_markers, add_script, add_script_parts, add_stylesheet, add_suppressions};
 
 /// The longest text that JavaScript can hold.
 const MAX_LENGTH: u64 = 0x1fff_ffe8;
@@ -21,19 +23,24 @@ const MAX_LENGTH: u64 = 0x1fff_ffe8;
 const MAX_DEPTH: usize = 4000;
 
 pub(crate) struct Content {
-    pub(crate) file: FileRow,
-    pub(crate) markers: Vec<Marker>,
-    pub(crate) suppressions: Vec<Suppression>,
-    pub(crate) parsed: Parsed,
-    pub(crate) errors: Vec<ParseError>,
+    pub(crate) rows: Rows,
+    /// Why the rows may not be all there is.
+    pub(crate) failure: Option<String>,
 }
 
-pub(crate) enum Parsed {
+/// What happened to a file before.
+#[derive(Clone, Copy)]
+pub(crate) enum Attempt<'a> {
+    First,
+    Crashed(&'a str),
+    TimedOut(&'a str),
+}
+
+enum Parsed<'a> {
     Text,
     Stylesheet(Stylesheet),
-    /// Rows of TypeScript and JavaScript files.
-    #[expect(dead_code, reason = "`codemap_js` fills it")]
-    Script(Box<ScriptRows>),
+    Script(FileRows<'a>),
+    Parts(ScriptRows<'a>),
     /// The parser didn't come to an end.
     Failed(String),
 }
@@ -61,7 +68,7 @@ impl Work for Files {
     }
 
     fn read(&self, index: usize) -> Self::Output {
-        read(&self.root, &self.paths[index], true)
+        read(&self.root, &self.paths[index], Attempt::First)
     }
 }
 
@@ -72,54 +79,91 @@ pub(crate) fn positive_number(variable: &str) -> Option<u64> {
     value.parse().ok().filter(|number| is_number && *number > 0)
 }
 
-/// What is known about a file whose parser crashed or took too long.
-pub(crate) fn read_without_parsing(
-    root: &Path,
-    path: &str,
-    failure: String,
-) -> Result<Content, Unreadable> {
-    let mut content = read(root, path, false)?;
-    content.parsed = Parsed::Failed(failure);
-    Ok(content)
-}
-
 pub(crate) fn is_stylesheet(path: &str) -> bool {
     language_of(path) == "css"
 }
 
-fn read(root: &Path, path: &str, parses: bool) -> Result<Content, Unreadable> {
+pub(crate) fn read(root: &Path, path: &str, attempt: Attempt) -> Result<Content, Unreadable> {
     let (source, found) = read_text(&root.join(path)).map_err(|error| Unreadable::from(&error))?;
     let language = language_of(path);
-    let has_notes = !is_only_read_for_package_names(path, language);
-    let parsed = if !parses {
-        Parsed::Text
-    } else if language == "css" {
-        if depth_of(&source) > MAX_DEPTH {
-            Parsed::Failed("the CSS parser crashed on this file".to_owned())
-        } else {
-            Parsed::Stylesheet(codemap_css::extract(&source, path))
+    let arena = Allocator::new();
+    let parsed = match attempt {
+        Attempt::First => parse(&arena, &source, path, language),
+        Attempt::Crashed(failure) | Attempt::TimedOut(failure) => {
+            Parsed::Failed(failure.to_owned())
         }
-    } else {
-        // `codemap_js` comes here, for `ts` to `cjs`, and for the scripts in
-        // `vue`, `svelte` and `astro`.
-        Parsed::Text
     };
-    Ok(Content {
-        file: FileRow {
-            path: path.to_owned(),
-            content_hash: hash(&source),
-            size: i64::try_from(found.len()).unwrap_or(i64::MAX),
-            line_count: codemap_text::count(source.split('\n').count()),
-            language,
-            last_modified: modified(&found),
-            indexed_at: now(),
-            has_side_effects: false,
-        },
-        markers: if has_notes { markers(&source) } else { Vec::new() },
-        suppressions: if has_notes { suppressions(&source) } else { Vec::new() },
-        parsed,
-        errors: Vec::new(),
-    })
+    // The TypeScript version doesn't read such a file again.
+    let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && language != "css";
+    let has_side_effects = matches!(&parsed, Parsed::Script(file) if file.has_side_effects);
+
+    let mut rows = Rows::default();
+    let place = rows.text(path);
+    rows.table(Table::Files, [()], |row, ()| {
+        let content_hash = if is_given_up { String::new() } else { hash(&source) };
+        let lines = codemap_text::count(source.split('\n').count());
+        row.add(&[
+            &place,
+            &content_hash,
+            &i64::try_from(found.len()).unwrap_or(i64::MAX),
+            &if is_given_up { 0 } else { lines },
+            &Cell::Fixed(if is_given_up { "text" } else { language }),
+            &modified(&found),
+            &now(),
+            &has_side_effects,
+        ]);
+    });
+    let failure = add_errors(&mut rows, place, &parsed);
+    match &parsed {
+        Parsed::Text | Parsed::Failed(_) => {}
+        Parsed::Stylesheet(sheet) => add_stylesheet(&mut rows, place, sheet),
+        Parsed::Script(file) => add_script(&mut rows, place, file),
+        Parsed::Parts(parts) => add_script_parts(&mut rows, place, parts),
+    }
+    if !is_given_up && !is_only_read_for_package_names(path, language) {
+        add_markers(&mut rows, place, &markers(&source));
+        add_suppressions(&mut rows, place, &suppressions(&source));
+    }
+    Ok(Content { rows, failure })
+}
+
+fn parse<'a>(
+    arena: &'a Allocator,
+    source: &'a str,
+    path: &'a str,
+    language: &'static str,
+) -> Parsed<'a> {
+    match language {
+        "css" if depth_of(source) > MAX_DEPTH => {
+            Parsed::Failed("the CSS parser crashed on this file".to_owned())
+        }
+        "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
+        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => {
+            Parsed::Script(codemap_js::extract(arena, source, path))
+        }
+        _ => codemap_js::extract_script_parts(arena, source, path)
+            .map_or(Parsed::Text, Parsed::Parts),
+    }
+}
+
+/// Gives the text for the first error.
+fn add_errors(rows: &mut Rows, path: Cell, parsed: &Parsed) -> Option<String> {
+    let errors: &[ParseErrorRow] = match parsed {
+        Parsed::Text | Parsed::Stylesheet(_) => &[],
+        Parsed::Script(file) => &file.parse_errors,
+        Parsed::Parts(parts) => &parts.parse_errors,
+        Parsed::Failed(failure) => {
+            let message = format!("parser threw: {failure}");
+            rows.table(Table::ParseErrors, [()], |row, ()| {
+                row.add(&[&path, &0_u32, &0_u32, &message]);
+            });
+            return Some(message);
+        }
+    };
+    rows.table(Table::ParseErrors, errors, |row, error| {
+        row.add(&[&path, &error.line, &error.column, &error.message]);
+    });
+    errors.first().map(|error| format!("syntax error: {}", error.message))
 }
 
 fn read_text(path: &Path) -> io::Result<(String, Metadata)> {

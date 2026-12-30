@@ -1,376 +1,192 @@
-//! What one file holds, one struct for each table, with the names of the
-//! columns. No row names its file: all rows of a file are stored together.
-//!
-//! A column that only linking can fill isn't here, for example
-//! `imports.resolved_path`. It is stored as NULL.
-//!
-//! `kind` and its relatives are texts, because the schema checks them.
-#![expect(
-    clippy::struct_excessive_bools,
-    clippy::struct_field_names,
-    reason = "the names and types are those of the columns"
-)]
+//! What one file holds, as rows for all tables, in one piece of memory: one
+//! thread fills it, and another one stores it.
 
-/// The row in `files`. `is_barrel` comes from linking.
-#[derive(Clone, Debug)]
-pub struct FileRow {
-    /// Below the root of the project, with `/` on every platform.
-    pub path: String,
-    pub content_hash: String,
-    pub size: i64,
-    pub line_count: u32,
-    pub language: &'static str,
-    /// Milliseconds since 1970, as all times in the index.
-    pub last_modified: i64,
-    pub indexed_at: i64,
-    pub has_side_effects: bool,
+use codemap_text::count;
+
+macro_rules! tables {
+    ($($table:ident = $name:literal, $columns:literal;)+) => {
+        /// A table that the rows of single files go to.
+        ///
+        /// Columns that only linking can fill are missing, for example
+        /// `imports.resolved_path`. They are stored as NULL.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Table { $($table,)+ }
+
+        impl Table {
+            pub(crate) const ALL: &[Self] = &[$(Self::$table,)+];
+
+            pub(crate) const fn name(self) -> &'static str {
+                match self { $(Self::$table => $name,)+ }
+            }
+
+            /// As in SQL, with commas between them.
+            pub(crate) const fn columns(self) -> &'static str {
+                match self { $(Self::$table => $columns,)+ }
+            }
+        }
+    };
 }
 
-#[derive(Clone, Debug)]
-pub struct ParseError {
-    pub line: u32,
-    pub column: u32,
-    pub message: String,
-}
-
-/// What a TypeScript or JavaScript file holds, or the script of a Vue, Svelte
-/// or Astro file. The order in each list is the order of the ids.
-#[derive(Clone, Debug, Default)]
-pub struct ScriptRows {
-    pub symbols: Vec<Symbol>,
-    pub imports: Vec<Import>,
-    pub import_specifiers: Vec<ImportSpecifier>,
-    pub scopes: Vec<Scope>,
-    pub references: Vec<Reference>,
-    pub metrics: Option<FileMetrics>,
-    pub function_params: Vec<FunctionParam>,
-    pub runtime_markers: Vec<RuntimeMarker>,
-    pub test_suites: Vec<TestSuite>,
-    pub exports: Vec<Export>,
-    pub components: Vec<Component>,
-    pub type_members: Vec<TypeMember>,
-    pub type_heritage: Vec<TypeHeritage>,
-    pub calls: Vec<Call>,
-    pub dynamic_imports: Vec<DynamicImport>,
-    pub jsx_elements: Vec<JsxElement>,
-    pub jsx_attributes: Vec<JsxAttribute>,
-    pub async_calls: Vec<AsyncCall>,
-    pub try_catch: Vec<TryCatch>,
-    pub decorators: Vec<Decorator>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Symbol {
-    pub name: String,
-    pub kind: &'static str,
-    pub line_start: u32,
-    pub line_end: u32,
-    pub signature: String,
-    pub is_exported: bool,
-    pub is_default_export: bool,
-    pub members: Option<String>,
-    pub doc_comment: Option<String>,
-    pub value: Option<String>,
-    pub parent_name: Option<String>,
-    pub visibility: Option<String>,
-    pub complexity: Option<u32>,
-    pub cognitive_complexity: Option<u32>,
-    pub name_line: u32,
-    pub name_column_start: u32,
-    pub name_column_end: u32,
-    pub scope_local_id: u32,
-    pub body_line_count: Option<u32>,
-    pub param_count: Option<u32>,
-    pub nesting_depth: Option<u32>,
-    pub return_type: Option<String>,
-    pub is_async: bool,
-    pub is_generator: bool,
-    pub body_hash: Option<String>,
-    pub class_scope_id: Option<u32>,
-    /// JSON
-    pub value_type: Option<String>,
-    pub object_path: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Import {
-    pub source: String,
-    /// `import` or `require`
-    pub kind: &'static str,
-    /// JSON
-    pub specifiers: String,
-    pub is_type_only: bool,
-    pub line_number: u32,
-    pub line_end: Option<u32>,
-}
-
-#[derive(Clone, Debug)]
-pub struct ImportSpecifier {
-    /// The index in [`ScriptRows::imports`].
-    pub import: usize,
-    pub source: String,
-    pub line: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-    pub imported_name: String,
-    pub imported_line: Option<u32>,
-    pub imported_column: Option<u32>,
-    pub local_name: String,
-    pub kind: &'static str,
-    pub is_type_only: bool,
-    pub specifier_column_start: Option<u32>,
-    pub specifier_column_end: Option<u32>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Scope {
-    pub local_id: u32,
-    pub kind: &'static str,
-    pub parent_local_id: Option<u32>,
-    pub line_start: u32,
-    pub line_end: u32,
-    pub owner_symbol_name: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Reference {
-    pub name: String,
-    pub line_start: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-    pub kind: &'static str,
-    pub scope_local_id: u32,
-    pub is_write: bool,
-    pub is_optional_member: bool,
-    pub is_shorthand: bool,
-    pub unindexed_scope_local_id: Option<u32>,
-    pub is_qualifier: bool,
-    pub taken_members: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct FileMetrics {
-    pub total_lines: u32,
-    pub code_lines: u32,
-    pub blank_lines: u32,
-    pub comment_lines: u32,
-    pub let_count: u32,
-    pub const_count: u32,
-    pub var_count: u32,
-    pub function_count: u32,
-    pub arrow_count: u32,
-    pub class_count: u32,
-    pub interface_count: u32,
-    pub export_count: u32,
-}
-
-#[derive(Clone, Debug)]
-pub struct FunctionParam {
-    pub owner_name: String,
-    pub owner_kind: &'static str,
-    pub position: u32,
-    pub name: String,
-    pub type_text: Option<String>,
-    pub default_text: Option<String>,
-    pub is_rest: bool,
-    pub is_optional: bool,
-    pub line_start: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-}
-
-#[derive(Clone, Debug)]
-pub struct RuntimeMarker {
-    pub kind: &'static str,
-    pub line_start: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-    pub detail: Option<String>,
-    pub scope_local_id: u32,
-}
-
-#[derive(Clone, Debug)]
-pub struct TestSuite {
-    pub name: String,
-    pub kind: &'static str,
-    pub line_start: u32,
-    pub line_end: u32,
-    /// The index in [`ScriptRows::test_suites`].
-    pub parent: Option<usize>,
-    pub is_skipped: bool,
-    pub is_only: bool,
-    pub is_todo: bool,
-    pub is_conditional: bool,
-    pub framework: &'static str,
-}
-
-#[derive(Clone, Debug)]
-pub struct Export {
-    pub name: String,
-    pub kind: &'static str,
-    pub is_default: bool,
-    pub re_export_source: Option<String>,
-    pub re_export_imported_name: Option<String>,
-    pub line_start: u32,
-    pub line_end: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-    pub local_line: Option<u32>,
-    pub local_column: Option<u32>,
-    pub is_re_export: bool,
-    pub statement_line_start: Option<u32>,
-    pub is_type_only: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct Component {
-    pub name: String,
-    pub props_type: Option<String>,
-    /// JSON
-    pub hooks_used: String,
-    pub is_default_export: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct TypeMember {
-    pub symbol_name: String,
-    pub name: String,
-    pub r#type: Option<String>,
-    pub is_optional: bool,
-    pub is_readonly: bool,
-    pub doc_comment: Option<String>,
-    pub line_start: u32,
-}
-
-/// The base is resolved by linking. Until then it is `unresolved`.
-#[derive(Clone, Debug)]
-pub struct TypeHeritage {
-    pub child_name: String,
-    pub child_kind: &'static str,
-    pub child_line_start: u32,
-    pub child_scope_local_id: u32,
-    pub child_class_scope_id: u32,
-    pub relation: &'static str,
-    pub base_simple_name: String,
-    pub base_qualified_name: Option<String>,
-    pub resolution_kind: &'static str,
-    /// JSON
-    pub type_args: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Call {
-    pub caller_name: String,
-    pub caller_scope: String,
-    pub callee_name: String,
-    pub line_start: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-    pub args_count: Option<u32>,
-    pub is_method_call: bool,
-    pub is_constructor_call: bool,
-    pub is_optional_chain: bool,
-    pub is_optional_member: bool,
-    pub provenance: Option<&'static str>,
-    pub this_class: Option<ThisClass>,
-    pub scope_local_id: Option<u32>,
-    /// JSON
-    pub receiver_type: Option<String>,
-    /// The index in [`ScriptRows::symbols`].
-    pub caller: Option<usize>,
+tables! {
+    Files = "files", "path, content_hash, size, line_count, language, last_modified, \
+        indexed_at, has_side_effects";
+    ParseErrors = "parse_errors", "file_path, line, column, message";
+    Markers = "markers", "file_path, line_number, kind, content, column_start, column_end";
+    Suppressions = "suppressions", "file_path, line_number, recipe_id";
+    CssVariables = "css_variables", "file_path, name, value, scope, line_number";
+    CssClasses = "css_classes", "file_path, name, is_module, line_number";
+    CssKeyframes = "css_keyframes", "file_path, name, line_number";
+    Symbols = "symbols", "file_path, name, kind, line_start, line_end, signature, is_exported, \
+        is_default_export, members, doc_comment, value, parent_name, visibility, complexity, \
+        cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, \
+        body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, \
+        body_hash, class_scope_id, value_type, object_path";
+    Imports = "imports", "file_path, source, kind, specifiers, is_type_only, line_number, line_end";
+    ImportSpecifiers = "import_specifiers", "file_path, import_id, source, line, column_start, \
+        column_end, imported_name, imported_line, imported_column, local_name, kind, \
+        is_type_only, specifier_column_start, specifier_column_end";
+    Scopes = "scopes", "file_path, local_id, kind, parent_local_id, line_start, line_end, \
+        owner_symbol_name";
+    References = "references", "file_path, name, line_start, column_start, column_end, kind, \
+        scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, \
+        is_qualifier, taken_members";
+    FileMetrics = "file_metrics", "file_path, total_lines, code_lines, blank_lines, \
+        comment_lines, let_count, const_count, var_count, function_count, arrow_count, \
+        class_count, interface_count, export_count";
+    FunctionParams = "function_params", "file_path, owner_name, owner_kind, position, name, \
+        type_text, default_text, is_rest, is_optional, line_start, column_start, column_end";
+    RuntimeMarkers = "runtime_markers", "file_path, kind, line_start, column_start, column_end, \
+        detail, scope_local_id";
+    TestSuites = "test_suites", "file_path, name, kind, line_start, line_end, parent_suite_id, \
+        is_skipped, is_only, is_todo, is_conditional, framework";
+    Exports = "exports", "file_path, name, kind, is_default, re_export_source, \
+        re_export_imported_name, line_start, line_end, column_start, column_end, local_line, \
+        local_column, is_re_export, statement_line_start, is_type_only";
+    Components = "components", "file_path, name, props_type, hooks_used, is_default_export";
+    TypeMembers = "type_members", "file_path, symbol_name, name, type, is_optional, is_readonly, \
+        doc_comment, line_start";
+    TypeHeritage = "type_heritage", "child_file_path, child_name, child_kind, child_line_start, \
+        child_scope_local_id, child_class_scope_id, relation, base_simple_name, \
+        base_qualified_name, resolution_kind, type_args";
+    Calls = "calls", "file_path, caller_name, caller_scope, callee_name, line_start, \
+        column_start, column_end, args_count, is_method_call, is_constructor_call, \
+        is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, \
+        scope_local_id, receiver_type, caller_symbol_id";
+    DynamicImports = "dynamic_imports", "file_path, line_start, column_start, source_kind, \
+        source_text, in_async_fn, scope_local_id, returned_to, type_taken";
+    JsxElements = "jsx_elements", "file_path, component_name, line_start, line_end, \
+        column_start, column_end, is_self_closing, is_fragment, namespace_prefix, \
+        parent_element_id, children_count, is_lowercase";
+    JsxAttributes = "jsx_attributes", "element_id, name, line, column_start, column_end, \
+        value_kind, value_text";
+    AsyncCalls = "async_calls", "file_path, caller_scope, awaited_expression, \
+        awaited_callee_name, line_start, column_start, in_loop, in_try, scope_local_id";
+    TryCatch = "try_catch", "file_path, containing_scope_local_id, try_line_start, \
+        try_line_end, has_catch, catch_param, catch_rethrows, catch_logs_only, catch_is_empty, \
+        has_finally";
+    Decorators = "decorators", "file_path, target_symbol_id, target_kind, name, line, \
+        column_start, args_text";
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct ThisClass {
-    pub scope_id: u32,
-    pub is_static: bool,
+pub enum Cell {
+    Null,
+    Number(i64),
+    Fixed(&'static str),
+    /// From where to where it goes in the texts of its [`Rows`].
+    Text(u32, u32),
+    /// The id of a row of the same file, by its place among those of its table.
+    Id(Table, u32),
 }
 
-#[derive(Clone, Debug)]
-pub struct DynamicImport {
-    pub line_start: u32,
-    pub column_start: u32,
-    pub source_kind: &'static str,
-    pub source_text: Option<String>,
-    pub in_async_fn: bool,
-    pub scope_local_id: u32,
-    pub returned_to: Option<String>,
-    pub type_taken: Option<String>,
+#[derive(Debug, Default)]
+pub struct Rows {
+    pub(crate) texts: String,
+    pub(crate) cells: Vec<Cell>,
+    /// Each table with the end of its cells, in the order of storing.
+    pub(crate) tables: Vec<(Table, usize)>,
 }
 
-#[derive(Clone, Debug)]
-pub struct JsxElement {
-    pub component_name: String,
-    pub line_start: u32,
-    pub line_end: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-    pub is_self_closing: bool,
-    pub is_fragment: bool,
-    pub namespace_prefix: Option<String>,
-    /// The index in [`ScriptRows::jsx_elements`].
-    pub parent: Option<usize>,
-    pub children_count: u32,
-    pub is_lowercase: bool,
+impl Rows {
+    /// A text that many rows have, for example the path of the file.
+    pub fn text(&mut self, text: &str) -> Cell {
+        text.cell(&mut self.texts)
+    }
+
+    /// Adds the rows of a table. `cells` adds the values of one, in the order of
+    /// the columns. What an [`Cell::Id`] stands for has to be added before.
+    pub fn table<T>(
+        &mut self,
+        table: Table,
+        rows: impl IntoIterator<Item = T>,
+        cells: impl Fn(&mut Row, T),
+    ) {
+        let width = table.columns().split(',').count();
+        for row in rows {
+            let start = self.cells.len();
+            cells(&mut Row { texts: &mut self.texts, cells: &mut self.cells }, row);
+            assert_eq!(self.cells.len() - start, width, "one value for each column of {table:?}");
+        }
+        self.tables.push((table, self.cells.len()));
+    }
 }
 
-#[derive(Clone, Debug)]
-pub struct JsxAttribute {
-    /// The index in [`ScriptRows::jsx_elements`].
-    pub element: usize,
-    pub name: String,
-    pub line: u32,
-    pub column_start: u32,
-    pub column_end: u32,
-    pub value_kind: &'static str,
-    pub value_text: Option<String>,
+/// Where the values of one row go.
+pub struct Row<'a> {
+    texts: &'a mut String,
+    cells: &'a mut Vec<Cell>,
 }
 
-#[derive(Clone, Debug)]
-pub struct AsyncCall {
-    pub caller_scope: String,
-    pub awaited_expression: String,
-    pub awaited_callee_name: Option<String>,
-    pub line_start: u32,
-    pub column_start: u32,
-    pub in_loop: bool,
-    pub in_try: bool,
-    pub scope_local_id: u32,
+impl Row<'_> {
+    pub fn add(&mut self, values: &[&dyn Value]) {
+        self.cells.extend(values.iter().map(|value| value.cell(self.texts)));
+    }
 }
 
-#[derive(Clone, Debug)]
-pub struct TryCatch {
-    pub containing_scope_local_id: u32,
-    pub try_line_start: u32,
-    pub try_line_end: u32,
-    pub has_catch: bool,
-    pub catch_param: Option<String>,
-    pub catch_rethrows: bool,
-    pub catch_logs_only: bool,
-    pub catch_is_empty: bool,
-    pub has_finally: bool,
+pub trait Value {
+    fn cell(&self, texts: &mut String) -> Cell;
 }
 
-#[derive(Clone, Debug)]
-pub struct Decorator {
-    pub target: DecoratorTarget,
-    /// `class`, `method`, `property`, `parameter` or `accessor`
-    pub target_kind: &'static str,
-    pub name: String,
-    pub line: u32,
-    pub column_start: u32,
-    pub args_text: Option<String>,
+impl Value for Cell {
+    fn cell(&self, _: &mut String) -> Cell {
+        *self
+    }
 }
 
-/// Which symbol of the file a decorator belongs to.
-#[derive(Clone, Debug)]
-pub enum DecoratorTarget {
-    /// The first symbol of a fitting kind that starts on this line.
-    OnLine(u32),
-    Named {
-        line: u32,
-        name: String,
-    },
-    /// Something without a symbol, for example a destructured parameter.
-    NotASymbol,
+impl Value for str {
+    fn cell(&self, texts: &mut String) -> Cell {
+        let start = count(texts.len());
+        texts.push_str(self);
+        Cell::Text(start, count(texts.len()))
+    }
 }
+
+impl Value for String {
+    fn cell(&self, texts: &mut String) -> Cell {
+        self.as_str().cell(texts)
+    }
+}
+
+impl<T: Value + ?Sized> Value for &T {
+    fn cell(&self, texts: &mut String) -> Cell {
+        (**self).cell(texts)
+    }
+}
+
+impl<T: Value> Value for Option<T> {
+    fn cell(&self, texts: &mut String) -> Cell {
+        self.as_ref().map_or(Cell::Null, |value| value.cell(texts))
+    }
+}
+
+macro_rules! numbers {
+    ($($number:ty)+) => {
+        $(impl Value for $number {
+            fn cell(&self, _: &mut String) -> Cell {
+                Cell::Number((*self).into())
+            }
+        })+
+    };
+}
+
+numbers!(bool u32 i64);

@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use codemap_db::rusqlite::{self, Connection, ErrorCode};
-use codemap_db::{SCHEMA_VERSION, set_meta};
+use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{Modules, Tsconfig};
 use codemap_project::config::{self, Boundary, DEFAULT_INCLUDE, Rule};
 use codemap_project::{Config, Refusal, find_files, git, no_match_message, state};
@@ -16,10 +16,7 @@ use codemap_text::js;
 
 use crate::churn::Churn;
 use crate::pool::{Finished, Pool};
-use crate::read::{
-    Content, Files, Parsed, Unreadable, is_stylesheet, positive_number, read_without_parsing,
-};
-use crate::store::Store;
+use crate::read::{Attempt, Content, Files, Unreadable, is_stylesheet, positive_number, read};
 use crate::{Line, Lock, now, settings};
 
 /// Others can see how far a run is, but not after each file.
@@ -201,7 +198,7 @@ impl<'a> Run<'a> {
         let root = &self.config.root;
         let files = Arc::new(Files { root: root.clone(), paths: self.paths.clone() });
         let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
-        let mut store = Store::new(db)?;
+        let mut store = FileStore::new(db)?;
         let mut stored = Stored::default();
         for (index, path) in self.paths.iter().enumerate() {
             if index % PROGRESS_EVERY == 0 {
@@ -218,11 +215,11 @@ impl<'a> Run<'a> {
                     continue;
                 }
             };
-            if let Some(reason) = failure_of(&content) {
+            if let Some(reason) = &content.failure {
                 stored.failures += 1;
-                self.report_error(path, &reason, report);
+                self.report_error(path, reason, report);
             }
-            match store.add(&content) {
+            match store.add(&content.rows) {
                 Err(error) if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
                     self.report_error(path, &error.to_string(), report);
                 }
@@ -340,29 +337,13 @@ fn content_of(
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
             let parser = if is_stylesheet(path) { "CSS parser" } else { "parser" };
-            read_without_parsing(root, path, format!("the {parser} crashed on this file"))
+            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")))
         }
         Finished::TimedOut(limit) => {
             let failure = format!("parse timed out after {}ms", limit.as_millis());
-            let mut content = read_without_parsing(root, path, failure)?;
-            if !is_stylesheet(path) {
-                // The TypeScript version doesn't read such a file again.
-                content.file.content_hash = String::new();
-                content.file.line_count = 0;
-                content.file.language = "text";
-                content.markers = Vec::new();
-                content.suppressions = Vec::new();
-            }
-            Ok(content)
+            read(root, path, Attempt::TimedOut(&failure))
         }
     }
-}
-
-fn failure_of(content: &Content) -> Option<String> {
-    if let Parsed::Failed(failure) = &content.parsed {
-        return Some(format!("parser threw: {failure}"));
-    }
-    content.errors.first().map(|error| format!("syntax error: {}", error.message))
 }
 
 fn first_paths<'a>(paths: impl Iterator<Item = &'a String>, count: usize) -> String {

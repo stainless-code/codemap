@@ -5,9 +5,9 @@ mod churn;
 mod lock;
 mod pool;
 mod read;
+mod rows;
 mod run;
 mod settings;
-mod store;
 
 use std::time::SystemTime;
 

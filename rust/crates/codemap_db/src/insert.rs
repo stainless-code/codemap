@@ -1,4 +1,7 @@
+use rusqlite::types::Null;
 use rusqlite::{Connection, OptionalExtension, Statement, ToSql};
+
+use crate::rows::Cell;
 
 /// So many rows go into one statement, as long as there are enough.
 const MANY: usize = 32;
@@ -8,6 +11,7 @@ pub struct Insert<'db> {
     db: &'db Connection,
     one: Statement<'db>,
     many: Statement<'db>,
+    columns: usize,
     last_id: i64,
 }
 
@@ -15,7 +19,8 @@ impl<'db> Insert<'db> {
     /// `columns` as in SQL, with commas between them.
     pub fn new(db: &'db Connection, table: &str, columns: &str) -> rusqlite::Result<Self> {
         let head = format!("INSERT INTO \"{table}\" ({columns}) VALUES ");
-        let row = format!("({})", vec!["?"; columns.split(',').count()].join(","));
+        let columns = columns.split(',').count();
+        let row = format!("({})", vec!["?"; columns].join(","));
         let last_id = db
             .query_row("SELECT seq FROM sqlite_sequence WHERE name = ?", [table], |row| row.get(0))
             .optional()?
@@ -24,6 +29,7 @@ impl<'db> Insert<'db> {
             db,
             one: db.prepare(&format!("{head}{row}"))?,
             many: db.prepare(&format!("{head}{}", vec![row; MANY].join(",")))?,
+            columns,
             last_id,
         })
     }
@@ -33,13 +39,34 @@ impl<'db> Insert<'db> {
         self.last_id + 1
     }
 
-    pub fn row(
+    /// Adds the rows whose values are `cells`, one row after the other.
+    pub(crate) fn cells(
         &mut self,
-        bind: impl FnOnce(&mut Values) -> rusqlite::Result<()>,
+        cells: &[Cell],
+        texts: &str,
+        first_ids: &[i64],
     ) -> rusqlite::Result<()> {
-        bind(&mut Values { statement: &mut self.one, bound: 0 })?;
-        self.one.raw_execute()?;
-        self.last_id = self.db.last_insert_rowid();
+        let many = cells.chunks_exact(self.columns * MANY);
+        let rest = many.remainder().chunks_exact(self.columns);
+        for (is_many, cells) in
+            many.map(|cells| (true, cells)).chain(rest.map(|cells| (false, cells)))
+        {
+            let statement = if is_many { &mut self.many } else { &mut self.one };
+            for (place, cell) in (1..).zip(cells) {
+                match *cell {
+                    Cell::Null => statement.raw_bind_parameter(place, Null),
+                    Cell::Number(number) => statement.raw_bind_parameter(place, number),
+                    Cell::Fixed(text) => statement.raw_bind_parameter(place, text),
+                    Cell::Text(start, end) => {
+                        statement.raw_bind_parameter(place, &texts[start as usize..end as usize])
+                    }
+                    Cell::Id(table, index) => statement
+                        .raw_bind_parameter(place, first_ids[table as usize] + i64::from(index)),
+                }?;
+            }
+            statement.raw_execute()?;
+            self.last_id = self.db.last_insert_rowid();
+        }
         Ok(())
     }
 
