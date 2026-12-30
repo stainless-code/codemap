@@ -16,7 +16,7 @@ crates/codemap_names    which name means what, and who calls whom
 crates/codemap_project  root, config, Git, and which files count
 crates/codemap_query    `query`: asks a question, and what is done with its rows
 crates/codemap_recipes  the recipes of codemap and of a project, with their parameters
-crates/codemap_search   `search` for a text and the function around it, `show` for symbols
+crates/codemap_search   `search` for a text and the function around it, `show`, `context`
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
 tasks/compare.ts        compares two indexes row by row
 tasks/extract           prints what single files hold, for the comparison

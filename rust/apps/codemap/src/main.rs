@@ -1,6 +1,7 @@
 mod agents;
 mod aliases;
 mod args;
+mod context;
 mod index;
 mod open;
 mod output;
@@ -59,6 +60,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     match command {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(VERSION),
+        Some("context") => return Ok(context::run(&project)),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("query") => return Ok(query::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),

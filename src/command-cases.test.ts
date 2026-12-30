@@ -8,6 +8,7 @@ import {
   startCodemap,
 } from "./test-helpers/project-steps";
 import type { Answer, Step } from "./test-helpers/project-steps";
+import { CODEMAP_VERSION } from "./version";
 
 const FOLDER = join(import.meta.dir, "../rust/apps/codemap/tests/commands");
 
@@ -35,7 +36,10 @@ const { makeProject, applyStep } = createProjects();
 async function run(one: CommandCase): Promise<CommandCase> {
   const top = makeProject(one.name, one);
   const root = join(top, one.projectFolder ?? "");
-  const shown = (text: string) => text.replaceAll(root, "<root>");
+  const shown = (text: string) =>
+    text
+      .replaceAll(root, "<root>")
+      .replaceAll(`"${CODEMAP_VERSION}"`, '"<version>"');
   const steps: CommandStep[] = [];
   for (const step of one.steps) {
     applyStep(top, step);

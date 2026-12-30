@@ -1,5 +1,6 @@
 //! Finds and reads code: `search`, `show`, `context` and `verify`.
 
+pub mod context;
 mod enclosing;
 pub mod files;
 pub mod show;

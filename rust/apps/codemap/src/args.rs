@@ -9,6 +9,7 @@ This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
   codemap show <name> [--kind KIND] [--in PATH] [--source] [--json]
+  codemap context [--compact] [--for "<intent>"] [--include-snippets]
   codemap search <text>... [--regex] [-i] [-w] [--in PATH] [--json]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]

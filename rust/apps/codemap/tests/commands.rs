@@ -59,26 +59,54 @@ fn commands_print_the_same_as_in_the_typescript_version() {
 
 fn check(case: &Case, wrong: &mut Vec<String>) {
     let (_folder, top) = project::make(!case.has_no_git);
-    let root = top.join(&case.project_folder);
+    let root = match &*case.project_folder {
+        "" => top.clone(),
+        folder => top.join(folder),
+    };
     for step in &case.steps {
         step.change.apply(&top);
         if step.index {
             assert_eq!(codemap(&root, &["--full"]).code, Some(0), "{}", case.name);
         }
         for Run { args, is: should } in &step.runs {
-            let is = without_root(codemap(&root, args), &root);
-            if is != *should {
-                let args = args.join(" ");
-                wrong.push(format!(
-                    "{}: codemap {args}\n  is     {is:?}\n  should {should:?}",
-                    case.name
-                ));
+            let is = as_shown(codemap(&root, args), &root);
+            let command = args.join(" ");
+            for (part, is, should) in [
+                ("code", &format!("{:?}", is.code), &format!("{:?}", should.code)),
+                ("out", &is.out, &should.out),
+                ("err", &is.err, &should.err),
+            ] {
+                if is != should {
+                    let (is, should) = first_difference(is, should);
+                    wrong.push(format!(
+                        "{}: codemap {command}: {part}\n  is     {is:?}\n  should {should:?}",
+                        case.name
+                    ));
+                }
             }
         }
     }
 }
 
-fn without_root(answer: Answer, root: &Path) -> Answer {
-    let shown = |text: String| text.replace(root.to_str().unwrap(), "<root>");
+/// The first lines that differ, with what follows.
+fn first_difference<'a>(is: &'a str, should: &'a str) -> (&'a str, &'a str) {
+    const SHOWN: usize = 300;
+    let pairs = is.char_indices().zip(should.chars());
+    let same = pairs.take_while(|((_, a), b)| a == b).map(|((at, a), _)| at + a.len_utf8());
+    let same = same.last().unwrap_or(0);
+    let start = is[..same].rfind(['\n', ',']).map_or(0, |at| at + 1);
+    let shown = |text: &'a str| {
+        let end = (start..text.len()).find(|&at| at >= start + SHOWN && text.is_char_boundary(at));
+        &text[start..end.unwrap_or(text.len())]
+    };
+    (shown(is), shown(should))
+}
+
+/// Without the folder and the version.
+fn as_shown(answer: Answer, root: &Path) -> Answer {
+    let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
+    let shown = |text: String| {
+        text.replace(root.to_str().unwrap(), "<root>").replace(&version, "\"<version>\"")
+    };
     Answer { out: shown(answer.out), err: shown(answer.err), ..answer }
 }

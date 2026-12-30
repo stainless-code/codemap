@@ -9,7 +9,7 @@ import type { Random } from "./random";
 const USAGE = `usage: bun rust/tasks/compare-commands.ts <command> <folder> <state folder> <state folder of TypeScript> <first seed> <count>
 
 Runs a command with random questions about the project in both versions, and
-compares what they print and their exit codes. Commands: show. Each version has
+compares what they print and their exit codes. Commands: context, show. Each version has
 its own index, so make both first. Exit code 1 if an answer differs.`;
 
 const PROGRAM =
@@ -93,7 +93,29 @@ function askShow(random: Random, symbols: readonly Symbol[]): string[] {
   ];
 }
 
-const QUESTIONS: Record<string, typeof askShow> = { show: askShow };
+const INTENTS = [
+  "which files churn often",
+  "rename the auth module",
+  "fix this crash",
+  "delete dead code",
+  "coverage for the parser",
+  "implement dark mode",
+  "overview",
+  "xyz",
+  "  ",
+];
+
+const askContext = (random: Random): string[] =>
+  ["--compact", "--include-snippets", "--no-codebase-map", "--for"]
+    .filter(() => random(2) === 0)
+    .flatMap((option) =>
+      option === "--for" ? [option, pick(random, INTENTS)] : [option],
+    );
+
+const QUESTIONS: Record<string, typeof askShow> = {
+  context: askContext,
+  show: askShow,
+};
 
 const ask = QUESTIONS[command ?? ""];
 if (!ask || !count) {
@@ -116,7 +138,8 @@ function run(program: string[], state: string, args: string[]) {
     encoding: "utf8",
     maxBuffer: 2 ** 31,
   });
-  return { stdout, stderr, status: String(status) };
+  const withoutVersion = stdout.replace(/"cli_version":\s*"[^"]*"/, "");
+  return { stdout: withoutVersion, stderr, status: String(status) };
 }
 
 const symbols = readSymbols();
