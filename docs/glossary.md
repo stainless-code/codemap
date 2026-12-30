@@ -667,7 +667,7 @@ One row per `TryStatement`. Flags include `catch_is_empty` (no statement in the 
 
 ### `test_suites` (table)
 
-Test metadata — describe / it / test / suite / context blocks with skip/only/todo/conditional flags and detected `framework` in `{vitest, jest, bun-test, node-test, mocha, unknown}`. Framework detection is per-file from imports (mixed-framework codebases handled automatically). `parent_suite_id` resolves nested describes. Powers `find-skipped-tests` + `tests-by-file` recipes.
+Test metadata — describe / it / test / suite / context blocks with skip/only/todo/conditional flags and detected `framework` in `{vitest, jest, bun-test, node-test, mocha, pytest, unittest, unknown}`. Framework detection is per-file from imports (mixed-framework codebases handled automatically). `parent_suite_id` resolves nested describes. Powers `find-skipped-tests` + `tests-by-file` recipes.
 
 ### targeted reindex
 

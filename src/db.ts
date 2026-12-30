@@ -491,7 +491,7 @@ export function createTables(db: CodemapDatabase) {
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','pytest','unittest','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
@@ -613,7 +613,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       target_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
-      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor')),
+      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor','function')),
       name TEXT NOT NULL,
       line INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
