@@ -35,6 +35,8 @@ What belongs to it:
 
 It lives only in the memory of the server. Several questions compare side by side, and none waits for another.
 
+The question that has an index updated remembers nothing, so the next one looks. After a run in the background the server looks by itself, if somebody has asked in the last ten minutes. So a second after an edit, a question only compares times.
+
 ### An answer that only needs some files
 
 ```rust

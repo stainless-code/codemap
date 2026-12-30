@@ -2,6 +2,7 @@
 //! for each call.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use codemap_commits::Base;
@@ -50,6 +51,7 @@ pub(crate) struct Index {
     base_run: Helper,
     pub(crate) watch: Watch,
     memory: Memory,
+    last_question: Mutex<Option<Instant>>,
 }
 
 impl Index {
@@ -59,6 +61,7 @@ impl Index {
             base_run: Helper::new(),
             watch: Watch::default(),
             memory: Memory::default(),
+            last_question: Mutex::default(),
         }
     }
 
@@ -120,6 +123,7 @@ impl Index {
         choose: Option<Choose>,
         call: &Call,
     ) -> Refusable<Open> {
+        *self.last_question.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         let mut auto_indexed = None;
         let mut need = *need;
         let mut part: Option<Part> = None;
@@ -203,6 +207,19 @@ impl Index {
                 self.open(config, &Need { no_update: false, ..need }, call)
             }
             Err(problem) => Err(failure_of(&problem)),
+        }
+    }
+
+    /// Looks once more after a run in the background, so that the next question only
+    /// compares times. Not while nobody asks: people edit for hours beside a server
+    /// that they don't use.
+    pub(crate) fn look_ahead(&self, config: &Config) {
+        const IN_USE: Duration = Duration::from_mins(10);
+        let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
+        if config.auto_index && last.is_some_and(|last| last.elapsed() < IN_USE) {
+            let need = Need { reader: "codemap", churn: true, no_update: false };
+            // If it fails, the next question says why.
+            drop(open_if_current(config, &need, &self.memory));
         }
     }
 
