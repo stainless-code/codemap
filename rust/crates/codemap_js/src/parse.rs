@@ -55,6 +55,14 @@ impl Lang {
     }
 }
 
+impl<'a> Parsed<'a> {
+    /// Nothing but the error.
+    pub(crate) fn too_deep(arena: &'a Allocator, lang: Lang) -> Self {
+        let error = ParseError { message: "nested too deeply to parse".to_owned(), start: None };
+        Self { errors: vec![error], ..parse_as(arena, "", lang) }
+    }
+}
+
 /// A `.js` file with errors may have JSX in it.
 pub(crate) fn parse<'a>(arena: &'a Allocator, source: &'a str, lang: Lang) -> Parsed<'a> {
     let parsed = parse_as(arena, source, lang);

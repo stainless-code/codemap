@@ -3,6 +3,7 @@ use oxc::allocator::Allocator;
 
 use super::Part;
 use super::html::{comment, jsx_comment};
+use crate::depth::with_stack;
 use crate::parse::{Lang, parse_as};
 
 pub(super) fn parts(source: &str) -> Vec<Part> {
@@ -60,8 +61,8 @@ fn read_code(text: &str) -> &str {
     let mut from = 0;
     while let Some((line_break, next)) = blank_line(text, from) {
         let code = &text[..line_break];
-        let is_complete = parse_as(&arena, code, Lang::Jsx).errors.is_empty();
-        if is_complete {
+        let is_complete = with_stack(code, || parse_as(&arena, code, Lang::Jsx).errors.is_empty());
+        if is_complete == Some(true) {
             return code;
         }
         arena.reset();

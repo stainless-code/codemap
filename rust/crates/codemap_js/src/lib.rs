@@ -8,6 +8,7 @@ mod calls;
 mod complexity;
 mod components;
 mod context;
+mod depth;
 mod dynamic_imports;
 mod function_results;
 mod heritage;
@@ -42,6 +43,7 @@ use oxc::ast_visit::Visit;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use context::Context;
+use depth::with_stack;
 use imports_walk::ImportsWalk;
 use jsdoc::JsDocs;
 use lines::Lines;
@@ -58,11 +60,15 @@ pub use value_type::ValueType;
 /// Reads one file. `path` is the one in the index, from the root of the project.
 /// The rows live as long as the source and the arena.
 pub fn extract<'a>(arena: &'a Allocator, source: &'a str, path: &'a str) -> FileRows<'a> {
-    let parsed = parse::parse(arena, source, Lang::of(path));
-    let cx = context_of(arena, source, path, &parsed);
-    let mut walk = Walk::new(cx, parsed.lang.is_ts());
-    walk.visit_program(parsed.program);
-    finish(walk.cx)
+    let lang = Lang::of(path);
+    let read = |parsed: &Parsed<'a>| {
+        let cx = context_of(arena, source, path, parsed);
+        let mut walk = Walk::new(cx, parsed.lang.is_ts());
+        walk.visit_program(parsed.program);
+        finish(walk.cx)
+    };
+    with_stack(source, || read(&parse::parse(arena, source, lang)))
+        .unwrap_or_else(|| read(&Parsed::too_deep(arena, lang)))
 }
 
 /// Whether `path` is a file that only has scripts in it: Vue, Svelte, Astro, MDX.
@@ -79,10 +85,13 @@ pub fn extract_script_parts<'a>(
     let kind = PartKind::of(path)?;
     let script = kind.code(source);
     let code = arena.alloc_str(&script.code);
-    let parsed = parse::parse(arena, code, script.lang);
-    let mut walk = ImportsWalk::new(context_of(arena, code, path, &parsed));
-    walk.visit_program(parsed.program);
-    let mut rows = walk.cx.rows;
+    let read = |parsed: &Parsed<'a>| {
+        let mut walk = ImportsWalk::new(context_of(arena, code, path, parsed));
+        walk.visit_program(parsed.program);
+        walk.cx.rows
+    };
+    let mut rows = with_stack(code, || read(&parse::parse(arena, code, script.lang)))
+        .unwrap_or_else(|| read(&Parsed::too_deep(arena, script.lang)));
     rows.exports.retain(|row| row.is_re_export);
     rows.dynamic_imports.retain(|row| row.source_kind == SourceKind::Literal);
     if kind == PartKind::Astro {
