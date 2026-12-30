@@ -1,0 +1,339 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Its name in the answer. Each gate has another one."
+          },
+          "recipe": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The recipe that it asks. Either this or `sql`."
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "Values for the parameters of the recipe."
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The query that it asks. Either this or `recipe`."
+          },
+          "scope": {
+            "enum": [
+              "all",
+              "introduced",
+              "changed"
+            ],
+            "description": "Which rows count: all, those that are not in the base, or those in changed files. Default: `all`."
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many rows are fine. Default: 0."
+          },
+          "level": {
+            "enum": [
+              "error",
+              "warning",
+              "note"
+            ],
+            "description": "Only an `error` makes the command fail."
+          },
+          "message": {
+            "type": "string",
+            "description": "What to do when it fails."
+          }
+        },
+        "required": [
+          "name",
+          "level"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Limits that `codemap gate` checks. Each is a recipe or a query whose rows are counted."
+    },
+    "root": {
+      "type": "string",
+      "description": "The project folder. Default: found by codemap."
+    },
+    "databasePath": {
+      "type": "string",
+      "description": "Where the index is. Default: `.codemap/index.db`."
+    },
+    "include": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Patterns of the files to read, from the project folder. They replace the default ones."
+    },
+    "excludeDirNames": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Names of folders to leave out, also when Git tracks their files. They replace the default ones."
+    },
+    "skipBundledFiles": {
+      "type": "boolean",
+      "description": "Leaves out minified code and bundled tools. Default: `true`."
+    },
+    "tsconfigPath": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "One `tsconfig.json` for the imports of all files, or `null` for no aliases. Default: the nearest one of each file."
+    },
+    "clones": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Default: `false`, because the index gets larger and each update takes longer."
+        },
+        "minTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The shortest copy, in words and signs of the code. Default: 40."
+        },
+        "mode": {
+          "const": "strict",
+          "description": "There is no other one yet."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "Finds copied code."
+    },
+    "autoIndex": {
+      "type": "boolean",
+      "description": "Updates the index before each answer. Default: `true`."
+    },
+    "watchSyncTimeoutMs": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 2147483647,
+      "description": "How long an answer waits for an update that is running, in milliseconds. Default: 30000."
+    },
+    "recipeRecency": {
+      "type": "boolean",
+      "description": "Remembers in the index when each recipe ran. Default: `true`."
+    },
+    "testReads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "test": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The test file, from the project folder."
+          },
+          "globs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "Patterns of the files that it reads. `*` matches `/` too."
+          }
+        },
+        "required": [
+          "test",
+          "globs"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Tests that read files instead of importing them, for `codemap affected`."
+    },
+    "entryFiles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Patterns of files that something loads without an import, such as a framework. `*` matches `/` too."
+    },
+    "churn": {
+      "type": "object",
+      "properties": {
+        "halfLifeDays": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "After so many days, a commit counts half. Default: 90."
+        },
+        "since": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Counts only commits after this one. Default: the whole history."
+        },
+        "lines": {
+          "type": "boolean",
+          "description": "Counts added and removed lines too. Default: `false`, because Git then compares every version of every file."
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A JSON file in place of the Git history."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "What is counted in the Git history."
+    },
+    "apply": {
+      "type": "object",
+      "properties": {
+        "autoApplyRecipes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The recipes that it may write with `--yes`. Default: all that are marked as safe."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "What `codemap apply` may do."
+    },
+    "boundaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Its name in the answer. Each entry has another one."
+          },
+          "from_glob": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Files that import."
+          },
+          "to_glob": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Files that they must not import."
+          },
+          "action": {
+            "enum": [
+              "deny",
+              "allow"
+            ],
+            "description": "`allow` has no effect yet. Default: `deny`."
+          }
+        },
+        "required": [
+          "name",
+          "from_glob",
+          "to_glob"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Folders that must not import each other, for the recipe `rule-violations`. `*` matches `/` too."
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "banned-import",
+                "description": "An import that you do not want."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Its name in the answer."
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Only in these files. Default: everywhere."
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The package or file, such as `lodash*`."
+              },
+              "message": {
+                "type": "string",
+                "description": "What to say to whoever breaks the rule."
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "banned-call",
+                "description": "A call that you do not want."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Its name in the answer."
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Only in these files. Default: everywhere."
+              },
+              "callee": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The function, such as `console.debug`."
+              },
+              "message": {
+                "type": "string",
+                "description": "What to say to whoever breaks the rule."
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "callee"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "Packages and calls that you do not want, for the recipe `rule-violations`. `*` matches `/` too."
+    },
+    "$schema": {
+      "type": "string",
+      "description": "Address of a JSON schema, for your editor. Codemap ignores it."
+    }
+  },
+  "required": [],
+  "additionalProperties": false,
+  "title": "CodemapUserConfig",
+  "description": "The settings in `.codemap/config.json`, `config.ts` or `config.js`."
+}

@@ -1,15 +1,14 @@
 //! Several statements at once: `codemap query batch` and the tool
 //! `query_batch`.
 
-use codemap_answers::sql;
+use codemap_answers::{ErrorAnswer, sql};
 use codemap_db::rusqlite::Connection;
 use codemap_project::Config;
 use codemap_text::js;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
-use serde_json::json;
 
-use crate::as_json::Shape;
+use crate::as_json::{CountAnswer, Shape};
 use crate::changed::files_changed_since;
 use crate::groups::{GroupBy, group_rows};
 use crate::question::Question;
@@ -71,9 +70,7 @@ impl Batch {
                 }
                 text
             });
-            answers
-                .texts
-                .push(text.unwrap_or_else(|reason| json!({ "error": reason }).to_string()));
+            answers.texts.push(text.unwrap_or_else(|error| js::stringify(&ErrorAnswer { error })));
         }
         answers
     }
@@ -121,7 +118,7 @@ fn answer(
         let groups = group_rows(rows.into_objects(), by, &config.root, None)?;
         js::stringify(&shape.groups(by, groups))
     } else if is_summary {
-        json!({ "count": is_measured.then_some(rows.len()) }).to_string()
+        js::stringify(&CountAnswer { count: is_measured.then_some(rows.len()) })
     } else {
         rows.to_json()
     };

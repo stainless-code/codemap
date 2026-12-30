@@ -2,10 +2,11 @@ use std::fmt;
 
 use codemap_text::locale_compare;
 use rusqlite::Row;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A line of a file, written `src/save.ts:3`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, JsonSchema, Serialize)]
 pub struct Place {
     pub file_path: String,
     pub line_start: u32,

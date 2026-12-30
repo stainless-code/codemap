@@ -14,15 +14,16 @@ doctest = false
 workspace = true
 
 [dependencies]
-codemap_answers.workspace = true
 codemap_db.workspace = true
 codemap_glob.workspace = true
 codemap_index.workspace = true
 codemap_js.workspace = true
+codemap_modules.workspace = true
 codemap_project.workspace = true
 codemap_python.workspace = true
 codemap_recipes.workspace = true
 codemap_text.workspace = true
+indexmap.workspace = true
 memchr.workspace = true
 oxc.workspace = true
 rayon.workspace = true
@@ -30,6 +31,7 @@ regex.workspace = true
 regex-automata.workspace = true
 regex-syntax.workspace = true
 rustc-hash.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

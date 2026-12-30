@@ -14,6 +14,7 @@ use codemap_text::locale_compare;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::Problem;
@@ -35,14 +36,14 @@ const DEFAULT_LIMIT: usize = 500;
 /// `depth: 0` means that nothing but the end of the graph stops the walk.
 const UNBOUNDED: u32 = 1_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     Up,
     Down,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Directions {
     Up,
@@ -62,7 +63,8 @@ pub enum Via {
     All,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "ImpactBackend")]
 #[serde(rename_all = "snake_case")]
 pub enum Backend {
     Dependencies,
@@ -70,14 +72,15 @@ pub enum Backend {
     Imports,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, JsonSchema, Serialize)]
+#[schemars(rename = "NodeKind")]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Symbol,
     File,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Edge {
     CalledBy,
@@ -163,7 +166,7 @@ impl WalkedNode {
 }
 
 /// A member of an interface or a base class that the target stands in for.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct BaseMember {
     pub member: String,
     pub file_path: String,
@@ -171,7 +174,8 @@ pub struct BaseMember {
 }
 
 /// Why the walk ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "ImpactEnd")]
 #[serde(rename_all = "snake_case")]
 pub enum Termination {
     Depth,
@@ -181,7 +185,7 @@ pub enum Termination {
     Exhausted,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
 pub struct SkippedBackend {
     pub backend: Backend,
     pub reason: &'static str,

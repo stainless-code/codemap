@@ -92,7 +92,15 @@ function writeMainPackage(
     keywords,
     ...common(version),
     bin: { codemap: "bin/codemap.js" },
-    files: ["bin", "CHANGELOG.md"],
+    // `default`, so that a config in CommonJS can load it too.
+    exports: {
+      ".": { types: "./index.d.mts", default: "./index.mjs" },
+      "./answers.schema.json": "./types/answers.schema.json",
+      "./config.schema.json": "./types/config.schema.json",
+      // Bundlers and version checks of others read it.
+      "./package.json": "./package.json",
+    },
+    files: ["bin", "types", "index.mjs", "index.d.mts", "CHANGELOG.md"],
     engines: { node: ">=18" },
     optionalDependencies: Object.fromEntries(
       built.map((platform) => [packageName(platform), version]),

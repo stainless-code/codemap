@@ -1,12 +1,13 @@
 //! `codemap recipes`
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::ExitCode;
 
 use codemap_project::state;
-use codemap_recipes::{Catalog, Recipe, read_recency};
+use codemap_recipes::{Catalog, Recency, Recipe, read_recency};
 use codemap_text::js;
-use serde_json::Value;
+use rustc_hash::FxHashMap;
 
 use crate::Project;
 use crate::output::{fail, note, print};
@@ -44,9 +45,11 @@ pub(crate) fn run(project: &Project) -> ExitCode {
         [&recipe.id, recipe.title()].iter().any(|text| text.to_lowercase().contains(&term))
     });
     if is_json {
-        let database = state_dir.join(state::DATABASE);
-        let entries = recipes.iter().map(Recipe::to_json).collect();
-        print(js::stringify_pretty(&with_recency(entries, &database)));
+        let runs = read_runs(&state_dir.join(state::DATABASE));
+        let entries = recipes
+            .iter()
+            .map(|recipe| recipe.entry(runs.get(&recipe.id).copied().unwrap_or_default()));
+        print(js::stringify_pretty(&entries.collect::<Vec<_>>()));
     } else if recipes.is_empty() {
         print("No recipes match. Run `codemap recipes` to browse the catalog.");
     } else {
@@ -79,18 +82,9 @@ fn read(args: &[String]) -> Result<Option<&str>, String> {
 }
 
 /// When each recipe ran last. Without an index, nobody knows.
-fn with_recency(mut entries: Vec<Value>, database: &std::path::Path) -> Value {
-    let runs = database
-        .exists()
-        .then(|| codemap_db::open_read_only(database).and_then(|db| read_recency(&db)).ok())
-        .flatten()
-        .unwrap_or_default();
-    for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
-        let recency = entry["id"].as_str().and_then(|id| runs.get(id)).copied().unwrap_or_default();
-        entry.insert("last_run_at".to_owned(), recency.last_run_at.into());
-        entry.insert("run_count".to_owned(), recency.run_count.into());
-    }
-    entries.into()
+fn read_runs(database: &Path) -> FxHashMap<String, Recency> {
+    let read = || codemap_db::open_read_only(database).and_then(|db| read_recency(&db)).ok();
+    database.exists().then(read).flatten().unwrap_or_default()
 }
 
 fn by_category(recipes: &[Recipe], has_details: bool) -> String {

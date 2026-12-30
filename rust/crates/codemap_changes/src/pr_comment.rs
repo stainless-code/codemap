@@ -4,6 +4,7 @@ use codemap_project::Refusal;
 use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -13,7 +14,8 @@ use crate::cycles::{CycleRow, ImportCycle};
 use crate::gate::{self, GateChanges, GateOutcome, GateResult};
 use crate::sarif;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "PrCommentAnswer")]
 pub struct Comment {
     pub markdown: String,
     /// The reports say nothing about the change.

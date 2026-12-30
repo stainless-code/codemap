@@ -55,6 +55,22 @@ All of it is one transaction, so an update that is killed leaves the index as it
 
 `open_current` looks without a lock first. If nobody has written since, that look still counts once it has the lock.
 
+## The lock
+
+`index.lock` holds the number of the program that writes. A small model (TLA+) of two runs, a server that stops its run, and a lock left by a dead program was checked against these rules. They have to hold after every change of `lock.rs`:
+
+- Only one run writes at a time.
+- An index under its real name is whole.
+- When a run has finished, there is an index.
+- Nobody waits forever.
+
+The first three broke when a run looked at a dead lock and deleted it in two steps:
+
+- **Two runs write.** A and B see the same dead lock. A deletes it and takes the lock. B deletes the lock of A and takes it too. Both write to `index.db.new`, and when A gives that file its real name, B is still writing it.
+- **No index is left.** The same, but B finishes too. It deletes the index to make room for its own file, which A has already renamed.
+
+So whoever deletes the lock of another program does it in `remove_if`, which only one program at a time can enter, and which looks again inside. The model leaves out `unlock --force`, a run that lives for more than 4 hours, network drives that can't lock, and the TypeScript version, which doesn't know about `remove_if`.
+
 ## A worktree
 
 Without a complete index, a run first looks at the other worktrees of the repository. It copies the index whose commit differs in the fewest files, and then updates the copy. So the first question in a new worktree doesn't wait for a whole run. `Started from a copy of …` says so, or why the nearest one can't be copied.
@@ -88,6 +104,7 @@ From `codemap_modules`: `index_fingerprint`, `tsconfig_files`, `tracked_manifest
 ## Differences
 
 - **An edit doesn't read the history again.** The TypeScript version deletes the churn of an edited file, asks Git for it and says `[churn] file_churn merged: 1 files`. Its summary then lacks that file in `file_churn`. Here only a new file or a new commit leads to that.
+- **A dead lock goes to one run only.** After a crash, or when an editor starts several servers again, two programs can find the same `index.lock` of a run that is gone. In the TypeScript version both delete it, and the second one deletes the lock that the first has just taken. Then both write. Here one of them has to wait. Together with a TypeScript version on the same index, that still can happen.
 - **`--files` says `Targeted reindex: 1 files`,** without `(setup 3ms)`, and `can't be read (not a directory)` instead of `(ENOTDIR)`.
 - **`--performance` has the phase `look`,** the search for what has changed. In the TypeScript version it is in no phase. And a phase can need less than the 20 MB of memory that Bun starts with.
 - **With `"autoIndex": false`, `show` answers from a partial index** if that holds every file with the name, as recipes do. The TypeScript version refuses. If such a file has changed since, both `show` and a server refuse, instead of answering with the old lines.

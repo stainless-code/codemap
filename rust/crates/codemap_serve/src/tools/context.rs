@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::read;
-use crate::answer::{Answer, Body, Failure, to_json};
+use crate::answer::{Answer, Body, Failure};
 use crate::server::{Call, Server};
 
 #[derive(Deserialize)]
@@ -39,6 +39,6 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     };
     let found =
         context::answer(&open.db, setting, &request).map_err(|error| Failure::of_index(&error))?;
-    let body = Body::Whole(to_json(&found));
+    let body = Body::Whole(js::stringify(&found));
     Ok(Answer { body, ..Answer::json(String::new()).with(open) })
 }

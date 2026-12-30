@@ -1,9 +1,10 @@
 //! Answers with more around the rows, as `--json` prints them and as servers
 //! send them.
 
-use codemap_answers::Row;
-use codemap_recipes::Action;
-use serde_json::{Value, json};
+use codemap_answers::{Row, RowSchema};
+use codemap_recipes::{Action, ActionSchema};
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::baselines::Baseline;
 use crate::diff::Difference;
@@ -20,59 +21,137 @@ pub struct Shape<'a> {
     pub is_summary: bool,
 }
 
-impl Shape<'_> {
+/// How many rows there are.
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+pub struct CountAnswer {
+    /// `null` if the data for it is missing, such as coverage.
+    pub count: Option<usize>,
+}
+
+/// The rows in groups, the largest first.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct GroupedAnswer<'a> {
+    group_by: GroupBy,
+    /// What to do with the rows, from the recipe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<ActionSchema>")]
+    actions: Option<&'a [Action]>,
+    groups: Vec<CountedGroup>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "RowGroup")]
+struct CountedGroup {
+    key: String,
+    /// `null` if the data for it is missing, such as coverage.
+    count: Option<usize>,
+    /// Not in a summary.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<RowSchema>")]
+    rows: Option<Vec<Row>>,
+}
+
+/// What changed since a baseline.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct ComparisonAnswer<'a> {
+    baseline: &'a Baseline,
+    /// `null` if the data for it is missing, such as coverage.
+    current_row_count: Option<usize>,
+    /// What to do with the added rows, from the recipe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<ActionSchema>")]
+    actions: Option<&'a [Action]>,
+    added: RowsOrCount,
+    removed: RowsOrCount,
+}
+
+/// A summary has only the number: `null` if the data for it is missing.
+#[derive(Debug, JsonSchema, Serialize)]
+#[serde(untagged)]
+enum RowsOrCount {
+    Rows(#[schemars(with = "Vec<RowSchema>")] Vec<Row>),
+    Count(Option<usize>),
+}
+
+/// A baseline that was saved.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct SavedBaseline<'a> {
+    /// Its name.
+    saved: &'a str,
+    recipe_id: Option<&'a str>,
+    row_count: usize,
+    /// The commit that was checked out.
+    git_ref: Option<&'a str>,
+    /// Milliseconds since 1970.
+    created_at: i64,
+}
+
+/// A baseline that was deleted.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct DroppedBaseline<'a> {
+    /// Its name.
+    pub dropped: &'a str,
+}
+
+impl<'a> Shape<'a> {
     /// Whether the actions are of use: a row that has its own needs no others.
     pub fn needs_actions(&self, rows: &[Row]) -> bool {
         !self.actions.is_empty() && rows.iter().any(|row| !row.contains_key("actions"))
     }
 
-    pub fn groups(&self, by: GroupBy, groups: Vec<RowGroup>) -> Value {
-        let mut answer = json!({ "group_by": by });
+    pub fn groups(&self, by: GroupBy, groups: Vec<RowGroup>) -> GroupedAnswer<'a> {
         let has_use = groups.iter().any(|group| self.needs_actions(&group.rows));
-        if !self.is_summary && has_use {
-            answer["actions"] = json!(self.actions);
-        }
         let is_known = !self.is_summary || self.is_measured;
-        let groups = groups.into_iter().map(|RowGroup { key, count, rows }| {
-            let mut entry = json!({ "key": key, "count": is_known.then_some(count) });
-            if !self.is_summary {
-                entry["rows"] = rows.into_iter().collect();
-            }
-            entry
+        let groups = groups.into_iter().map(|RowGroup { key, count, rows }| CountedGroup {
+            key,
+            count: is_known.then_some(count),
+            rows: (!self.is_summary).then_some(rows),
         });
-        answer["groups"] = groups.collect();
-        answer
+        GroupedAnswer {
+            group_by: by,
+            actions: (!self.is_summary && has_use).then_some(self.actions),
+            groups: groups.collect(),
+        }
     }
 
     /// `count` is how many rows there are now.
-    pub fn comparison(&self, baseline: &Baseline, difference: Difference, count: usize) -> Value {
+    pub fn comparison<'b>(
+        &self,
+        baseline: &'b Baseline,
+        difference: Difference,
+        count: usize,
+    ) -> ComparisonAnswer<'b>
+    where
+        'a: 'b,
+    {
         let Difference { added, removed } = difference;
-        let number = |number: usize| self.is_measured.then_some(number);
-        let mut answer = json!({ "baseline": baseline, "current_row_count": number(count) });
-        if !self.is_measured || self.is_summary {
-            answer["added"] = number(added.len()).into();
-            answer["removed"] = number(removed.len()).into();
-        } else {
-            if self.needs_actions(&added) {
-                answer["actions"] = json!(self.actions);
+        let has_rows = self.is_measured && !self.is_summary;
+        let show = |rows: Vec<Row>| {
+            if has_rows {
+                RowsOrCount::Rows(rows)
+            } else {
+                RowsOrCount::Count(self.is_measured.then_some(rows.len()))
             }
-            answer["added"] = added.into_iter().collect();
-            answer["removed"] = removed.into_iter().collect();
+        };
+        ComparisonAnswer {
+            baseline,
+            current_row_count: self.is_measured.then_some(count),
+            actions: (has_rows && self.needs_actions(&added)).then_some(self.actions),
+            added: show(added),
+            removed: show(removed),
         }
-        answer
     }
 }
 
 impl Baseline {
     /// What saving it answers.
-    pub fn saved(&self) -> Value {
-        let Self { name, recipe_id, row_count, git_ref, created_at } = self;
-        json!({
-            "saved": name,
-            "recipe_id": recipe_id,
-            "row_count": row_count,
-            "git_ref": git_ref,
-            "created_at": created_at,
-        })
+    pub fn saved(&self) -> SavedBaseline<'_> {
+        SavedBaseline {
+            saved: &self.name,
+            recipe_id: self.recipe_id.as_deref(),
+            row_count: self.row_count,
+            git_ref: self.git_ref.as_deref(),
+            created_at: self.created_at,
+        }
     }
 }

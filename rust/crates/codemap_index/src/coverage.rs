@@ -7,6 +7,7 @@ use codemap_project::Config;
 use codemap_text::hash;
 use indexmap::IndexSet;
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::changes::known_hashes;
@@ -18,13 +19,24 @@ const ANCHORS: &str = "index_coverage_anchors";
 const FILES: &str = "index_coverage_files";
 const INCLUDED: &str = "index_coverage_include_set";
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[schemars(rename = "IndexExtent")]
+pub enum Extent {
+    /// The whole project.
+    Full,
+    /// Only the files that somebody asked for.
+    Partial,
+}
+
+/// How much of the project the index holds.
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct IndexCoverage {
-    /// `full` or `partial`
-    pub coverage: &'static str,
+    pub coverage: Extent,
     pub indexed_files: u32,
     /// How many files the project has.
     pub include_set_files: u32,
+    /// The names that somebody asked for, if only the files with them were read.
     pub anchors: Vec<String>,
 }
 
@@ -34,7 +46,7 @@ impl IndexCoverage {
         if !is_partial(db)? {
             let anchors = Vec::new();
             return Ok(Self {
-                coverage: "full",
+                coverage: Extent::Full,
                 indexed_files,
                 include_set_files: indexed_files,
                 anchors,
@@ -43,7 +55,7 @@ impl IndexCoverage {
         let covered = codemap_text::count(list(db, FILES)?.len());
         let included = meta(db, INCLUDED)?.and_then(|count| count.parse().ok());
         Ok(Self {
-            coverage: "partial",
+            coverage: Extent::Partial,
             indexed_files: covered,
             include_set_files: included.filter(|&count| count > 0).unwrap_or(covered),
             anchors: list(db, ANCHORS)?,
@@ -51,7 +63,7 @@ impl IndexCoverage {
     }
 
     pub fn is_partial(&self) -> bool {
-        self.coverage == "partial"
+        self.coverage == Extent::Partial
     }
 
     /// ` (scoped to run)`, or nothing.

@@ -10,14 +10,14 @@ use codemap_index::Need;
 use codemap_plan::Plan;
 use codemap_project::{Config, Refusal};
 use codemap_query::{
-    Answers, Batch, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
+    Answers, Batch, CountAnswer, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
     compare_with_baseline, files_changed_since, format, group_rows,
 };
 use codemap_recipes::{Action, Recipe, Resolved, Values};
 use codemap_search::text::Request;
 use codemap_text::js;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::search::MOST_HITS;
 use super::{Tool, check, read};
@@ -223,7 +223,7 @@ impl<'a> Statement<'a> {
                 None => rows.len(),
             };
             let count = is_measured.then_some(count);
-            return Ok(Found::json(json!({ "count": count }).to_string()));
+            return Ok(Found::json(js::stringify(&CountAnswer { count })));
         }
         let has_use = !self.actions.is_empty() && !rows.is_empty() && !rows.has_actions();
         let actions = has_use.then(|| self.actions.iter().cloned().collect());

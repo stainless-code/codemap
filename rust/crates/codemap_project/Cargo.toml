@@ -21,6 +21,7 @@ fancy-regex.workspace = true
 oxc.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
