@@ -101,7 +101,7 @@ impl Place {
 }
 
 fn places_in(root: &Path, folder: Option<&Path>) -> Result<Vec<Place>, Refusal> {
-    let place = |skills: &Path, boundary: &Path, tools| {
+    let place = |skills: &Path, boundary: &Path, tools| -> Result<Place, Refusal> {
         let receipt = Receipt::read(skills, boundary)?;
         Ok(Place { skills: skills.to_owned(), boundary: boundary.to_owned(), receipt, tools })
     };
