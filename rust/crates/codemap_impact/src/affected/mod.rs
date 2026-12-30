@@ -18,8 +18,8 @@ use crate::coverage::ResolutionCoverage;
 use crate::sql::has_rows;
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
-use gone::GoneFiles;
-pub use walk::{ReachedFile, walk_with_packages};
+pub use gone::{GoneFiles, find_gone_files};
+pub use walk::{GoneImporters, ReachedFile, importers_of, walk_with_packages};
 
 const DEFAULT_MAX_DEPTH: u32 = 50;
 /// Between the paths that the query gets as one text.
@@ -248,7 +248,7 @@ fn answer(
         return Ok(nothing_affected(root, test_reads, indexed_files));
     }
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
-    let gone = gone::find(db, root, modules, changed)?;
+    let gone = find_gone_files(db, root, modules, changed)?;
     let mut tests = Tests::default();
     tests.add_importing(db, changed, &filter, max_depth, 0)?;
     let importers = gone.all_importers();
@@ -371,7 +371,7 @@ impl Walk {
     ) -> rusqlite::Result<Self> {
         let changed = question.changed;
         let one_more = max_depth.saturating_add(1);
-        let followed = walk::importers_of(db, changed, one_more, &gone.importers)?;
+        let followed = importers_of(db, changed, one_more, &gone.importers)?;
         let packages = PackageDependents::read(project.modules, db)?;
         let uses_packages =
             followed.keys().any(|file| !has_test_name(file) && !packages.of_file(file).is_empty());

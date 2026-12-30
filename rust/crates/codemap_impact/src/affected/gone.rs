@@ -9,11 +9,12 @@ use rusqlite::Connection;
 use super::walk::GoneImporters;
 use crate::sql::rows;
 
-#[derive(Default)]
-pub(super) struct GoneFiles {
-    pub(super) importers: GoneImporters,
+/// Who imports files that aren't there any more.
+#[derive(Debug, Default)]
+pub struct GoneFiles {
+    pub importers: GoneImporters,
     /// Imports that could mean one of them, but nobody knows.
-    pub(super) unmappable: Vec<String>,
+    pub unmappable: Vec<String>,
 }
 
 /// Imports with another path than `./a`. They may lead to another file since
@@ -21,7 +22,8 @@ pub(super) struct GoneFiles {
 const BARE: &str =
     "source NOT LIKE './%' AND source NOT LIKE '../%' AND source != '.' AND source != '..'";
 
-pub(super) fn find(
+/// Of `changed`, only those that are gone count.
+pub fn find_gone_files(
     db: &Connection,
     root: &Path,
     modules: &Modules,

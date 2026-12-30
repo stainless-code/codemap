@@ -477,7 +477,7 @@ fn share_resolved(coverage: &Coverage) -> String {
     format!("{percent:.1}% of local imports resolved")
 }
 
-fn threads() -> usize {
+pub(crate) fn threads() -> usize {
     let wanted = positive_number("CODEMAP_PARSE_WORKERS").and_then(|count| count.try_into().ok());
     let available = thread::available_parallelism().map_or(4, usize::from);
     wanted.map_or_else(|| available.clamp(2, MAX_THREADS), |count: usize| count.min(32))

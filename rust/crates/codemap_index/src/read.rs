@@ -66,13 +66,17 @@ impl Work for Files {
         if let Some(limit) = positive_number("CODEMAP_PARSE_TIMEOUT_MS") {
             return Duration::from_millis(limit);
         }
-        let size = fs::metadata(self.root.join(&self.paths[index])).map_or(0, |found| found.len());
-        Duration::from_millis((10_000 + size / 50_000).min(30_000))
+        time_limit(&self.root.join(&self.paths[index]))
     }
 
     fn read(&self, index: usize) -> Self::Output {
         read(&self.root, &self.paths[index], Attempt::First, self.wants_clone_tokens)
     }
+}
+
+pub(crate) fn time_limit(file: &Path) -> Duration {
+    let size = fs::metadata(file).map_or(0, |found| found.len());
+    Duration::from_millis((10_000 + size / 50_000).min(30_000))
 }
 
 /// A whole number from 1 on.
@@ -148,11 +152,11 @@ fn parse<'a>(
     wants_clone_tokens: bool,
 ) -> Parsed<'a> {
     match language {
-        "css" if depth_of(source) > MAX_DEPTH => {
+        "css" if is_too_deep(source) => {
             Parsed::Failed("the CSS parser crashed on this file".to_owned())
         }
         "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
-        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => {
+        _ if is_script(language) => {
             let (file, tokens) = if wants_clone_tokens {
                 let (file, tokens) = codemap_js::extract_with_clone_tokens(arena, source, path);
                 (file, Some(tokens))
@@ -227,7 +231,7 @@ fn since_floor(before: Duration) -> (f64, u32) {
     }
 }
 
-fn language_of(path: &str) -> &'static str {
+pub(crate) fn language_of(path: &str) -> &'static str {
     let extension = Path::new(path).extension().unwrap_or_default().to_string_lossy();
     match &*extension.to_lowercase() {
         "ts" => "ts",
@@ -266,8 +270,13 @@ fn is_only_read_for_package_names(path: &str, language: &str) -> bool {
         || matches!(&*name, "makefile" | "pre-commit" | "pre-push" | "commit-msg")
 }
 
-/// Brackets in texts and comments count too: too many are better than too few.
-fn depth_of(source: &str) -> usize {
+pub(crate) fn is_script(language: &str) -> bool {
+    matches!(language, "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs")
+}
+
+/// Whether the CSS parser would need more stack than there is. Brackets in texts
+/// and comments count too: too many are better than too few.
+pub(crate) fn is_too_deep(source: &str) -> bool {
     let mut depth = 0_usize;
     let mut deepest = 0;
     for byte in source.bytes() {
@@ -280,7 +289,7 @@ fn depth_of(source: &str) -> usize {
             _ => {}
         }
     }
-    deepest
+    deepest > MAX_DEPTH
 }
 
 impl From<&io::Error> for Unreadable {
