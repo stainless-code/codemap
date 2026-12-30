@@ -275,7 +275,7 @@ impl<'a> Symbols<'a> {
             let symbol = cx.symbol_index();
             let Some(function) = function else {
                 let signature = cx.arena.alloc_concat_strs_array([kind.as_str(), " ", name]);
-                row.signature = self.modules.mark_global(cx, signature);
+                row.signature = self.modules.mark_declared(cx, declaration.declare, signature);
                 row.value = cx.literal_value(init);
                 let names = cx.names_here();
                 let value = init.and_then(|init| value_type_of(cx, init, names));
@@ -444,7 +444,7 @@ impl<'a> Symbols<'a> {
         let address = node.unstable_address();
         let mut row = self.type_row(cx, SymbolKind::Enum, name, node.span, address, node.id.span);
         let signature = cx.arena.alloc_concat_strs_array(["enum ", name]);
-        row.signature = self.modules.mark_global(cx, signature);
+        row.signature = self.modules.mark_declared(cx, node.declare, signature);
         row.members = enum_members(cx, node);
         cx.rows.symbols.push(row);
     }

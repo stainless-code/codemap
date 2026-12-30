@@ -29,7 +29,14 @@ interface Wanted {
 
 /** Rules for other tables ask what happened in these. */
 export const inOrderOfRules = (tables: Iterable<string>): string[] => {
-  const first = ["calls", "bindings", "symbols", "scopes", "function_params"];
+  const first = [
+    "dynamic_imports",
+    "calls",
+    "bindings",
+    "symbols",
+    "scopes",
+    "function_params",
+  ];
   return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
 };
 
@@ -270,6 +277,27 @@ const callsQuotedModule: Column = (_, __, row, old) => {
   return true;
 };
 
+const typeLinks = new Set<string>();
+const filesInNewCycles = new Set<unknown>();
+
+/** `import("./b").B` in a type, as it stands in the path of a cycle. */
+const noteTypeLinks = (dynamicImports: readonly Row[]) => {
+  for (const { file_path, source_kind, resolved_path } of dynamicImports) {
+    if (source_kind === "type" && resolved_path !== null) {
+      typeLinks.add(`${file_path} -type-> ${resolved_path}`);
+    }
+  }
+};
+
+const isCycleOverTypeLink = ({ file_path, kind, path }: Row) => {
+  const files = String(path).split(/ -(?:type-|lazy-)?> /);
+  const isWanted =
+    kind === "type" &&
+    files.some((file, at) => typeLinks.has(`${files[at - 1]} -type-> ${file}`));
+  if (isWanted) filesInNewCycles.add(file_path);
+  return isWanted;
+};
+
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
   kind === "class" && owner_symbol_name == null;
 
@@ -487,6 +515,28 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A signature says `declare`",
+    columns: {
+      "symbols.signature": (before, after, row, old) => {
+        const [, rest] = /^declare ((?:const|let|var|class|enum) .*)$/s.exec(
+          String(after),
+        ) ?? [undefined, undefined];
+        return (
+          rest !== undefined &&
+          (rest === before || isCompleteType(before, rest, row, old))
+        );
+      },
+    },
+  },
+  {
+    name: "A type in `import()` closes a cycle",
+    added: { module_cycles: isCycleOverTypeLink },
+    gone: {
+      module_cycles: ({ file_path, kind }) =>
+        kind === "type" && filesInNewCycles.has(file_path),
+    },
+  },
+  {
     name: "Each component of a statement counts",
     onlyInCases: true,
     columns: {
@@ -672,6 +722,7 @@ export class Findings {
     after: readonly Row[],
   ): Difference[] {
     if (table === "symbols") noteQuotedModules(after);
+    if (table === "dynamic_imports") noteTypeLinks(after);
     const differences = differencesOf(table, before, after);
     // The rules for changed rows ask which rows are new.
     const isNew = ({ before }: Difference) => Number(before === undefined);

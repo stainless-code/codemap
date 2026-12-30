@@ -65,6 +65,21 @@ impl<'a> Modules<'a> {
         self.open.last().is_some_and(|module| module.outer_scopes.is_some())
     }
 
+    /// The signature of a variable, a class or an enum, which says if something
+    /// else defines it.
+    pub(crate) fn mark_declared(
+        &self,
+        cx: &Context<'a>,
+        has_declare: bool,
+        signature: &'a str,
+    ) -> &'a str {
+        if has_declare {
+            cx.arena.alloc_concat_strs_array(["declare ", signature])
+        } else {
+            self.mark_global(cx, signature)
+        }
+    }
+
     /// The signature of the declaration at hand, which says if everybody can see it.
     pub(crate) fn mark_global(&self, cx: &Context<'a>, signature: &'a str) -> &'a str {
         if self.is_global_augmentation() && self.is_directly_in(cx) {

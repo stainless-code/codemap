@@ -207,7 +207,8 @@
   ],
   "app/hooks/more.ts": [
     "export interface Base {}",
-    "export interface Entity {}"
+    "export interface Entity {}",
+    "export type Later = import(\"./events\").Base;"
   ],
   "app/hooks/augment.ts": [
     "declare module \"./events\" {\n  export interface Events extends Base { created: Entity }\n}\nexport {};",
