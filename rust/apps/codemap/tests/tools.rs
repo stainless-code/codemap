@@ -4,6 +4,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod project;
+mod shown;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,6 +18,7 @@ use project::codemap;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use shown::without_folders;
 
 #[derive(Deserialize)]
 struct Case {
@@ -153,11 +155,8 @@ impl Drop for Server {
 
 /// Without the folder, the version, the times and the names of commits.
 fn as_shown(text: &str, root: &Path) -> String {
-    let root = root.to_str().unwrap();
-    // JSON writes each `\` of a path on Windows twice.
-    let text = text.replace(&root.replace('\\', r"\\"), "<root>").replace(root, "<root>");
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
-    let text = text.replace(&version, "\"<version>\"");
+    let text = without_folders(text, &[(root, "<root>")]).replace(&version, "\"<version>\"");
     [
         (r#"("(?:elapsed_ms|created_at|last_run_at)":\s*)\d+"#, "${1}0"),
         (r#""[0-9a-f]{40}""#, "\"<commit>\""),

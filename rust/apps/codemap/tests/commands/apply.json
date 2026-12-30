@@ -1,0 +1,191 @@
+[
+  {
+    "name": "apply asks who may write",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          "src/a.ts": "import { x } from './b';\nexport const old = 1;\n",
+          "src/b.ts": "import { old } from './a';\nexport const x = old;\n",
+          ".codemap/config.json": "{\"autoIndex\": false, \"apply\": {\"autoApplyRecipes\": [\"migrate-import-source\"]}}"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "apply",
+              "rename-preview",
+              "--params",
+              "old=old,new=fresh"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: this verb writes files. Pass --yes for non-interactive runs, or --dry-run for preview.\n"
+            }
+          },
+          {
+            "args": [
+              "apply",
+              "rename-preview",
+              "--params",
+              "old=old,new=fresh",
+              "--dry-run"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview --dry-run: would modify 2 files (3 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "apply",
+              "rename-preview",
+              "--params",
+              "old=old,new=fresh",
+              "--yes"
+            ],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: recipe \"rename-preview\" is not in apply.autoApplyRecipes. Add it to config or pass --force.\n"
+            }
+          },
+          {
+            "args": [
+              "apply",
+              "rename-preview",
+              "--params",
+              "old=old,new=fresh",
+              "--yes",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap apply: recipe \\\"rename-preview\\\" is not in apply.autoApplyRecipes. Add it to config or pass --force.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["apply", "unused-imports", "--dry-run"],
+            "is": {
+              "code": 0,
+              "out": "apply unused-imports --dry-run: would modify 1 files (1 rows).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["apply", "unused-imports", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: recipe \"unused-imports\" is not in apply.autoApplyRecipes. Add it to config or pass --force.\n"
+            }
+          },
+          {
+            "args": ["apply", "fan-out", "--dry-run", "--force"],
+            "is": {
+              "code": 0,
+              "out": "apply fan-out --dry-run: no rows applicable.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["apply", "fan-out", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: recipe \"fan-out\" is not in apply.autoApplyRecipes. Add it to config or pass --force.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "apply",
+              "migrate-import-source",
+              "--params",
+              "old_source=./b,new_source=./b.js",
+              "--yes"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply migrate-import-source: modified 1 files, applied 1 rows.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "apply",
+              "rename-preview",
+              "--params",
+              "old=old,new=fresh",
+              "--yes",
+              "--force"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview: modified 2 files, applied 3 rows.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"autoIndex\": false, \"apply\": {\"autoApplyRecipes\": []}}"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["apply", "unused-imports", "--yes"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap apply: recipe \"unused-imports\" is not auto_fixable. Pass --force to apply anyway.\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "apply",
+              "rename-preview",
+              "--params",
+              "old=fresh,new=last",
+              "--yes"
+            ],
+            "is": {
+              "code": 0,
+              "out": "apply rename-preview: modified 2 files, applied 3 rows.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": ["apply", "unused-imports", "--yes", "--force"],
+            "is": {
+              "code": 0,
+              "out": "apply unused-imports: modified 1 files, applied 1 rows.\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -693,5 +693,230 @@
         ]
       }
     ]
+  },
+  {
+    "name": "verify finds citations in a text",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export function entry() {}\nexport const b = 1;\n",
+          "d0.md": "Dead export [codemap:sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] — see `sig_0123456789abcdef0123456789abcdef`.\nAgain: sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.",
+          "d1.md": "sig_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nsig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nsig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nsig_",
+          "d2.md": "See sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa also sig_0000000000000000 and sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and sig_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA and sig_0123456789abcdef0123456789abcdeg and sig_deadbeef and sig_00000000000000000000000000000000000000000000000000000000000000000000000000000000 and sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaag and sig_0123456789abcde_0123456789abcdef and SIG_0123456789ABCDEF0123456789ABCDEF and sig_0123456789abcdef0123456789abcdefreference.",
+          "d3.md": "sig_made_up\nsig_handler\nsig_ign\nmy_sig_00000000\nsig_\nsig_value\nsig_algorithm\nsig_verification\nsig_verify256\nsig_secp256k1\nsig_ed25519\nsig_verifyCryptographicSignature256\nsig_decode_base64_and_feed_cache_data\nSIG_BLOCK",
+          "d4.md": "_see sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_",
+          "d5.md": "_see sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_",
+          "d6.md": "_sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_ and __sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__",
+          "d7.md": "`sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_`",
+          "d8.md": "sig_0123456789abcdef012345g",
+          "d12.md": "sig_0000000000000000 and sig_0000000000000000.",
+          "d13.md": "Broken: sig_0000000000000000.",
+          "d14.md": "sig_made_up and sig_handler"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "SELECT name, file_path FROM symbols",
+              "--surface",
+              "s.json",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"b\",\"file_path\":\"src/a.ts\"},{\"name\":\"entry\",\"file_path\":\"src/a.ts\"}]\n",
+              "err": "Wrote decision surface s.json (2 row(s), surface version 1).\n"
+            }
+          }
+        ]
+      },
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d0.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 2,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"not-in-surface\",\n      \"sources\": [\n        \"d0.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_0123456789abcdef0123456789abcdef\",\n      \"status\": \"unknown\",\n      \"reason\": \"not-in-surface\",\n      \"sources\": [\n        \"d0.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d1.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 3,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d1.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d1.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d1.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d2.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 12,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 12\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"not-in-surface\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_0000000000000000\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_0123456789abcdef0123456789abcdeg\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_deadbeef\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_00000000000000000000000000000000000000000000000000000000000000000000000000000000\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaag\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_0123456789abcde_0123456789abcdef\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"SIG_0123456789ABCDEF0123456789ABCDEF\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_0123456789abcdef0123456789abcdefreference\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d2.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d3.md",
+              "--json"
+            ],
+            "is": {
+              "code": 2,
+              "out": "{\"error\":\"codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d4.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"not-in-surface\",\n      \"sources\": [\n        \"d4.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d5.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d5.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d6.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 2,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"not-in-surface\",\n      \"sources\": [\n        \"d6.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d6.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d7.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d7.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d8.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_0123456789abcdef012345g\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d8.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d12.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_0000000000000000\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d12.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d13.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"s.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_0000000000000000\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"d13.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "s.json",
+              "--doc",
+              "d14.md",
+              "--json"
+            ],
+            "is": {
+              "code": 2,
+              "out": "{\"error\":\"codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
   }
 ]

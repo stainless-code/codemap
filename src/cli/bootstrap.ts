@@ -84,7 +84,7 @@ Affected tests (the test files that import what changed):
 Apply (write the edits of a recipe, or your own, to the files):
   codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--json]
   codemap apply --rows -|<file.json>
-  codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <prefix>] [--kind <k>] [apply flags...]   # or: rename --params old=…,new=… — alias → apply rename-preview
+  codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <path>] [--kind <k>] [apply flags...]   # or: rename --params old=…,new=… — alias → apply rename-preview
   (see codemap apply --help for --force, --until-empty, --commit; codemap rename --help)
 
 Coverage ingest (Istanbul JSON or LCOV from any test runner):

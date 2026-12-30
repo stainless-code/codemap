@@ -75,3 +75,24 @@ fn ignores_case(root: &Path, names: &[String]) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spells_a_path_as_the_disk_does() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("SRC")).unwrap();
+        fs::write(root.join("SRC/a.ts"), "").unwrap();
+        // Such a disk is the usual one on macOS and Windows.
+        let Some(spelling) = DiskSpelling::of(root) else { return };
+        assert_eq!(spelling.spell("src/A.ts"), "SRC/a.ts");
+        assert_eq!(spelling.spell("src/new.ts"), "SRC/new.ts");
+
+        fs::rename(root.join("SRC"), root.join("Src")).unwrap();
+        assert_eq!(spelling.spell("src/a.ts"), "SRC/a.ts", "one run sees one state");
+        assert_eq!(DiskSpelling::of(root).unwrap().spell("src/a.ts"), "Src/a.ts");
+    }
+}

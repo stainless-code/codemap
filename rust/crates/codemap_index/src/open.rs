@@ -330,7 +330,7 @@ fn refuse_partial(
 }
 
 /// In a transaction that has already begun to read.
-fn open(database: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open(database: &Path) -> rusqlite::Result<Connection> {
     let db = codemap_db::open_read_only(database)?;
     db.execute_batch("PRAGMA query_only = 1; BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
     Ok(db)

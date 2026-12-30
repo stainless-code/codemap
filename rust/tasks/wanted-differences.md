@@ -69,6 +69,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - lookups after files changed > say what to do when codemap can't write to its folder: The index is up to date, so it answers although nobody can write to the folder. If the index is out of date, it says what the test expects.
 
+### src/cli/cmd-gate-limits.test.ts
+
+- reads the state directory of the base when the change turns it into a link: Git tracks this link, so the repository would decide which folder codemap writes to. `gate` refuses it, wherever it leads, and exits with 1.
+
 ### src/cli/cmd-index-files.test.ts
 
 - codemap --files > says that a file named like a folder can't be read: It says `not a directory` instead of `ENOTDIR`.

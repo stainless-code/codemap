@@ -1,0 +1,134 @@
+[
+  {
+    "name": "saved rows count as often as they are there",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          ".codemap/config.json": "{\"autoIndex\": false}"
+        },
+        "index": true
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--save-baseline=same",
+              "SELECT value AS a FROM json_each('[1]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Saved baseline \"same\" (1 rows).\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--save-baseline=fewer",
+              "SELECT value AS a FROM json_each('[1,1,1]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Saved baseline \"fewer\" (3 rows).\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--save-baseline=mixed",
+              "SELECT value AS a FROM json_each('[\"x\",\"x\",\"y\"]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Saved baseline \"mixed\" (3 rows).\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--save-baseline=types",
+              "SELECT value AS a FROM json_each('[1,null]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Saved baseline \"types\" (2 rows).\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--baseline=same",
+              "--summary",
+              "SELECT value AS a FROM json_each('[1]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "baseline \"same\": 1 rows → 1 rows  (+0 / -0)\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--baseline=fewer",
+              "--summary",
+              "SELECT value AS a FROM json_each('[1,1]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "baseline \"fewer\": 3 rows → 2 rows  (+0 / -1)\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--baseline=mixed",
+              "--summary",
+              "SELECT value AS a FROM json_each('[\"x\",\"y\",\"y\",\"z\"]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "baseline \"mixed\": 3 rows → 4 rows  (+2 / -1)\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--baseline=types",
+              "--summary",
+              "SELECT value AS a FROM json_each('[1,\"1\",null,null]')"
+            ],
+            "is": {
+              "code": 0,
+              "out": "baseline \"types\": 2 rows → 4 rows  (+2 / -0)\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

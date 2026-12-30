@@ -4,6 +4,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod project;
+mod shown;
 
 use std::fs;
 use std::path::Path;
@@ -11,9 +12,10 @@ use std::thread;
 
 use codemap_types::Checker;
 use project::{Answer, codemap};
-use regex::{Captures, Regex};
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
+use shown::without_folders;
 
 /// Each command has a file of cases there.
 const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/commands");
@@ -68,6 +70,13 @@ fn check_file(file: &Path) -> Vec<String> {
 
 /// What the published types say about an answer, if it is JSON.
 fn problems_with_the_types(types: &Checker, args: &[&str], out: &str) -> Vec<String> {
+    // SARIF, Code Climate and the others are forms of somebody else.
+    let mut formats = args.iter().zip(args.iter().skip(1)).filter_map(|(option, value)| {
+        option.strip_prefix("--format=").or_else(|| (*option == "--format").then_some(*value))
+    });
+    if args.contains(&"--ci") || formats.any(|format| format != "json") {
+        return Vec::new();
+    }
     let (Some(command), Ok(answer)) = (types.command_of(args), serde_json::from_str::<Value>(out))
     else {
         return Vec::new();
@@ -93,7 +102,7 @@ fn check(case: &Case, types: &Checker, wrong: &mut Vec<String>) {
             assert_eq!(codemap(&root, &["--full"]).code, Some(0), "{}", case.name);
         }
         for Run { args, is: should } in &step.runs {
-            let is = as_shown(codemap(&root, args), &root);
+            let is = as_shown(codemap(&root, args), &root, &top);
             let command = args.join(" ");
             let words: Vec<&str> = args.iter().map(String::as_str).collect();
             let problems = problems_with_the_types(types, &words, &is.out);
@@ -129,20 +138,16 @@ fn first_difference<'a>(is: &'a str, should: &'a str) -> (&'a str, &'a str) {
     (shown(is), shown(should))
 }
 
-/// Without the folder, the version and the times.
-fn as_shown(answer: Answer, root: &Path) -> Answer {
+/// Without the folders, the version and the times.
+fn as_shown(answer: Answer, root: &Path, top: &Path) -> Answer {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
-    let root = root.to_str().unwrap();
-    // JSON writes each `\` of a path on Windows twice.
-    let in_json = root.replace('\\', r"\\");
-    let below_root = Regex::new(r#"<root>[^\s"]+"#).unwrap();
-    let time = Regex::new(r" in \d+ms\.").unwrap();
+    let time = Regex::new(r" in \d+ms\b").unwrap();
+    let saved = Regex::new(r#""created_at":\d+"#).unwrap();
     let shown = |text: String| {
-        let text = text.replace(&in_json, "<root>").replace(root, "<root>");
-        let text = below_root
-            .replace_all(&text, |path: &Captures| path[0].replace(r"\\", "/").replace('\\', "/"));
+        let text = without_folders(&text, &[(root, "<root>"), (top, "<top>")]);
         let text = text.replace(&version, "\"<version>\"");
-        time.replace_all(&text, " in <time>.").into_owned()
+        let text = time.replace_all(&text, " in <time>");
+        saved.replace_all(&text, r#""created_at":0"#).into_owned()
     };
     Answer { out: shown(answer.out), err: shown(answer.err), ..answer }
 }

@@ -54,7 +54,11 @@ pub struct Conflict {
 #[schemars(rename = "SkippedUse")]
 pub struct Place {
     pub file_path: String,
+    /// 1 if the file could not be read.
     pub line_start: u64,
+    /// Why codemap can't say more about this file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsonSchema, Serialize)]

@@ -67,14 +67,15 @@ fn meta_of(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     if db.table_exists(None, "meta")? { meta(db, key) } else { Ok(None) }
 }
 
-/// Copies an index, also while another program writes to it, without what
-/// people saved and chose there. The copy gets what they saved in `replaced`, the
-/// index whose place it takes.
-pub(crate) fn copy(from: &Path, to: &Path, replaced: Option<&Path>) -> Result<(), Problem> {
-    let source = codemap_db::open_read_only(from)?;
-    source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
-    codemap_db::copy(&source, to)?;
-    drop(source);
+/// Copies the index that `source` reads, without what people saved and chose
+/// there. The copy gets what they saved in `replaced`, the index whose place it
+/// takes. Says whether that is all it has, see [`codemap_db::copy`].
+pub(crate) fn copy(
+    source: &Connection,
+    to: &Path,
+    replaced: Option<&Path>,
+) -> Result<bool, Problem> {
+    let is_exact = codemap_db::copy(source, to)?;
     let mut copy = codemap_db::open(to)?;
     copy.execute_batch("PRAGMA synchronous = OFF")?;
     let transaction = copy.transaction()?;
@@ -93,5 +94,5 @@ pub(crate) fn copy(from: &Path, to: &Path, replaced: Option<&Path>) -> Result<()
     copy.execute_batch("PRAGMA synchronous = NORMAL")?;
     copy.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
     copy.close().map_err(|(_, error)| error)?;
-    Ok(())
+    Ok(is_exact)
 }

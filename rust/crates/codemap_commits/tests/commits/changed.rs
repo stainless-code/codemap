@@ -84,6 +84,23 @@ fn a_project_in_a_folder_has_its_own_paths() {
 }
 
 #[test]
+fn a_worktree_and_a_submodule_have_their_own_changes() {
+    let repository = Repository::new(&[("a.ts", CODE)]);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    repository.git(&["worktree", "add", "-q", "worktree"]);
+    let other = Repository::new(&[("other.ts", CODE)]);
+    other.git(&["submodule", "add", "-q", repository.top.to_str().unwrap(), "sub"]);
+    let places = [repository.top.join("worktree"), other.top.join("sub")];
+    for root in places {
+        fs::write(root.join("new.ts"), CODE).unwrap();
+        let place = Place { root: &root, state_dir: &root.join(".codemap") };
+        assert_eq!(merge_base(&root, "HEAD").unwrap(), commit);
+        let changed: Vec<_> = changed_since(place, &commit, true).unwrap().into_iter().collect();
+        assert_eq!(changed, ["new.ts"], "{root:?}");
+    }
+}
+
+#[test]
 fn asking_leaves_the_index_of_git_as_it_is() {
     let repository = Repository::new(&[("a.ts", CODE)]);
     repository.write(&[("a.ts", CODE), ("n.ts", CODE)]);

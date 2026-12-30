@@ -61,6 +61,22 @@ bun tasks/names/shake.ts target/fast/names <index> <folder> <seed> <seconds>
 - **`tests/clear.sql`** lists the tables and columns that this crate fills.
 - **`shake.ts`** changes the rows of real indexes at random and compares both versions.
 
+## Different from the published 0.18.1
+
+**A type and a value with one name.** 0.18.1 links every use to the first of the two. Here the use decides, also through barrels:
+
+```ts
+export interface Both {}
+export class Both {}
+
+// `p` is the interface, and `new Both()` leads to the class.
+function make(p: Both) {
+  return new Both();
+}
+```
+
+`src/` was corrected after the release (`d8451d085`), so no test of today sees a difference, and `tests/cases/own-type-and-value.json` holds it for both. A comparison with the npm package does: in nest it is `NodeRouter`, with 6 rows in `calls` and 13 in `bindings`.
+
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
