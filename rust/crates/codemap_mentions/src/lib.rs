@@ -6,6 +6,8 @@ mod names;
 mod patterns;
 mod scan;
 
+use std::sync::Arc;
+
 use codemap_project::config::DEFAULT_EXCLUDE;
 use codemap_project::{Config, Refusal, paths};
 use codemap_search::files;
@@ -34,22 +36,27 @@ pub struct Mention {
 pub(crate) struct Place {
     /// The byte where it starts.
     at: usize,
-    paths: Vec<String>,
+    paths: Paths,
 }
 
+/// Every use of one pattern shares its list.
+pub(crate) type Paths = Arc<[String]>;
+
 /// Reads all files of the project, also those that aren't in the index.
-/// `unlinked` are the files that are looked for.
+/// `unlinked` are the files that are looked for. `given` are all files that
+/// there are, if Git can't list them.
 pub fn find_mentions(
     db: &Connection,
     config: &Config,
     unlinked: Vec<String>,
+    given: Option<&[String]>,
 ) -> Result<Vec<Mention>, Problem> {
     let names = Names::read(db, unlinked)?;
     if names.is_empty() {
         return Ok(Vec::new());
     }
     let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
-    let found: Vec<Vec<Mention>> = text_files(config)?
+    let found: Vec<Vec<Mention>> = text_files(config, given)?
         .par_iter()
         .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
         .map_init(Vec::new, |bytes, path| {
@@ -64,10 +71,10 @@ pub fn find_mentions(
 }
 
 /// Also those in folders that only this project excludes.
-fn text_files(config: &Config) -> Result<Vec<String>, Refusal> {
+fn text_files(config: &Config, given: Option<&[String]>) -> Result<Vec<String>, Refusal> {
     let mut config = config.clone();
     config.exclude_dir_names.retain(|name| DEFAULT_EXCLUDE.contains(&&**name));
-    files::list(&config, None)
+    files::list(&config, given)
 }
 
 fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
@@ -85,18 +92,25 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
     let mut comments = Comments::new(named_in, text);
     let mut lines = LineCounter { text, line: 1, start: 0 };
     let mut listed = FxHashSet::default();
+    // A pattern can mean a thousand files, so its second use in a file isn't
+    // listed again. A name is, because each place of it is one to look at.
     let (mut notes, mut uses) = (FxHashSet::default(), FxHashSet::default());
     let mut mentions = Vec::new();
-    for Place { at, paths } in places {
-        let is_note = comments.has(at);
+    for Place { at, paths } in &places {
+        let is_note = comments.has(*at);
         let seen = if is_note { &mut notes } else { &mut uses };
-        if !seen.insert(paths.clone()) {
+        if !seen.insert(Arc::as_ptr(paths)) {
             continue;
         }
-        let line = lines.at(at);
-        for path in paths {
-            if path != named_in && listed.insert((line, is_note, path.clone())) {
-                mentions.push(Mention { path, named_in: named_in.to_owned(), line, is_note });
+        let line = lines.at(*at);
+        for path in &**paths {
+            if path != named_in && listed.insert((line, is_note, path)) {
+                mentions.push(Mention {
+                    path: path.clone(),
+                    named_in: named_in.to_owned(),
+                    line,
+                    is_note,
+                });
             }
         }
     }
@@ -147,5 +161,42 @@ impl From<rusqlite::Error> for Problem {
 impl From<Refusal> for Problem {
     fn from(refusal: Refusal) -> Self {
         Self::Project(refusal)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines_in(text: &str, named_in: &str) -> Vec<(String, u32)> {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE files (path);
+             CREATE TABLE imports (file_path, source, resolved_path);
+             CREATE TABLE exports (file_path, re_export_source, re_export_resolved_path);
+             INSERT INTO files VALUES ('src/pages/a.ts'), ('src/pages/b.ts');",
+        )
+        .unwrap();
+        let unlinked = vec!["src/pages/a.ts".to_owned(), "src/pages/b.ts".to_owned()];
+        let names = Names::read(&db, unlinked).unwrap();
+        let mentions = mentions_in(text, named_in, &names);
+        mentions.into_iter().map(|mention| (mention.path, mention.line)).collect()
+    }
+
+    #[test]
+    fn lists_every_line_with_a_name() {
+        let text = "a: node src/pages/a.ts\nb: node src/pages/a.ts\n";
+        let a = |line| ("src/pages/a.ts".to_owned(), line);
+        assert_eq!(lines_in(text, "ci.yml"), [a(1), a(2)]);
+    }
+
+    #[test]
+    fn lists_the_files_of_a_pattern_once() {
+        let text = "import.meta.glob('./pages/*.ts');\nimport.meta.glob('./pages/*.ts');\n";
+        let line_1 = |path: &str| (path.to_owned(), 1);
+        assert_eq!(
+            lines_in(text, "src/main.ts"),
+            [line_1("src/pages/a.ts"), line_1("src/pages/b.ts")]
+        );
     }
 }

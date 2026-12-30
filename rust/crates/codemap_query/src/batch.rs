@@ -1,0 +1,129 @@
+//! Several statements at once: `codemap query batch` and the tool
+//! `query_batch`.
+
+use codemap_answers::sql;
+use codemap_db::rusqlite::Connection;
+use codemap_project::Config;
+use codemap_text::js;
+use rustc_hash::{FxHashMap, FxHashSet};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::as_json::Shape;
+use crate::changed::files_changed_since;
+use crate::groups::{GroupBy, group_rows};
+use crate::question::Question;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Batch {
+    statements: Vec<Statement>,
+    /// For the statements that don't say it themselves.
+    #[serde(flatten)]
+    options: Options,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct Options {
+    summary: Option<bool>,
+    changed_since: Option<String>,
+    group_by: Option<GroupBy>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+enum Statement {
+    Sql(String),
+    WithOptions {
+        sql: String,
+        #[serde(flatten)]
+        options: Options,
+    },
+}
+
+/// One answer for each statement.
+#[derive(Clone, Debug, Default)]
+pub struct Answers {
+    /// Each is JSON.
+    pub texts: Vec<String>,
+    /// What the answers don't know, each once.
+    pub messages: Vec<String>,
+}
+
+type ChangedFiles = FxHashMap<String, Result<FxHashSet<String>, String>>;
+
+impl Batch {
+    pub fn reads_churn(&self) -> bool {
+        self.parts().any(|(sql, _)| sql::reads_churn(sql))
+    }
+
+    /// A statement that fails doesn't stop the others.
+    pub fn answer(&self, db: &Connection, config: &Config) -> Answers {
+        let mut answers = Answers::default();
+        let mut changed_files = ChangedFiles::default();
+        for (sql, own) in self.parts() {
+            let options = own.or(&self.options);
+            let answer = answer(sql, &options, &mut changed_files, db, config);
+            let text = answer.map(|(text, messages)| {
+                for message in messages {
+                    if !answers.messages.contains(&message) {
+                        answers.messages.push(message);
+                    }
+                }
+                text
+            });
+            answers
+                .texts
+                .push(text.unwrap_or_else(|reason| json!({ "error": reason }).to_string()));
+        }
+        answers
+    }
+
+    fn parts(&self) -> impl Iterator<Item = (&str, Options)> {
+        self.statements.iter().map(|statement| match statement {
+            Statement::Sql(sql) => (&**sql, Options::default()),
+            Statement::WithOptions { sql, options } => (&**sql, options.clone()),
+        })
+    }
+}
+
+impl Options {
+    fn or(self, others: &Self) -> Self {
+        Self {
+            summary: self.summary.or(others.summary),
+            changed_since: self.changed_since.or_else(|| others.changed_since.clone()),
+            group_by: self.group_by.or(others.group_by),
+        }
+    }
+}
+
+fn answer(
+    sql: &str,
+    options: &Options,
+    changed_files: &mut ChangedFiles,
+    db: &Connection,
+    config: &Config,
+) -> Result<(String, Vec<String>), String> {
+    let changed_files = match &options.changed_since {
+        Some(since) => {
+            let find = || files_changed_since(since, config);
+            let files = changed_files.entry(since.clone()).or_insert_with(find);
+            Some(files.as_ref().map_err(Clone::clone)?)
+        }
+        None => None,
+    };
+    let question = Question { sql, changed_files, ..Question::default() }.prepare(db, config)?;
+    let notices = question.notices()?;
+    let is_measured = notices.not_measured.is_none();
+    let is_summary = options.summary == Some(true);
+    let rows = question.rows()?;
+    let text = if let Some(by) = options.group_by {
+        let shape = Shape { actions: &[], is_measured, is_summary };
+        let groups = group_rows(rows.into_objects(), by, &config.root, None)?;
+        js::stringify(&shape.groups(by, groups))
+    } else if is_summary {
+        json!({ "count": is_measured.then_some(rows.len()) }).to_string()
+    } else {
+        rows.to_json()
+    };
+    Ok((text, notices.messages))
+}

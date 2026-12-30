@@ -19,11 +19,11 @@ mod target;
 mod until_empty;
 
 pub use answer::{Answer, ChangedFile, Conflict, Mode, Place, Reason, StoppedBy, Summary};
-pub use apply::apply_rows;
+pub use apply::{apply_rows, with_edits};
 pub use commit::commit;
 pub use evidence::evidence_hash;
-pub use imports::For;
-pub use line_edits::{Claim, Refused, claim};
+pub use imports::{For, RECIPES as FILLED_RECIPES};
+pub use line_edits::{Claim, Refused, claim, occurrences};
 pub use recipe::{
     Consent, Recipe, Request, apply_recipe, fill_rows, preview_recipe, rename_refusal,
 };

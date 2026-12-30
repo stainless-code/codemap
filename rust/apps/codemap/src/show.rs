@@ -9,11 +9,11 @@ use codemap_project::{Refusal, TypedPaths, paths};
 use codemap_search::show::{
     Answer, Asked, Invalid, Lookup, Match, read_typed_query, split_member_name,
 };
+use codemap_text::removed_message;
 
 use crate::Project;
 use crate::open::{OpenPart, open_for};
 use crate::output::{fail, note, print};
-use crate::removed;
 
 const USAGE: &str = r#"Usage: codemap show <name> [--kind <kind>] [--in <path>] [--source] [--json]
        codemap show --query '<field:value …>' [--print-sql] [--source] [--json]
@@ -119,7 +119,7 @@ fn read(rest: &[String]) -> Result<Option<Options>, String> {
             "--kind" => &mut asked.kind,
             "--in" => &mut asked.in_path,
             option if option.starts_with('-') => {
-                let problem = removed::message(option)
+                let problem = removed_message(option)
                     .unwrap_or_else(|| format!("unknown option \"{option}\"."));
                 return Err(format!("{problem} {FOR_HELP}"));
             }

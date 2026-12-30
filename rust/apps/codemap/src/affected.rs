@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::process::ExitCode;
 
+use codemap_commits::{Place, changed_since};
 use codemap_db::rusqlite::{self, Connection};
 use codemap_impact::{
     Affected, AffectedCoverage, AffectedPart, AffectedProject, AffectedQuestion, DEFAULT_MAX_DEPTH,
@@ -11,7 +12,6 @@ use codemap_impact::{
 use codemap_index::{IndexCoverage, Need};
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, TypedPaths};
-use codemap_query::files_changed_since;
 use codemap_text::js;
 
 use crate::Project;
@@ -98,7 +98,9 @@ fn show(found: &Affected, request: &Request) {
 fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
     let config = project.config(&Overrides::default())?;
     let typed = TypedPaths::new(&project.root);
-    let since = |commit| files_changed_since(commit, &config).map_err(Refusal);
+    let place = Place { root: &config.root, state_dir: &config.state_dir };
+    // Whoever imports a renamed file by its old name is affected too.
+    let since = |commit| changed_since(place, commit, true);
     let written: Vec<_> = match &request.changed {
         Changed::Paths(paths) => paths.iter().map(|path| typed.in_project(path)).collect(),
         Changed::Stdin => {

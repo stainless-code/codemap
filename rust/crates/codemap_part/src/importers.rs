@@ -203,11 +203,10 @@ impl<'a> Imports<'a> {
         let named = project.iter().zip(&self.of_files).flat_map(|(file, imports)| {
             let of_packages =
                 imports.iter().filter(|import| names.contains(package_name(&import.specifier)));
-            of_packages.map(|import| NamedImport {
-                file: file.clone(),
-                specifier: import.specifier.clone(),
-                resolved: self.target(file, import).cloned(),
-                is_type_only: false,
+            of_packages.map(|import| {
+                let specifier = import.specifier.clone();
+                let named = NamedImport { file: file.clone(), specifier, is_type_only: false };
+                (named, self.target(file, import).cloned())
             })
         });
         PackageDependents::new(modules, project.iter().cloned().collect(), named)

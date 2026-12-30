@@ -280,6 +280,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 named_base_members: self.bases.named_members,
                 other_variables: self.search.other_variables,
                 unknown_bare_calls: self.search.unknown_bare_calls,
+                replaced_calls: self.search.replaced_calls,
                 calls_of_object_functions: self.search.calls_of_object_functions,
                 module_objects: self.search.module_objects,
                 callers: listed,
