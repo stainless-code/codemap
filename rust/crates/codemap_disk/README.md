@@ -14,7 +14,7 @@ Without `noting`, the functions are those of `std::fs`.
 
 ## What is there
 
-`kind` says what is at a path, and `names` which names a folder has. Everybody asks these two, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file that counts as there without being on the disk, such as one of another commit, needs only these places, and `read` for what is in it.
+`kind` says what is at a path, and `names` which names a folder has. Everybody asks these two, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file can count as there without being on the disk: `beside` takes a list of such files for one look on this thread (`Unwritten`), as an index of another commit does. Whoever reads one gets what the list says is in it. `metadata` and `read_dir` only know the disk.
 
 ## What it compares
 
