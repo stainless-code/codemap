@@ -1,0 +1,181 @@
+//! `file_churn`: how often and how recently each file changed.
+
+mod from_file;
+mod history;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+
+use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{Insert, set_meta};
+use codemap_project::Config;
+use codemap_text::js;
+use rustc_hash::FxHashSet;
+
+use crate::{Line, now};
+use history::{History, Outcome};
+
+struct Row {
+    path: String,
+    commits: f64,
+    weighted_commits: f64,
+    trend: Option<String>,
+    lines_added: Option<f64>,
+    lines_removed: Option<f64>,
+    last_commit_at: Option<String>,
+    computed_at: String,
+    /// JSON
+    days: Option<String>,
+}
+
+/// Reads the history while the files are read.
+pub(crate) struct Churn {
+    reading: Option<JoinHandle<Outcome>>,
+    root: PathBuf,
+    half_life_days: f64,
+    since: Option<String>,
+}
+
+impl Churn {
+    /// `paths` are those that count.
+    pub(crate) fn start(config: &Config, paths: Arc<FxHashSet<String>>) -> io::Result<Self> {
+        let since = config.churn.since.as_deref().map(js::trim).filter(|since| !since.is_empty());
+        let since = since.map(str::to_owned);
+        let root = config.root.clone();
+        let reading = if config.churn.file.is_some() {
+            None
+        } else {
+            let (root, since, lines) = (root.clone(), since.clone(), config.churn.lines);
+            let read = move || history::read(&root, since.as_deref(), lines, &paths);
+            Some(thread::Builder::new().spawn(read)?)
+        };
+        Ok(Self { reading, root, half_life_days: config.churn.half_life_days, since })
+    }
+
+    pub(crate) fn store(
+        self,
+        db: &Connection,
+        config: &Config,
+        report: &mut dyn FnMut(Line),
+    ) -> rusqlite::Result<()> {
+        let indexed: FxHashSet<String> = db
+            .prepare("SELECT path FROM files")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        if let Some(file) = &config.churn.file {
+            match from_file::read(&config.root, file, &indexed) {
+                Ok(rows) => return store_file(db, &config.root, &rows, report),
+                Err(problem) => {
+                    let reason = problem.reason.strip_suffix('.').unwrap_or(&problem.reason);
+                    let instead = if problem.names_no_indexed_file {
+                        "keeping the churn already in the index"
+                    } else {
+                        "using Git history instead"
+                    };
+                    report(Line::Note(format!("[churn] {reason}; {instead}.")));
+                    if problem.names_no_indexed_file {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        let outcome = match self.reading {
+            Some(reading) => reading.join().expect("reading the history doesn't panic"),
+            None => history::read(&self.root, self.since.as_deref(), config.churn.lines, &indexed),
+        };
+        let mut skipped = |reason: &str| report(Line::Note(format!("[churn] skipped: {reason}")));
+        match outcome {
+            Outcome::NoRepository => skipped("not a git repository"),
+            Outcome::Unavailable(detail) => skipped(&format!("git unavailable ({detail})")),
+            Outcome::Failed { reason, is_since_unknown } => {
+                if let Some(since) = self.since.filter(|_| is_since_unknown) {
+                    report(Line::Note(format!(
+                        "[churn] churn.since \"{since}\" was not found, so no Git history is counted from it."
+                    )));
+                }
+                report(Line::Note(format!("[churn] skipped: git log failed ({reason})")));
+            }
+            Outcome::Read(_) if indexed.is_empty() => {}
+            Outcome::Read(history) => {
+                if history.lacks_file_lists() {
+                    skipped("this clone lacks the file lists of old commits");
+                }
+                let rows: Vec<Row> = history
+                    .rows(self.half_life_days)
+                    .into_iter()
+                    .filter(|row| indexed.contains(&row.path))
+                    .collect();
+                insert(db, &rows, "git")?;
+                if !rows.is_empty() {
+                    let count = rows.len();
+                    report(Line::Note(format!(
+                        "[churn] file_churn populated: {count} files ({count} total)"
+                    )));
+                }
+                stamp(db, &history, self.half_life_days, self.since.as_deref())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn store_file(
+    db: &Connection,
+    root: &Path,
+    rows: &[Row],
+    report: &mut dyn FnMut(Line),
+) -> rusqlite::Result<()> {
+    insert(db, rows, "config")?;
+    let commit = codemap_project::git::head(root);
+    if !commit.is_empty() {
+        set_meta(db, "churn_indexed_commit", &commit)?;
+        set_meta(db, "churn_config_fingerprint", "json|")?;
+    }
+    report(Line::Note(format!(
+        "[churn] file_churn loaded from config churn.file: {} files",
+        rows.len()
+    )));
+    Ok(())
+}
+
+fn stamp(
+    db: &Connection,
+    history: &History,
+    half_life_days: f64,
+    since: Option<&str>,
+) -> rusqlite::Result<()> {
+    set_meta(db, "churn_indexed_commit", &history.head)?;
+    set_meta(db, "churn_indexed_day", &history.day.to_string())?;
+    let (half_life, detail) = (js::number(half_life_days), history.detail());
+    let fingerprint = format!("{half_life}|{}|{detail}", since.unwrap_or_default());
+    set_meta(db, "churn_config_fingerprint", &fingerprint)
+}
+
+fn insert(db: &Connection, rows: &[Row], source: &str) -> rusqlite::Result<()> {
+    let mut table = Insert::new(
+        db,
+        "file_churn",
+        "file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, \
+         churn_trend, computed_at, source, commit_days",
+    )?;
+    table.rows(rows, |out, row| {
+        out.add(&[
+            &row.path,
+            &row.commits,
+            &row.weighted_commits,
+            &row.lines_added,
+            &row.lines_removed,
+            &row.last_commit_at,
+            &row.trend,
+            &row.computed_at,
+            &source,
+            &row.days,
+        ])
+    })
+}
+
+fn computed_now() -> String {
+    js::iso_time(now())
+}

@@ -1,0 +1,31 @@
+{
+  "files": {
+    ".yarnrc.yml": "catalog:\n  lost: 1.0.0\n",
+    "node_modules/lost/package.json": "{\n  \"name\": \"lost\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"dependencies\": {\n    \"lost\": \"1.0.0\"\n  },\n  \"catalog\": {\n    \"lost\": \"1.0.0\"\n  },\n  \"workspaces\": {\n    \"catalogs\": {\n      \"old\": {\n        \"lost\": \"1.0.0\"\n      }\n    }\n  }\n}\n",
+    "pnpm-workspace.yaml": "catalog:\n  lost: 1.0.0\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      [".yarnrc.yml","yaml",0],
+      ["package.json","json",0],
+      ["pnpm-workspace.yaml","yaml",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","lost","dependencies","1.0.0","lost",null,"[]","[]"]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

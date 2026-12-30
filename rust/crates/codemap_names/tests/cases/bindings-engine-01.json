@@ -1,0 +1,15 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/a.ts","Model","namespace",1,1,"namespace Model",1,1]]},
+"scopes": {"columns": ["file_path","local_id","kind","line_start"], "rows": [
+["src/a.ts",0,"module",1]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind"], "rows": [
+[1,"src/a.ts","Model",5,0,"value"]]}
+},
+"answers": [
+"value Model at src/a.ts:5:0 is same-file, #1 namespace Model at src/a.ts:1:0"]
+}

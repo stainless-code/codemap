@@ -1,0 +1,65 @@
+{
+"files": {
+  "barrel.ts": "export * from \"./provider\";",
+  "child.ts": "import Fallback, { default as Named } from \"./barrel\";\nclass Child extends Fallback {}\nclass Other extends Named {}\n",
+  "package.json": "{}",
+  "provider.ts": "export class Base {}\nexport interface Shape {}\nexport namespace API {\n  export class Base {}\n  export interface Shape {}\n}\nexport default class Fallback {}\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","is_barrel"], "rows": [
+["barrel.ts",1],
+["child.ts",0],
+["package.json",0],
+["provider.ts",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","is_default_export","parent_name","name_line","name_column_start","name_column_end","scope_local_id","class_scope_id"], "rows": [
+[1,"child.ts","Child","class",2,2,"class Child extends Fallback",0,0,null,2,6,11,0,1],
+[2,"child.ts","Other","class",3,3,"class Other extends Named",0,0,null,3,6,11,0,2],
+[3,"provider.ts","Base","class",1,1,"class Base",1,0,null,1,13,17,0,1],
+[4,"provider.ts","Shape","interface",2,2,"interface Shape",1,0,null,2,17,22,0,2],
+[5,"provider.ts","API","namespace",3,6,"namespace API",1,0,null,3,17,20,0,null],
+[6,"provider.ts","Base","class",4,4,"class Base",1,0,"API",4,15,19,3,4],
+[7,"provider.ts","Shape","interface",5,5,"interface Shape",1,0,"API",5,19,24,3,5],
+[8,"provider.ts","Fallback","class",7,7,"class Fallback",1,1,null,7,21,29,0,6]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["barrel.ts",0,"module",null,1,null],
+["child.ts",0,"module",null,1,null],
+["child.ts",1,"class",0,2,"Child"],
+["child.ts",2,"class",0,3,"Other"],
+["provider.ts",0,"module",null,1,null],
+["provider.ts",1,"class",0,1,"Base"],
+["provider.ts",2,"interface",0,2,"Shape"],
+["provider.ts",3,"namespace",0,3,"API"],
+["provider.ts",4,"class",3,4,"Base"],
+["provider.ts",5,"interface",3,5,"Shape"],
+["provider.ts",6,"class",0,7,"Fallback"]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"child.ts","./barrel","import","barrel.ts","[\"Fallback\",\"default as Named\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"child.ts",1,"./barrel","default","Fallback","default"],
+[2,"child.ts",1,"./barrel","default","Named","named"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","local_line","local_column","is_re_export"], "rows": [
+[1,"barrel.ts","*","./provider","provider.ts",null,null,null,1],
+[2,"provider.ts","Base",null,null,null,1,13,0],
+[3,"provider.ts","Shape",null,null,null,2,17,0],
+[4,"provider.ts","API",null,null,null,3,17,0],
+[5,"provider.ts","default",null,null,"Fallback",7,21,0]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","unindexed_scope_local_id"], "rows": [
+[1,"child.ts","Fallback",1,7,"value",0,null],
+[2,"child.ts","default",1,19,"value",0,0],
+[3,"child.ts","Named",1,30,"value",0,null],
+[4,"child.ts","Fallback",2,20,"value",1,null],
+[5,"child.ts","Named",3,20,"value",2,null]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","child_class_scope_id","relation","base_simple_name","resolution_kind"], "rows": [
+[1,"child.ts","Child","class",2,1,"extends","Fallback","unresolved"],
+[2,"child.ts","Other","class",3,2,"extends","Named","unresolved"]]}
+},
+"answers": [
+"value Fallback at child.ts:1:7 is imported, not in the project",
+"value default at child.ts:1:19 is unresolved",
+"value Named at child.ts:1:30 is imported, not in the project",
+"value Fallback at child.ts:2:20 is imported, not in the project",
+"value Named at child.ts:3:20 is imported, not in the project",
+"class Child extends Fallback at child.ts:2 is unresolved",
+"class Other extends Named at child.ts:3 is unresolved"]
+}

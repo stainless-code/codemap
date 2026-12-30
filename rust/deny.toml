@@ -4,6 +4,8 @@ yanked = "deny"
 [licenses]
 allow = [
   "Apache-2.0",
+  # Only a tool that helps to build `psm`, not in the program.
+  "Apache-2.0 WITH LLVM-exception",
   "BSL-1.0",
   "MIT",
   # Lightning CSS. Its source stays available and unchanged, so our own code stays MIT.

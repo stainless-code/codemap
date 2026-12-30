@@ -1,0 +1,43 @@
+{
+"files": {
+  "package.json": "{}\n",
+  "lib.ts": "export const api = { save() {}, ...later };\n",
+  "use.ts": "import { api } from \"./lib\";\nfunction user() { api.save(); }\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["lib.ts"],
+["package.json"],
+["use.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line","name_column_start","name_column_end","scope_local_id","body_line_count"], "rows": [
+[1,"lib.ts","api","const",1,1,"const api",1,1,13,16,0,null],
+[2,"lib.ts","save","method",1,1,"save()",0,1,21,25,1,1],
+[3,"use.ts","user","function",2,2,"user()",0,2,9,13,0,1]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["lib.ts",0,"module",null,1,null],
+["lib.ts",1,"method",0,1,"save"],
+["use.ts",0,"module",null,1,null],
+["use.ts",1,"function",0,2,"user"]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"use.ts","./lib","import","lib.ts","[\"api\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"use.ts",1,"./lib","api","api","named"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"lib.ts","api",1,13]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
+[1,"lib.ts","api",1,13,"value",0,1],
+[2,"lib.ts","later",1,35,"value",0,0],
+[3,"use.ts","api",1,9,"value",0,0],
+[4,"use.ts","save",2,22,"member",1,0],
+[5,"use.ts","api",2,18,"value",1,0]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call","provenance","scope_local_id"], "rows": [
+[1,"use.ts","api.save",2,22,26,1,"ast",1]]}
+},
+"answers": [
+"value api at lib.ts:1:13 is same-file, #1 const api at lib.ts:1:13",
+"value later at lib.ts:1:35 is unresolved",
+"value api at use.ts:1:9 is imported, #1 const api at lib.ts:1:13",
+"value api at use.ts:2:18 is imported, #1 const api at lib.ts:1:13",
+"api.save() at use.ts:2:22 is unknown"]
+}

@@ -1,0 +1,43 @@
+{
+  "files": {
+    "described/package.json": "{ \"types\": \"./lib/types.d.ts\" }",
+    "x.d.mts": "export interface X { a: string }\n",
+    "tsconfig.json": "{ \"compilerOptions\": { \"paths\": { \"@types/*\": [\"./types/*\"] } } }",
+    "use.ts": "import type { X } from \"./x.mjs\";\nexport type Y = X;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["described/package.json","json",0],
+      ["tsconfig.json","json",0],
+      ["use.ts","ts",0],
+      ["x.d.mts","mts",0]
+    ],
+    "symbols": [
+      ["use.ts","Y","type",0],
+      ["x.d.mts","X","interface",0],
+      ["x.d.mts","a","property",1]
+    ],
+    "imports": [
+      [1,"use.ts","./x.mjs","import",1,"x.d.mts"]
+    ],
+    "import_specifiers": [
+      ["use.ts",1,"X","X","named",1]
+    ],
+    "exports": [
+      [1,"use.ts","Y",0,1,null,null,null],
+      [2,"x.d.mts","X",0,1,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["use.ts","x.d.mts","static"]
+    ],
+    "package_entries": [
+      ["described/package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

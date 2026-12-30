@@ -1,0 +1,102 @@
+{
+  "files": {
+    ".husky/pre-commit": "npx lint-staged\n",
+    "postcss.config.mjs": "export default {\n  plugins: { cssnano: {} },\n};\n",
+    "schema.prisma": "generator docs {\n  provider = \"node ./node_modules/prisma-docs\"\n}\n",
+    "turbo.json": "{}\n",
+    ".eslintrc": "extends:\n  - prettier # not turbo\n",
+    "node_modules/typescript/package.json": "{\n  \"name\": \"typescript\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"tsc\": \"t.js\"\n  }\n}\n",
+    ".npmrc": "left-pad=1\n",
+    "README.md": "npx eslint\n",
+    "babel.config.js": "module.exports = {\n  presets: [[\"@babel/preset-env\", {}]],\n  note: \"please run eslint\",\n};\n",
+    "package.json": "{\n  \"devDependencies\": {\n    \"@babel/preset-env\": \"1.0.0\",\n    \"@tsconfig/strictest\": \"1.0.0\",\n    \"@types/node\": \"1.0.0\",\n    \"@typescript-eslint/eslint-plugin\": \"1.0.0\",\n    \"cssnano\": \"1.0.0\",\n    \"daisyui\": \"1.0.0\",\n    \"eslint\": \"1.0.0\",\n    \"eslint-config-prettier\": \"1.0.0\",\n    \"eslint-plugin-react\": \"1.0.0\",\n    \"jest-environment-jsdom\": \"1.0.0\",\n    \"jest-junit\": \"1.0.0\",\n    \"left-pad\": \"1.0.0\",\n    \"lint-staged\": \"1.0.0\",\n    \"pm2\": \"1.0.0\",\n    \"prisma-docs\": \"1.0.0\",\n    \"semantic-release\": \"1.0.0\",\n    \"turbo\": \"1.0.0\",\n    \"typescript\": \"1.0.0\",\n    \"vercel\": \"1.0.0\"\n  }\n}\n",
+    ".github/workflows/ci.yml": "# npx eslint\nsteps:\n  - run: npx vercel@33 deploy\n  - run: curl turbo://pm2.example\n",
+    "jest-e2e.ts": "export default {\n  reporters: [\"jest-junit\"],\n  text: \"not vercel\",\n};\n",
+    "apps/api/theme.css": "@import \"eslint\";\n@plugin \"daisyui\";\n",
+    "apps/api/Dockerfile": "FROM node\nRUN ./node_modules/.bin/pm2 start\n",
+    "apps/api/release.sh": "npx semantic-release\n",
+    "apps/api/tsconfig.json": "{\n  \"extends\": \"@tsconfig/strictest/tsconfig.json\",\n  \"compilerOptions\": { \"types\": [\"node\"] }\n}\n",
+    "apps/api/src/pad.ts": "export const name = \"left-pad\";\n"
+  },
+  "libraries": [
+    ["apps/api/theme.css","eslint"]
+  ],
+  "rows": {
+    "files": [
+      [".eslintrc","text",0],
+      [".github/workflows/ci.yml","yaml",0],
+      [".husky/pre-commit","text",0],
+      ["README.md","md",0],
+      ["apps/api/Dockerfile","text",0],
+      ["apps/api/release.sh","sh",0],
+      ["apps/api/src/pad.ts","ts",0],
+      ["apps/api/theme.css","css",0],
+      ["apps/api/tsconfig.json","json",0],
+      ["babel.config.js","js",0],
+      ["jest-e2e.ts","ts",0],
+      ["package.json","json",0],
+      ["postcss.config.mjs","mjs",0],
+      ["schema.prisma","prisma",0],
+      ["turbo.json","json",0]
+    ],
+    "symbols": [
+      ["apps/api/src/pad.ts","name","const",0]
+    ],
+    "imports": [
+      [1,"apps/api/theme.css","eslint","import",0,null]
+    ],
+    "import_specifiers": [],
+    "exports": [
+      [1,"apps/api/src/pad.ts","name",0,0,null,null,null],
+      [2,"jest-e2e.ts","default",0,0,null,null,null],
+      [3,"postcss.config.mjs","default",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","@babel/preset-env","devDependencies","1.0.0","@babel/preset-env","preset:@babel",null,null],
+      ["package.json","@tsconfig/strictest","devDependencies","1.0.0","@tsconfig/strictest",null,null,null],
+      ["package.json","@types/node","devDependencies","1.0.0","node",null,null,null],
+      ["package.json","@typescript-eslint/eslint-plugin","devDependencies","1.0.0","@typescript-eslint/eslint-plugin","eslint:@typescript-eslint",null,null],
+      ["package.json","cssnano","devDependencies","1.0.0","cssnano",null,null,null],
+      ["package.json","daisyui","devDependencies","1.0.0","daisyui",null,null,null],
+      ["package.json","eslint","devDependencies","1.0.0","eslint",null,null,null],
+      ["package.json","eslint-config-prettier","devDependencies","1.0.0","eslint-config-prettier","eslint:prettier",null,null],
+      ["package.json","eslint-plugin-react","devDependencies","1.0.0","eslint-plugin-react","eslint:react",null,null],
+      ["package.json","jest-environment-jsdom","devDependencies","1.0.0","jest-environment-jsdom","jest:jsdom",null,null],
+      ["package.json","jest-junit","devDependencies","1.0.0","jest-junit",null,null,null],
+      ["package.json","left-pad","devDependencies","1.0.0","left-pad",null,null,null],
+      ["package.json","lint-staged","devDependencies","1.0.0","lint-staged",null,null,null],
+      ["package.json","pm2","devDependencies","1.0.0","pm2",null,null,null],
+      ["package.json","prisma-docs","devDependencies","1.0.0","prisma-docs",null,null,null],
+      ["package.json","semantic-release","devDependencies","1.0.0","semantic-release",null,null,null],
+      ["package.json","turbo","devDependencies","1.0.0","turbo",null,null,null],
+      ["package.json","typescript","devDependencies","1.0.0","typescript",null,"[\"tsc\"]","[]"],
+      ["package.json","vercel","devDependencies","1.0.0","vercel",null,null,null]
+    ],
+    "package_mentions": [
+      [".eslintrc","eslint",null,"eslint",0],
+      [".eslintrc","eslint-config-prettier",2,"eslint:prettier",0],
+      [".github/workflows/ci.yml","vercel",3,"vercel",0],
+      [".husky/pre-commit","lint-staged",1,"lint-staged",0],
+      ["apps/api/Dockerfile","@types/node",1,"node",1],
+      ["apps/api/Dockerfile","pm2",2,"pm2",0],
+      ["apps/api/release.sh","semantic-release",1,"semantic-release",0],
+      ["apps/api/theme.css","daisyui",2,"daisyui",0],
+      ["apps/api/tsconfig.json","@tsconfig/strictest",2,"@tsconfig/strictest",0],
+      ["apps/api/tsconfig.json","@types/node",3,"node",0],
+      ["apps/api/tsconfig.json","typescript",null,"typescript",0],
+      ["babel.config.js","@babel/preset-env",2,"@babel/preset-env",0],
+      ["jest-e2e.ts","jest-junit",2,"jest-junit",0],
+      ["postcss.config.mjs","cssnano",2,"cssnano",0],
+      ["schema.prisma","@types/node",2,"node",0],
+      ["schema.prisma","prisma-docs",2,"prisma-docs",0],
+      ["turbo.json","turbo",null,"turbo",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

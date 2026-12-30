@@ -1,0 +1,60 @@
+{
+"files": {
+  "main.ts": "import * as lib from \"./lib\";\nimport * as passed from \"./passed\";\nuse(lib, passed);\nuse(lib.a);\n",
+  "passed.ts": "export const kept = 1;\n",
+  "lib.ts": "export const a = 1;\nexport const old = 2;\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["lib.ts",0],
+["main.ts",1],
+["passed.ts",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","value","name_line","name_column_start","name_column_end"], "rows": [
+[1,"lib.ts","a","const",1,1,"const a",1,"1",1,13,14],
+[2,"lib.ts","old","const",2,2,"const old",1,"2",2,13,16],
+[3,"passed.ts","kept","const",1,1,"const kept",1,"1",1,13,17]]},
+"scopes": {"columns": ["file_path","local_id","kind","line_start"], "rows": [
+["lib.ts",0,"module",1],
+["main.ts",0,"module",1],
+["passed.ts",0,"module",1]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"main.ts","./lib","import","lib.ts","[\"* as lib\"]",1],
+[2,"main.ts","./passed","import","passed.ts","[\"* as passed\"]",2]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"main.ts",1,"./lib","*","lib","namespace"],
+[2,"main.ts",2,"./passed","*","passed","namespace"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"lib.ts","a",1,13],
+[2,"lib.ts","old",2,13],
+[3,"passed.ts","kept",1,13]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
+[1,"lib.ts","a",1,13,"value",1],
+[2,"lib.ts","old",2,13,"value",1],
+[3,"main.ts","lib",1,12,"value",0],
+[4,"main.ts","passed",2,12,"value",0],
+[5,"main.ts","use",3,0,"value",0],
+[6,"main.ts","lib",3,4,"value",0],
+[7,"main.ts","passed",3,9,"value",0],
+[8,"main.ts","use",4,0,"value",0],
+[9,"main.ts","a",4,8,"member",0],
+[10,"main.ts","lib",4,4,"value",0],
+[11,"passed.ts","kept",1,13,"value",1]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","provenance","scope_local_id"], "rows": [
+[1,"main.ts","use",3,0,3,"ast",0],
+[2,"main.ts","use",4,0,3,"ast",0]]}
+},
+"answers": [
+"value a at lib.ts:1:13 is same-file, #1 const a at lib.ts:1:13",
+"value old at lib.ts:2:13 is same-file, #2 const old at lib.ts:2:13",
+"value lib at main.ts:1:12 is imported, not in the project",
+"value passed at main.ts:2:12 is imported, not in the project",
+"value use at main.ts:3:0 is unresolved",
+"value lib at main.ts:3:4 is imported, not in the project",
+"value passed at main.ts:3:9 is imported, not in the project",
+"value use at main.ts:4:0 is unresolved",
+"value lib at main.ts:4:4 is imported, not in the project",
+"value kept at passed.ts:1:13 is same-file, #3 const kept at passed.ts:1:13",
+"use() at main.ts:3:0 is unresolved",
+"use() at main.ts:4:0 is unresolved"]
+}

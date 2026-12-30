@@ -1,0 +1,28 @@
+[package]
+name = "codemap_modules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+codemap_text.workspace = true
+fast-glob.workspace = true
+indexmap.workspace = true
+oxc_resolver.workspace = true
+regress.workspace = true
+rusqlite.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+codemap_db.workspace = true

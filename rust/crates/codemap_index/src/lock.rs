@@ -1,0 +1,175 @@
+use std::fs::{self, File};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::process;
+
+use codemap_project::{Refusal, state};
+use codemap_text::js;
+use serde::{Deserialize, Serialize};
+
+use crate::{Line, now};
+
+/// After this time a run counts as gone, even if another program has its number.
+const MAX_AGE: i64 = 4 * 60 * 60 * 1000;
+/// A lock is written right after it is created, so an empty one is left over.
+const MAX_AGE_UNREADABLE: i64 = 5000;
+
+/// Only one run at a time writes to an index. The TypeScript version reads and
+/// writes the same file.
+#[derive(Debug)]
+pub struct Lock {
+    path: PathBuf,
+    content: Content,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Content {
+    pid: u32,
+    started_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<Progress>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Progress {
+    done: usize,
+    total: usize,
+}
+
+impl Lock {
+    pub fn acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
+        let path = state_dir.join("index.lock");
+        let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
+        fs::create_dir_all(state_dir).map_err(|error| state::cannot_write(state_dir, &error))?;
+        let mut lock = Self { path, content };
+        let Err(error) = lock.create() else { return Ok(lock) };
+        if error.kind() != ErrorKind::AlreadyExists {
+            return Err(state::cannot_write(state_dir, &error));
+        }
+        let holder = lock.read();
+        let pid = holder.as_ref().map_or_else(|| "unknown".to_owned(), |held| held.pid.to_string());
+        if holder.map_or_else(|| lock.is_left_over(), |held| held.is_stale()) {
+            report(Line::Note(format!("[codemap] removing stale index lock (pid {pid})")));
+            let created = fs::remove_file(&lock.path).and_then(|()| lock.create());
+            if created.is_ok() {
+                return Ok(lock);
+            }
+        }
+        // Not ours, so it must not be deleted when this one is dropped.
+        lock.content.pid = 0;
+        Err(Refusal(format!(
+            "Index already running (lock held by pid {pid}). Wait for it to finish or run `codemap unlock` if the process died."
+        )))
+    }
+
+    /// Others show it while they wait.
+    pub fn report_progress(&mut self, done: usize, total: usize) {
+        if self.read().is_none_or(|current| current.pid != self.content.pid) {
+            return;
+        }
+        self.content.files = Some(Progress { done, total });
+        let next = self.path.with_extension("lock.next");
+        let written = fs::write(&next, self.text()).and_then(|()| fs::rename(&next, &self.path));
+        if written.is_err() {
+            // Windows refuses to replace a file that another process is reading.
+            drop(fs::remove_file(next));
+        }
+    }
+
+    fn create(&self) -> std::io::Result<()> {
+        File::create_new(&self.path)?.write_all(self.text().as_bytes())
+    }
+
+    fn text(&self) -> String {
+        let json = serde_json::to_string(&self.content).expect("plain values");
+        format!("{json}\n")
+    }
+
+    fn read(&self) -> Option<Content> {
+        serde_json::from_slice(&fs::read(&self.path).ok()?).ok()
+    }
+
+    fn is_left_over(&self) -> bool {
+        let written = fs::metadata(&self.path).and_then(|found| found.modified());
+        written.is_ok_and(|written| {
+            written
+                .elapsed()
+                .is_ok_and(|age| age.as_millis() > u128::from(MAX_AGE_UNREADABLE.unsigned_abs()))
+        })
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        if self.read().is_some_and(|current| current.pid == self.content.pid) {
+            // The next run removes what is left.
+            drop(fs::remove_file(&self.path));
+        }
+    }
+}
+
+impl Content {
+    fn is_stale(&self) -> bool {
+        // As texts, times in this form have the order of the times.
+        !is_alive(self.pid) || self.started_at < js::iso_time(now() - MAX_AGE)
+    }
+}
+
+#[cfg(unix)]
+fn is_alive(pid: u32) -> bool {
+    use rustix::io::Errno;
+    use rustix::process::{Pid, test_kill_process};
+    let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
+    // Every other answer comes from a program that belongs to someone else.
+    pid.is_some_and(|pid| test_kill_process(pid) != Err(Errno::SRCH))
+}
+
+#[cfg(not(unix))]
+fn is_alive(pid: u32) -> bool {
+    let filter = format!("PID eq {pid}");
+    let listed =
+        process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();
+    // Without an answer the program may still run.
+    listed.map_or(true, |listed| {
+        String::from_utf8_lossy(&listed.stdout).contains(&format!("\"{pid}\""))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn acquire(folder: &Path) -> Result<Lock, String> {
+        Lock::acquire(folder, &mut |_| {}).map_err(|refusal| refusal.0)
+    }
+
+    #[test]
+    fn a_second_run_has_to_wait() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut first = acquire(folder.path()).unwrap();
+        first.report_progress(1, 2);
+
+        let refused = acquire(folder.path()).unwrap_err();
+
+        assert!(refused.starts_with("Index already running (lock held by pid "), "{refused}");
+        assert!(first.read().is_some(), "the refused run must not delete the lock");
+        drop(first);
+        assert!(acquire(folder.path()).is_ok());
+    }
+
+    #[test]
+    fn a_lock_without_a_run_is_removed() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.lock");
+        let too_old = js::iso_time(now() - MAX_AGE - 1000);
+        for left_over in [
+            r#"{"pid":999999999,"started_at":"2026-12-30T09:33:47.816Z"}"#.to_owned(),
+            format!(r#"{{"pid":{},"started_at":"{too_old}"}}"#, process::id()),
+        ] {
+            fs::write(&path, left_over).unwrap();
+            assert!(acquire(folder.path()).is_ok());
+        }
+        fs::write(&path, "").unwrap();
+        assert!(acquire(folder.path()).is_err(), "it was created just now");
+    }
+}

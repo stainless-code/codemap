@@ -1,0 +1,72 @@
+{
+  "files": ["path", "language", "is_barrel"],
+  "symbols": ["file_path", "name", "kind", "scope_local_id"],
+  "imports": [
+    "id",
+    "file_path",
+    "source",
+    "kind",
+    "is_type_only",
+    "resolved_path"
+  ],
+  "import_specifiers": [
+    "file_path",
+    "import_id",
+    "imported_name",
+    "local_name",
+    "kind",
+    "is_type_only"
+  ],
+  "exports": [
+    "id",
+    "file_path",
+    "name",
+    "is_re_export",
+    "is_type_only",
+    "re_export_source",
+    "re_export_imported_name",
+    "re_export_resolved_path"
+  ],
+  "dynamic_imports": [
+    "id",
+    "file_path",
+    "source_kind",
+    "source_text",
+    "resolved_path"
+  ],
+  "dependencies": ["from_path", "to_path", "kind"],
+  "package_entries": [
+    "declared_in",
+    "package_name",
+    "is_private",
+    "kind",
+    "subpath",
+    "file_path"
+  ],
+  "declared_packages": [
+    "declared_in",
+    "package",
+    "kind",
+    "version",
+    "imported_as",
+    "short_name",
+    "commands",
+    "required_peers"
+  ],
+  "package_mentions": [
+    "file_path",
+    "package",
+    "line_number",
+    "word",
+    "is_possible"
+  ],
+  "module_cycles": ["cycle_id", "file_path", "cycle_size", "kind", "path"],
+  "re_export_chains": [
+    "from_file",
+    "from_name",
+    "to_file",
+    "to_name",
+    "hops",
+    "truncated"
+  ]
+}

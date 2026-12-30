@@ -1,0 +1,59 @@
+{
+"files": {
+  "packages/web/src/shop.ts": "import { price } from \"@acme/lib\";\nregister(price());\nimport { price } from \"$lib/price\";\nregister(price());\n",
+  "packages/web/src/lib/price.ts": "export function price() {}\n",
+  "packages/lib/package.json": "{\"name\":\"@acme/lib\"}",
+  "packages/lib/src/index.ts": "export function price() {}\n"
+},
+"libraries": [
+["packages/web/src/shop.ts","$lib/price"],
+["packages/web/src/shop.ts","@acme/lib"]],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["packages/lib/package.json",0],
+["packages/lib/src/index.ts",0],
+["packages/web/src/lib/price.ts",0],
+["packages/web/src/shop.ts",1]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line","name_column_start","name_column_end","body_line_count"], "rows": [
+[1,"packages/lib/src/index.ts","price","function",1,1,"price()",1,1,16,21,1],
+[2,"packages/web/src/lib/price.ts","price","function",1,1,"price()",1,1,16,21,1]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["packages/lib/src/index.ts",0,"module",null,1,null],
+["packages/lib/src/index.ts",1,"function",0,1,"price"],
+["packages/web/src/lib/price.ts",0,"module",null,1,null],
+["packages/web/src/lib/price.ts",1,"function",0,1,"price"],
+["packages/web/src/shop.ts",0,"module",null,1,null]]},
+"imports": {"columns": ["id","file_path","source","kind","specifiers","line_number"], "rows": [
+[1,"packages/web/src/shop.ts","@acme/lib","import","[\"price\"]",1],
+[2,"packages/web/src/shop.ts","$lib/price","import","[\"price\"]",3]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"packages/web/src/shop.ts",1,"@acme/lib","price","price","named"],
+[2,"packages/web/src/shop.ts",2,"$lib/price","price","price","named"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"packages/lib/src/index.ts","price",1,16],
+[2,"packages/web/src/lib/price.ts","price",1,16]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind"], "rows": [
+[1,"packages/web/src/shop.ts","price",1,9,"value"],
+[2,"packages/web/src/shop.ts","register",2,0,"value"],
+[3,"packages/web/src/shop.ts","price",2,9,"value"],
+[4,"packages/web/src/shop.ts","price",3,9,"value"],
+[5,"packages/web/src/shop.ts","register",4,0,"value"],
+[6,"packages/web/src/shop.ts","price",4,9,"value"]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","provenance","scope_local_id"], "rows": [
+[1,"packages/web/src/shop.ts","register",2,0,8,"ast",0],
+[2,"packages/web/src/shop.ts","price",2,9,14,"ast",0],
+[3,"packages/web/src/shop.ts","register",4,0,8,"ast",0],
+[4,"packages/web/src/shop.ts","price",4,9,14,"ast",0]]}
+},
+"answers": [
+"value price at packages/web/src/shop.ts:1:9 is imported, not in the project",
+"value register at packages/web/src/shop.ts:2:0 is unresolved",
+"value price at packages/web/src/shop.ts:2:9 is imported, not in the project",
+"value price at packages/web/src/shop.ts:3:9 is imported, not in the project",
+"value register at packages/web/src/shop.ts:4:0 is unresolved",
+"value price at packages/web/src/shop.ts:4:9 is imported, not in the project",
+"register() at packages/web/src/shop.ts:2:0 is unresolved",
+"price() at packages/web/src/shop.ts:2:9 is library",
+"register() at packages/web/src/shop.ts:4:0 is unresolved",
+"price() at packages/web/src/shop.ts:4:9 is library"]
+}

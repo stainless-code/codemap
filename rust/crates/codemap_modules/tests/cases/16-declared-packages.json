@@ -1,0 +1,75 @@
+{
+  "files": {
+    "package.json": "{\n  \"dependencies\": {\n    \"a-default\": \"1.0.0\",\n    \"b-export\": \"1.0.0\",\n    \"c-lazy\": \"1.0.0\",\n    \"d-require\": \"1.0.0\",\n    \"e-style\": \"1.0.0\",\n    \"never\": \"1.0.0\"\n  },\n  \"devDependencies\": {\n    \"@types/estree\": \"1.0.0\",\n    \"@types/node\": \"1.0.0\",\n    \"@types/scope__name\": \"1.0.0\",\n    \"@types/never\": \"1.0.0\"\n  }\n}\n",
+    "src/all.ts": "import a from \"a-default\";\nexport { b } from \"b-export/deep\";\nconst c = import(\"c-lazy\");\nconst d = require(\"d-require\");\nimport type { Node } from \"estree\";\nimport { name } from \"@scope/name\";\nimport { join } from \"path\";\nimport \"./local\";\nimport \"#alias\";\n",
+    "src/a.css": "@import \"e-style/theme.css\";\n",
+    "src/local.ts": ""
+  },
+  "libraries": [
+    ["src/a.css","e-style/theme.css"],
+    ["src/all.ts","a-default"],
+    ["src/all.ts","estree"],
+    ["src/all.ts","@scope/name"],
+    ["src/all.ts","path"],
+    ["src/all.ts","d-require"]
+  ],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["src/a.css","css",0],
+      ["src/all.ts","ts",0],
+      ["src/local.ts","ts",0]
+    ],
+    "symbols": [
+      ["src/all.ts","c","const",0],
+      ["src/all.ts","d","const",0]
+    ],
+    "imports": [
+      [1,"src/a.css","e-style/theme.css","import",0,null],
+      [2,"src/all.ts","a-default","import",0,null],
+      [3,"src/all.ts","estree","import",1,null],
+      [4,"src/all.ts","@scope/name","import",0,null],
+      [5,"src/all.ts","path","import",0,null],
+      [6,"src/all.ts","./local","import",0,"src/local.ts"],
+      [7,"src/all.ts","#alias","import",0,null],
+      [8,"src/all.ts","d-require","require",0,null]
+    ],
+    "import_specifiers": [
+      ["src/all.ts",2,"default","a","default",0],
+      ["src/all.ts",3,"Node","Node","named",1],
+      ["src/all.ts",4,"name","name","named",0],
+      ["src/all.ts",5,"join","join","named",0],
+      ["src/all.ts",6,"","","side-effect",0],
+      ["src/all.ts",7,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"src/all.ts","b",1,0,"b-export/deep","b",null]
+    ],
+    "dynamic_imports": [
+      [1,"src/all.ts","literal","c-lazy",null]
+    ],
+    "dependencies": [
+      ["src/all.ts","src/local.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","@types/estree","devDependencies","1.0.0","estree",null,null,null],
+      ["package.json","@types/never","devDependencies","1.0.0","never",null,null,null],
+      ["package.json","@types/node","devDependencies","1.0.0","node",null,null,null],
+      ["package.json","@types/scope__name","devDependencies","1.0.0","@scope/name",null,null,null],
+      ["package.json","a-default","dependencies","1.0.0","a-default",null,null,null],
+      ["package.json","b-export","dependencies","1.0.0","b-export",null,null,null],
+      ["package.json","c-lazy","dependencies","1.0.0","c-lazy",null,null,null],
+      ["package.json","d-require","dependencies","1.0.0","d-require",null,null,null],
+      ["package.json","e-style","dependencies","1.0.0","e-style",null,null,null],
+      ["package.json","never","dependencies","1.0.0","never",null,null,null]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": [
+      ["src/all.ts","b","src/all.ts","b",0,1]
+    ]
+  }
+}

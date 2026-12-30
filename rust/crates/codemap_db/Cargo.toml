@@ -14,4 +14,8 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_text.workspace = true
 rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

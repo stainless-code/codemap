@@ -1,0 +1,52 @@
+{
+"files": {
+  "src/shop.ts": "import { price } from \"@/lib/price\";\nregister(price());\n",
+  "src/lazy.ts": "import(\"~/lib/price\").then(register);\n",
+  "src/lib/price.ts": "export function price() {}\n",
+  "src/index.ts": "export * from \"@@/src/lib/price\";\n"
+},
+"libraries": [
+["src/shop.ts","@/lib/price"]],
+"tables": {
+"files": {"columns": ["path","is_barrel","has_side_effects"], "rows": [
+["src/index.ts",1,0],
+["src/lazy.ts",0,1],
+["src/lib/price.ts",0,0],
+["src/shop.ts",0,1]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line","name_column_start","name_column_end","body_line_count"], "rows": [
+[1,"src/lib/price.ts","price","function",1,1,"price()",1,1,16,21,1]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/index.ts",0,"module",null,1,null],
+["src/lazy.ts",0,"module",null,1,null],
+["src/lib/price.ts",0,"module",null,1,null],
+["src/lib/price.ts",1,"function",0,1,"price"],
+["src/shop.ts",0,"module",null,1,null]]},
+"imports": {"columns": ["id","file_path","source","kind","specifiers","line_number"], "rows": [
+[1,"src/shop.ts","@/lib/price","import","[\"price\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"src/shop.ts",1,"@/lib/price","price","price","named"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","local_line","local_column","is_re_export"], "rows": [
+[1,"src/index.ts","*","@@/src/lib/price",null,null,1],
+[2,"src/lib/price.ts","price",null,1,16,0]]},
+"dynamic_imports": {"columns": ["id","file_path","line_start","source_kind","source_text"], "rows": [
+[1,"src/lazy.ts",1,"literal","~/lib/price"]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind"], "rows": [
+[1,"src/lazy.ts","then",1,22,"member"],
+[2,"src/lazy.ts","register",1,27,"value"],
+[3,"src/shop.ts","price",1,9,"value"],
+[4,"src/shop.ts","register",2,0,"value"],
+[5,"src/shop.ts","price",2,9,"value"]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call","provenance","scope_local_id","receiver_type"], "rows": [
+[1,"src/lazy.ts","*.then",1,22,26,1,"ast",0,"[{\"import\":\"~/lib/price\"},\"promise\"]"],
+[2,"src/shop.ts","register",2,0,8,0,"ast",0,null],
+[3,"src/shop.ts","price",2,9,14,0,"ast",0,null]]}
+},
+"answers": [
+"value register at src/lazy.ts:1:27 is unresolved",
+"value price at src/shop.ts:1:9 is imported, not in the project",
+"value register at src/shop.ts:2:0 is unresolved",
+"value price at src/shop.ts:2:9 is imported, not in the project",
+"*.then() at src/lazy.ts:1:22 is unknown",
+"register() at src/shop.ts:2:0 is unresolved",
+"price() at src/shop.ts:2:9 is library"]
+}

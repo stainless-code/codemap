@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Dockerfile": "FROM alpine\nRUN apk add curl\n",
+    "node_modules/add/package.json": "{\n  \"name\": \"add\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"dependencies\": {\n    \"add\": \"1.0.0\"\n  }\n}\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["Dockerfile","text",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","add","dependencies","1.0.0","add",null,"[]","[]"]
+    ],
+    "package_mentions": [
+      ["Dockerfile","add",2,"add",1]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

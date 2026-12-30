@@ -1,0 +1,46 @@
+{
+  "files": {
+    "app/package.json": "{\"name\":\"app\"}",
+    "app/use.ts": "import { x } from \"@me/lib/a/b\";\nexport const y = x;\n",
+    "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\",\"app\"]}",
+    "packages/lib/a/b.tsx": "export const x = 1;\n",
+    "packages/lib/package.json": "{\"name\":\"@me/lib\"}"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/package.json","json",0],
+      ["app/use.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/lib/a/b.tsx","tsx",0],
+      ["packages/lib/package.json","json",0]
+    ],
+    "symbols": [
+      ["app/use.ts","y","const",0],
+      ["packages/lib/a/b.tsx","x","const",0]
+    ],
+    "imports": [
+      [1,"app/use.ts","@me/lib/a/b","import",0,"packages/lib/a/b.tsx"]
+    ],
+    "import_specifiers": [
+      ["app/use.ts",1,"x","x","named",0]
+    ],
+    "exports": [
+      [1,"app/use.ts","y",0,0,null,null,null],
+      [2,"packages/lib/a/b.tsx","x",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["app/use.ts","packages/lib/a/b.tsx","static"]
+    ],
+    "package_entries": [
+      ["app/package.json","app",0,"package",null,null],
+      ["package.json",null,1,"package",null,null],
+      ["packages/lib/package.json","@me/lib",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

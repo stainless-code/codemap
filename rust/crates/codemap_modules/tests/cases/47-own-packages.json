@@ -1,0 +1,51 @@
+{
+  "files": {
+    "app/package.json": "{\"name\":\"app\",\"dependencies\":{\"@me/lib\":\"*\"}}",
+    "app/use.ts": "import { x } from \"@me/lib\";\nexport const y = x;\n",
+    "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\",\"app\"]}",
+    "packages/lib/package.json": "{\"name\":\"@me/lib\",\"version\":\"2.0.0\",\"main\":\"src/index.ts\"}",
+    "packages/lib/src/index.ts": "export const x = 1;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/package.json","json",0],
+      ["app/use.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/lib/package.json","json",0],
+      ["packages/lib/src/index.ts","ts",0]
+    ],
+    "symbols": [
+      ["app/use.ts","y","const",0],
+      ["packages/lib/src/index.ts","x","const",0]
+    ],
+    "imports": [
+      [1,"app/use.ts","@me/lib","import",0,"packages/lib/src/index.ts"]
+    ],
+    "import_specifiers": [
+      ["app/use.ts",1,"x","x","named",0]
+    ],
+    "exports": [
+      [1,"app/use.ts","y",0,0,null,null,null],
+      [2,"packages/lib/src/index.ts","x",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["app/use.ts","packages/lib/src/index.ts","static"]
+    ],
+    "package_entries": [
+      ["app/package.json","app",0,"package",null,null],
+      ["package.json",null,1,"package",null,null],
+      ["packages/lib/package.json","@me/lib",0,"export",".","packages/lib/src/index.ts"],
+      ["packages/lib/package.json","@me/lib",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["app/package.json","@me/lib","dependencies","*","@me/lib",null,null,"[]"]
+    ],
+    "package_mentions": [
+      ["app/use.ts","@me/lib",1,"@me/lib",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

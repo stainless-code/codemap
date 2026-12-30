@@ -1,0 +1,20 @@
+[package]
+name = "codemap_glob"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fancy-regex.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

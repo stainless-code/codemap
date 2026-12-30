@@ -1,0 +1,53 @@
+{
+  "files": {
+    "test/exports.test.ts": "import { x } from \"@me/lib\";\nx;\n",
+    "test/imports.test.ts": "import { x } from \"#real\";\nx;\n",
+    "package.json": "{\"private\":true,\"imports\":{\"#real\":{\"acme\":\"./src/gone.ts\",\"default\":\"./src/real.ts\"}}}",
+    "packages/lib/package.json": "{\"name\":\"@me/lib\",\"exports\":{\"acme\":\"./src/gone.ts\",\"default\":\"./src/real.ts\"}}",
+    "packages/lib/src/real.ts": "export const x = 1;\n",
+    "tsconfig.json": "{\"compilerOptions\":{\"customConditions\":[\"acme\"]}}"
+  },
+  "links": {
+    "node_modules/@me/lib": "packages/lib"
+  },
+  "libraries": [
+    ["test/exports.test.ts","@me/lib"]
+  ],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["packages/lib/package.json","json",0],
+      ["packages/lib/src/real.ts","ts",0],
+      ["test/exports.test.ts","ts",0],
+      ["test/imports.test.ts","ts",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["packages/lib/src/real.ts","x","const",0]
+    ],
+    "imports": [
+      [1,"test/exports.test.ts","@me/lib","import",0,"packages/lib/src/real.ts"],
+      [2,"test/imports.test.ts","#real","import",0,null]
+    ],
+    "import_specifiers": [
+      ["test/exports.test.ts",1,"x","x","named",0],
+      ["test/imports.test.ts",2,"x","x","named",0]
+    ],
+    "exports": [
+      [1,"packages/lib/src/real.ts","x",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["test/exports.test.ts","packages/lib/src/real.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null],
+      ["packages/lib/package.json","@me/lib",0,"export",".","packages/lib/src/real.ts"],
+      ["packages/lib/package.json","@me/lib",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

@@ -1,0 +1,66 @@
+{
+"files": {
+  "bus.ts": "export class Bus {\n  on(_event: string, _listener: () => void): void {}\n}\n\nexport const bus = new Bus();\n",
+  ".gitignore": ".codemap/\n",
+  "package.json": "{}",
+  "service.ts": "import { bus } from \"./bus\";\nexport class Service {\n  constructor(bus: number) { void bus; }\n  wire(): void { bus.on(\"x\", () => {}); }\n}\n"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["bus.ts",1],
+["package.json",0],
+["service.ts",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","parent_name","name_line","name_column_start","name_column_end","scope_local_id","body_line_count","class_scope_id","value_type"], "rows": [
+[1,"bus.ts","Bus","class",1,3,"class Bus",1,null,1,13,16,0,null,1,null],
+[2,"bus.ts","on","method",2,2,"on(_event, _listener): void",0,"Bus",2,2,4,1,1,1,null],
+[3,"bus.ts","_event","param",2,2,"_event: string",0,"on",2,5,11,2,null,null,null],
+[4,"bus.ts","_listener","param",2,2,"_listener",0,"on",2,21,30,2,null,null,null],
+[5,"bus.ts","bus","const",5,5,"const bus",1,null,5,13,16,0,null,null,"[\"Bus\",\"new\"]"],
+[6,"service.ts","Service","class",2,5,"class Service",1,null,2,13,20,0,null,1,null],
+[7,"service.ts","constructor","method",3,3,"constructor(bus)",0,"Service",3,2,13,1,1,1,null],
+[8,"service.ts","wire","method",4,4,"wire(): void",0,"Service",4,2,6,1,1,1,null],
+[9,"service.ts","bus","param",3,3,"bus: number",0,"Service",3,14,17,2,null,null,null]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["bus.ts",0,"module",null,1,null],
+["bus.ts",1,"class",0,1,"Bus"],
+["bus.ts",2,"method",1,2,"on"],
+["service.ts",0,"module",null,1,null],
+["service.ts",1,"class",0,2,"Service"],
+["service.ts",2,"method",1,3,"constructor"],
+["service.ts",3,"method",1,4,"wire"],
+["service.ts",4,"arrow",3,4,null]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"service.ts","./bus","import","bus.ts","[\"bus\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"service.ts",1,"./bus","bus","bus","named"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"bus.ts","Bus",1,13],
+[2,"bus.ts","bus",5,13],
+[3,"service.ts","Service",2,13]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
+[1,"bus.ts","_event",2,5,"value",2,0],
+[2,"bus.ts","_listener",2,21,"value",2,0],
+[3,"bus.ts","bus",5,13,"value",0,1],
+[4,"bus.ts","Bus",5,23,"value",0,0],
+[5,"service.ts","bus",1,9,"value",0,0],
+[6,"service.ts","bus",3,14,"value",2,0],
+[7,"service.ts","bus",3,34,"value",2,0],
+[8,"service.ts","on",4,21,"member",3,0],
+[9,"service.ts","bus",4,17,"value",3,0]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call","provenance","scope_local_id"], "rows": [
+[1,"bus.ts","Bus",5,23,26,0,"ast",0],
+[2,"service.ts","bus.on",4,21,23,1,"ast",3]]}
+},
+"answers": [
+"value _event at bus.ts:2:5 is same-file, #3 param _event at bus.ts:2:5",
+"value _listener at bus.ts:2:21 is same-file, #4 param _listener at bus.ts:2:21",
+"value bus at bus.ts:5:13 is same-file, #5 const bus at bus.ts:5:13",
+"value Bus at bus.ts:5:23 is same-file, #1 class Bus at bus.ts:1:13",
+"value bus at service.ts:1:9 is imported, #5 const bus at bus.ts:5:13",
+"value bus at service.ts:3:14 is same-file, #9 param bus at service.ts:3:14",
+"value bus at service.ts:3:34 is same-file, #9 param bus at service.ts:3:14",
+"value bus at service.ts:4:17 is imported, #5 const bus at bus.ts:5:13",
+"Bus() at bus.ts:5:23 is same-file, #1 class Bus at bus.ts:1:13",
+"bus.on() at service.ts:4:21 is imported, #2 method on at bus.ts:2:2, on #1 class Bus at bus.ts:1:13"]
+}

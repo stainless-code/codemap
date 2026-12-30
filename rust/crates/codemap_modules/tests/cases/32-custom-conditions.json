@@ -1,0 +1,74 @@
+{
+  "files": {
+    "tools/tsconfig.json": "{\"include\":[\"../scripts/*\"]}",
+    "app/deep/use.ts": "import { fn } from \"@me/lib\";\nfn();\n",
+    "app/use.ts": "import { fn } from \"@me/lib\";\nfn();\n",
+    "app/use.test.ts": "import { fn } from \"@me/lib\";\nfn();\n",
+    "tsconfig.app.json": "{\"include\":[\"app/**/*.ts\"],\"exclude\":[\"app/*.test.ts\"],\"compilerOptions\":{\"customConditions\":[\"acme\"]}}",
+    "package.json": "{\"private\":true,\"workspaces\":[\"packages/*\"]}",
+    "scripts/use.ts": "import { fn } from \"@me/lib\";\nfn();\n",
+    "scripts/plain.js": "import { fn } from \"@me/lib\";\nfn();\n",
+    "packages/lib/dist/bundle.js": "export function fn() { return 1 }\n",
+    "packages/lib/package.json": "{\"name\":\"@me/lib\",\"exports\":{\".\":{\"acme\":\"./src/index.ts\",\"default\":\"./dist/bundle.js\"},\"./*\":{\"acme\":\"./src/*.js\",\"default\":\"./dist/*.js\"}}}",
+    "packages/lib/src/index.ts": "export function fn() { return 1 }\n",
+    "tsconfig.json": "{\"files\":[],\"references\":[{\"path\":\"./tsconfig.app.json\"},{\"path\":\"./tools\"}]}"
+  },
+  "links": {
+    "node_modules/@me/lib": "packages/lib"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/deep/use.ts","ts",0],
+      ["app/use.test.ts","ts",0],
+      ["app/use.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/lib/package.json","json",0],
+      ["packages/lib/src/index.ts","ts",0],
+      ["scripts/plain.js","js",0],
+      ["scripts/use.ts","ts",0],
+      ["tools/tsconfig.json","json",0],
+      ["tsconfig.app.json","json",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["packages/lib/src/index.ts","fn","function",0]
+    ],
+    "imports": [
+      [1,"app/deep/use.ts","@me/lib","import",0,"packages/lib/src/index.ts"],
+      [2,"app/use.test.ts","@me/lib","import",0,"packages/lib/src/index.ts"],
+      [3,"app/use.ts","@me/lib","import",0,"packages/lib/src/index.ts"],
+      [4,"scripts/plain.js","@me/lib","import",0,"packages/lib/src/index.ts"],
+      [5,"scripts/use.ts","@me/lib","import",0,"packages/lib/dist/bundle.js"]
+    ],
+    "import_specifiers": [
+      ["app/deep/use.ts",1,"fn","fn","named",0],
+      ["app/use.test.ts",2,"fn","fn","named",0],
+      ["app/use.ts",3,"fn","fn","named",0],
+      ["scripts/plain.js",4,"fn","fn","named",0],
+      ["scripts/use.ts",5,"fn","fn","named",0]
+    ],
+    "exports": [
+      [1,"packages/lib/src/index.ts","fn",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["app/deep/use.ts","packages/lib/src/index.ts","static"],
+      ["app/use.test.ts","packages/lib/src/index.ts","static"],
+      ["app/use.ts","packages/lib/src/index.ts","static"],
+      ["scripts/plain.js","packages/lib/src/index.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null],
+      ["packages/lib/package.json","@me/lib",0,"export",".","packages/lib/src/index.ts"],
+      ["packages/lib/package.json","@me/lib",0,"export","./index","packages/lib/src/index.ts"],
+      ["packages/lib/package.json","@me/lib",0,"export","./index","packages/lib/src/index.ts"],
+      ["packages/lib/package.json","@me/lib",0,"export","./package.json","packages/lib/package.json"],
+      ["packages/lib/package.json","@me/lib",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

@@ -1,0 +1,27 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/a.ts","f","function",1,1,"f",1,1],
+[2,"src/a.ts","T","interface",1,1,"T",1,1]]},
+"scopes": {"columns": ["file_path","local_id","kind","line_start"], "rows": [
+["src/a.ts",0,"module",1]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind"], "rows": [
+[1,"src/a.ts","f",2,0,"value"],
+[2,"src/a.ts","T",3,0,"type"],
+[3,"src/a.ts","missing",4,0,"value"],
+[4,"src/a.ts","f",5,0,"member"],
+[5,"src/a.ts","console",6,0,"value"],
+[6,"src/a.ts","T",7,0,"type"],
+[7,"src/a.ts","f",8,0,"value"]]}
+},
+"answers": [
+"value f at src/a.ts:2:0 is same-file, #1 function f at src/a.ts:1:0",
+"type T at src/a.ts:3:0 is same-file, #2 interface T at src/a.ts:1:0",
+"value missing at src/a.ts:4:0 is unresolved",
+"value console at src/a.ts:6:0 is global, not in the project",
+"type T at src/a.ts:7:0 is same-file, #2 interface T at src/a.ts:1:0",
+"value f at src/a.ts:8:0 is same-file, #1 function f at src/a.ts:1:0"]
+}

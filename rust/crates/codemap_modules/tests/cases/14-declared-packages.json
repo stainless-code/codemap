@@ -1,0 +1,54 @@
+{
+  "files": {
+    "node_modules/typescript/package.json": "{\n  \"name\": \"typescript\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"tsc\": \"t.js\"\n  }\n}\n",
+    "package.json": "{\n  \"name\": \"left-pad\",\n  \"keywords\": [\n    \"turbo\"\n  ],\n  \"scripts\": {\n    \"build\": \"tsc -p . && npx eslint@9 --fix\",\n    \"pm2\": \"echo ok\"\n  },\n  \"engines\": {\n    \"lint-staged\": \"1\",\n    \"semantic-release\": \"1\"\n  },\n  \"lint-staged\": [\n    \"semantic-release\"\n  ],\n  \"jest\": {\n    \"testEnvironment\": \"jsdom\",\n    \"reporters\": [\n      \"jest-junit\"\n    ]\n  },\n  \"eslintConfig\": {\n    \"extends\": [\n      \"prettier\",\n      \"plugin:react/recommended\"\n    ],\n    \"plugins\": [\n      \"@typescript-eslint\"\n    ]\n  },\n  \"custom\": {\n    \"note\": \"run it with vercel\"\n  },\n  \"overrides\": {\n    \"cssnano\": \"1\"\n  },\n  \"peerDependenciesMeta\": {\n    \"daisyui\": {\n      \"optional\": true\n    }\n  },\n  \"devDependencies\": {\n    \"@babel/preset-env\": \"1.0.0\",\n    \"@tsconfig/strictest\": \"1.0.0\",\n    \"@types/node\": \"1.0.0\",\n    \"@typescript-eslint/eslint-plugin\": \"1.0.0\",\n    \"cssnano\": \"1.0.0\",\n    \"daisyui\": \"1.0.0\",\n    \"eslint\": \"1.0.0\",\n    \"eslint-config-prettier\": \"1.0.0\",\n    \"eslint-plugin-react\": \"1.0.0\",\n    \"jest-environment-jsdom\": \"1.0.0\",\n    \"jest-junit\": \"1.0.0\",\n    \"left-pad\": \"1.0.0\",\n    \"lint-staged\": \"1.0.0\",\n    \"pm2\": \"1.0.0\",\n    \"prisma-docs\": \"1.0.0\",\n    \"semantic-release\": \"1.0.0\",\n    \"turbo\": \"1.0.0\",\n    \"typescript\": \"1.0.0\",\n    \"vercel\": \"1.0.0\"\n  }\n}\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json","left-pad",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","@babel/preset-env","devDependencies","1.0.0","@babel/preset-env","preset:@babel",null,null],
+      ["package.json","@tsconfig/strictest","devDependencies","1.0.0","@tsconfig/strictest",null,null,null],
+      ["package.json","@types/node","devDependencies","1.0.0","node",null,null,null],
+      ["package.json","@typescript-eslint/eslint-plugin","devDependencies","1.0.0","@typescript-eslint/eslint-plugin","eslint:@typescript-eslint",null,null],
+      ["package.json","cssnano","devDependencies","1.0.0","cssnano",null,null,null],
+      ["package.json","daisyui","devDependencies","1.0.0","daisyui",null,null,null],
+      ["package.json","eslint","devDependencies","1.0.0","eslint",null,null,null],
+      ["package.json","eslint-config-prettier","devDependencies","1.0.0","eslint-config-prettier","eslint:prettier",null,null],
+      ["package.json","eslint-plugin-react","devDependencies","1.0.0","eslint-plugin-react","eslint:react",null,null],
+      ["package.json","jest-environment-jsdom","devDependencies","1.0.0","jest-environment-jsdom","jest:jsdom",null,null],
+      ["package.json","jest-junit","devDependencies","1.0.0","jest-junit",null,null,null],
+      ["package.json","left-pad","devDependencies","1.0.0","left-pad",null,null,"[]"],
+      ["package.json","lint-staged","devDependencies","1.0.0","lint-staged",null,null,null],
+      ["package.json","pm2","devDependencies","1.0.0","pm2",null,null,null],
+      ["package.json","prisma-docs","devDependencies","1.0.0","prisma-docs",null,null,null],
+      ["package.json","semantic-release","devDependencies","1.0.0","semantic-release",null,null,null],
+      ["package.json","turbo","devDependencies","1.0.0","turbo",null,null,null],
+      ["package.json","typescript","devDependencies","1.0.0","typescript",null,"[\"tsc\"]","[]"],
+      ["package.json","vercel","devDependencies","1.0.0","vercel",null,null,null]
+    ],
+    "package_mentions": [
+      ["package.json","@typescript-eslint/eslint-plugin",29,"eslint:@typescript-eslint",0],
+      ["package.json","eslint",7,"eslint",0],
+      ["package.json","eslint-config-prettier",25,"eslint:prettier",0],
+      ["package.json","eslint-plugin-react",26,"eslint:react",0],
+      ["package.json","jest-environment-jsdom",18,"jest:jsdom",0],
+      ["package.json","jest-junit",20,"jest-junit",0],
+      ["package.json","semantic-release",15,"semantic-release",0],
+      ["package.json","typescript",7,"tsc",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

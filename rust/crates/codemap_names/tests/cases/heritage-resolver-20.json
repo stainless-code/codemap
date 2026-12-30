@@ -1,0 +1,18 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line","scope_local_id"], "rows": [
+[1,"src/a.ts","Base","interface",1,1,"Base",1,1,0],
+[2,"src/a.ts","Base","interface",1,1,"Base",1,1,2],
+[3,"src/a.ts","Derived","interface",10,1,"Derived",1,10,0]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/a.ts",0,"module",null,1,null],
+["src/a.ts",2,"namespace",0,1,"Outer"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","resolution_kind"], "rows": [
+[1,"src/a.ts","Derived","interface",10,"extends","Base","unresolved"]]}
+},
+"answers": [
+"interface Derived extends Base at src/a.ts:10 is same-file, from src/a.ts, #1 interface Base at src/a.ts:1:0"]
+}

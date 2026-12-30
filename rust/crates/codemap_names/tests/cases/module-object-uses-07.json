@@ -1,0 +1,87 @@
+{
+"files": {
+  "ui/big.ts": "export const name0 = 1;\nexport const name1 = 1;\nexport const name2 = 1;\nexport const name3 = 1;\nexport const name4 = 1;\nexport const name5 = 1;\nexport const name6 = 1;\nexport const name7 = 1;\nexport const name8 = 1;\nexport const name9 = 1;\nexport const name10 = 1;\nexport const name11 = 1;",
+  "ui/big.tsx": "export const other = 1;",
+  "main.ts": "import * as big from \"./ui/big\";\nuse(big);"
+},
+"libraries": [],
+"tables": {
+"files": {"columns": ["path","has_side_effects"], "rows": [
+["main.ts",1],
+["ui/big.ts",0],
+["ui/big.tsx",0]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","value","name_line","name_column_start","name_column_end"], "rows": [
+[1,"ui/big.ts","name0","const",1,1,"const name0",1,"1",1,13,18],
+[2,"ui/big.ts","name1","const",2,2,"const name1",1,"1",2,13,18],
+[3,"ui/big.ts","name2","const",3,3,"const name2",1,"1",3,13,18],
+[4,"ui/big.ts","name3","const",4,4,"const name3",1,"1",4,13,18],
+[5,"ui/big.ts","name4","const",5,5,"const name4",1,"1",5,13,18],
+[6,"ui/big.ts","name5","const",6,6,"const name5",1,"1",6,13,18],
+[7,"ui/big.ts","name6","const",7,7,"const name6",1,"1",7,13,18],
+[8,"ui/big.ts","name7","const",8,8,"const name7",1,"1",8,13,18],
+[9,"ui/big.ts","name8","const",9,9,"const name8",1,"1",9,13,18],
+[10,"ui/big.ts","name9","const",10,10,"const name9",1,"1",10,13,18],
+[11,"ui/big.ts","name10","const",11,11,"const name10",1,"1",11,13,19],
+[12,"ui/big.ts","name11","const",12,12,"const name11",1,"1",12,13,19],
+[13,"ui/big.tsx","other","const",1,1,"const other",1,"1",1,13,18]]},
+"scopes": {"columns": ["file_path","local_id","kind","line_start"], "rows": [
+["main.ts",0,"module",1],
+["ui/big.ts",0,"module",1],
+["ui/big.tsx",0,"module",1]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"main.ts","./ui/big","import","ui/big.ts","[\"* as big\"]",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"main.ts",1,"./ui/big","*","big","namespace"]]},
+"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
+[1,"ui/big.ts","name0",1,13],
+[2,"ui/big.ts","name1",2,13],
+[3,"ui/big.ts","name2",3,13],
+[4,"ui/big.ts","name3",4,13],
+[5,"ui/big.ts","name4",5,13],
+[6,"ui/big.ts","name5",6,13],
+[7,"ui/big.ts","name6",7,13],
+[8,"ui/big.ts","name7",8,13],
+[9,"ui/big.ts","name8",9,13],
+[10,"ui/big.ts","name9",10,13],
+[11,"ui/big.ts","name10",11,13],
+[12,"ui/big.ts","name11",12,13],
+[13,"ui/big.tsx","other",1,13]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
+[1,"main.ts","big",1,12,"value",0],
+[2,"main.ts","use",2,0,"value",0],
+[3,"main.ts","big",2,4,"value",0],
+[4,"ui/big.ts","name0",1,13,"value",1],
+[5,"ui/big.ts","name1",2,13,"value",1],
+[6,"ui/big.ts","name2",3,13,"value",1],
+[7,"ui/big.ts","name3",4,13,"value",1],
+[8,"ui/big.ts","name4",5,13,"value",1],
+[9,"ui/big.ts","name5",6,13,"value",1],
+[10,"ui/big.ts","name6",7,13,"value",1],
+[11,"ui/big.ts","name7",8,13,"value",1],
+[12,"ui/big.ts","name8",9,13,"value",1],
+[13,"ui/big.ts","name9",10,13,"value",1],
+[14,"ui/big.ts","name10",11,13,"value",1],
+[15,"ui/big.ts","name11",12,13,"value",1],
+[16,"ui/big.tsx","other",1,13,"value",1]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","provenance","scope_local_id"], "rows": [
+[1,"main.ts","use",2,0,3,"ast",0]]}
+},
+"answers": [
+"value big at main.ts:1:12 is imported, not in the project",
+"value use at main.ts:2:0 is unresolved",
+"value big at main.ts:2:4 is imported, not in the project",
+"value name0 at ui/big.ts:1:13 is same-file, #1 const name0 at ui/big.ts:1:13",
+"value name1 at ui/big.ts:2:13 is same-file, #2 const name1 at ui/big.ts:2:13",
+"value name2 at ui/big.ts:3:13 is same-file, #3 const name2 at ui/big.ts:3:13",
+"value name3 at ui/big.ts:4:13 is same-file, #4 const name3 at ui/big.ts:4:13",
+"value name4 at ui/big.ts:5:13 is same-file, #5 const name4 at ui/big.ts:5:13",
+"value name5 at ui/big.ts:6:13 is same-file, #6 const name5 at ui/big.ts:6:13",
+"value name6 at ui/big.ts:7:13 is same-file, #7 const name6 at ui/big.ts:7:13",
+"value name7 at ui/big.ts:8:13 is same-file, #8 const name7 at ui/big.ts:8:13",
+"value name8 at ui/big.ts:9:13 is same-file, #9 const name8 at ui/big.ts:9:13",
+"value name9 at ui/big.ts:10:13 is same-file, #10 const name9 at ui/big.ts:10:13",
+"value name10 at ui/big.ts:11:13 is same-file, #11 const name10 at ui/big.ts:11:13",
+"value name11 at ui/big.ts:12:13 is same-file, #12 const name11 at ui/big.ts:12:13",
+"value other at ui/big.tsx:1:13 is same-file, #13 const other at ui/big.tsx:1:13",
+"use() at main.ts:2:0 is unresolved"]
+}

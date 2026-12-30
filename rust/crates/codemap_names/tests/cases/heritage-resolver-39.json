@@ -1,0 +1,21 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/barrel.ts"],
+["src/consumer.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/barrel.ts","Base","class",1,1,"Base",0,1],
+[2,"src/consumer.ts","Child","class",6,1,"Child",1,6]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
+[1,"src/consumer.ts","./barrel","import","src/barrel.ts","*",1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
+[1,"src/consumer.ts",1,"./barrel","*","api","namespace"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_imported_name","is_re_export"], "rows": [
+[1,"src/barrel.ts","Base","./provider","Base",1]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"src/consumer.ts","Child","class",6,"extends","Base","api.Base","qualified-unresolved"]]}
+},
+"answers": [
+"class Child extends api.Base at src/consumer.ts:6 is qualified-unresolved, from src/barrel.ts"]
+}

@@ -1,0 +1,559 @@
+//! Checks the settings, with the messages of the TypeScript version.
+
+use codemap_text::{did_you_mean, js};
+use fancy_regex::Regex;
+use rustc_hash::FxHashMap;
+use serde_json::{Map, Value};
+
+pub(crate) const REMOVED: [(&str, &str); 2] = [
+    (
+        "fts5",
+        "`codemap search <text>` finds a text in the files as they are now, so the index no longer stores them",
+    ),
+    ("synthesis", "Codemap no longer guesses calls, because no command and no recipe used them"),
+];
+
+/// Look at a value as a whole, if nothing in it is wrong.
+type ThenList = fn(&[Value], &mut Problems);
+type ThenFields = fn(&Map<String, Value>, &mut Problems);
+
+/// What a setting can be.
+enum Kind {
+    Text,
+    /// A text with at least one character.
+    Name,
+    /// The same, and spaces around it don't count.
+    TrimmedName,
+    TextOrNull,
+    Bool,
+    Number(Limits),
+    Choice(&'static [&'static str]),
+    Exactly(&'static str),
+    List {
+        of: &'static Self,
+        may_be_empty: bool,
+        then: Option<ThenList>,
+    },
+    Fields {
+        of: &'static [Field],
+        then: Option<ThenFields>,
+    },
+    /// Any names, each with a text, a number, or a yes or no.
+    Params,
+    Rule,
+}
+
+struct Limits {
+    is_whole: bool,
+    above: Option<f64>,
+    from: Option<f64>,
+    to: Option<f64>,
+}
+
+struct Field {
+    name: &'static str,
+    kind: Kind,
+    is_required: bool,
+}
+
+const fn required(name: &'static str, kind: Kind) -> Field {
+    Field { name, kind, is_required: true }
+}
+
+const fn optional(name: &'static str, kind: Kind) -> Field {
+    Field { name, kind, is_required: false }
+}
+
+const fn list(of: &'static Kind) -> Kind {
+    Kind::List { of, may_be_empty: true, then: None }
+}
+
+const fn fields(of: &'static [Field]) -> Kind {
+    Kind::Fields { of, then: None }
+}
+
+const SAFE: f64 = 9_007_199_254_740_991.0;
+const ANY_NUMBER: Limits = Limits { is_whole: false, above: None, from: None, to: None };
+
+const SETTINGS: &[Field] = &[
+    optional(
+        "gates",
+        Kind::List {
+            of: &Kind::Fields {
+                of: &[
+                    required("name", Kind::TrimmedName),
+                    optional("recipe", Kind::TrimmedName),
+                    optional("params", Kind::Params),
+                    optional("sql", Kind::TrimmedName),
+                    optional("scope", Kind::Choice(&["all", "introduced", "changed"])),
+                    optional(
+                        "max",
+                        Kind::Number(Limits { is_whole: true, from: Some(0.0), ..ANY_NUMBER }),
+                    ),
+                    required("level", Kind::Choice(&["error", "warning", "note"])),
+                    optional("message", Kind::Text),
+                ],
+                then: Some(check_gate),
+            },
+            may_be_empty: true,
+            then: Some(check_gate_names),
+        },
+    ),
+    optional("root", Kind::Text),
+    optional("databasePath", Kind::Text),
+    optional("include", list(&Kind::Text)),
+    optional("excludeDirNames", list(&Kind::Text)),
+    optional("skipBundledFiles", Kind::Bool),
+    optional("tsconfigPath", Kind::TextOrNull),
+    optional(
+        "clones",
+        fields(&[
+            optional("enabled", Kind::Bool),
+            optional(
+                "minTokens",
+                Kind::Number(Limits { is_whole: true, from: Some(1.0), ..ANY_NUMBER }),
+            ),
+            optional("mode", Kind::Exactly("strict")),
+        ]),
+    ),
+    optional("autoIndex", Kind::Bool),
+    optional(
+        "watchSyncTimeoutMs",
+        Kind::Number(Limits {
+            is_whole: true,
+            above: Some(0.0),
+            from: None,
+            to: Some(2_147_483_647.0),
+        }),
+    ),
+    optional("recipeRecency", Kind::Bool),
+    optional(
+        "testReads",
+        list(&Kind::Fields {
+            of: &[
+                required("test", Kind::Name),
+                required("globs", Kind::List { of: &Kind::Name, may_be_empty: false, then: None }),
+            ],
+            then: Some(check_test_reads),
+        }),
+    ),
+    optional("entryFiles", list(&Kind::Name)),
+    optional(
+        "churn",
+        fields(&[
+            optional("halfLifeDays", Kind::Number(Limits { above: Some(0.0), ..ANY_NUMBER })),
+            optional("since", Kind::Name),
+            optional("lines", Kind::Bool),
+            optional("file", Kind::Name),
+        ]),
+    ),
+    optional("apply", fields(&[optional("autoApplyRecipes", list(&Kind::Name))])),
+    optional(
+        "boundaries",
+        Kind::List {
+            of: &fields(&[
+                required("name", Kind::Name),
+                required("from_glob", Kind::Name),
+                required("to_glob", Kind::Name),
+                optional("action", Kind::Choice(&["deny", "allow"])),
+            ]),
+            may_be_empty: true,
+            then: Some(check_boundary_names),
+        },
+    ),
+    optional(
+        "rules",
+        Kind::List { of: &Kind::Rule, may_be_empty: true, then: Some(check_rule_names) },
+    ),
+    optional("$schema", Kind::Text),
+];
+
+const RULE_KINDS: [(&str, &[Field]); 2] = [
+    (
+        "banned-import",
+        &[
+            required("kind", Kind::Text),
+            required("name", Kind::Name),
+            optional("from", Kind::Name),
+            required("source", Kind::Name),
+            optional("message", Kind::Text),
+        ],
+    ),
+    (
+        "banned-call",
+        &[
+            required("kind", Kind::Text),
+            required("name", Kind::Name),
+            optional("from", Kind::Name),
+            required("callee", Kind::Name),
+            optional("message", Kind::Text),
+        ],
+    ),
+];
+
+pub(crate) fn check(settings: &Value) -> Result<(), String> {
+    let mut problems = Problems::default();
+    problems.check(Some(settings), &Kind::Fields { of: SETTINGS, then: None });
+    if problems.found.is_empty() { Ok(()) } else { Err(problems.describe(settings)) }
+}
+
+enum What {
+    Wrong(String),
+    Unknown(Vec<String>),
+}
+
+struct Problem {
+    path: Vec<String>,
+    what: What,
+    /// The value can't be used, so nothing that contains it is looked at as a whole.
+    is_final: bool,
+}
+
+#[derive(Default)]
+struct Problems {
+    path: Vec<String>,
+    found: Vec<Problem>,
+}
+
+impl Problems {
+    fn add(&mut self, what: What, is_final: bool) {
+        self.found.push(Problem { path: self.path.clone(), what, is_final });
+    }
+
+    fn wrong(&mut self, message: impl Into<String>) {
+        self.add(What::Wrong(message.into()), true);
+    }
+
+    /// Too long, too small, or a rule that isn't about the type.
+    fn remark(&mut self, message: impl Into<String>) {
+        self.add(What::Wrong(message.into()), false);
+    }
+
+    fn expected(&mut self, type_name: &str, value: Option<&Value>) {
+        let received = match value {
+            None => "undefined",
+            Some(Value::Null) => "null",
+            Some(Value::Bool(_)) => "boolean",
+            Some(Value::Number(_)) => "number",
+            Some(Value::String(_)) => "string",
+            Some(Value::Array(_)) => "array",
+            Some(Value::Object(_)) => "object",
+        };
+        self.wrong(format!("Invalid input: expected {type_name}, received {received}"));
+    }
+
+    fn at<T>(&mut self, name: &(impl ToString + ?Sized), look: impl FnOnce(&mut Self) -> T) -> T {
+        self.path.push(name.to_string());
+        let result = look(self);
+        self.path.pop();
+        result
+    }
+
+    fn check(&mut self, value: Option<&Value>, kind: &Kind) {
+        match kind {
+            Kind::Text | Kind::Name | Kind::TrimmedName => match value.and_then(Value::as_str) {
+                None => self.expected("string", value),
+                Some(text) => {
+                    let text =
+                        if matches!(kind, Kind::TrimmedName) { js::trim(text) } else { text };
+                    if text.is_empty() && !matches!(kind, Kind::Text) {
+                        self.remark("Too small: expected string to have >=1 characters");
+                    }
+                }
+            },
+            Kind::TextOrNull => {
+                if !value.is_some_and(|value| value.is_string() || value.is_null()) {
+                    self.wrong("Invalid input");
+                }
+            }
+            Kind::Bool => {
+                if !value.is_some_and(Value::is_boolean) {
+                    self.expected("boolean", value);
+                }
+            }
+            Kind::Number(limits) => match value.and_then(Value::as_f64) {
+                Some(number) => self.check_number(number, limits),
+                None => self.expected("number", value),
+            },
+            Kind::Choice(choices) => {
+                if !value.and_then(Value::as_str).is_some_and(|text| choices.contains(&text)) {
+                    let known = choices.join(r#""|""#);
+                    self.wrong(format!(r#"Invalid option: expected one of "{known}""#));
+                }
+            }
+            Kind::Exactly(text) => {
+                if value.and_then(Value::as_str) != Some(text) {
+                    self.wrong(format!(r#"Invalid input: expected "{text}""#));
+                }
+            }
+            Kind::List { of, may_be_empty, then } => {
+                let Some(items) = value.and_then(Value::as_array) else {
+                    return self.expected("array", value);
+                };
+                let before = self.found.len();
+                for (index, item) in items.iter().enumerate() {
+                    self.at(&index, |problems| problems.check(Some(item), of));
+                }
+                if items.is_empty() && !may_be_empty {
+                    self.remark("Too small: expected array to have >=1 items");
+                }
+                if let Some(then) = then
+                    && self.is_usable_since(before)
+                {
+                    then(items, self);
+                }
+            }
+            Kind::Fields { of, then } => {
+                let Some(map) = value.and_then(Value::as_object) else {
+                    return self.expected("object", value);
+                };
+                let before = self.found.len();
+                self.check_fields(map, of);
+                if let Some(then) = then
+                    && self.is_usable_since(before)
+                {
+                    then(map, self);
+                }
+            }
+            Kind::Params => {
+                let Some(map) = value.and_then(Value::as_object) else {
+                    return self.expected("record", value);
+                };
+                for (name, value) in map {
+                    if !(value.is_string() || value.is_number() || value.is_boolean()) {
+                        self.at(name, |problems| problems.wrong("Invalid input"));
+                    }
+                }
+            }
+            Kind::Rule => {
+                let Some(map) = value.and_then(Value::as_object) else {
+                    return self.expected("object", value);
+                };
+                let kind = map.get("kind").and_then(Value::as_str);
+                match RULE_KINDS.iter().find(|(name, _)| kind == Some(name)) {
+                    Some((_, fields)) => self.check_fields(map, fields),
+                    None => self.at("kind", |problems| {
+                        problems.wrong(
+                            "Invalid discriminator value. Expected 'banned-import' | 'banned-call'",
+                        );
+                    }),
+                }
+            }
+        }
+    }
+
+    fn is_usable_since(&self, before: usize) -> bool {
+        self.found[before..].iter().all(|problem| !problem.is_final)
+    }
+
+    fn check_fields(&mut self, map: &Map<String, Value>, fields: &[Field]) {
+        for Field { name, kind, is_required } in fields {
+            let value = map.get(*name);
+            if value.is_some() || *is_required {
+                self.at(name, |problems| problems.check(value, kind));
+            }
+        }
+        let unknown: Vec<String> = map
+            .keys()
+            .filter(|key| fields.iter().all(|field| field.name != **key))
+            .cloned()
+            .collect();
+        if !unknown.is_empty() {
+            self.add(What::Unknown(unknown), true);
+        }
+    }
+
+    fn check_number(&mut self, number: f64, limits: &Limits) {
+        if limits.is_whole && number.fract() != 0.0 {
+            return self.wrong("Invalid input: expected int, received number");
+        }
+        if limits.is_whole && number.abs() > SAFE {
+            return self.wrong(if number > 0.0 {
+                "Too big: expected int to be <=9007199254740991"
+            } else {
+                "Too small: expected int to be >=-9007199254740991"
+            });
+        }
+        if let Some(above) = limits.above.filter(|above| number <= *above) {
+            self.remark(format!("Too small: expected number to be >{above}"));
+        }
+        if let Some(from) = limits.from.filter(|from| number < *from) {
+            self.remark(format!("Too small: expected number to be >={from}"));
+        }
+        if let Some(to) = limits.to.filter(|to| number > *to) {
+            self.remark(format!("Too big: expected number to be <={to}"));
+        }
+    }
+
+    fn describe(&self, settings: &Value) -> String {
+        let names: Vec<&str> = SETTINGS.iter().map(|field| field.name).collect();
+        let mut lines = Vec::new();
+        for Problem { path, what, .. } in &self.found {
+            let gate = gate_name(settings, path);
+            match what {
+                What::Unknown(keys) => {
+                    for key in keys {
+                        let hint =
+                            if path.is_empty() { did_you_mean(key, &names) } else { String::new() };
+                        let key = [path.as_slice(), std::slice::from_ref(key)].concat().join(".");
+                        lines.push(format!(
+                            r#""{key}"{gate} is not a setting.{hint} Correct the name or delete it."#
+                        ));
+                    }
+                }
+                What::Wrong(message) => {
+                    let place = if path.is_empty() { "(root)".to_owned() } else { path.join(".") };
+                    let end = if message.ends_with('.') { "" } else { "." };
+                    lines.push(format!("{place}{gate}: {message}{end}"));
+                }
+            }
+        }
+        let is_at_top =
+            |problem: &Problem| problem.path.is_empty() && matches!(problem.what, What::Unknown(_));
+        if self.found.iter().any(is_at_top) {
+            lines.push(format!("The settings are {}.", names.join(", ")));
+        }
+        lines.join(" ")
+    }
+}
+
+fn gate_name(settings: &Value, path: &[String]) -> String {
+    let [key, index, ..] = path else { return String::new() };
+    if key != "gates" {
+        return String::new();
+    }
+    index
+        .parse::<usize>()
+        .ok()
+        .and_then(|index| settings.get("gates")?.get(index)?.get("name")?.as_str())
+        .filter(|name| !js::trim(name).is_empty())
+        .map_or_else(String::new, |name| format!(r#" (gate "{name}")"#))
+}
+
+fn check_gate(gate: &Map<String, Value>, problems: &mut Problems) {
+    if gate.contains_key("recipe") == gate.contains_key("sql") {
+        problems.at("recipe", |problems| {
+            problems.remark("Specify exactly one of recipe or sql.");
+        });
+    }
+    if gate.contains_key("params") && !gate.contains_key("recipe") {
+        problems.at("params", |problems| problems.remark("Params require a recipe."));
+    }
+}
+
+fn text<'a>(item: &'a Value, name: &str) -> &'a str {
+    item.get(name).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn check_names<'a>(
+    items: &'a [Value],
+    problems: &mut Problems,
+    name_of: impl Fn(&'a Value) -> &'a str,
+    describe: impl Fn(&'a Value, &str, usize) -> String,
+) {
+    let mut first = FxHashMap::default();
+    for (index, item) in items.iter().enumerate() {
+        let name = name_of(item);
+        let before = *first.entry((text(item, "kind"), name)).or_insert(index);
+        if before != index {
+            problems.at(&index, |problems| {
+                problems.at("name", |problems| problems.remark(describe(item, name, before)));
+            });
+        }
+    }
+}
+
+fn check_gate_names(gates: &[Value], problems: &mut Problems) {
+    check_names(
+        gates,
+        problems,
+        |gate| js::trim(text(gate, "name")),
+        |_, name, before| {
+            format!(
+                r#"Duplicate gate name "{name}" (also at gates.{before}); names must be unique."#
+            )
+        },
+    );
+}
+
+fn check_boundary_names(boundaries: &[Value], problems: &mut Problems) {
+    check_names(
+        boundaries,
+        problems,
+        |rule| text(rule, "name"),
+        |_, name, before| {
+            format!(
+                r#"Duplicate boundary rule name "{name}" (also at boundaries.{before}); names must be unique."#
+            )
+        },
+    );
+}
+
+fn check_rule_names(rules: &[Value], problems: &mut Problems) {
+    check_names(
+        rules,
+        problems,
+        |rule| text(rule, "name"),
+        |rule, name, before| {
+            format!(
+                r#"Duplicate {} rule name "{name}" (also at rules.{before}); names must be unique within a kind."#,
+                text(rule, "kind")
+            )
+        },
+    );
+}
+
+fn check_test_reads(entry: &Map<String, Value>, problems: &mut Problems) {
+    if let Some(test) = entry.get("test").and_then(Value::as_str)
+        && let Some(issue) = path_issue(test)
+    {
+        problems.at("test", |problems| problems.remark(format!("testReads test {issue}")));
+    }
+    let globs = entry.get("globs").and_then(Value::as_array).into_iter().flatten();
+    for (index, glob) in globs.filter_map(Value::as_str).enumerate() {
+        let issue = match path_issue(glob) {
+            Some(issue) => format!("testReads glob {issue}"),
+            None if !is_sqlite_glob(js::trim(glob)) => {
+                "testReads glob is not a valid SQLite GLOB pattern.".to_owned()
+            }
+            None => continue,
+        };
+        problems.at("globs", |problems| problems.at(&index, |problems| problems.remark(issue)));
+    }
+}
+
+fn path_issue(path: &str) -> Option<&'static str> {
+    let path = js::trim(path);
+    if path.is_empty() {
+        return Some("must not be blank");
+    }
+    let bytes = path.as_bytes();
+    let has_drive = bytes[0].is_ascii_alphabetic()
+        && bytes.get(1) == Some(&b':')
+        && matches!(bytes.get(2), Some(b'/' | b'\\'));
+    if path.starts_with(['/', '\\']) || has_drive {
+        return Some("must be a project-relative path, not absolute");
+    }
+    let path = path.trim_start_matches("./");
+    if path.is_empty() {
+        return Some("must name a file, not just `./`");
+    }
+    path.split(['/', '\\']).any(|part| part == "..").then_some("must not contain `..`")
+}
+
+/// The only mistake that counts is a range that goes backwards, as in `[z-a]`.
+fn is_sqlite_glob(glob: &str) -> bool {
+    let mut rest = glob;
+    while let Some(open) = rest.find('[') {
+        let class = &rest[open + 1..];
+        let start = usize::from(class.starts_with('^'));
+        let start = start + usize::from(class[start..].starts_with(']'));
+        let Some(end) = class[start..].find(']') else { return true };
+        let body = class[..start + end].replace(['\\', '[', ']', '&', '~'], r"\$0");
+        if Regex::new(&format!("[{body}]")).is_err() {
+            return false;
+        }
+        rest = &class[start + end + 1..];
+    }
+    true
+}

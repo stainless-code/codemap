@@ -1,6 +1,8 @@
 //! What JavaScript does its own way. The index of the TypeScript version was
 //! written with it, so the same text has to give the same rows here.
 
+use std::cmp::Ordering;
+
 use crate::count;
 
 pub fn is_space(c: char) -> bool {
@@ -32,6 +34,11 @@ pub fn trim_end(text: &str) -> &str {
 /// The length of the spaces at the start, in bytes.
 pub fn spaces(text: &str) -> usize {
     text.len() - text.trim_start_matches(is_space).len()
+}
+
+/// The order of `<` and of `sort()`: by UTF-16 units, not by bytes.
+pub fn compare(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
 }
 
 /// Columns count UTF-16 units, as in JavaScript.
@@ -82,4 +89,47 @@ pub fn first_units(text: &str, units: u32) -> String {
         left -= width;
     }
     kept
+}
+
+const DAY: i64 = 86_400_000;
+
+/// `toISOString()` of a date, from milliseconds since 1970.
+pub fn iso_time(milliseconds: i64) -> String {
+    let (days, time) = (milliseconds.div_euclid(DAY), milliseconds.rem_euclid(DAY));
+    // http://howardhinnant.github.io/date_algorithms.html#civil_from_days
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    let (hours, minutes) = (time / 3_600_000, time / 60_000 % 60);
+    let (seconds, rest) = (time / 1000 % 60, time % 1000);
+    let year = match year {
+        0..=9999 => format!("{year:04}"),
+        _ => format!("{year:+07}"),
+    };
+    format!("{year}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{rest:03}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_dates_like_javascript() {
+        for (milliseconds, text) in [
+            (0, "1970-01-01T00:00:00.000Z"),
+            (1_798_623_227_816, "2026-12-30T09:33:47.816Z"),
+            (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+            (-1, "1969-12-31T23:59:59.999Z"),
+            (253_402_300_800_000, "+010000-01-01T00:00:00.000Z"),
+        ] {
+            assert_eq!(iso_time(milliseconds), text);
+        }
+    }
 }

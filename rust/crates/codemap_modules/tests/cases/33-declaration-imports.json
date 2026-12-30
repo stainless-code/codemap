@@ -1,0 +1,49 @@
+{
+  "files": {
+    "app/lib.test.ts": "import { fn } from \"@me/lib\";\nfn();\n",
+    "package.json": "{ \"private\": true, \"workspaces\": [\"packages/*\"] }",
+    "packages/lib/package.json": "{\"name\":\"@me/lib\",\"main\":\"dist/bundle.js\",\"types\":\"index.d.ts\"}",
+    "packages/lib/index.d.ts": "export declare function fn(): number;\n",
+    "packages/lib/src/index.ts": "export function fn() { return 1 }\n"
+  },
+  "links": {
+    "node_modules/@me/lib": "packages/lib"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/lib.test.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/lib/index.d.ts","ts",0],
+      ["packages/lib/package.json","json",0],
+      ["packages/lib/src/index.ts","ts",0]
+    ],
+    "symbols": [
+      ["packages/lib/index.d.ts","fn","function",0],
+      ["packages/lib/src/index.ts","fn","function",0]
+    ],
+    "imports": [
+      [1,"app/lib.test.ts","@me/lib","import",0,"packages/lib/index.d.ts"]
+    ],
+    "import_specifiers": [
+      ["app/lib.test.ts",1,"fn","fn","named",0]
+    ],
+    "exports": [
+      [1,"packages/lib/index.d.ts","fn",0,1,null,null,null],
+      [2,"packages/lib/src/index.ts","fn",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["app/lib.test.ts","packages/lib/index.d.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null],
+      ["packages/lib/package.json","@me/lib",0,"export",".","packages/lib/index.d.ts"],
+      ["packages/lib/package.json","@me/lib",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

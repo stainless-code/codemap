@@ -3,12 +3,20 @@
 The next version of codemap, built beside the TypeScript version in `../src`. Users don't get it yet. Why, and in which order: [the plan](../docs/plans/rust.md).
 
 ```text
-apps/codemap          the program
-crates/codemap_css    stylesheets
-crates/codemap_db     the index: schema, opening it, replacing it
-crates/codemap_text   what JavaScript does its own way, TODO notes, suppressions
-tasks/compare.ts      compares two indexes row by row
-tasks/extract         prints what single files hold, for the comparison
+apps/codemap            the program
+crates/codemap_css      stylesheets
+crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
+crates/codemap_glob     finds files by patterns
+crates/codemap_index    a full run: reads all files and fills the index
+crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelte, Astro and MDX
+crates/codemap_modules  where imports lead, packages, cycles, re-exports
+crates/codemap_names    which name means what, and who calls whom
+crates/codemap_project  root, config, Git, and which files count
+crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
+tasks/compare.ts        compares two indexes row by row
+tasks/extract           prints what single files hold, for the comparison
+tasks/modules           fills the part of codemap_modules in an index again
+tasks/names             runs codemap_names on an index, and on shaken ones
 ```
 
 ## Work on it
@@ -34,4 +42,4 @@ The settings follow [oxc](https://github.com/oxc-project/oxc), [Vite+](https://g
 - **A lint is silenced** only with `#[expect(…, reason = "…")]`, on the smallest item.
 - **No `unsafe`** of our own.
 - **Panics are bugs, but they stay alive.** The release unwinds, because a parser of others may panic on a strange file, and that file must not end the run. oxc aborts instead.
-- **Cases before unit tests.** A stylesheet in `tests/cases` is tested with both versions. A unit test is for what a case can't show.
+- **Cases before unit tests.** A stylesheet in `tests/cases` is tested with both versions. A unit test is for what a case can't show. Small projects are in `apps/codemap/tests/projects.json`: both versions index them, and have to say and store the same.

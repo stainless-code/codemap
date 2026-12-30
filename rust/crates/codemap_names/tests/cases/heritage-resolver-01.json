@@ -1,0 +1,17 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/a.ts","N","namespace",1,1,"N",1,1],
+[2,"src/a.ts","Child","class",5,1,"Child",1,5]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/a.ts",0,"module",null,1,null],
+["src/a.ts",1,"namespace",0,1,"N"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","resolution_kind"], "rows": [
+[1,"src/a.ts","Child","class",5,"extends","N","unresolved"]]}
+},
+"answers": [
+"class Child extends N at src/a.ts:5 is unresolved"]
+}

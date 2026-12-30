@@ -1,7 +1,9 @@
 pub mod js;
 mod markers;
+mod near;
 
 pub use markers::{Marker, Suppression, markers, suppressions};
+pub use near::did_you_mean;
 
 /// Lines and columns fit into 32 bits: no file with source code has 4 GB.
 pub fn count(length: usize) -> u32 {

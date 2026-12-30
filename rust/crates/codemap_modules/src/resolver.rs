@@ -1,0 +1,380 @@
+//! Which file an import leads to.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use oxc_resolver::{
+    ResolveError, ResolveOptions, Resolver as Oxc, TsconfigDiscovery, TsconfigOptions,
+    TsconfigReferences,
+};
+
+use crate::disk_spelling::DiskSpelling;
+use crate::json::is_truthy;
+use crate::manifest::Manifest;
+use crate::memo::Memo;
+use crate::own_packages::OwnPackages;
+use crate::own_source::OwnSources;
+use crate::paths::{extension, inside, join, resolve, text};
+use crate::specifier::{
+    Importer, is_css_file, is_in_node_modules, is_package, is_relative, package_name, without_query,
+};
+use crate::tsconfig::{Conditions, Tsconfig, Tsconfigs};
+
+/// Packages can offer another file to each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImportKind {
+    Import,
+    Require,
+}
+
+/// Remembers what it read from the disk, so each run needs a new one.
+pub(crate) struct Resolver {
+    root: PathBuf,
+    setting: Tsconfig,
+    tsconfigs: Rc<Tsconfigs>,
+    packages: OwnPackages,
+    sources: OwnSources,
+    spelling: Option<DiskSpelling>,
+    engines: Memo<Options, Rc<Engine>>,
+    /// What those without a tsconfig know of the disk.
+    without_tsconfig: Oxc,
+}
+
+/// oxc-resolver, which keeps its answers for one set of options.
+struct Engine {
+    oxc: Oxc,
+    /// The tsconfigs that it can't load, and whether the message names one. It
+    /// remembers only those that it can, and would read these for each import.
+    broken_tsconfigs: Memo<PathBuf, Option<bool>>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Options {
+    importer: Importer,
+    kind: ImportKind,
+    has_tsconfig: bool,
+    only_declarations: bool,
+    conditions: Conditions,
+}
+
+/// Who asks, and in which way.
+#[derive(Clone)]
+struct Query<'a> {
+    file: &'a Path,
+    importer: Importer,
+    kind: ImportKind,
+    conditions: Conditions,
+    only_declarations: bool,
+}
+
+enum Answer {
+    Path(String),
+    Nothing {
+        /// The message has the word in it. That can also be the import itself.
+        names_tsconfig: bool,
+    },
+}
+
+impl Answer {
+    fn path(self) -> Option<String> {
+        match self {
+            Self::Path(path) => Some(path),
+            Self::Nothing { .. } => None,
+        }
+    }
+}
+
+impl Resolver {
+    /// `root` is the real path of the project.
+    pub(crate) fn new(root: &Path, setting: Tsconfig) -> Self {
+        let tsconfigs = Rc::new(Tsconfigs::new(setting.clone()));
+        Self {
+            root: root.to_owned(),
+            setting,
+            packages: OwnPackages::new(root),
+            sources: OwnSources::new(root, Rc::clone(&tsconfigs)),
+            tsconfigs,
+            spelling: DiskSpelling::of(root),
+            engines: Memo::default(),
+            without_tsconfig: Oxc::default(),
+        }
+    }
+
+    pub(crate) fn keeps_type_imports(&self, file: &str) -> bool {
+        self.tsconfigs.keeps_type_imports(&self.root.join(file))
+    }
+
+    /// By `paths` of a tsconfig, or as a package of the project.
+    pub(crate) fn is_own(&self, file: &str, specifier: &str) -> bool {
+        self.tsconfigs.is_alias(&self.root.join(file), specifier)
+            || self.packages.package_of_import(file, specifier).is_some()
+    }
+
+    /// Whether a `node_modules` above the file has `name`.
+    pub(crate) fn is_installed(&self, file: &str, name: &str) -> bool {
+        let folders = self.root.join(file);
+        folders.ancestors().skip(1).any(|folder| folder.join("node_modules").join(name).exists())
+    }
+
+    /// Both paths are relative to the project.
+    pub(crate) fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
+        let source = without_query(specifier);
+        let path = self.root.join(file);
+        let query = Query {
+            file: &path,
+            importer: Importer::of(file),
+            kind,
+            conditions: Conditions::default(),
+            only_declarations: false,
+        };
+        if query.importer == Importer::Stylesheet {
+            return if is_css_file(source) { self.find_in_project(&query, source) } else { None };
+        }
+        let own_package =
+            if is_package(source) { self.packages.package_of_import(file, source) } else { None };
+        let conditions = if is_relative(source) {
+            Conditions::default()
+        } else {
+            self.tsconfigs.conditions_for(&path)
+        };
+        let query_with_conditions = Query { conditions, ..query.clone() };
+        let found = if query_with_conditions.conditions.is_empty() {
+            None
+        } else {
+            self.find_in_project(&query_with_conditions, source)
+        };
+        let found = found.or_else(|| self.find_in_project(&query, source));
+        let found = match own_package {
+            Some(package) => self.find_own(&query_with_conditions, source, &package, found),
+            None => found,
+        };
+        found.or_else(|| {
+            let query = Query { only_declarations: true, ..query_with_conditions };
+            self.find_in_project(&query, source)
+        })
+    }
+
+    fn find_in_project(&self, query: &Query, source: &str) -> Option<String> {
+        let has_tsconfig = !matches!(self.setting, Tsconfig::None);
+        let names_tsconfig = match self.find(query, source, has_tsconfig) {
+            Answer::Path(path) => return Some(path),
+            Answer::Nothing { names_tsconfig } => names_tsconfig,
+        };
+        if query.importer == Importer::Stylesheet || !matches!(self.setting, Tsconfig::Nearest) {
+            return None;
+        }
+        self.find_by_mapping(query, source)
+            .or_else(|| if names_tsconfig { self.find(query, source, false).path() } else { None })
+    }
+
+    /// oxc-resolver applies no `paths` to a file that no tsconfig includes, such
+    /// as a test or a script, and resolves nothing at all below a tsconfig that
+    /// extends or references a missing file.
+    fn find_by_mapping(&self, query: &Query, source: &str) -> Option<String> {
+        self.tsconfigs.mappings_for(query.file).into_iter().find_map(|mapping| {
+            let targets = mapping.targets(source);
+            targets.iter().find_map(|target| self.find(query, target, false).path())
+        })
+    }
+
+    /// The source goes before what a build made of it.
+    fn find_own(
+        &self,
+        query: &Query,
+        source: &str,
+        package: &Manifest,
+        found: Option<String>,
+    ) -> Option<String> {
+        if let Some(found) = &found
+            && !self.sources.is_built(package, found)
+        {
+            return Some(found.clone());
+        }
+        let subpath = format!(".{}", &source[package_name(source).len()..]);
+        let folder = resolve(&self.root, &package.folder);
+        let has_exports = package.fields.get("exports").is_some_and(is_truthy);
+        let search = |query: Query| {
+            if has_exports {
+                let file = format!("index{}", extension(&text(query.file)));
+                let query = Query { file: &folder.join(file), ..query };
+                self.find(&query, source, false).path()
+            } else {
+                self.find(&query, &join(&text(&folder), &subpath), false).path()
+            }
+        };
+        let without_conditions = Query { conditions: Conditions::default(), ..query.clone() };
+        let linked = found
+            .or_else(|| if query.conditions.is_empty() { None } else { search(query.clone()) })
+            .or_else(|| search(without_conditions));
+        if let Some(linked) = &linked
+            && !self.sources.is_built(package, linked)
+        {
+            return Some(linked.clone());
+        }
+        let kind = query.kind.condition();
+        let with: Vec<&str> =
+            ["node", kind].into_iter().chain(query.conditions.iter().map(String::as_str)).collect();
+        let source_of = |conditions: &[&str]| self.sources.source_of(package, &subpath, conditions);
+        if let Some(path) = source_of(&with).or_else(|| source_of(&["node", kind])) {
+            return Some(self.spell(path));
+        }
+        let types = std::iter::once("types".to_owned()).chain(query.conditions.iter().cloned());
+        search(Query { conditions: types.collect(), only_declarations: true, ..query.clone() })
+            .or(linked)
+    }
+
+    fn find(&self, query: &Query, source: &str, has_tsconfig: bool) -> Answer {
+        let options = Options {
+            importer: query.importer,
+            kind: query.kind,
+            has_tsconfig,
+            only_declarations: query.only_declarations,
+            conditions: Rc::clone(&query.conditions),
+        };
+        let engine = self.engines.get(&options, || {
+            let tsconfig = has_tsconfig.then_some(&self.setting);
+            let options = options.for_oxc(tsconfig);
+            // What they remember of a tsconfig depends on the order, so these share nothing.
+            let oxc = if has_tsconfig {
+                Oxc::new(options)
+            } else {
+                self.without_tsconfig.clone_with_options(options)
+            };
+            Rc::new(Engine { oxc, broken_tsconfigs: Memo::default() })
+        });
+        if has_tsconfig && let Some(names_tsconfig) = self.fails_to_load(&engine, query) {
+            return Answer::Nothing { names_tsconfig };
+        }
+        match engine.oxc.resolve_file(query.file, source) {
+            Ok(found) => match inside(&self.root, &resolve(&found.full_path(), "")) {
+                Some(path) => Answer::Path(self.spell(path)),
+                None => Answer::Nothing { names_tsconfig: false },
+            },
+            Err(error) => Answer::Nothing { names_tsconfig: names_tsconfig(&error) },
+        }
+    }
+
+    /// For the nearest tsconfig of a file: `None` if it can be loaded.
+    fn fails_to_load(&self, engine: &Engine, query: &Query) -> Option<bool> {
+        let is_read_by_oxc = matches!(self.setting, Tsconfig::Nearest)
+            && query.importer != Importer::Stylesheet
+            && !query.file.iter().any(|part| part == "node_modules")
+            // oxc-resolver cuts a path there.
+            && !query.file.as_os_str().as_encoded_bytes().iter().any(|byte| b"?#".contains(byte));
+        if !is_read_by_oxc {
+            return None;
+        }
+        let path = self.tsconfigs.nearest_to(query.file.parent()?)?;
+        engine.broken_tsconfigs.get(path.as_path(), || match engine.oxc.resolve_tsconfig(&path) {
+            Ok(_) => None,
+            // It looks for the next one above.
+            Err(ResolveError::TsconfigLoadFailed { source, .. })
+                if matches!(*source, ResolveError::IOError(_)) =>
+            {
+                None
+            }
+            Err(error) => Some(names_tsconfig(&error)),
+        })
+    }
+
+    fn spell(&self, path: String) -> String {
+        match &self.spelling {
+            Some(spelling) if !is_in_node_modules(&path) => spelling.spell(&path),
+            _ => path,
+        }
+    }
+}
+
+fn names_tsconfig(error: &ResolveError) -> bool {
+    error.to_string().to_ascii_lowercase().contains("tsconfig")
+}
+
+impl ImportKind {
+    fn condition(self) -> &'static str {
+        match self {
+            Self::Import => "import",
+            Self::Require => "require",
+        }
+    }
+}
+
+impl Options {
+    fn for_oxc(&self, tsconfig: Option<&Tsconfig>) -> ResolveOptions {
+        if self.importer == Importer::Stylesheet {
+            return ResolveOptions {
+                extensions: Vec::new(),
+                main_files: Vec::new(),
+                main_fields: Vec::new(),
+                exports_fields: Vec::new(),
+                imports_fields: Vec::new(),
+                modules: Vec::new(),
+                prefer_relative: true,
+                ..ResolveOptions::default()
+            };
+        }
+        let conditions = ["node", self.kind.condition()].into_iter().map(str::to_owned);
+        let options = ResolveOptions {
+            tsconfig: tsconfig.and_then(discovery),
+            condition_names: conditions.chain(self.conditions.iter().cloned()).collect(),
+            ..ResolveOptions::default()
+        };
+        // A file that runs stays the target. A declaration answers only where
+        // nothing else does, and never for a package from npm.
+        if self.only_declarations {
+            return ResolveOptions {
+                extensions: owned(&[".d.ts", ".d.mts", ".d.cts"]),
+                extension_alias: aliases(&[
+                    (".js", &[".d.ts"]),
+                    (".jsx", &[".d.ts"]),
+                    (".mjs", &[".d.mts"]),
+                    (".cjs", &[".d.cts"]),
+                ]),
+                main_fields: owned(&["types", "typings"]),
+                modules: Vec::new(),
+                ..options
+            };
+        }
+        ResolveOptions {
+            extensions: owned(&[
+                ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".css",
+            ]),
+            extension_alias: if self.importer == Importer::JavaScript {
+                aliases(&[
+                    (".js", &[".js", ".ts", ".tsx"]),
+                    (".mjs", &[".mjs", ".mts"]),
+                    (".cjs", &[".cjs", ".cts"]),
+                ])
+            } else {
+                aliases(&[
+                    (".js", &[".ts", ".tsx", ".js"]),
+                    (".mjs", &[".mts", ".mjs"]),
+                    (".cjs", &[".cts", ".cjs"]),
+                ])
+            },
+            main_fields: match self.kind {
+                ImportKind::Import => owned(&["module", "main"]),
+                ImportKind::Require => owned(&["main"]),
+            },
+            ..options
+        }
+    }
+}
+
+fn discovery(setting: &Tsconfig) -> Option<TsconfigDiscovery> {
+    match setting {
+        Tsconfig::None => None,
+        Tsconfig::Nearest => Some(TsconfigDiscovery::Auto),
+        Tsconfig::File(path) => Some(TsconfigDiscovery::Manual(TsconfigOptions {
+            config_file: path.clone(),
+            references: TsconfigReferences::Disabled,
+        })),
+    }
+}
+
+fn owned(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|text| (*text).to_owned()).collect()
+}
+
+fn aliases(aliases: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    aliases.iter().map(|(from, to)| ((*from).to_owned(), owned(to))).collect()
+}

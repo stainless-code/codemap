@@ -1,0 +1,54 @@
+{
+  "files": {
+    "node_modules/tailwindcss/index.css": "",
+    "node_modules/normalize.css/normalize.css": "",
+    "package.json": "{\"name\":\"css-app\"}",
+    "tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"theme/*\":[\"./src/*\"]}}}",
+    "src/main.css": "@import \"tailwindcss\";\n@import \"@scope/pkg/x.css\";\n@import \"bootstrap/dist/css/bootstrap.css\";\n@import \"theme/a.css\";\n@import \"css-app/a.css\";\n@import \"normalize.css\";\n@import \"https://example.com/a.css\";\n@import \"//example.com/a.css\";\n@import \"data:text/css,a.css\";\n@import \"./gone.css\";\n@import \"../gone.css\";\n@import \"gone.css\";",
+    "src/tailwindcss": ""
+  },
+  "libraries": [
+    ["src/main.css","tailwindcss"],
+    ["src/main.css","@scope/pkg/x.css"],
+    ["src/main.css","bootstrap/dist/css/bootstrap.css"],
+    ["src/main.css","theme/a.css"],
+    ["src/main.css","css-app/a.css"],
+    ["src/main.css","normalize.css"],
+    ["src/main.css","https://example.com/a.css"],
+    ["src/main.css","//example.com/a.css"],
+    ["src/main.css","data:text/css,a.css"]
+  ],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["src/main.css","css",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"src/main.css","tailwindcss","import",0,null],
+      [2,"src/main.css","@scope/pkg/x.css","import",0,null],
+      [3,"src/main.css","bootstrap/dist/css/bootstrap.css","import",0,null],
+      [4,"src/main.css","theme/a.css","import",0,null],
+      [5,"src/main.css","css-app/a.css","import",0,null],
+      [6,"src/main.css","normalize.css","import",0,null],
+      [7,"src/main.css","https://example.com/a.css","import",0,null],
+      [8,"src/main.css","//example.com/a.css","import",0,null],
+      [9,"src/main.css","data:text/css,a.css","import",0,null],
+      [10,"src/main.css","./gone.css","import",0,null],
+      [11,"src/main.css","../gone.css","import",0,null],
+      [12,"src/main.css","gone.css","import",0,null]
+    ],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json","css-app",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

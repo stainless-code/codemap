@@ -138,6 +138,20 @@ Measured with the six repositories of [`bun run measure`](../benchmark.md#full-i
 
 Missed: close the plan with the numbers, delete `rust/`, and look for another way to Python.
 
+The numbers to beat, 0.18.1 on 30 December 2026, Linux arm64, 12 cores, 16 GB, Node 26, median of 5, 3 and 3 runs:
+
+|                                            |           cal.com |               n8n |            vscode |
+| ------------------------------------------ | ----------------: | ----------------: | ----------------: |
+| Whole full index                           |            10.2 s |           154.7 s |           187.9 s |
+| Find and read files, write their rows      |             4.5 s |            41.1 s |            45.6 s |
+| Commit                                     |             0.8 s |            22.4 s |            17.6 s |
+| **To be saved after stage 2**              |         **2.5 s** |          **23 s** |          **28 s** |
+| Peak memory up to there, and **the limit** | 0.91, **0.64 GB** | 1.53, **1.07 GB** | 2.48, **1.73 GB** |
+
+**The first index needs no log.** SQLite writes each page to its log first and copies it into the index afterwards, so that others can go on reading. Before the first index there is nobody to read. Copying the finished index of vscode without its lookup indexes and then building those took 87 and 95 s with the log, and 53, 55 and 68 s without. A larger cache and more threads for sorting brought nothing. `codemap_db::create` does it that way.
+
+That gain doesn't come from Rust. The TypeScript version could have it too, so the result after stage 2 is given twice, with it and without it. Without it counts for stop or go on.
+
 **After stage 4:**
 
 - [ ] The same rows in every table, also after each step of [`update-equals-rebuild.test.ts`](../../src/application/update-equals-rebuild.test.ts)

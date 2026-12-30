@@ -1,0 +1,21 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/internal.ts"],
+["src/child.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/internal.ts","InternalBase","class",1,1,"InternalBase",1,1],
+[2,"src/child.ts","Child","class",1,1,"Child",1,1]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","is_type_only","line_number"], "rows": [
+[1,"src/child.ts","./internal","import","src/internal.ts","API",1,1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"src/child.ts",1,"./internal","API","API","named",1]]},
+"exports": {"columns": ["id","file_path","name","re_export_imported_name"], "rows": [
+[1,"src/internal.ts","API","InternalBase"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","resolution_kind"], "rows": [
+[1,"src/child.ts","Child","class",3,"extends","API","unresolved"]]}
+},
+"answers": [
+"class Child extends API at src/child.ts:3 is imported, from src/internal.ts, #1 class InternalBase at src/internal.ts:1:0"]
+}
