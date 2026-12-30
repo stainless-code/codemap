@@ -61,7 +61,25 @@ The runner stops at list prices of 30 US dollars for the first round and 60 for 
 
 ## Changes after the first run
 
-Both were made during the first round, before the comparison and before any session with the prototype.
+All were made before the comparison and before any session with the prototype.
 
 - **Time limit:** 25 minutes, not 15. One Sonnet session had made its change completely and was still updating the project's own tests when it was stopped. It was run again.
 - **Sessions that reach the limit** are judged by their change so far. Before, the text said that a session without a result has forgotten everything.
+- **Memory:** two sessions at once, two test workers for each, and at most 6 GB for the whole trial. A fault in the stand-in for `pnpm` had filled the memory of the computer during the first round. The sessions that it interrupted were run again.
+
+## Round 1: what agents forget without a tool, 30 December 2026
+
+108 sessions on 36 tasks with 181 places, for 21 US dollars at list prices. I read every forgotten place and dropped what wasn't fair:
+
+- **`vite-error-cause`, the whole task:** the test of its centre accepts only one way of solving it, and what it says about `vite build` is doubtful, because the command line prints the error with its causes.
+- **`discover` in `actual-approx-days`:** a search for possible schedules has its own window of days. Sonnet saw it, left it and said why.
+
+| Forgotten places | Haiku, 70 sessions   | Sonnet, 35 sessions |
+| ---------------- | -------------------- | ------------------- |
+| Actual Budget    | 40 of 102 (39 %)     | 2 of 51 (4 %)       |
+| vite             | 13 of 72 (18 %)      | 0 of 36             |
+| excalidraw       | 13 of 108 (12 %)     | 1 of 54 (2 %)       |
+| nest             | 4 of 70 (6 %)        | 0 of 35             |
+| **All**          | **70 of 352 (20 %)** | **3 of 176 (2 %)**  |
+
+In 19 tasks with 91 places at least one of the three sessions forgot something. These 19 are the comparison.
