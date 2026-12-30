@@ -746,6 +746,8 @@ built_in(path) AS (
     OR name GLOB 'eslint.config.*' OR name GLOB 'oxlint.config.*' OR name GLOB 'prettier.config.*'
     OR name GLOB 'stylelint.config.*' OR name GLOB 'lint-staged.config.*'
     OR ('/' || dir GLOB '*/__checks__/*' AND name GLOB '*.check.*')
+    -- Jest and Vitest load these in place of a module.
+    OR '/' || dir GLOB '*/__mocks__/*'
   UNION ALL
   SELECT c.path
   FROM declared_packages n
