@@ -25,7 +25,9 @@ fn found(case: &Value) -> Value {
     // The line in the middle of a file, so that the first look is tested too.
     let line = case["line"].as_str().unwrap();
     let text = format!("\n{line}\r\n\n");
-    let found = pattern.matches(&text, &Clock::start()).unwrap();
+    let Ok(found) = pattern.matches(&text, &Clock::start()) else {
+        return "too slow".into();
+    };
     let on_line = found.into_iter().find(|found| found.index == 1);
     assert_eq!(
         on_line.as_ref().map(|found| found.place.clone()),
@@ -70,6 +72,16 @@ fn never_goes_back_where_it_needn_t() {
     let pattern = Pattern::new(&Request { texts, regex: true, ..Request::default() }).unwrap();
     let line = "a".repeat(100_000) + "!";
     assert_eq!(pattern.count_lines(&line, &Clock::start()), Ok(0));
+}
+
+#[test]
+fn reads_to_the_end_of_a_long_line_only_once() {
+    let line = "ex".repeat(300_000) + ";";
+    for expression in ["e(?!.*;)", "e(?=.*;)y", "e(?=.*!)"] {
+        let texts = vec![expression.to_owned()];
+        let pattern = Pattern::new(&Request { texts, regex: true, ..Request::default() }).unwrap();
+        assert_eq!(pattern.count_lines(&line, &Clock::start()), Ok(0), "{expression}");
+    }
 }
 
 #[test]
