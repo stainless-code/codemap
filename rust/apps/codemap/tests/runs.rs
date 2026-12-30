@@ -62,6 +62,31 @@ fn a_run_that_is_killed_leaves_the_old_index() {
     assert!(!lock.exists());
 }
 
+#[test]
+fn a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::create_dir(root.join(".codemap")).unwrap();
+    fs::write(root.join(".codemap/config.json"), r#"{"churn":{"file":"churn.json"}}"#).unwrap();
+    fs::write(root.join("a.css"), ".old {}").unwrap();
+    let write_churn = |commits: &str| {
+        let rows = format!(r#"[{{"file_path":"a.css","commit_count":{commits}}}]"#);
+        fs::write(root.join("churn.json"), rows).unwrap();
+    };
+    write_churn("2");
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    fs::write(root.join("a.css"), ".new {}").unwrap();
+    write_churn("1.5");
+
+    let failed = codemap(root, &["--full"]).output().unwrap();
+
+    assert_eq!(failed.status.code(), Some(1));
+    let said = text(&failed);
+    let reason = "cannot store REAL value in INTEGER column file_churn.commit_count";
+    assert!(said.contains(reason), "{said}");
+    assert_eq!(classes(root), "[{\"start\":\"old\",\"n\":1}]\n");
+}
+
 fn kill_halfway(root: &Path) {
     let lock = root.join(".codemap/index.lock");
     let mut run = codemap(root, &["--full"]).spawn().unwrap();
