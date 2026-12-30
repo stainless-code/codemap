@@ -230,15 +230,13 @@ impl<'a> Run<'a> {
                 question.cut_notice(&self.db, Some(&rows))
             }
             Scope::Introduced(base) => {
-                // Files are read as they were then.
-                let config = Config { root: base.root.clone(), ..self.config.clone() };
-                let missing = question.notices_without_cut(&base.db, &config, &[])?;
+                let missing = question.notices_without_cut(&base.db, &base.config, &[])?;
                 if let Some(reason) = missing.not_measured {
                     return Err(format!(
                         "the merge base can't be compared. {reason} Or use scope \"changed\" or \"all\"."
                     ));
                 }
-                let before = question.rows(&base.db, &config)?.to_objects();
+                let before = question.rows(&base.db, &base.config)?.to_objects();
                 let cut = question.cut_notice(&self.db, Some(&rows)).or_else(|| {
                     let cut = question.cut_notice(&base.db, Some(&before))?;
                     Some(format!("At the merge base, {cut}"))
