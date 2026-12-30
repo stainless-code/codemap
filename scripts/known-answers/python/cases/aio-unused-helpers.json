@@ -14,6 +14,7 @@
   },
   "unit": "names",
   "answer": [
+    "COOKIE_MAX_LENGTH",
     "EMPTY_SCHEMA_SET",
     "HTTP_SCHEMA_SET",
     "WS_SCHEMA_SET",
@@ -27,5 +28,8 @@
     "quoted_string",
     "BaseKey"
   ],
-  "found": "basedpyright 1.40.3 (all references), read by hand"
+  "found": "basedpyright 1.40.3 (all references), read by hand",
+  "changed": [
+    "2026-12-30, after codemap had answered: `COOKIE_MAX_LENGTH` was missing in the answer. `git grep -w` finds it on two lines of aiohttp/helpers.py and nowhere else."
+  ]
 }

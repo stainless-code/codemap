@@ -1,14 +1,30 @@
-//! `Left out: 23 that a decorator gets, 2 that a text names.`
+//! What a list of unused things leaves out, because something may use it.
 
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection, params_from_iter};
 use codemap_text::js;
+use indexmap::IndexMap;
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use super::has_rows;
 use crate::Question;
 
 /// Lists everything that isn't certainly unused, too.
 const SWITCH: &str = "include_uncertain";
+/// How `params` have it on the command line.
+const SHOW_WITH: &str = "include_uncertain=1";
+
+/// How many things a list doesn't have, because something may use them.
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+pub struct LeftOut {
+    /// How many there are.
+    count: usize,
+    /// How many for each value of `why`, the most first.
+    why: IndexMap<String, usize>,
+    /// The parameter that lists them too.
+    show_with: &'static str,
+}
 
 /// What the values of `why` say behind a number.
 const REASONS: [(&str, &str); 10] = [
@@ -24,8 +40,24 @@ const REASONS: [(&str, &str); 10] = [
     ("passed_on", "that a file passes on to nobody"),
 ];
 
-/// What a list of unused things leaves out because something may use it.
-pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result<Option<String>> {
+impl LeftOut {
+    /// For people. Programs get the numbers.
+    pub fn in_words(&self) -> String {
+        let shown = self.why.iter().map(|(why, count)| {
+            let known = REASONS.iter().find(|(reason, _)| reason == why);
+            let reason = known.map_or(&**why, |(_, words)| words);
+            format!("{} {reason}", js::with_commas(*count))
+        });
+        let shown: Vec<String> = shown.collect();
+        format!(
+            "Left out, because something may use them: {}. `{}` lists them.",
+            shown.join(", "),
+            self.show_with
+        )
+    }
+}
+
+pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result<Option<LeftOut>> {
     let is_off = question.value(SWITCH) == Some(&Value::Integer(0));
     if !is_off || !has_rows(db, "SELECT 1 FROM uncertain_uses")? {
         return Ok(None);
@@ -40,20 +72,9 @@ pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result
     let mut statement = db.prepare(&format!(
         "SELECT why, count(*) FROM ({sql}) WHERE used <> 'no' GROUP BY why ORDER BY 2 DESC, 1"
     ))?;
-    let found: Vec<(String, i64)> = statement
+    let why: IndexMap<String, usize> = statement
         .query_map(params_from_iter(all), |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    if found.is_empty() {
-        return Ok(None);
-    }
-    let shown = found.iter().map(|(why, count)| {
-        let known = REASONS.iter().find(|(reason, _)| reason == why);
-        let reason = known.map_or(&**why, |(_, words)| words);
-        format!("{} {reason}", js::with_commas(usize::try_from(*count).unwrap_or(0)))
-    });
-    let shown: Vec<String> = shown.collect();
-    Ok(Some(format!(
-        "Left out, because something may use them: {}. `{SWITCH}=1` lists them.",
-        shown.join(", ")
-    )))
+    let count = why.values().sum();
+    Ok((count > 0).then_some(LeftOut { count, why, show_with: SHOW_WITH }))
 }

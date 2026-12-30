@@ -7,10 +7,12 @@
 mod project;
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use project::codemap;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 /// A project with these files, and an index of them.
@@ -415,10 +417,7 @@ fn functions_files_and_imports_that_nobody_uses() {
         unused(&root, functions, "path_prefix=app/,include_uncertain=1"),
         ["alone no no_use_found -", "page unknown has_decorator app/tools.py:2"]
     );
-    let list = ["query", "--json", "--recipe", functions, "--params", "path_prefix=app/"];
-    let said = codemap(&root, &list).err;
-    let left_out = "Left out, because something may use them: 1 that a decorator gets and may keep. `include_uncertain=1` lists them.";
-    assert!(said.contains(left_out), "{said}");
+    what_is_left_out_is_said_in_every_form(&root);
     let files = ask(&root, "query --json --recipe unreached-files");
     let shown = |row: &Value| format!("{} {}", row["file_path"], row["named_in"]).replace('"', "");
     let mut files: Vec<String> = files.as_array().unwrap().iter().map(shown).collect();
@@ -429,4 +428,54 @@ fn functions_files_and_imports_that_nobody_uses() {
         |row: &Value| format!("{} {}", row["line_start"], row["unused_names"].as_str().unwrap());
     let imports: Vec<String> = imports.as_array().unwrap().iter().map(shown).collect();
     assert_eq!(imports, ["1 [\"os\"]", "2 [\"os.path\"]", "3 [\"j\"]", "4 [\"b\"]"]);
+}
+
+/// The texts that an agent reads.
+fn ask_server(root: &Path, tool: &str, args: &Value) -> Vec<Value> {
+    let mut server = project::command_for(root, &["mcp", "--no-watch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let params = json!({ "name": tool, "arguments": args });
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+    writeln!(server.stdin.as_ref().unwrap(), "{call}").unwrap();
+    let mut line = String::new();
+    BufReader::new(server.stdout.as_mut().unwrap()).read_line(&mut line).unwrap();
+    server.kill().unwrap();
+    server.wait().unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    let blocks = answer["result"]["content"].as_array().unwrap_or_else(|| panic!("{answer}"));
+    blocks.iter().map(|block| block["text"].clone()).collect()
+}
+
+fn what_is_left_out_is_said_in_every_form(root: &Path) {
+    let list = "query --recipe exported-functions-without-callers --params path_prefix=app/";
+    let data = json!({
+        "count": 1, "why": { "has_decorator": 1 }, "show_with": "include_uncertain=1"
+    });
+    let asked = |more: &str| {
+        let line = format!("{list} {more}");
+        codemap(root, &line.split_ascii_whitespace().collect::<Vec<_>>())
+    };
+    let words = "Left out, because something may use them: 1 that a decorator gets and may keep. `include_uncertain=1` lists them.";
+    let text = asked("").err;
+    assert!(text.contains(words) && !text.contains("@codemap"), "{text}");
+    let rows = asked("--json").err;
+    let line = format!("@codemap/left-out {data}");
+    assert!(rows.contains(&line) && !rows.contains(words), "{rows}");
+    for shape in ["--summary", "--group-by directory"] {
+        let answer = asked(&format!("{shape} --json"));
+        let object: Value = serde_json::from_str(&answer.out).unwrap();
+        assert_eq!(object["left_out"], data);
+        assert!(!answer.err.contains("left-out"), "{}", answer.err);
+    }
+    let all = codemap(root, &["query", "--json", "--summary", "--recipe", "unreached-files"]);
+    assert_eq!(all.out.trim_ascii_end(), r#"{"count":3}"#);
+    let params = json!({ "path_prefix": "app/" });
+    let args = json!({ "recipe": "exported-functions-without-callers", "params": params });
+    let blocks = ask_server(root, "query_recipe", &args);
+    let block = json!(format!("@codemap/left-out\n{data}"));
+    assert!(blocks.contains(&block), "{blocks:#?}");
 }

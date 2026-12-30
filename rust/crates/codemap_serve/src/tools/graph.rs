@@ -193,6 +193,7 @@ pub(super) fn answer_affected(
 fn answer_of_affected(found: Affected) -> Answer {
     let notes = Notes {
         actions: (!found.actions.is_empty()).then(|| json!(found.actions)),
+        left_out: None,
         affected_summary: Some(json!(found.summary)),
         intro: Some(found.answer),
         graph_warning: found.warning,
