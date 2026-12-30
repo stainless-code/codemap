@@ -59,11 +59,7 @@ impl OwnPackages {
 
     /// Where the `imports` of the package around `folder` lead for a `#name`.
     pub(crate) fn private_import_places(&self, folder: &str, specifier: &str) -> Vec<String> {
-        let manifest = folders_up_from(folder).find_map(|folder| match self.manifest_in(folder) {
-            Found::Manifest(manifest) => Some(manifest),
-            _ => None,
-        });
-        let Some(manifest) = manifest else {
+        let Some(manifest) = self.nearest_manifest(folder) else {
             return Vec::new();
         };
         let entry = manifest.fields.get("imports").map(|imports| entry_of(imports, specifier));
@@ -72,6 +68,13 @@ impl OwnPackages {
         };
         let targets = texts(entry).into_iter();
         targets.map(|target| paths::join(&manifest.folder, &target.replace('*', star))).collect()
+    }
+
+    pub(crate) fn nearest_manifest(&self, folder: &str) -> Option<Rc<Manifest>> {
+        folders_up_from(folder).find_map(|folder| match self.manifest_in(folder) {
+            Found::Manifest(manifest) => Some(manifest),
+            _ => None,
+        })
     }
 
     /// Whether a package around the folder depends on one of these.

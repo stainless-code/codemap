@@ -20,6 +20,7 @@ mod loading_links;
 mod manifest;
 mod memo;
 mod moved;
+mod naming;
 mod own_package;
 mod own_packages;
 mod own_source;
@@ -36,8 +37,10 @@ mod version_range;
 mod workspaces;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use codemap_db::set_meta;
+pub use codemap_disk::Planned;
 use codemap_text::js;
 use rusqlite::Connection;
 
@@ -49,6 +52,7 @@ pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
 pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
 pub use moved::Moved;
+pub use naming::{Example, Unnamed};
 pub use own_package::OwnPackage;
 pub use packages::imported_name;
 pub use re_export_chains::write_re_export_chains;
@@ -64,6 +68,7 @@ pub struct Modules {
     root: PathBuf,
     resolver: resolver::Resolver,
     libraries: libraries::Libraries,
+    planned: Option<Rc<Planned>>,
 }
 
 impl Modules {
@@ -77,13 +82,28 @@ impl Modules {
         Self {
             resolver: resolver::Resolver::new(&root, tsconfig, moved),
             libraries: libraries::Libraries::new(&root),
+            planned: None,
             root,
+        }
+    }
+
+    /// As if a move had been made already. Only [`Self::resolve`] and
+    /// [`Self::name_like`] know about it.
+    pub fn after_move(root: &Path, tsconfig: Tsconfig, planned: Planned) -> Self {
+        let planned = Rc::new(planned);
+        Self { planned: Some(Rc::clone(&planned)), ..planned.look(|| Self::new(root, tsconfig)) }
+    }
+
+    fn look<T>(&self, look: impl FnOnce() -> T) -> T {
+        match &self.planned {
+            Some(planned) => planned.look(look),
+            None => look(),
         }
     }
 
     /// The file that an import in `file` leads to. Both are relative to the project.
     pub fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
-        self.resolver.resolve(file, specifier, kind)
+        self.look(|| self.resolver.resolve(file, specifier, kind))
     }
 
     /// Whether an import that leads to no file belongs to a library.
