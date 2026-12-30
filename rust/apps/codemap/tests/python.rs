@@ -355,6 +355,30 @@ fn search_knows_the_function_around_a_hit() {
 }
 
 #[test]
+fn a_python_function_has_a_value_from_before_the_change() {
+    let (_folder, root) = project::make(true);
+    let config = r#"{"python":true}"#;
+    let commit = json!({
+        "write": {".codemap/config.json": config, "a.py": "def old(a):\n    if a:\n        return a\n"},
+        "commitAllAt": "2026-01-02T00:00:00Z",
+    });
+    serde_json::from_value::<project::Step>(commit).unwrap().apply(&root);
+    let now = "def old(a, b):\n    if a:\n        if b:\n            return a\n\ndef new(a):\n    if a:\n        return a\n";
+    fs::write(root.join("a.py"), now).unwrap();
+    let recipe = "functions-by-cognitive-complexity";
+    let answer = codemap(
+        &root,
+        &["query", "--json", "--recipe", recipe, "--params", "min_score=1", "--base", "HEAD"],
+    );
+    let rows: Value = serde_json::from_str(&answer.out).unwrap();
+    let values = |row: &Value| {
+        (row["name"].clone(), row["cognitive_complexity"].clone(), row["base_value"].clone())
+    };
+    let found: Vec<_> = rows.as_array().unwrap().iter().map(values).collect();
+    assert_eq!(found, [(json!("old"), json!(3), json!(1)), (json!("new"), json!(1), Value::Null)]);
+}
+
+#[test]
 fn a_script_without_an_ending_counts_by_its_first_line() {
     let (_folder, root) = project(true);
     let write = |path: &str, text: &str| {
