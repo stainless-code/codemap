@@ -8,7 +8,7 @@ use ruff_python_ast::{Alias, StmtImport, StmtImportFrom};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::facts::{Import, ImportedName};
-use crate::walk::Walk;
+use crate::walk::{AroundKind, Walk};
 
 /// What the project knows about the modules that a file names.
 pub trait Modules {
@@ -102,12 +102,14 @@ impl<'a> Walk<'a> {
         let is_child = |name: &&ImportedName| name.local == module && name.name == "*";
         let Some(child) = self.facts.names.iter().find(is_child) else { return };
         let (at, start) = (child.name_at, child.start);
-        let Import { line_start, line_end, is_type_only, .. } = self.facts.imports[child.import];
+        let Import { line_start, line_end, is_type_only, is_lazy, .. } =
+            self.facts.imports[child.import];
         let place = Place { start, at, end: at.column + codemap_text::js::utf16_len(parent) };
         self.facts.imports.push(Import {
             source: parent.into(),
             names: serde_json::json!([format!("* as {parent}")]).to_string(),
             is_type_only,
+            is_lazy,
             line_start,
             line_end,
         });
@@ -140,6 +142,7 @@ impl<'a> Walk<'a> {
             source,
             names: serde_json::Value::from(names).to_string(),
             is_type_only: self.is_type_checking,
+            is_lazy: self.around.iter().any(|around| around.kind == AroundKind::Function),
             line_start: self.line(range.start()),
             line_end: self.line(range.end()),
         };

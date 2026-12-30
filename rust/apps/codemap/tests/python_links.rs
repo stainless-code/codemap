@@ -91,3 +91,48 @@ fn an_import_leads_from_a_function_to_its_callers_and_tests() {
     );
     assert_eq!(tests_for(&root, "shop/money/sums.py"), ["tests/test_cart.py"]);
 }
+
+/// `file kind`, in order.
+fn cycles(root: &Path) -> Vec<String> {
+    let answer = ask(root, "query --json --recipe circular-imports --params include_type_only=1");
+    let mut found: Vec<String> = answer
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            format!("{} {}", row["file_path"].as_str().unwrap(), row["kind"].as_str().unwrap())
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+#[test]
+fn a_cycle_is_only_as_strong_as_its_weakest_import() {
+    let (_folder, root) = project(&[
+        ("a.py", "import b\n"),
+        ("b.py", "import a\n"),
+        ("c.py", "import d\n"),
+        ("d.py", "def f():\n    import c\n    return c\n"),
+        ("e.py", "import f\n"),
+        ("f.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import e\n"),
+        ("g.py", "import h\n"),
+        (
+            "h.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import g\ndef f():\n    import g\n",
+        ),
+    ]);
+    let expected = [
+        "a.py static",
+        "b.py static",
+        "c.py lazy",
+        "d.py lazy",
+        "e.py type",
+        "f.py type",
+        "g.py lazy",
+        "h.py lazy",
+    ];
+    assert_eq!(cycles(&root), expected);
+    write(&root, "b.py", "def f():\n    import a\n");
+    assert_eq!(cycles(&root)[..2], ["a.py lazy", "b.py lazy"]);
+}

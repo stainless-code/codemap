@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       source TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require')),
+      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy')),
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,

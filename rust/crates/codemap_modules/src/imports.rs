@@ -14,16 +14,28 @@ struct Import {
     kind: ImportKind,
 }
 
-/// In the order in which the edges of a file are written: each pair of files has
-/// only one, and the first wins.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Import,
+    /// An import in a function of Python.
+    LazyImport,
     /// Unlike an import, it leads only to files of the index.
     ReExport,
     Dynamic,
     /// `import("./a").A` loads nothing.
     Type,
+}
+
+impl Source {
+    /// The order in which the edges of a file are written: each pair of files has
+    /// only one, and the first wins.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Import => 0,
+            Self::ReExport => 1,
+            Self::LazyImport | Self::Dynamic | Self::Type => 2,
+        }
+    }
 }
 
 /// `?1` is a list of files, or NULL for all.
@@ -57,7 +69,7 @@ pub(crate) fn resolve_imports(
     // oxc-resolver remembers a tsconfig in the form in which it first met it, so
     // the order is part of the result.
     imports.sort_by_cached_key(|import| {
-        (places.get(&import.file).copied(), import.source.min(Source::Dynamic), import.id)
+        (places.get(&import.file).copied(), import.source.rank(), import.id)
     });
 
     let mut update_import = db.prepare("UPDATE imports SET resolved_path = ? WHERE id = ?")?;
@@ -76,6 +88,7 @@ pub(crate) fn resolve_imports(
         let (update, edge) = match source {
             Source::ReExport if !is_indexed => continue,
             Source::Import => (&mut update_import, Some("static")),
+            Source::LazyImport => (&mut update_import, Some("dynamic")),
             Source::ReExport => (&mut update_export, (target != file).then_some("static")),
             Source::Dynamic => (&mut update_dynamic, (target != file).then_some("dynamic")),
             Source::Type => (&mut update_dynamic, None),
@@ -94,6 +107,7 @@ fn read_imports(db: &Connection, files: Option<&[String]>) -> rusqlite::Result<V
         .query_map([files], |row| {
             Ok(Import {
                 source: match row.get_ref(0)?.as_str()? {
+                    "import" if row.get_ref(4)?.as_str()? == "lazy" => Source::LazyImport,
                     "import" => Source::Import,
                     "re-export" => Source::ReExport,
                     "type" => Source::Type,

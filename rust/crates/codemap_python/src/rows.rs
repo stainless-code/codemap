@@ -72,7 +72,7 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
 
 fn add_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
     rows.table(Table::Imports, &facts.imports, |row, import| {
-        let kind = Cell::Fixed("import");
+        let kind = Cell::Fixed(if import.is_lazy { "lazy" } else { "import" });
         let (start, end) = (import.line_start, import.line_end);
         row.add(&[
             &path,

@@ -170,6 +170,8 @@ pub(crate) struct Import<'a> {
     pub(crate) source: Cow<'a, str>,
     /// JSON
     pub(crate) names: String,
+    /// In a function, so it loads its file only when that runs.
+    pub(crate) is_lazy: bool,
     /// Below `if TYPE_CHECKING:`
     pub(crate) is_type_only: bool,
     pub(crate) line_start: u32,
