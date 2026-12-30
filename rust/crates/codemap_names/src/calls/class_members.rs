@@ -5,7 +5,7 @@ use rusqlite::{Connection, Statement};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::value_types::{TypeId, ValueTypes};
-use crate::index::Index;
+use crate::index::{Index, is_global_augmentation};
 use crate::sql::Columns;
 use crate::texts::{File, Name, Texts};
 
@@ -45,6 +45,7 @@ struct OwnerSymbol {
     /// The scope that declares it.
     scope: u32,
     is_interface: bool,
+    is_global: bool,
 }
 
 #[derive(Default)]
@@ -299,6 +300,7 @@ impl<'a> ClassMembers<'a> {
                     name,
                     scope: typed.scope,
                     is_interface: kind == "interface",
+                    is_global: is_global_augmentation(row.text(6)?),
                 });
                 continue;
             }
@@ -360,9 +362,11 @@ impl FileMembers {
     fn declarations(&self, owner: Owner) -> Vec<Owner> {
         let mut declarations = vec![owner];
         if let Some(own) = self.symbol_of(owner) {
-            let others = self
-                .owners_named(own.name, own.scope)
-                .filter(|other| other.owner != owner && (other.is_interface || own.is_interface));
+            let others = self.owners_named(own.name, own.scope).filter(|other| {
+                other.owner != owner
+                    && (other.is_interface || own.is_interface)
+                    && other.is_global == own.is_global
+            });
             declarations.extend(others.map(|other| other.owner));
         }
         declarations

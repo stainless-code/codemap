@@ -228,6 +228,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 **Names and calls.** In six real projects, 4,415 uses lead to another declaration than before, and TypeScript's own checker finds the same one.
 
 - **A name in a block leads to its own declaration.** With `const save` in an `if` and a function `save` outside, all uses in the function went to one of the two. Braces, a `switch` and `for (let …;;)` are now a `block` in `scopes`, and a `var` belongs to its function.
+- **`const prisma` comes before `declare global { var prisma }`.** All uses of the first went to the second, also those in other files, and calls on it had no target. What stands in `declare global` now says so: `global var prisma`.
 - **The variable of `for (const item of items)` is one symbol,** not two, so its uses are certain.
 - **`import name = require("…")` is an import.** `import console = require("./a")` counted as the global `console`.
 - **What hides `import * as api` isn't the module.** With a parameter `api: Shop`, `api.load()` leads to the method of `Shop`.

@@ -274,7 +274,8 @@ impl<'a> Symbols<'a> {
             row.name_column_end = column_end;
             let symbol = cx.symbol_index();
             let Some(function) = function else {
-                row.signature = cx.arena.alloc_concat_strs_array([kind.as_str(), " ", name]);
+                let signature = cx.arena.alloc_concat_strs_array([kind.as_str(), " ", name]);
+                row.signature = self.modules.mark_global(cx, signature);
                 row.value = cx.literal_value(init);
                 let names = cx.names_here();
                 let value = init.and_then(|init| value_type_of(cx, init, names));
@@ -369,7 +370,7 @@ impl<'a> Symbols<'a> {
             alias.unstable_address(),
             alias.id.span,
         );
-        row.signature = cx.keep(&signature);
+        row.signature = self.modules.mark_global(cx, cx.keep(&signature));
         row.value_type = aliased_type(cx, alias);
         cx.rows.symbols.push(row);
         let whole = std::slice::from_ref(&alias.type_annotation);
@@ -406,7 +407,7 @@ impl<'a> Symbols<'a> {
             interface.unstable_address(),
             interface.id.span,
         );
-        row.signature = cx.keep(&signature);
+        row.signature = self.modules.mark_global(cx, cx.keep(&signature));
         row.value_type = constructed_by_interface(cx, interface);
         let symbol = cx.symbol_index();
         cx.rows.symbols.push(row);
@@ -442,7 +443,8 @@ impl<'a> Symbols<'a> {
         }
         let address = node.unstable_address();
         let mut row = self.type_row(cx, SymbolKind::Enum, name, node.span, address, node.id.span);
-        row.signature = cx.arena.alloc_concat_strs_array(["enum ", name]);
+        let signature = cx.arena.alloc_concat_strs_array(["enum ", name]);
+        row.signature = self.modules.mark_global(cx, signature);
         row.members = enum_members(cx, node);
         cx.rows.symbols.push(row);
     }
