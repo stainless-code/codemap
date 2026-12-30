@@ -110,16 +110,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends "${packages[@]}"
 
-      - name: System files of Android
-        if: matrix.platform.os == 'android'
+      # The C library of the platform. OpenHarmony has the one of Alpine.
+      - name: System files for the emulator
+        if: matrix.platform.system
         env:
-          IMAGE: ${{ matrix.platform.cpu == 'arm64'
-            && 'termux/termux-docker@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32'
-            || 'termux/termux-docker@sha256:6bfeab1b2220579050fcca7e5b0d16c94fb87e6648b91228d3938376eebe586f' }}
+          CPU: ${{ matrix.platform.cpu }}
+          IMAGE: ${{ matrix.platform.system.image }}
+          FROM: ${{ matrix.platform.system.from }}
+          TO: ${{ matrix.platform.system.to }}
         run: |
-          mkdir android
-          container="$(docker create "$IMAGE")"
-          docker cp "$container:/data/data/com.termux/files/usr/opt/aosp" android/system
+          mkdir target-system
+          container="$(docker create --platform "linux/$CPU" "$IMAGE" true)"
+          docker cp "$container:$FROM" "target-system/$TO"
 
       - name: Start it
         if: matrix.platform.os != 'freebsd'
