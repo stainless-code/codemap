@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use codemap_project::Refusal;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -18,6 +19,9 @@ struct File {
     s: BTreeMap<String, Option<f64>>,
     #[serde(default)]
     fn_map: Option<BTreeMap<String, Named>>,
+    /// It is gone once a reporter has led the places back to the source.
+    #[serde(default)]
+    input_source_map: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -59,15 +63,20 @@ pub(crate) fn read(json: &[u8], path: &Path) -> Result<Report, Refusal> {
         Err(error) if error.is_data() => BTreeMap::new(),
         Err(_) => return Err(refusal(format!("{} is not valid JSON.", path.display()))),
     };
-    let files = entries
-        .into_iter()
-        .filter_map(|(key, entry)| Some(report(key, serde_json::from_str(entry.get()).ok()?)))
-        .collect();
-    Ok(Report { files, refused: Vec::new() })
+    let mut report = Report::default();
+    for (key, entry) in entries {
+        let Ok(file) = serde_json::from_str::<File>(entry.get()) else { continue };
+        if file.input_source_map.is_some() {
+            report.compiled.insert(file.path.unwrap_or(key));
+        } else {
+            report.files.push(in_file(key, file));
+        }
+    }
+    Ok(report)
 }
 
-fn report(key: String, file: File) -> FileReport {
-    let File { path, statement_map, s: hits, fn_map } = file;
+fn in_file(key: String, file: File) -> FileReport {
+    let File { path, statement_map, s: hits, fn_map, .. } = file;
     let functions = fn_map.into_iter().flat_map(BTreeMap::into_values);
     let functions = functions.filter_map(|Named { name, decl, loc }| {
         let start = decl?.start;
