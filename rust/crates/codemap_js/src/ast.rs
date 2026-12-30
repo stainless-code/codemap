@@ -141,11 +141,10 @@ pub(crate) fn pattern_span(parameter: &FormalParameter<'_>) -> Span {
     }
 }
 
-/// The value without the types and parentheses around it.
+/// The value without the types around it.
 pub(crate) fn unwrap_types<'a>(mut node: &'a Expression<'a>) -> &'a Expression<'a> {
     loop {
         node = match node {
-            Expression::ParenthesizedExpression(inner) => &inner.expression,
             Expression::TSAsExpression(inner) => &inner.expression,
             Expression::TSSatisfiesExpression(inner) => &inner.expression,
             Expression::TSNonNullExpression(inner) => &inner.expression,
@@ -167,7 +166,6 @@ pub(crate) fn unwrap_chain<'a>(mut node: &'a Expression<'a>) -> Unwrapped<'a> {
     loop {
         node = match node {
             Expression::TSNonNullExpression(inner) => &inner.expression,
-            Expression::ParenthesizedExpression(inner) => &inner.expression,
             Expression::ChainExpression(chain) => match &chain.expression {
                 ChainElement::CallExpression(call) => return Unwrapped::Call(call),
                 ChainElement::TSNonNullExpression(inner) => &inner.expression,

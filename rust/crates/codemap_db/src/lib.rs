@@ -45,7 +45,8 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
 }
 
-const BUSY: Duration = Duration::from_millis(100);
+/// How long to wait for another program that writes.
+const BUSY: Duration = Duration::from_millis(600);
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(path)?;
@@ -57,6 +58,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 
 pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(BUSY)?;
     if !is_readable(&db) && !has_wal(path) {
         // SQLite wants to write beside the file, which fails in a folder that
         // can't be written to. Without a `-wal`, the file alone is complete.

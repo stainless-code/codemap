@@ -143,11 +143,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"f65a4644d7f0ef8734e14d5db9668a871b9ad932\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -284,11 +300,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"003ddd40df90079ab4469d9bf278cdb8cd0ebe67\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -335,11 +367,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"6cfe32681fddf7c84115ce08b1175fa6c8418a8f\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -424,11 +472,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"1877b796ad518f15cdf620152fd77f51c8adb219\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -507,11 +571,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"1dba31fcb7daee81ae6fbacebbf53d0ce31a391e\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -592,11 +672,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"9fed55b42e131e5d7266d3bcd19d460d3866e958\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -646,11 +742,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"af2eedfcb6c215d3d0221bd893cf2d176768fc25\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -845,11 +957,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"ccbd69e19c784a92666a7c6857aa3089248dc448\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1091,11 +1219,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"f792d2956c84e5e3c069a1f5275302b3f9ac1a66\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":1,\\\"unresolved_ratio\\\":1,\\\"top_unresolved\\\":[{\\\"specifier\\\":\\\"x.css\\\",\\\"count\\\":1}],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "suppressions",
@@ -1320,11 +1464,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"9d2f68d3d5da04c958f2119ff4b5d6add01b208b\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "parse_errors",
@@ -1385,11 +1545,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1438,11 +1614,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1520,11 +1712,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"4f105e7ab2b962b9e8cd0e64ca855b5ff0644160\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1668,11 +1876,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"873b57ba8f938d78f790daf2dcf7d34494494dc6\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1767,11 +1991,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":true},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":true}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"bc198555c3e5a35ab8b501541cf3d460c5e6cead\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1851,11 +2091,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"86b3468c89eee4099ede1ec7ab65678aaa0d63e3\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1906,11 +2162,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"1832779ffaf2c8aafa927fb99f5965c5442bc625\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -1982,11 +2254,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"d53f674dbdd249167e3316029aec028c2f02b411\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -2071,11 +2359,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"f6e4b1f47d6ef3ddcecede88dc62a168bb3a4930\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -2135,11 +2439,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"614a8cb5dcf4775dc8ee0fb3c8d1c8e3310ac79e\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -2230,11 +2550,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"cb6914af4897c460a7d27bcbaeca64d6d535f568\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "references",
@@ -2321,11 +2657,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"72a5cbefb15de05c3f263b835b45775b3dd6285d\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         }
       ],
       "answers": []
@@ -3243,11 +3595,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"6f19e056303d426de7c3d34eccba5128baea6dfb\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":11,\\\"resolved\\\":8,\\\"external\\\":2,\\\"not_indexed\\\":0,\\\"unresolved\\\":1,\\\"unresolved_ratio\\\":0.111,\\\"top_unresolved\\\":[{\\\"specifier\\\":\\\"./gone\\\",\\\"count\\\":1}],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "module_cycles",
@@ -4320,11 +4688,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"d722bf74472828d77215859f87a710ea3f7660eb\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":7,\\\"resolved\\\":6,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":1,\\\"unresolved_ratio\\\":0.143,\\\"top_unresolved\\\":[{\\\"specifier\\\":\\\"\\\",\\\"count\\\":1}],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "module_cycles",
@@ -4598,11 +4982,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"72f7fbb6f6dee0c050b08f9074c03bd78f1dd57a\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":0,\\\"external\\\":1,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "references",
@@ -5117,11 +5517,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"6f06d60452f079aa5222cd11f98c250acf87fdaf\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":2,\\\"resolved\\\":1,\\\"external\\\":1,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "references",
@@ -5600,11 +6016,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"12b988cce199252864e220e76bc454ab74112721\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":1,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "parse_errors",
@@ -5828,11 +6260,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"ec4dad4da07bc9ba6ef62350cf0054be6dc4713f\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "parse_errors",
@@ -6210,11 +6658,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"a9e3a2e194d63baf1b44ddc4135999f82febeabd\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":0,\\\"external\\\":1,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "references",
@@ -6781,11 +7245,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"56fe0e5541719531f137d0a43830ef914d3e83ec\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":6,\\\"resolved\\\":5,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":1,\\\"unresolved_ratio\\\":0.167,\\\"top_unresolved\\\":[{\\\"specifier\\\":\\\"kinds/none\\\",\\\"count\\\":1}],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "module_cycles",
@@ -7377,11 +7857,27 @@
         },
         {
           "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
           "row": "[\"last_indexed_commit\",\"180e1283e4de7c7fb018f6f36b2973f9f36c8daf\"]"
         },
         {
           "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":1,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
           "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
         },
         {
           "table": "re_export_chains",

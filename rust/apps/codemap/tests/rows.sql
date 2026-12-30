@@ -44,8 +44,9 @@ UNION ALL SELECT 'test_suites', json_array("id", "file_path", "name", "kind", "l
 UNION ALL SELECT 'try_catch', json_array("id", "file_path", "containing_scope_local_id", "try_line_start", "try_line_end", "has_catch", "catch_param", "catch_rethrows", "catch_logs_only", "catch_is_empty", "has_finally") FROM "try_catch"
 UNION ALL SELECT 'type_heritage', json_array("id", "child_file_path", "child_name", "child_kind", "child_line_start", "child_scope_local_id", "child_class_scope_id", "relation", "base_simple_name", "base_qualified_name", "base_file_path", "base_symbol_id", "resolution_kind", "type_args") FROM "type_heritage"
 UNION ALL SELECT 'type_members', json_array("id", "file_path", "symbol_name", "name", "type", "is_optional", "is_readonly", "doc_comment", "line_start") FROM "type_members"
--- Without what depends on the place and the time, and what isn't ported yet.
+-- Without the times, and without what depends on the place. `codemap_modules`
+-- has cases of its own for the last two.
 UNION ALL SELECT 'meta', json_array("key", "value") FROM "meta" WHERE "key" NOT IN (
-  'project_root', 'indexed_at', 'files_listed_at', 'index_settings', 'import_folders',
-  'index_fingerprint', 'tsconfig_files', 'tracked_manifests', 'resolution_coverage')
+  'indexed_at', 'files_listed_at', 'index_settings', 'project_root', 'index_fingerprint', 'import_folders')
+UNION ALL SELECT 'meta', json_array("key", json_remove("value", '$.loadedAt')) FROM "meta" WHERE "key" = 'index_settings'
 ORDER BY 1, 2
