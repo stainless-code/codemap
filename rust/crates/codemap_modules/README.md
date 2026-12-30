@@ -75,6 +75,8 @@ Seven hashes with `:` between them. The next run compares them with its own.
 ## Known differences
 
 - **`installed` has a fixed order,** see bug 7. The value is the one that the TypeScript version computes at its next update, so it accepts the index.
+- **`import_folders` also has the folders with the sources of an own package,** in another order. Without a build, `@w/new` leads to `src/a.ts` only as long as there is no `src/a.tsx` beside it, so a second file there changes the answer. The TypeScript version notices that for files of the index, by the name of the package, but not for an ignored one.
+- **`#inner` leads nowhere if the package has no such entry in its `imports`.** With a `baseUrl`, oxc-resolver takes it as a place in the file that the package itself leads to. The TypeScript version stores `b.js#inner`, a file that isn't there.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.
 
 By reading, not seen in a check:
@@ -100,7 +102,7 @@ The cases don't hold `installed`, nor what stands for a folder in `import_folder
 
 ## Bugs in the TypeScript version
 
-Copied, except for the seventh, so that both give the same rows. To be fixed there first.
+Copied, except for the last three, so that both give the same rows. To be fixed there first.
 
 1. **A `package.json` that begins with a byte order mark loses its workspaces.** `import "@w/core"` then leads nowhere. `readManifestPatterns` parses the text as it is, while `readManifest` removes the mark.
 
