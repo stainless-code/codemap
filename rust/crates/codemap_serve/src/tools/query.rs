@@ -242,8 +242,14 @@ fn send(found: Found, open: Open) -> Answer {
         Some(content_type) => Answer::text(text, content_type),
         None => Answer::json(text),
     };
-    let warning = (!messages.is_empty()).then(|| messages.join(" "));
-    Answer { notes: Notes { warning, actions, ..Notes::default() }, ..answer.with(open) }
+    Answer {
+        notes: Notes { warning: joined(&messages), actions, ..Notes::default() },
+        ..answer.with(open)
+    }
+}
+
+pub(super) fn joined(messages: &[String]) -> Option<String> {
+    (!messages.is_empty()).then(|| messages.join(" "))
 }
 
 fn failure(reason: String) -> Failure {

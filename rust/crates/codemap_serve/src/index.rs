@@ -9,7 +9,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
     AutoIndexed, Freshness, Need, Opened, Problem, Running, open_current, open_if_current,
 };
-use codemap_project::Config;
+use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
 use crate::answer::Failure;
@@ -68,7 +68,8 @@ impl Index {
                 return Err(newer);
             }
             let opened = if config.auto_index && !need.no_update {
-                let db = open_if_current(config, &need).map_err(|problem| failure_of(&problem))?;
+                let db = open_if_current(config, &need)
+                    .map_err(|problem| why_unreadable(config, need, &problem))?;
                 db.map(|db| Opened { db, freshness: None })
             } else {
                 Some(
@@ -172,6 +173,14 @@ fn read_report(report: &str) -> Option<AutoIndexed> {
 fn failure_of(problem: &Problem) -> Failure {
     let status = if matches!(problem, Problem::Refusal(_)) { 400 } else { 500 };
     Failure::new(status, problem.to_string())
+}
+
+/// An index that is taken as it is says why nobody can read it, and what helps.
+fn why_unreadable(config: &Config, need: Need, problem: &Problem) -> Failure {
+    match open_current(config, &Need { no_update: true, ..need }, &mut |_| {}) {
+        Err(Problem::Refusal(Refusal(reason))) => Failure::new(500, reason),
+        _ => failure_of(problem),
+    }
 }
 
 fn not_yet(config: &Config) -> String {

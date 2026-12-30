@@ -15,9 +15,9 @@ use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::query::open;
+use super::query::{joined, open};
 use super::read;
-use crate::answer::{Answer, Failure};
+use crate::answer::{Answer, Failure, Notes};
 use crate::index::to_write;
 use crate::server::{Call, Server};
 
@@ -154,6 +154,7 @@ pub(super) fn decision_surface(
     let open = open(server, sql::reads_churn(&sql), call)?;
     let question =
         Question { sql: &sql, recipe, values: &values.0, changed_files: changed_files.as_ref() };
+    let notices = question.notices(&open.db, config, &[]).map_err(refuse)?;
     let rows = question.rows(&open.db, config).map_err(refuse)?.to_objects();
     let params = recipe.map_or_default(|recipe| params_as_text(recipe.params(), &values));
     let asked = Asked { recipe: recipe.map(|recipe| &*recipe.id), sql: &sql, params: &params };
@@ -162,7 +163,8 @@ pub(super) fn decision_surface(
     if let Some(recipe) = recipe {
         Server::remember_run(&call.config, &recipe.id);
     }
-    Ok(Answer::json(js::stringify(&document)).with(open))
+    let notes = Notes { warning: joined(&notices.messages), ..Notes::default() };
+    Ok(Answer { notes, ..Answer::json(js::stringify(&document)).with(open) })
 }
 
 /// Milliseconds since 1970.
