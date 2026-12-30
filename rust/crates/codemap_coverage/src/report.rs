@@ -1,10 +1,14 @@
 //! What a report says, whatever its format is.
 
+use std::collections::BTreeSet;
+
 #[derive(Default)]
 pub(crate) struct Report {
     pub(crate) files: Vec<FileReport>,
     /// Files outside of the project, which nobody has read.
     pub(crate) refused: Vec<String>,
+    /// Files whose places are those of compiled code, without a way back.
+    pub(crate) compiled: BTreeSet<String>,
 }
 
 pub(crate) struct FileReport {

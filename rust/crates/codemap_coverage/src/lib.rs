@@ -3,8 +3,10 @@
 mod istanbul;
 mod lcov;
 mod report;
+mod source_map;
 mod sources;
 mod store;
+mod url;
 mod v8;
 
 use std::fs;
@@ -34,6 +36,10 @@ pub struct Request<'a> {
 pub struct Summary {
     pub ingested: Counts,
     pub skipped: Skipped,
+    /// Files that have changed since the report was written, so its lines may
+    /// belong to other functions by now.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed_files: Vec<String>,
     /// Rows of files that aren't in the index any more.
     pub pruned_orphans: usize,
     pub format: Format,
@@ -54,6 +60,14 @@ pub struct Skipped {
     /// Files that aren't in the index, also those outside of the project.
     pub unmatched_files: usize,
     pub outside_root: usize,
+    /// Files whose places are those of compiled code, without a source map.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub compiled_files: usize,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde wants it")]
+const fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
@@ -93,8 +107,16 @@ pub fn ingest(db: &mut Connection, root: &Path, request: &Request) -> Result<Sum
         }
         Source::V8 { folder, files } => (Format::V8, v8::read(root, folder, files)?),
     };
-    store::store(db, root, &report, format, source.path()).map_err(sql)
+    store::store(db, root, &report, format, &source).map_err(sql)
 }
+
+/// Files with coverage from before their last change. Each run of the index
+/// notes when a file has changed.
+pub const OUTDATED_FILES: &str = "SELECT path FROM files
+    WHERE path IN (SELECT file_path FROM coverage) AND last_modified > (
+      SELECT CAST(value AS INTEGER) FROM meta
+      WHERE key IN ('coverage_measured_at', 'coverage_last_ingested_at')
+      ORDER BY key DESC LIMIT 1)";
 
 /// The refusal for a project without an index.
 pub fn no_index(root: &Path) -> Refusal {
