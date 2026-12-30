@@ -351,6 +351,7 @@ dependencies = [
  "codemap_names",
  "codemap_project",
  "codemap_recipes",
+ "codemap_search",
  "codemap_text",
  "dunce",
  "indexmap",
