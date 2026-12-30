@@ -31,9 +31,11 @@ pub struct CommitToIndex<'a> {
     pub tops: [&'a Path; 2],
 }
 
+/// Says whether there is an index now: without one, it takes all files of the
+/// commit on the disk.
+///
 /// With a `start`, the copy that it made is already in its place. It is only
-/// used if that is faster than reading all files. Says whether there is an index
-/// now: without one, it takes all files of the commit on the disk.
+/// used if that is faster than reading all files.
 pub fn index_commit(target: CommitToIndex, start: Option<Start>) -> Result<bool, Problem> {
     let mut report = |_| {};
     let mut session = Session::start(target.config, false, &mut report)?;

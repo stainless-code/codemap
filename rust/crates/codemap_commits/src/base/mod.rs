@@ -85,25 +85,48 @@ impl Base<'_> {
         let entry = self.entry();
         let found = match self.find(&entry) {
             Some(found) => found,
-            None => self.build(&entry)?,
+            None => self.build(&entry, None)?,
         };
         self.read(found)
     }
 
+    /// Makes the index if it isn't there. `open` brings that of the project up to
+    /// date, if it is no start for this one as it is. The inner result is about
+    /// this one.
+    pub fn make<T>(
+        &self,
+        open: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<Result<(), Refusal>, Refusal> {
+        self.find_or_make(open).map(|made| made.map(drop))
+    }
+
+    fn find_or_make<T>(
+        &self,
+        mut open: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<Result<Found, Refusal>, Refusal> {
+        let entry = self.entry();
+        if let Some(found) = self.find(&entry) {
+            return Ok(Ok(found));
+        }
+        let mut problem = None;
+        let mut open = || {
+            let opened = open();
+            let is_open = opened.is_ok();
+            problem = opened.err();
+            is_open
+        };
+        let made = self.build(&entry, Some(&mut open));
+        problem.map_or(Ok(made), Err)
+    }
+
     /// The index of the project, and this one. `open` opens the first one and
-    /// brings it up to date. A new base starts with a copy of it, so then it runs
-    /// before, and again after that: files may have changed meanwhile.
+    /// brings it up to date. It comes last, because files may change while a new
+    /// base is made.
     pub fn open_with<T>(
         &self,
         mut open: impl FnMut() -> Result<T, Refusal>,
     ) -> Result<(T, Result<BaseIndex, Refusal>), Refusal> {
-        let entry = self.entry();
-        let base = if let Some(found) = self.find(&entry) {
-            self.read(found)
-        } else {
-            drop(open()?);
-            self.build(&entry).and_then(|found| self.read(found))
-        };
+        let base = self.find_or_make(&mut open)?.and_then(|found| self.read(found));
         Ok((open()?, base))
     }
 
@@ -143,7 +166,12 @@ impl Base<'_> {
         is_same.then(|| Found { entry: entry.to_owned(), unwritten })
     }
 
-    fn build(&self, entry: &Path) -> Result<Found, Refusal> {
+    /// `open` says whether the index of the project is up to date now.
+    fn build(
+        &self,
+        entry: &Path,
+        open: Option<&mut dyn FnMut() -> bool>,
+    ) -> Result<Found, Refusal> {
         let state_dir = &self.config.state_dir;
         create_base_folder(state_dir).map_err(|error| state::cannot_write(state_dir, &error))?;
         let mut unfinished = Unfinished::new(state_dir, self.commit);
@@ -152,6 +180,14 @@ impl Base<'_> {
         let top = top_of(&self.config.root);
         let commit = Commit::read(&top, self.commit)?;
         let mut start = self.start(&unfinished.path, &commit);
+        if start.is_none()
+            && let Some(open) = open
+        {
+            if !open() {
+                return Err(Refusal("the index of the project can't be opened.".to_owned()));
+            }
+            start = self.start(&unfinished.path, &commit);
+        }
         let folder = unfinished.path.join(FILES);
         let record = loop {
             let (record, moved) = self.write_files(&folder, &top, &commit, start.as_ref())?;

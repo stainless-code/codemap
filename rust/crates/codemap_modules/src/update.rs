@@ -9,7 +9,7 @@ use crate::import_folders::{Finder, ImportFolders};
 use crate::loading_links::{Link, brought_names};
 use crate::paths::{folder_of, name_of};
 use crate::resolver::ImportKind;
-use crate::specifier::{is_in_node_modules, without_query};
+use crate::specifier::{is_in_node_modules, is_package, without_query};
 use crate::suffixes::for_other_platforms;
 use crate::{Modules, ResolverInputs, barrels, imports, packages, store_inputs};
 
@@ -265,7 +265,14 @@ impl Modules {
                     && !is_in_node_modules(target)
                     && !codemap_disk::is_file(&self.root.join(target))
             }
-            None => self.resolver.is_own(&import.file, &import.source),
+            None => {
+                is_package(&import.source)
+                    && self
+                        .resolver
+                        .packages()
+                        .package_of_import(&import.file, &import.source)
+                        .is_some()
+            }
         }
     }
 
