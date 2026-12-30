@@ -49,6 +49,8 @@ struct World {
     starts_of_git: PathBuf,
     path: String,
     counter: u64,
+    /// With settings that aren't in the project.
+    options: &'static [&'static str],
 }
 
 struct Server {
@@ -70,7 +72,7 @@ const FOLDERS: [&str; 7] =
 const NAMES: [&str; 6] = ["a", "b", "c", "index", "util", "types"];
 
 impl World {
-    fn new() -> Self {
+    fn new(options: &'static [&'static str]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let top = dunce::canonicalize(folder.path()).unwrap();
         let tools = top.join("tools");
@@ -85,13 +87,14 @@ impl World {
         fs::write(&program, script).unwrap();
         fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
         let path = format!("{}:{path}", tools.display());
-        let world = Self { folder, starts_of_git, path, counter: 0 };
+        let world = Self { folder, starts_of_git, path, counter: 0, options };
         for (path, text) in [
             ("home/.gitconfig", "[user]\nname = a\nemail = a@b\n[init]\ndefaultBranch = main\n"),
             (
                 "above/tsconfig.base.json",
                 r#"{ "compilerOptions": { "paths": { "@/*": ["./app/src/*"] } } }"#,
             ),
+            ("above/codemap.json", "{}"),
             ("above/shared/x.ts", "export const shared = 1;\n"),
             ("app/package.json", r#"{ "name": "app", "workspaces": ["packages/*"] }"#),
             (
@@ -157,13 +160,18 @@ impl World {
     }
 
     fn codemap(&self, args: &[&str]) -> String {
-        let done = self.command(env!("CARGO_BIN_EXE_codemap")).args(args).output().unwrap();
+        let done = self
+            .command(env!("CARGO_BIN_EXE_codemap"))
+            .args(self.options)
+            .args(args)
+            .output()
+            .unwrap();
         String::from_utf8(done.stdout).unwrap()
     }
 
     fn serve(&self, options: &[&str]) -> Server {
         let mut command = self.command(env!("CARGO_BIN_EXE_codemap"));
-        command.env("PATH", &self.path).arg("mcp").args(options);
+        command.env("PATH", &self.path).args(self.options).arg("mcp").args(options);
         let command = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut process = command.spawn().unwrap();
         let input = process.stdin.take().unwrap();
@@ -424,9 +432,11 @@ impl World {
                         "app/.codemap/config.json",
                         r#"{ "excludeDirNames": ["node_modules", "deep"] }"#,
                     ),
+                    ("above/codemap.json", "{}"),
+                    ("above/codemap.json", r#"{ "excludeDirNames": ["node_modules", "deep"] }"#),
                     ("app/.codemap/config.json", "{}"),
                     ("app/.codemap/own.ts", "export const own = 1;\n"),
-                ][usize::try_from(dice.roll(3)).unwrap()];
+                ][usize::try_from(dice.roll(5)).unwrap()];
                 self.write(place, text);
                 format!("{place}: {text}")
             }
@@ -504,9 +514,9 @@ fn change_meanwhile(world: &World, dice: &mut Dice, server: &mut Server) -> Stri
 }
 
 /// Gives how often the server answered without asking Git.
-fn go(seed: u64, rounds: u64, options: &[&str]) -> u64 {
+fn go(seed: u64, rounds: u64, settings: &'static [&'static str], options: &[&str]) -> u64 {
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let mut world = World::new();
+    let mut world = World::new(settings);
     let mut server = world.serve(options);
     server.rows();
     let mut quick = 0;
@@ -543,9 +553,16 @@ fn a_quick_answer_is_the_right_one() {
     let number = |name, usual| env::var(name).map_or(usual, |given| given.parse().unwrap());
     let (seed, rounds) = (number("SEED", 1), number("ROUNDS", 40));
     let quick: Vec<u64> = thread::scope(|scope| {
-        let runs = [(seed, &[][..]), (seed + 1, &["--no-watch"][..]), (seed + 2, &[][..])];
-        let runs: Vec<_> =
-            runs.map(|(seed, options)| scope.spawn(move || go(seed, rounds, options))).into();
+        let runs = [
+            (seed, &[][..], &[][..]),
+            (seed + 1, &[], &["--no-watch"]),
+            (seed + 2, &["--config", "../above/codemap.json"], &[]),
+        ];
+        let runs: Vec<_> = runs
+            .map(|(seed, settings, options)| {
+                scope.spawn(move || go(seed, rounds, settings, options))
+            })
+            .into();
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     println!("quick answers: {quick:?} of {rounds} rounds");
