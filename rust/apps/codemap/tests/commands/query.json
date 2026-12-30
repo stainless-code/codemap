@@ -2470,7 +2470,8 @@
           "project/package.json": "{}",
           "project/index.ts": "",
           "project/consumer.ts": "import \"./index\";\nimport \"./escape\";\n",
-          "outside.ts": ""
+          "outside.ts": "",
+          "project/.codemap/config.json": "{}"
         },
         "link": { "project/escape.ts": "../outside.ts" },
         "index": true,
