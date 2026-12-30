@@ -234,7 +234,6 @@ impl<'a> Symbols<'a> {
         &mut self,
         cx: &mut Context<'a>,
         declaration: &'a VariableDeclaration<'a>,
-        components: &mut Components<'a>,
     ) {
         let kind = variable_kind(declaration.kind);
         let address = declaration.unstable_address();
@@ -298,9 +297,6 @@ impl<'a> Symbols<'a> {
                 member: None,
                 is_inside_wrapper,
             });
-            if !is_inside_wrapper && is_component_candidate(name, cx.has_jsx) {
-                components.enter(name);
-            }
         }
     }
 

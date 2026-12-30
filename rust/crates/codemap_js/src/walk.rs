@@ -651,9 +651,8 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     fn visit_variable_declaration(&mut self, it: &VariableDeclaration<'a>) {
         let it = self.alloc(it);
-        self.symbols.variables(&mut self.cx, it, &mut self.components);
+        self.symbols.variables(&mut self.cx, it);
         walk::walk_variable_declaration(self, it);
-        self.components.exit_variables(&mut self.cx, it);
     }
 
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
@@ -662,10 +661,12 @@ impl<'a> Visit<'a> for Walk<'a> {
         self.references.variable(&self.cx, it);
         self.requires.variable(it);
         self.cx.mark_env_variable(it);
+        self.components.enter_variable(&self.cx, it);
         self.pattern(&it.id, it.id.span(), Behind::of(it.type_annotation.as_deref()));
         if let Some(init) = &it.init {
             self.visit_expression(init);
         }
+        self.components.exit_variable(&mut self.cx, it);
     }
 
     fn visit_binding_pattern(&mut self, it: &BindingPattern<'a>) {

@@ -75,6 +75,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **`await promise` waits for a variable.** There, the name `promise` is taken for the step `"promise"` in a path, so `(await promise).open()` finds no method.
 - **A base with a dot has its type arguments:** `extends React.Component<Props>`. There, `type_args` is empty for it, and filled for `extends Component<Props>`.
 - **A default class without a name has members.** There, the methods of `export default class {}` are no symbols, `this` in them has no class, and its base is missing.
+- **Each component of a statement counts.** There, `const A = () => <a />, B = () => <b />` has only `B`, with the hooks of both.
 
 ## Bugs in the TypeScript version
 
@@ -100,5 +101,3 @@ Copied, so that both give the same rows. To be fixed there first.
 1. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
 
 1. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
-
-1. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.

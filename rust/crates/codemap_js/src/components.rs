@@ -1,6 +1,6 @@
 //! React components: functions with JSX or hooks in them.
 
-use oxc::ast::ast::{Expression, TSType, VariableDeclaration};
+use oxc::ast::ast::{Expression, TSType, VariableDeclarator};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::{FunctionValue, Param, annotation, binding_name, type_identifier};
@@ -48,15 +48,18 @@ impl<'a> Components<'a> {
         }
     }
 
-    pub(crate) fn exit_variables(
-        &mut self,
-        cx: &mut Context<'a>,
-        node: &'a VariableDeclaration<'a>,
-    ) {
-        for variable in node.declarations.iter().rev() {
-            if let Some(name) = binding_name(&variable.id) {
-                self.exit(cx, name, variable.init.as_ref().and_then(FunctionValue::of));
-            }
+    pub(crate) fn enter_variable(&mut self, cx: &Context<'a>, node: &'a VariableDeclarator<'a>) {
+        if let Some(name) = binding_name(&node.id)
+            && node.init.as_ref().and_then(FunctionValue::of).is_some()
+            && is_component_candidate(name, cx.has_jsx)
+        {
+            self.enter(name);
+        }
+    }
+
+    pub(crate) fn exit_variable(&mut self, cx: &mut Context<'a>, node: &'a VariableDeclarator<'a>) {
+        if let Some(name) = binding_name(&node.id) {
+            self.exit(cx, name, node.init.as_ref().and_then(FunctionValue::of));
         }
     }
 

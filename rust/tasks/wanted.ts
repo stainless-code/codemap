@@ -211,6 +211,15 @@ export const WANTED: readonly Wanted[] = [
       old?.["kind"] !== "class",
   },
   {
+    name: "Each component of a statement counts",
+    onlyInCases: true,
+    columns: {
+      "components.hooks_used": (before, after) =>
+        addedTokens(after, before) !== undefined,
+    },
+    added: { components: () => true },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
