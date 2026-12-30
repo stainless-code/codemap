@@ -6,11 +6,14 @@ use std::{env, fs};
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
-use codemap_modules::{ExportGraph, Fingerprint, Modules, ResolverInputs, write_re_export_chains};
+use codemap_modules::{
+    ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
+};
 use codemap_names::Names;
 use codemap_project::config::DEFAULT_INCLUDE;
 use codemap_project::{
-    Config, Files as ProjectFiles, Included, Refusal, find_files, git, no_match_message, state,
+    Config, Files as ProjectFiles, Included, Refusal, find_files, find_files_of_commit, git,
+    no_match_message, state,
 };
 use codemap_text::js;
 
@@ -19,7 +22,7 @@ use crate::files::read_files;
 use crate::phases::Phase;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
-use crate::{fingerprint, now, rules, settings};
+use crate::{copies, fingerprint, now, rules, settings};
 
 /// For measuring: how long the first index takes when it is written like the
 /// later ones, through the log of SQLite.
@@ -43,6 +46,17 @@ pub(crate) fn write_new(
     } else {
         rebuild(config, named, listed_at, session)
     }
+}
+
+/// The first index of a commit that was written into the folder `config.root`.
+/// It has no history. `moved` leads what is installed for the project into this
+/// folder.
+pub fn index_commit(config: &Config, commit: &str, moved: &[Moved]) -> Result<(), Problem> {
+    let mut report = |_| {};
+    let mut session = Session::start(&config.state_dir, false, &mut report)?;
+    let run = Run::prepare_commit(config, commit, moved);
+    codemap_db::create(&config.database, |db| run.write(db, &mut session))?;
+    Ok(())
 }
 
 /// Replaces an index that others may be reading.
@@ -83,7 +97,9 @@ struct Run<'a> {
     listed_at: i64,
     started: Instant,
     paths: Vec<String>,
-    churn: Churn,
+    /// Nothing for a commit, which has no history.
+    churn: Option<Churn>,
+    moved: &'a [Moved],
     inputs: ResolverInputs,
     fingerprint: Fingerprint,
 }
@@ -108,7 +124,34 @@ impl<'a> Run<'a> {
         // Before the files: what changes from here on is seen by the next run.
         let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, None, &commit);
         let started = Instant::now();
-        Ok(Self { config, commit, listed_at, started, paths, churn, inputs, fingerprint })
+        Ok(Self {
+            config,
+            commit,
+            listed_at,
+            started,
+            paths,
+            churn: Some(churn),
+            moved: &[],
+            inputs,
+            fingerprint,
+        })
+    }
+
+    fn prepare_commit(config: &'a Config, commit: &str, moved: &'a [Moved]) -> Self {
+        let listed_at = now();
+        let ProjectFiles { paths, known_to_git, .. } = find_files_of_commit(config);
+        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, None, "");
+        Self {
+            config,
+            commit: commit.to_owned(),
+            listed_at,
+            started: Instant::now(),
+            paths,
+            churn: None,
+            moved,
+            inputs,
+            fingerprint,
+        }
     }
 
     /// Everything between the first and the last row, in one transaction.
@@ -116,12 +159,13 @@ impl<'a> Run<'a> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
         let mut store = FileStore::new(db)?;
-        let files = read_files(self.config, &self.paths, session, |_, rows| {
+        let files = read_files(db, self.config, &self.paths, session, |_, rows| {
             rows.map_or(Ok(()), |rows| store.add(rows))
         })?;
         drop(store);
         files.warn_unreadable(session);
-        let modules = Modules::new(&self.config.root, fingerprint::tsconfig(self.config));
+        let tsconfig = fingerprint::tsconfig(self.config);
+        let modules = Modules::of_commit(&self.config.root, tsconfig, self.moved);
         // Before the lookup indexes, which would have to follow each change.
         session.phases.enter(Phase::Insert);
         modules.resolve_imports(db)?;
@@ -146,12 +190,7 @@ impl<'a> Run<'a> {
         drop(names);
         session.phases.enter(Phase::IndexCreate);
         codemap_db::create_link_indexes(db)?;
-        session.phases.enter(Phase::Other);
-        if self.config.clones.enabled {
-            session.detail(
-                "[clones] this version can't look for copied code yet, so the clone tables stay empty.",
-            );
-        }
+        copies::find(db, &self.config.clones, session)?;
         session.phases.enter(Phase::Stats);
         files.report(db, Mode::Full, self.started.elapsed(), session)?;
         session.phases.enter(Phase::Other);
@@ -159,7 +198,10 @@ impl<'a> Run<'a> {
         session.phases.enter(Phase::Stats);
         let coverage = modules.write_meta(db, &self.inputs, self.listed_at)?;
         session.phases.enter(Phase::Churn);
-        let is_churn_read = self.churn.store(db, self.config, &mut |line| session.say(line))?;
+        let is_churn_read = match self.churn {
+            Some(churn) => churn.store(db, self.config, &mut |line| session.say(line))?,
+            None => true,
+        };
         let mut fingerprint = self.fingerprint;
         if !(is_churn_read || self.commit.is_empty() && self.config.churn.file.is_none()) {
             // The next run tries again.
@@ -171,10 +213,8 @@ impl<'a> Run<'a> {
     }
 
     fn store_meta(&self, db: &Connection) -> rusqlite::Result<()> {
-        let has_clones = if self.config.clones.enabled { "1" } else { "0" };
         for (key, value) in [
             ("schema_version", SCHEMA_VERSION),
-            ("clones_enabled", has_clones),
             ("last_indexed_commit", &self.commit),
             ("files_listed_at", &self.listed_at.to_string()),
             ("index_coverage", "full"),

@@ -1,0 +1,119 @@
+//! From changed files to all that import them, also through a package as a
+//! whole when nothing says which of its files an import leads to.
+
+use codemap_modules::{Dependents, PackageDependents};
+use codemap_text::js;
+use indexmap::{IndexMap, IndexSet};
+use rusqlite::Connection;
+use rustc_hash::FxHashSet;
+
+use super::has_test_name;
+use crate::sql::{json, rows};
+
+/// Importers of files that aren't there any more.
+pub(super) type GoneImporters = IndexMap<String, IndexSet<String>>;
+
+const IMPORTERS: &str = "
+    SELECT DISTINCT d.from_path FROM json_each(?) wanted
+    CROSS JOIN dependencies d ON d.to_path = wanted.value";
+
+/// All files that import `changed`, with the number of steps to them.
+pub(super) fn importers_of(
+    db: &Connection,
+    changed: &[String],
+    max_depth: u32,
+    gone: &GoneImporters,
+) -> rusqlite::Result<IndexMap<String, u32>> {
+    let mut seen: IndexMap<String, u32> = changed.iter().map(|path| (path.clone(), 0)).collect();
+    let mut frontier: Vec<String> = seen.keys().cloned().collect();
+    let mut depth = 0;
+    while depth < max_depth && !frontier.is_empty() {
+        depth += 1;
+        let mut found: Vec<String> = rows(db, IMPORTERS, [json(&frontier)], |row| row.get(0))?;
+        found.extend(frontier.iter().filter_map(|file| gone.get(file)).flatten().cloned());
+        frontier.clear();
+        for file in found {
+            if !seen.contains_key(&file) {
+                seen.insert(file.clone(), depth);
+                frontier.push(file);
+            }
+        }
+    }
+    Ok(seen)
+}
+
+/// A file that [`walk_with_packages`] reached.
+#[derive(Clone, Debug)]
+pub struct ReachedFile {
+    pub depth: u32,
+    /// The import on the way that only names a package.
+    pub unfollowed_import: Option<String>,
+}
+
+const EDGES: &str = "
+    SELECT d.from_path, d.to_path FROM json_each(?) wanted
+    CROSS JOIN dependencies d ON d.to_path = wanted.value";
+
+/// Like the walk along the imports, but a change also concerns those who import
+/// its package without leading to its source. Ends after the step with a goal.
+pub fn walk_with_packages<S: std::hash::BuildHasher>(
+    db: &Connection,
+    packages: &PackageDependents,
+    changed: &[String],
+    max_depth: u32,
+    gone: &IndexMap<String, IndexSet<String>, S>,
+    is_goal: impl Fn(&str) -> bool,
+) -> rusqlite::Result<IndexMap<String, ReachedFile>> {
+    let mut seen: IndexMap<String, ReachedFile> = IndexMap::new();
+    let mut visited: FxHashSet<*const Dependents> = FxHashSet::default();
+    let mut next: IndexMap<String, Option<String>> =
+        changed.iter().map(|path| (path.clone(), None)).collect();
+    let mut depth = 0;
+    while !next.is_empty() {
+        let frontier: Vec<String> = next.keys().cloned().collect();
+        for (file, unfollowed_import) in std::mem::take(&mut next) {
+            seen.insert(file, ReachedFile { depth, unfollowed_import });
+        }
+        if depth == max_depth || frontier.iter().any(|file| is_goal(file)) {
+            break;
+        }
+        let mut reach = |file: &str, import: Option<&String>| {
+            if seen.contains_key(file) {
+                return;
+            }
+            let known = next.entry(file.to_owned()).or_insert_with(|| import.cloned());
+            // Better none at all, else the first in the alphabet.
+            let is_better = match (&*known, import) {
+                (Some(known), Some(import)) => js::compare(import, known).is_lt(),
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if is_better {
+                *known = import.cloned();
+            }
+        };
+        let edges: Vec<(String, String)> =
+            rows(db, EDGES, [json(&frontier)], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let way_to = |file: &str| seen[file].unfollowed_import.as_ref();
+        for (importer, target) in &edges {
+            reach(importer, way_to(target));
+        }
+        for file in &frontier {
+            for importer in gone.get(file).into_iter().flatten() {
+                reach(importer, way_to(file));
+            }
+            if has_test_name(file) {
+                continue;
+            }
+            for group in packages.of_file(file) {
+                if visited.insert(std::rc::Rc::as_ptr(&group)) {
+                    for (importer, reason) in &group.importers {
+                        reach(importer, Some(reason));
+                    }
+                }
+            }
+        }
+        depth += 1;
+    }
+    Ok(seen)
+}

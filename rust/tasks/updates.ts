@@ -262,6 +262,12 @@ function rowsOf(stateDir: string): Record<string, string[]> {
   }
 }
 
+for (const name of ["updated", "new"]) {
+  mkdirSync(stateOf(name));
+  // With so few tokens there are copies in small files, too.
+  const clones = { enabled: true, ...(isSmall && { minTokens: 4 }) };
+  writeFileSync(join(stateOf(name), "config.json"), JSON.stringify({ clones }));
+}
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
 const end = performance.now() + Number(seconds) * 1000;
 let steps = 0;

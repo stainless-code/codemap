@@ -1,16 +1,20 @@
 //! What a project sets in `.codemap/config.json`, `config.ts` or `config.js`.
 
 mod check;
+mod compare;
+mod source;
 mod text;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use codemap_text::js;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{Refusal, paths, state};
+pub use source::{Source, find};
 
 pub const DEFAULT_INCLUDE: [&str; 22] = [
     "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
@@ -38,7 +42,7 @@ pub const DEFAULT_INCLUDE: [&str; 22] = [
     "!**/secrets.toml",
 ];
 
-const DEFAULT_EXCLUDE: [&str; 13] = [
+pub const DEFAULT_EXCLUDE: [&str; 13] = [
     "node_modules",
     ".git",
     "audit-cache",
@@ -77,14 +81,19 @@ pub struct Config {
     pub boundaries: Vec<Boundary>,
     pub rules: Vec<Rule>,
     pub entry_files: Vec<String>,
+    pub test_reads: Vec<TestReads>,
     /// Whether a question brings the index up to date first.
     pub auto_index: bool,
     /// Whether the index remembers when a recipe ran last.
     pub recipe_recency: bool,
+    /// Those that `codemap apply --yes` may run. Empty means all.
+    pub auto_apply_recipes: Vec<String>,
     /// What the file says, without the options of the command line.
     pub configured: Configured,
     /// When the file was read, in milliseconds since 1970.
     pub loaded_at: i64,
+    /// What the file says, to resolve it for another commit.
+    pub user: UserConfig,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,7 +128,7 @@ pub struct ConfiguredClones {
     pub mode: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Churn {
     pub half_life_days: f64,
     pub since: Option<String>,
@@ -127,7 +136,15 @@ pub struct Churn {
     pub file: Option<PathBuf>,
 }
 
+/// A test that reads files instead of importing them.
 #[derive(Clone, Debug, Deserialize)]
+pub struct TestReads {
+    pub test: String,
+    /// Patterns for `GLOB` in SQLite.
+    pub globs: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Boundary {
     pub name: String,
     pub from_glob: String,
@@ -136,7 +153,7 @@ pub struct Boundary {
     pub action: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Rule {
     BannedImport {
@@ -153,6 +170,69 @@ pub enum Rule {
         callee: String,
         message: Option<String>,
     },
+}
+
+/// A question whose rows are counted against a limit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Gate {
+    #[serde(deserialize_with = "trimmed")]
+    pub name: String,
+    #[serde(default, deserialize_with = "trimmed_if_set", skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub params: Option<Map<String, Value>>,
+    #[serde(default, deserialize_with = "trimmed_if_set", skip_serializing_if = "Option::is_none")]
+    pub sql: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<GateScope>,
+    #[serde(default, deserialize_with = "whole", skip_serializing_if = "Option::is_none")]
+    pub max: Option<u64>,
+    pub level: GateLevel,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GateScope {
+    #[default]
+    All,
+    /// Only what wasn't there at the base.
+    Introduced,
+    /// Only what is in a file that was changed since the base.
+    Changed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GateLevel {
+    Error,
+    Warning,
+    Note,
+}
+
+impl GateLevel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Note => "note",
+        }
+    }
+}
+
+fn trimmed<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    String::deserialize(value).map(|text| js::trim(&text).to_owned())
+}
+
+fn trimmed_if_set<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    trimmed(value).map(Some)
+}
+
+/// `3.0` is the same number as `3`.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be one")]
+fn whole<'de, D: Deserializer<'de>>(value: D) -> Result<Option<u64>, D::Error> {
+    f64::deserialize(value).map(|number| Some(number as u64))
 }
 
 fn deny() -> String {
@@ -172,9 +252,10 @@ pub struct Overrides {
 }
 
 /// Those settings of the file that are used so far. All are checked.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct UserConfig {
+pub struct UserConfig {
+    pub gates: Vec<Gate>,
     database_path: Option<String>,
     include: Option<Vec<String>>,
     exclude_dir_names: Option<Vec<String>>,
@@ -185,18 +266,26 @@ struct UserConfig {
     boundaries: Vec<Boundary>,
     rules: Vec<Rule>,
     entry_files: Vec<String>,
+    test_reads: Vec<TestReads>,
     auto_index: Option<bool>,
     recipe_recency: Option<bool>,
+    apply: UserApply,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct UserApply {
+    auto_apply_recipes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct UserClones {
     enabled: Option<bool>,
     min_tokens: Option<f64>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct UserChurn {
     half_life_days: Option<f64>,
@@ -205,7 +294,7 @@ struct UserChurn {
     file: Option<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum TsconfigPath {
     #[default]
     NotSet,
@@ -229,20 +318,23 @@ impl Config {
         overrides: &Overrides,
         warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
-        let user = match find_file(state_dir, file)? {
-            Some(file) => read_file(&file, warn)?,
+        let user = match find(state_dir, file)? {
+            Some(file) => UserConfig::read(&file, root, warn)?,
             None => UserConfig::default(),
         };
-        Self::from_user(root, state_dir, user, overrides, warn)
+        Self::resolve(root, state_dir, user, overrides, warn)
     }
 
-    fn from_user(
+    /// Fills in the defaults and full paths.
+    pub fn resolve(
         root: &Path,
         state_dir: &Path,
         user: UserConfig,
         overrides: &Overrides,
         warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
+        let state_dir = &paths::canonical(state_dir);
+        let settings = user.clone();
         let is_custom = user.exclude_dir_names.is_some();
         let exclude = user.exclude_dir_names.unwrap_or_else(|| owned(&DEFAULT_EXCLUDE));
         let (min_tokens, mode) = (clone_tokens(user.clones.min_tokens), "strict".to_owned());
@@ -252,7 +344,9 @@ impl Config {
                 None => state_dir.join(state::DATABASE),
             },
             include: match user.include {
-                Some(patterns) => patterns.iter().map(|one| with_contents(root, one)).collect(),
+                Some(patterns) => {
+                    with_contents(&patterns, |folder| paths::resolve(root, folder).is_dir())
+                }
                 None => owned(&DEFAULT_INCLUDE),
             },
             exclude_tracked_dir_names: if is_custom {
@@ -280,9 +374,12 @@ impl Config {
             boundaries: user.boundaries,
             rules: user.rules,
             entry_files: user.entry_files,
+            test_reads: user.test_reads,
             auto_index: user.auto_index != Some(false),
             recipe_recency: user.recipe_recency != Some(false),
+            auto_apply_recipes: user.apply.auto_apply_recipes,
             loaded_at: now(),
+            user: settings,
             root: root.to_owned(),
             state_dir: state_dir.to_owned(),
         })
@@ -351,60 +448,53 @@ fn tsconfig(root: &Path, setting: TsconfigPath) -> Result<Tsconfig, Refusal> {
 }
 
 /// A pattern that names a folder stands for everything in it.
-fn with_contents(root: &Path, pattern: &str) -> String {
-    let body = pattern.strip_prefix('!').unwrap_or(pattern);
-    if body.ends_with('/') {
-        return format!("{pattern}**");
-    }
-    let literal = body.strip_prefix("./").unwrap_or(body);
-    let is_folder = !literal.contains(['*', '?', '[', ']', '{', '}'])
-        && paths::resolve(root, literal.trim_start_matches('/')).is_dir();
-    if is_folder { format!("{pattern}/**") } else { pattern.to_owned() }
-}
-
-fn find_file(state_dir: &Path, file: Option<&Path>) -> Result<Option<PathBuf>, Refusal> {
-    let candidates = match file {
-        Some(file) => vec![file.to_owned()],
-        None => state::CONFIGS.iter().map(|name| state_dir.join(name)).collect(),
+fn with_contents(patterns: &[String], is_folder: impl Fn(&str) -> bool) -> Vec<String> {
+    let with_contents = |pattern: &String| {
+        let body = pattern.strip_prefix('!').unwrap_or(pattern);
+        if body.ends_with('/') {
+            return format!("{pattern}**");
+        }
+        let literal = body.strip_prefix("./").unwrap_or(body);
+        let names_folder = !literal.contains(['*', '?', '[', ']', '{', '}'])
+            && is_folder(literal.trim_start_matches('/'));
+        if names_folder { format!("{pattern}/**") } else { pattern.clone() }
     };
-    let Some(file) = candidates.into_iter().find(|file| file.exists()) else { return Ok(None) };
-    if file.is_file() {
-        return Ok(Some(file));
-    }
-    Err(Refusal(format!(
-        "Codemap config {} isn't a regular file. Delete it, or put a file in its place.",
-        file.display()
-    )))
+    patterns.iter().map(with_contents).collect()
 }
 
-fn read_file(file: &Path, warn: &mut dyn FnMut(&str)) -> Result<UserConfig, Refusal> {
-    let name = file.display();
-    let bytes = fs::read(file)
-        .map_err(|error| Refusal(format!("Codemap config {name} can't be read: {error}")))?;
-    let source = String::from_utf8_lossy(&bytes);
-    let is_json = file.extension().is_some_and(|extension| extension == "json");
-    let settings = if is_json {
-        serde_json::from_str(source.strip_prefix('\u{feff}').unwrap_or(&source)).map_err(
-            |error| {
-                Refusal(format!(
-                    "Codemap config {name} isn't plain JSON, where comments aren't allowed: {error}"
-                ))
-            },
-        )?
-    } else {
-        text::read(file, &source)?
-    };
-    if !is_json && !settings.is_object() {
-        return Err(no_default_export(file));
-    }
-    parse(&format!("Codemap config {name}"), settings, warn)
+/// Which files of a commit count, before they are on the disk.
+#[derive(Debug)]
+pub(crate) struct FileSettings {
+    pub(crate) include: Vec<String>,
+    /// Also those that Git tracks.
+    pub(crate) exclude_dir_names: Vec<String>,
+    pub(crate) skip_bundled_files: bool,
 }
 
-fn no_default_export(file: &Path) -> Refusal {
-    Refusal(format!(
-        r#"Codemap config: {} has no default export. Add one, for example: export default {{ include: ["src/**/*.ts"] }};"#,
-        file.display()
-    ))
+impl UserConfig {
+    /// `is_folder` gets paths below the project.
+    pub(crate) fn file_settings(&self, is_folder: impl Fn(&str) -> bool) -> FileSettings {
+        FileSettings {
+            include: self
+                .include
+                .as_ref()
+                .map_or_else(|| owned(&DEFAULT_INCLUDE), |all| with_contents(all, is_folder)),
+            exclude_dir_names: self
+                .exclude_dir_names
+                .clone()
+                .unwrap_or_else(|| owned(&ALWAYS_EXCLUDE)),
+            skip_bundled_files: self.skip_bundled_files != Some(false),
+        }
+    }
+
+    /// The tsconfig that it names, for a project in this folder.
+    pub fn tsconfig_in(&self, root: &Path) -> Tsconfig {
+        match &self.tsconfig_path {
+            TsconfigPath::NotSet => Tsconfig::Nearest,
+            TsconfigPath::Null => Tsconfig::Off,
+            TsconfigPath::Path(path) => Tsconfig::One(paths::resolve(root, path)),
+        }
+    }
 }
 
 fn parse(
@@ -441,7 +531,7 @@ mod tests {
             let is = parse("Codemap config", case["config"].clone(), &mut warn)
                 .and_then(|user| {
                     let state = root.join(".codemap");
-                    Config::from_user(root, &state, user, &Overrides::default(), &mut warn)
+                    Config::resolve(root, &state, user, &Overrides::default(), &mut warn)
                 })
                 .map_or_else(
                     |refusal| Value::from(refusal.0),

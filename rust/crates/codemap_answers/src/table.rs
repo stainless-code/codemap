@@ -10,19 +10,21 @@ use crate::rows::number;
 const LONGEST_TEXT: usize = 10_000;
 const MOST_BYTES: usize = 50;
 
-struct Cell {
+/// How a value is shown. An empty one is for a row without that column.
+#[derive(Default)]
+pub(crate) struct Cell {
     text: String,
     /// The number of a colour in a terminal, and the one that ends it.
     color: Option<(u8, u8)>,
 }
 
-pub(crate) fn draw(names: &[String], rows: &[Vec<Value>], has_colors: bool) -> String {
+pub(crate) fn draw(names: &[String], rows: Vec<Vec<Cell>>, has_colors: bool) -> String {
     let plain = |text: String| Cell { text, color: None };
     let mut lines = vec![vec![plain("(index)".to_owned())]];
     lines[0].extend(names.iter().map(|name| plain(name.clone())));
-    for (index, row) in rows.iter().enumerate() {
+    for (index, row) in rows.into_iter().enumerate() {
         let mut line = vec![plain(index.to_string())];
-        line.extend(row.iter().map(cell));
+        line.extend(row);
         lines.push(line);
     }
     let widths: Vec<usize> = (0..=names.len())
@@ -53,7 +55,7 @@ pub(crate) fn draw(names: &[String], rows: &[Vec<Value>], has_colors: bool) -> S
     table
 }
 
-fn cell(value: &Value) -> Cell {
+pub(crate) fn cell(value: &Value) -> Cell {
     let (text, color) = match value {
         Value::Null => ("null".to_owned(), Some((1, 22))),
         Value::Integer(_) => (number(value.into()).expect("it is a number"), Some((33, 39))),
@@ -157,6 +159,9 @@ mod tests {
             [Value::Blob(b"hi".to_vec()), text("")],
         ];
         let names = ["a".to_owned(), "b".to_owned()];
-        assert_eq!(draw(&names, &rows.map(Vec::from), false), TABLE);
+        assert_eq!(
+            draw(&names, rows.iter().map(|row| row.iter().map(cell).collect()).collect(), false),
+            TABLE
+        );
     }
 }

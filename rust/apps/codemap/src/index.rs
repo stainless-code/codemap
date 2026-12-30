@@ -1,11 +1,10 @@
-use std::env;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
 use codemap_index::{Line, is_indexed, is_known_extension, run_files, run_full, run_update};
-use codemap_project::{Config, Refusal, git, paths};
+use codemap_project::{Config, Refusal, TypedPaths, git, paths};
 
 use crate::Project;
 use crate::args::{self, IndexOptions, Run, refusal};
@@ -34,11 +33,11 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
 /// are gone, if the index has them. Nothing if none is left.
 fn choose(config: &Config, typed: &[String]) -> Result<Option<Vec<String>>, Refusal> {
     let root = &config.root;
-    let here = env::current_dir().unwrap_or_default();
+    let typed_paths = TypedPaths::new(root);
     let mut wrong = Vec::new();
     let mut named = Vec::new();
     for typed in typed {
-        let typed = paths::typed(root, &here, typed);
+        let typed = typed_paths.in_project(typed);
         let path = paths::in_project(root, &typed);
         if path.is_empty() || path == ".." || path.starts_with("../") {
             wrong.push(format!("\"{typed}\" is not a file inside the project {}", root.display()));

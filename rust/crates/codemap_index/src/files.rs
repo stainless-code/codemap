@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread;
 
 use codemap_db::rows::Rows;
-use codemap_db::rusqlite::{self, ErrorCode};
+use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_project::Config;
 use codemap_text::js;
 
@@ -27,13 +27,18 @@ const MAX_THREADS: usize = 8;
 /// `store` gets each file, in this order, with its rows. There are none if it
 /// can't be read, or if it is gone.
 pub(crate) fn read_files(
+    db: &Connection,
     config: &Config,
     paths: &[String],
     session: &mut Session,
     mut store: impl FnMut(&str, Option<&Rows>) -> rusqlite::Result<()>,
 ) -> Result<Stored, Problem> {
     let total = paths.len();
-    let files = Arc::new(Files { root: config.root.clone(), paths: paths.to_vec() });
+    let files = Arc::new(Files {
+        root: config.root.clone(),
+        paths: paths.to_vec(),
+        wants_clone_tokens: config.clones.enabled,
+    });
     let mut pool = Pool::start(files, total, threads())?;
     let mut stored = Stored::default();
     for (index, path) in paths.iter().enumerate() {
@@ -58,6 +63,9 @@ pub(crate) fn read_files(
         if let Some(reason) = &content.failure {
             stored.failures += 1;
             report_error(config, path, reason, session);
+        }
+        if let Some((content_hash, tokens)) = &content.clone_tokens {
+            codemap_clones::store_tokens(db, content_hash, tokens)?;
         }
         match store(path, Some(&content.rows)) {
             Err(error) if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
@@ -100,11 +108,11 @@ fn content_of(
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
             let parser = if is_stylesheet(path) { "CSS parser" } else { "parser" };
-            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")))
+            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")), false)
         }
         Finished::TimedOut(limit) => {
             let failure = format!("parse timed out after {}ms", limit.as_millis());
-            read(root, path, Attempt::TimedOut(&failure))
+            read(root, path, Attempt::TimedOut(&failure), false)
         }
     }
 }

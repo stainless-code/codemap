@@ -34,6 +34,28 @@ pub fn canonical(path: &Path) -> PathBuf {
     absolute
 }
 
+/// Whether a link on the way to `path` leads out of `root`, or nobody knows
+/// where. Without a link, the text of the path decides.
+pub fn leads_out(root: &Path, path: &Path) -> bool {
+    let root = resolve(root, "");
+    let Ok(below) = resolve(&root, path).strip_prefix(&root).map(Path::to_owned) else {
+        return true;
+    };
+    let real_root = dunce::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    let mut current = root;
+    for part in below.components() {
+        current.push(part);
+        let Ok(found) = fs::symlink_metadata(&current) else { return false };
+        if found.is_symlink() {
+            match dunce::canonicalize(&current) {
+                Ok(real) if real.starts_with(&real_root) => current = real,
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
 /// The path below `root`, with `/` on every platform.
 pub fn below(root: &Path, path: &Path) -> Option<String> {
     let path = path.strip_prefix(root).ok()?.to_string_lossy();
@@ -67,33 +89,22 @@ pub fn in_project(root: &Path, path: &str) -> String {
     }
 }
 
-/// A path that somebody typed may count from the current folder or from the
-/// project. The one that leads to more of what is there is meant.
-pub fn typed(root: &Path, here: &Path, typed: &str) -> String {
-    let is_pattern = || {
-        let first = typed.split(['/', '\\']).next().unwrap_or_default();
-        first.contains(['*', '?', '[', '{'])
-    };
-    let missing = |path: &str| {
-        let is_there = |part: &&Path| root.join(part).exists();
-        Path::new(path).ancestors().take_while(|part| !is_there(part)).count()
-    };
-    let is_inside = |path: &str| path != ".." && !path.starts_with("../");
-    if typed.is_empty() || Path::new(typed).is_absolute() || canonical(root) == canonical(here) {
-        return typed.to_owned();
+/// The start of all paths in a folder, `""` for the project itself.
+pub(crate) fn in_folder(folder: &str) -> String {
+    let folder = normal(folder);
+    if folder.is_empty() { folder } else { folder + "/" }
+}
+
+/// As [`in_project`], but a path that already counts from `root`, or that is
+/// outside, stays as it is written.
+pub fn in_project_or_as_written(root: &Path, path: &str) -> String {
+    let found = in_project(root, path);
+    let is_moved = Path::new(path).is_absolute() || found != normal(&with_slashes(path));
+    if !is_moved || found == ".." || found.starts_with("../") {
+        return path.to_owned();
     }
-    let path = in_project(root, &resolve(here, typed).to_string_lossy());
-    if !is_inside(&path) {
-        return typed.to_owned();
-    }
-    let from_here = missing(&path);
-    let is_folder = !path.is_empty() && typed.ends_with(['/', '\\']);
-    let path = if is_folder { format!("{path}/") } else { path };
-    if from_here > 0 && is_pattern() {
-        return typed.to_owned();
-    }
-    let from_root = in_project(root, typed);
-    if !is_inside(&from_root) || from_here <= missing(&from_root) { path } else { typed.to_owned() }
+    let is_folder = path.ends_with('/') && !found.is_empty();
+    if is_folder { found + "/" } else { found }
 }
 
 /// `path.posix.normalize` of Node, without a slash at the end.
@@ -109,6 +120,20 @@ fn normal(path: &str) -> String {
         }
     }
     parts.join("/")
+}
+
+/// Whether a path is the folder or in it. `""` holds everything.
+pub fn is_below(folder: &str, path: &str) -> bool {
+    folder.is_empty()
+        || path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The way from a folder to a path, with `../` if it leads out.
+pub fn way(folder: &Path, path: &Path) -> String {
+    let (from, to): (Vec<_>, Vec<_>) = (folder.iter().collect(), path.iter().collect());
+    let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let up = from[same..].iter().map(|_| "..".into());
+    up.chain(to[same..].iter().map(|part| part.to_string_lossy())).collect::<Vec<_>>().join("/")
 }
 
 /// Whether a folder or the file itself has one of these names.
@@ -181,5 +206,28 @@ impl LinkFree {
     /// Not a pipe either: it would be read forever.
     pub fn is_file(&mut self, root: &Path, path: &str) -> bool {
         self.metadata(root, path).is_some_and(|found| found.is_file())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn follows_links_on_the_way() {
+        let (inside, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = inside.path();
+        fs::create_dir(root.join("real")).unwrap();
+        symlink("real", root.join("near")).unwrap();
+        symlink(outside.path(), root.join("far")).unwrap();
+        symlink("nowhere", root.join("broken")).unwrap();
+        for path in ["", "real/a", "near/a", "new/a", "real/../a"] {
+            assert!(!leads_out(root, &root.join(path)), "{path}");
+        }
+        for path in ["far", "far/a", "near/../far/a", "broken", "../a"] {
+            assert!(leads_out(root, &root.join(path)), "{path}");
+        }
     }
 }

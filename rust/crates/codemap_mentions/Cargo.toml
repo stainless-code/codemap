@@ -1,0 +1,27 @@
+[package]
+name = "codemap_mentions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+codemap_glob.workspace = true
+codemap_js.workspace = true
+codemap_modules.workspace = true
+codemap_project.workspace = true
+codemap_search.workspace = true
+codemap_text.workspace = true
+rayon.workspace = true
+regex.workspace = true
+regress.workspace = true
+rusqlite.workspace = true
+rustc-hash.workspace = true

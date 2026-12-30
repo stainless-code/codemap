@@ -53,16 +53,9 @@ pub fn open_current(
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need);
     }
-    let mut seen = None;
-    if config.database.exists() {
-        let db = open(&config.database)?;
-        if is_complete(&db)? {
-            let state = inspect(&db, &settings::with_stored(&db, config), need.churn)?;
-            if matches!(state, State::Current) {
-                return Ok(Opened { db, freshness: None });
-            }
-            seen = Some(Seen { state, db });
-        }
+    let seen = Seen::now(config, need)?;
+    if let Some(Seen { state: State::Current, db }) = seen {
+        return Ok(Opened { db, freshness: None });
     }
 
     let started = Instant::now();
@@ -79,13 +72,40 @@ pub fn open_current(
     Ok(Opened { db, freshness })
 }
 
-/// The look without a lock, and the index as it was then.
+/// The index if it is up to date. This waits for nobody and changes nothing,
+/// for a server, whose runs are programs of their own.
+pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection>, Problem> {
+    let seen = Seen::now(config, need)?;
+    Ok(seen.filter(|seen| matches!(seen.state, State::Current)).map(|seen| seen.db))
+}
+
+/// Whether there is an index at all, also one that is out of date.
+pub fn has_index(database: &Path) -> bool {
+    let look = || codemap_db::open_read_only(database)?.table_exists(None, "files");
+    // What can't be read has a reason, which whoever opens it gets.
+    database.exists() && look().unwrap_or(true)
+}
+
+/// A look without a lock, and the index as it was then.
 struct Seen {
     state: State,
     db: Connection,
 }
 
 impl Seen {
+    /// Nothing without a complete index.
+    fn now(config: &Config, need: &Need) -> rusqlite::Result<Option<Self>> {
+        if !config.database.exists() {
+            return Ok(None);
+        }
+        let db = open(&config.database)?;
+        if !is_complete(&db)? {
+            return Ok(None);
+        }
+        let state = inspect(&db, &settings::with_stored(&db, config), need.churn)?;
+        Ok(Some(Self { state, db }))
+    }
+
     /// Every run leaves its time in `meta`.
     fn is_still_true(&self, db: &Connection) -> rusqlite::Result<bool> {
         let read = |db: &Connection| -> rusqlite::Result<Vec<(String, String)>> {

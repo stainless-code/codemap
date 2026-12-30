@@ -1,0 +1,123 @@
+{
+  "resources": [
+    {
+      "uri": "codemap://recipes",
+      "name": "recipes",
+      "description": "Every recipe of this project: id, one sentence, params. One recipe with its SQL and what to know about its rows: `codemap://recipes/<id>`."
+    },
+    {
+      "uri": "codemap://schema",
+      "name": "schema",
+      "description": "DDL of every table and view in the codemap index (default `.codemap/index.db`; cached after first read from sqlite_schema), and of the temporary tables `hits`, `file_mentions` and `module_object_uses`."
+    },
+    {
+      "uri": "codemap://skill",
+      "name": "skill",
+      "description": "Topic index of the codemap skill: one line per topic with when to fetch it and how. Same text as `codemap skill`."
+    },
+    {
+      "uri": "codemap://skill/full",
+      "name": "skill-full",
+      "description": "Full text of the assembled codemap skill. Same text as `codemap skill --full`."
+    },
+    {
+      "uri": "codemap://skill/overview",
+      "name": "skill-overview",
+      "description": "Codemap skill topic `overview`: Start here for query commands, the output contract, customising the skill, and writing reports from results."
+    },
+    {
+      "uri": "codemap://skill/recipes",
+      "name": "skill-recipes",
+      "description": "Codemap skill topic `recipes`: Use when picking recipe flags, aliases, suppressions, output modes, or project-local recipes."
+    },
+    {
+      "uri": "codemap://skill/baselines",
+      "name": "skill-baselines",
+      "description": "Codemap skill topic `baselines`: Use when comparing the code with an earlier state, a commit or a saved baseline."
+    },
+    {
+      "uri": "codemap://skill/gates",
+      "name": "skill-gates",
+      "description": "Codemap skill topic `gates`: Use when a project has no gates yet, or the user wants a check that a change makes nothing worse."
+    },
+    {
+      "uri": "codemap://skill/servers",
+      "name": "skill-servers",
+      "description": "Codemap skill topic `servers`: Use when wiring MCP, HTTP, or watch mode and checking their flags."
+    },
+    {
+      "uri": "codemap://skill/search",
+      "name": "skill-search",
+      "description": "Codemap skill topic `search`: Use when you look for a text, such as an error message, a setting or a CSS class, and need the function around it next."
+    },
+    {
+      "uri": "codemap://skill/tools",
+      "name": "skill-tools",
+      "description": "Codemap skill topic `tools`: Use when you need the arguments and result shape of an MCP/HTTP tool."
+    },
+    {
+      "uri": "codemap://skill/apply",
+      "name": "skill-apply",
+      "description": "Codemap skill topic `apply`: Use when previewing or applying recipe rows, renames, or affected tests."
+    },
+    {
+      "uri": "codemap://skill/resources",
+      "name": "skill-resources",
+      "description": "Codemap skill topic `resources`: Use when listing MCP/HTTP resources, wiring `agents install`, or copying SQL examples."
+    },
+    {
+      "uri": "codemap://skill/recipe-catalog",
+      "name": "skill-recipe-catalog",
+      "description": "Codemap skill topic `recipe-catalog`: Look up recipe ids, params, and descriptions."
+    },
+    {
+      "uri": "codemap://skill/schema",
+      "name": "skill-schema",
+      "description": "Codemap skill topic `schema`: Look up the DDL of tables and views from the live index schema."
+    },
+    {
+      "uri": "codemap://skill/query-patterns",
+      "name": "skill-query-patterns",
+      "description": "Codemap skill topic `query-patterns`: Copy example SQL for lookups, dependencies, components, CSS, and aggregates."
+    },
+    {
+      "uri": "codemap://skill/maintenance",
+      "name": "skill-maintenance",
+      "description": "Codemap skill topic `maintenance`: Use when re-indexing or checking freshness."
+    },
+    {
+      "uri": "codemap://skill/citations",
+      "name": "skill-citations",
+      "description": "Codemap skill topic `citations`: Read before you write a review, PR comment, or report from codemap results, so that readers can check each claim with one command."
+    },
+    {
+      "uri": "codemap://skill/troubleshooting",
+      "name": "skill-troubleshooting",
+      "description": "Codemap skill topic `troubleshooting`: Use when results look stale or a file or symbol is missing."
+    },
+    {
+      "uri": "codemap://rule",
+      "name": "rule",
+      "description": "Full text of the assembled codemap rule (always-on priming for agents in the indexed project)."
+    },
+    {
+      "uri": "codemap://mcp-instructions",
+      "name": "mcp-instructions",
+      "description": "The text that the MCP server sends at the start."
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "name": "recipe",
+      "uriTemplate": "codemap://recipes/{id}",
+      "description": "Single recipe by id: {id, description, body?, sql, actions?, source, shadows?}. Replaces `codemap query --print-sql <id>` for agents; carries provenance fields so agents see when a project-local recipe overrides a bundled one.",
+      "mimeType": "application/json"
+    },
+    {
+      "name": "file",
+      "uriTemplate": "codemap://files/{+path}",
+      "description": "Per-file roll-up: symbols, imports, exports, coverage. Encode `{path}` URI-style. Reads live (no caching).",
+      "mimeType": "application/json"
+    }
+  ]
+}

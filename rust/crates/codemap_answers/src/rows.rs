@@ -6,6 +6,9 @@ use codemap_text::js;
 
 use crate::table;
 
+/// A row as a JSON object, for all that looks at single values.
+pub type Row = serde_json::Map<String, serde_json::Value>;
+
 /// The rows of an answer, with the columns in the order of a JavaScript object.
 #[derive(Clone, Debug, Default)]
 pub struct Rows {
@@ -39,6 +42,13 @@ impl Rows {
         Ok(Self { columns, rows })
     }
 
+    pub fn to_objects(&self) -> Vec<Row> {
+        let object = |row: &Vec<Value>| {
+            self.columns.iter().cloned().zip(row.iter().map(value_of_json)).collect()
+        };
+        self.rows.iter().map(object).collect()
+    }
+
     /// As `JSON.stringify` writes it.
     pub fn to_json(&self) -> String {
         let mut json = "[".to_owned();
@@ -61,7 +71,36 @@ impl Rows {
         if self.rows.is_empty() {
             return "(no results)".to_owned();
         }
-        table::draw(&self.columns, &self.rows, has_colors)
+        let rows = self.rows.iter().map(|row| row.iter().map(table::cell).collect());
+        table::draw(&self.columns, rows.collect(), has_colors)
+    }
+}
+
+/// As `console.table` of Node draws a list of objects.
+pub fn objects_to_table(rows: &[Row], has_colors: bool) -> String {
+    let mut columns: Vec<String> = Vec::new();
+    for column in rows.iter().flat_map(Row::keys) {
+        if !columns.contains(column) {
+            columns.push(column.clone());
+        }
+    }
+    let cells = rows.iter().map(|row| {
+        let cell = |column| row.get(column).map(|value| table::cell(&value_from_json(value)));
+        columns.iter().map(|column| cell(column).unwrap_or_default()).collect()
+    });
+    table::draw(&columns, cells.collect(), has_colors)
+}
+
+fn value_from_json(value: &serde_json::Value) -> Value {
+    match value {
+        serde_json::Value::Null => Value::Null,
+        serde_json::Value::String(text) => Value::Text(text.clone()),
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(whole) => Value::Integer(whole),
+            None => Value::Real(number.as_f64().unwrap_or(f64::NAN)),
+        },
+        // Rows come from SQL, which has nothing else.
+        other => Value::Text(other.to_string()),
     }
 }
 
@@ -72,6 +111,30 @@ fn owned(value: ValueRef) -> Value {
         ValueRef::Real(number) => Value::Real(number),
         ValueRef::Text(text) => Value::Text(String::from_utf8_lossy(text).into_owned()),
         ValueRef::Blob(bytes) => Value::Blob(bytes.to_owned()),
+    }
+}
+
+/// Numbers are those of JavaScript, so a whole one has no fraction.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "a number of JavaScript"
+)]
+fn value_of_json(value: &Value) -> serde_json::Value {
+    const LARGEST_WHOLE: f64 = 9_007_199_254_740_992.0;
+    let number = |number: f64| {
+        if number.fract() == 0.0 && number.abs() <= LARGEST_WHOLE {
+            (number as i64).into()
+        } else {
+            number.into()
+        }
+    };
+    match value {
+        Value::Null => serde_json::Value::Null,
+        Value::Integer(whole) => number(*whole as f64),
+        Value::Real(real) => number(*real),
+        Value::Text(text) => text.as_str().into(),
+        Value::Blob(bytes) => serde_json::json!({ "type": "Buffer", "data": bytes }),
     }
 }
 
@@ -110,7 +173,7 @@ fn value_as_json(value: &Value) -> String {
         Value::Real(number) if !number.is_finite() => "null".to_owned(),
         Value::Integer(_) | Value::Real(_) => number(value.into()).expect("it is a number"),
         Value::Text(text) => serde_json::Value::from(text.as_str()).to_string(),
-        Value::Blob(bytes) => serde_json::json!({ "type": "Buffer", "data": bytes }).to_string(),
+        Value::Blob(_) => value_of_json(value).to_string(),
     }
 }
 
@@ -128,5 +191,14 @@ mod tests {
             rows.to_json(),
             r#"[{"9":null,"10":3,"b":4,"a":2,"c":1e+21,"d":"a\"\n\u0007","e":{"type":"Buffer","data":[104,105]},"f":null}]"#
         );
+        let objects = rows.to_objects().into_iter().map(serde_json::Value::Object).collect();
+        assert_eq!(js::stringify(&objects), rows.to_json());
+    }
+
+    #[test]
+    fn sqlite_can_calculate() {
+        let db = Connection::open_in_memory().unwrap();
+        let rows = Rows::read(&db, "SELECT POWER(2, 3) + SQRT(4) AS n", &[]).unwrap();
+        assert_eq!(rows.to_json(), r#"[{"n":10}]"#);
     }
 }

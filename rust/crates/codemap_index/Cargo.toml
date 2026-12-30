@@ -14,6 +14,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_clones.workspace = true
 codemap_css.workspace = true
 codemap_db.workspace = true
 codemap_js.workspace = true
@@ -26,7 +27,6 @@ regex.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 unicode-normalization.workspace = true
 
 [target.'cfg(unix)'.dependencies]

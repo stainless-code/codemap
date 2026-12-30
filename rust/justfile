@@ -7,9 +7,10 @@ _default:
 init:
   cargo install cargo-binstall --locked
   cargo binstall -y cargo-deny@0.22.3 cargo-shear@1.14.1 typos-cli@1.53.0
+  rustup target add x86_64-pc-windows-gnu
 
 # Everything that CI checks
-ready: fmt check test lint doc hygiene
+ready: fmt check test lint windows doc hygiene
   git status --short .
 
 fmt:
@@ -22,10 +23,15 @@ check:
 # Both versions read the same cases: Rust here, TypeScript with bun
 test *args:
   cargo test --workspace --locked {{args}}
-  cd .. && bun test src/*-cases.test.ts
+  cd .. && bun test src/*-cases.test.ts npm
 
 lint:
   CARGO_BUILD_WARNINGS=deny cargo lint
+
+# What the compiler says about the code for Windows, from any machine
+windows:
+  CC_x86_64_pc_windows_gnu="$PWD/tasks/no-c-compiler.sh" AR_x86_64_pc_windows_gnu="$PWD/tasks/no-c-compiler.sh" \
+    CARGO_BUILD_WARNINGS=deny cargo lint --target x86_64-pc-windows-gnu
 
 doc:
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items --locked
@@ -43,6 +49,10 @@ cases:
 # Tests of the TypeScript version that start codemap as a program, with this one
 outside *files: fast
   cd .. && bun test --preload ./rust/tasks/against-rust.ts {{files}}
+
+# npm packages, archives and the formula from programs in <programs>/<target>/, see npm/pack.ts
+pack *args:
+  cd .. && bun npm/pack.ts {{args}}
 
 # A build for comparing and measuring by hand
 fast:

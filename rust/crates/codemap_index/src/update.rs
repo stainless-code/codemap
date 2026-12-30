@@ -22,7 +22,7 @@ use crate::phases::Phase;
 use crate::report::Stored;
 use crate::run::{Indexed, Mode, Problem, REQUESTED};
 use crate::session::Session;
-use crate::{fingerprint, now, rules, settings};
+use crate::{copies, fingerprint, now, rules, settings};
 
 /// What an update is going to do.
 pub(crate) struct Plan {
@@ -112,6 +112,9 @@ fn write(
         ..compare_links(db, &links)?
     };
     link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
+    if !read.is_empty() || !deleted.is_empty() {
+        copies::find(db, &config.clones, session)?;
+    }
 
     session.phases.enter(Phase::Stats);
     stamp(db, &changes.touched)?;
@@ -187,7 +190,7 @@ fn replace_files(
     let mut read = Vec::new();
     let mut links = FxHashMap::default();
     let mut store = FileStore::new(db)?;
-    let mut files = read_files(config, &changes.changed, session, |path, rows| {
+    let mut files = read_files(db, config, &changes.changed, session, |path, rows| {
         let is_known = known.contains(path);
         let Some(rows) = rows else {
             if is_known {
@@ -271,6 +274,7 @@ pub(crate) fn write_files(
             codemap_db::create_indexes(db)?;
             codemap_db::create_link_indexes(db)?;
             set_meta(db, "schema_version", codemap_db::SCHEMA_VERSION)?;
+            settings::store(db, config)?;
             coverage::begin_partial(db)
         })?;
     }

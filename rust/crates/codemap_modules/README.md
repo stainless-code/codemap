@@ -31,6 +31,8 @@ codemap_db::rebuild(&mut db, |db| {
 
 `is_library` and `resolve` answer for a single import at any time.
 
+**The index of another commit** has its files in a folder of its own, whose `node_modules` are links into the project. `Modules::of_commit` takes each `Moved { from, to }` and maps the paths back.
+
 `Modules` remembers what it read from the disk. **Each run needs a new one,** also in a process that keeps running. `root` can be any path to the project, and every path in the index is relative to its real path. The connection needs `foreign_keys` off, as in `codemap_db::rebuild`.
 
 ## An update
@@ -69,10 +71,6 @@ Seven hashes with `:` between them. The next run compares them with its own.
 - **`packages/`** reads manifests, lockfiles, configs and scripts. Its longer regular expressions are those of the TypeScript version, read by [`regress`](https://github.com/ridiculousfish/regress), which knows JavaScript's syntax.
 
 **Faster than the TypeScript version** for one reason above all: oxc-resolver forgets that it couldn't load a tsconfig, for example because it extends a package that isn't installed, and reads it again for each import. This crate remembers the failure.
-
-## Not here yet
-
-- **`gate --base`.** It indexes an extracted commit whose `node_modules` are links into the project, and maps the paths back (`remapPrefixes`).
 
 ## Known differences
 

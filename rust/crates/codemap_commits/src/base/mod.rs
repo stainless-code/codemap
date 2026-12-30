@@ -1,0 +1,242 @@
+//! The index of another commit. Its files are written into a folder of the
+//! state directory and indexed there, once for each commit.
+
+mod cache;
+mod files;
+mod installed;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use codemap_db::rusqlite::Connection;
+use codemap_index::{index_commit, settings_of};
+use codemap_modules::Moved;
+use codemap_project::config::{Overrides, UserConfig};
+use codemap_project::{Config, Refusal, git, state};
+use serde::{Deserialize, Serialize};
+
+use crate::commit::{Commit, CommitFile, FolderMaker, write_empty_files};
+use crate::git::{project_folder, top_of};
+use crate::names::{count, name_paths};
+use cache::Unfinished;
+pub(crate) use cache::folder as cache_folder;
+pub use cache::tidy_cache;
+use files::BaseFiles;
+
+/// Which commit is meant, and how it is indexed.
+#[derive(Clone, Copy, Debug)]
+pub struct Base<'a> {
+    /// The project as it is now.
+    pub config: &'a Config,
+    pub commit: &'a str,
+    /// The settings for the index of the commit.
+    pub user: &'a UserConfig,
+    /// For a search of the text, all files need their contents.
+    pub with_all_files: bool,
+}
+
+#[derive(Debug)]
+pub struct BaseIndex {
+    pub db: Connection,
+    /// The project in the folder of the commit.
+    pub root: PathBuf,
+    pub database: PathBuf,
+    /// Files that the system didn't allow to write, so nobody can say anything
+    /// about them.
+    pub unwritten: Vec<String>,
+}
+
+/// What the folder of a commit says about itself.
+#[derive(Deserialize, Serialize)]
+struct Record {
+    places: Vec<String>,
+    installed: String,
+    unwritten: Vec<String>,
+}
+
+const RECORD: &str = "base.json";
+/// Beside the index, if all files have their contents.
+const WHOLE: &str = ".codemap/whole-commit";
+
+struct Found {
+    root: PathBuf,
+    unwritten: Vec<String>,
+}
+
+impl Base<'_> {
+    pub fn open(&self) -> Result<BaseIndex, Refusal> {
+        let entry = cache::entry(&self.config.state_dir, self.commit, &self.identity());
+        let found = match self.find(&entry) {
+            Some(found) => found,
+            None => self.build(&entry)?,
+        };
+        let database = database_in(&found.root);
+        let db = codemap_db::open_read_only(&database).map_err(|error| {
+            Refusal(format!("the index of the base commit can't be opened ({error})."))
+        })?;
+        Ok(BaseIndex { db, root: found.root, database, unwritten: found.unwritten })
+    }
+
+    fn identity(&self) -> String {
+        let folder = project_folder(&self.config.root);
+        format!("{folder}\0{}", settings_of(self.config, self.commit))
+    }
+
+    fn find(&self, entry: &Path) -> Option<Found> {
+        let top = git::find_top(&self.config.root)?;
+        let root = entry.join(project_folder(&self.config.root));
+        if !database_in(&root).exists() {
+            return None;
+        }
+        let record = fs::read_to_string(entry.join(RECORD)).ok()?;
+        let Record { places, installed, unwritten } = serde_json::from_str(&record).ok()?;
+        if installed != installed::stamp(&places, &installed::Installed::read(&top, &places)) {
+            return None;
+        }
+        // Writing them may be allowed by now.
+        let paths: Vec<&str> = unwritten.iter().map(String::as_str).collect();
+        let is_same =
+            write_empty_files(&root, &paths).is_ok_and(|left| left.len() == unwritten.len());
+        is_same.then_some(Found { root, unwritten })
+    }
+
+    fn build(&self, entry: &Path) -> Result<Found, Refusal> {
+        let state_dir = &self.config.state_dir;
+        fs::create_dir_all(cache::folder(state_dir))
+            .map_err(|error| state::cannot_write(state_dir, &error))?;
+        let mut unfinished = Unfinished::new(state_dir, self.commit);
+        let project = project_folder(&self.config.root);
+        let (record, moved) = self.write_files(&unfinished.path, &project)?;
+        let root = unfinished.path.join(&project);
+        self.index(&root, &moved)
+            .map_err(|reason| Refusal(format!("indexing the base commit failed ({reason}).")))?;
+        let cannot_write = |error: std::io::Error| state::cannot_write(state_dir, &error);
+        if self.with_all_files && record.unwritten.is_empty() {
+            fs::write(root.join(WHOLE), "").map_err(cannot_write)?;
+        }
+        let text = serde_json::to_string(&record).expect("plain values");
+        fs::write(unfinished.path.join(RECORD), text).map_err(cannot_write)?;
+
+        if !unfinished.keep_as(entry) {
+            // Another run was faster, or an older entry is out of date.
+            if let Some(found) = self.find(entry) {
+                return Ok(found);
+            }
+            cache::remove(entry);
+            if !unfinished.keep_as(entry) {
+                return Err(Refusal(format!(
+                    "cache rename failed for sha {} and no existing entry found.",
+                    self.commit
+                )));
+            }
+        }
+        tidy_cache(state_dir, Some(entry));
+        Ok(Found { root: entry.join(project), unwritten: record.unwritten })
+    }
+
+    fn write_files(&self, folder: &Path, project: &str) -> Result<(Record, Vec<Moved>), Refusal> {
+        let cannot_write =
+            |error: std::io::Error| state::cannot_write(&self.config.state_dir, &error);
+        fs::create_dir(folder).map_err(cannot_write)?;
+        let top = top_of(&self.config.root);
+        let commit = Commit::read(&top, self.commit)?;
+        let mut files = BaseFiles::new(&commit, project, folder, self.user);
+        files.write_known(self.with_all_files)?;
+        let root = folder.join(project);
+        if root.exists() && !root.is_dir() {
+            // The project was a file then.
+            fs::remove_file(&root).map_err(cannot_write)?;
+        }
+        fs::create_dir_all(&root).map_err(cannot_write)?;
+
+        let places = installed::places(&commit, project);
+        let installed = installed::Installed::read(&top, &places);
+        installed::link(&top, folder, &commit, &installed)?;
+        let moved = installed::moved(&top, folder, &places);
+        files.write_named_by_others(&moved)?;
+        let record = Record {
+            installed: installed::stamp(&places, &installed),
+            places,
+            unwritten: files.forbidden_paths(),
+        };
+        Ok((record, moved))
+    }
+
+    fn index(&self, root: &Path, moved: &[Moved]) -> Result<(), Refusal> {
+        let root = codemap_project::paths::canonical(root);
+        let state_dir = state::folder(&root, None);
+        let user = self.user.clone();
+        let mut config =
+            Config::resolve(&root, &state_dir, user, &Overrides::default(), &mut |_| {})?;
+        config.database = database_in(&root);
+        config.clones = self.config.clones.clone();
+        index_commit(&config, self.commit, moved).map_err(|problem| Refusal(problem.to_string()))
+    }
+}
+
+impl BaseIndex {
+    /// Which files are missing, for the person who asked.
+    pub fn warning(&self) -> Option<String> {
+        let them = match self.unwritten.len() {
+            0 => return None,
+            1 => "it",
+            _ => "them",
+        };
+        Some(format!(
+            "Warning: the system doesn't allow writing {} of the base commit, so the comparison leaves {them} out: {}. A sandbox can forbid that.",
+            count(self.unwritten.len(), "file"),
+            name_paths(&self.unwritten)
+        ))
+    }
+
+    /// Gives all files of the project their contents, for a search of the text.
+    /// Gives back their paths.
+    pub fn write_all_files(
+        &mut self,
+        config: &Config,
+        commit: &str,
+    ) -> Result<Vec<String>, Refusal> {
+        let commit = Commit::read(&top_of(&config.root), commit)?;
+        let project = project_folder(&config.root);
+        let own = commit.below(&project);
+        let paths = own.iter().map(|(path, _)| (*path).to_owned()).collect();
+        let marker = self.root.join(WHOLE);
+        if marker.exists() {
+            return Ok(paths);
+        }
+        let cannot_write = |error: std::io::Error| state::cannot_write(&config.state_dir, &error);
+        let missing: Vec<(&str, &CommitFile)> = own
+            .into_iter()
+            .filter(|(path, _)| {
+                fs::symlink_metadata(self.root.join(path))
+                    .map_or(true, |found| found.is_file() && found.len() == 0)
+            })
+            .collect();
+        let scratch = Unfinished::new(&config.state_dir, &commit.sha);
+        fs::create_dir(&scratch.path).map_err(cannot_write)?;
+        let files: Vec<&CommitFile> = missing.iter().map(|(_, file)| *file).collect();
+        let forbidden = commit.write(&files, &scratch.path)?;
+        let mut folders = FolderMaker::default();
+        for (path, file) in &missing {
+            let source = scratch.path.join(&file.path);
+            if fs::symlink_metadata(&source).is_ok()
+                && folders.make_for(&self.root, path).map_err(cannot_write)?
+            {
+                fs::rename(source, self.root.join(path)).map_err(cannot_write)?;
+            }
+        }
+        if forbidden.is_empty() {
+            fs::write(marker, "").map_err(cannot_write)?;
+        }
+        self.unwritten = missing
+            .iter()
+            .filter(|(_, file)| forbidden.contains(file))
+            .map(|(path, _)| (*path).to_owned())
+            .collect();
+        Ok(paths)
+    }
+}
+
+fn database_in(root: &Path) -> PathBuf {
+    root.join(".codemap").join(state::DATABASE)
+}

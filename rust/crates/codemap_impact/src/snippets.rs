@@ -1,0 +1,271 @@
+//! Symbols with their code, as much as an answer has room for.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use codemap_project::paths;
+use codemap_text::js::{first_units, utf16_len};
+use indexmap::IndexMap;
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use serde::Serialize;
+
+use crate::line_code::hash_of;
+use crate::member_name::split_member_name;
+use crate::sql::{is_false, rows};
+use crate::walk::looks_like_directory;
+
+/// A definition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SymbolMatch {
+    pub name: String,
+    pub kind: String,
+    pub file_path: String,
+    pub line_start: u32,
+    pub line_end: u32,
+    pub signature: String,
+    /// The line of the name, which can be below `line_start`.
+    pub name_line: u32,
+    pub name_column_start: u32,
+    /// The first column behind it.
+    pub name_column_end: u32,
+    pub is_exported: u8,
+    pub parent_name: Option<String>,
+    pub visibility: Option<String>,
+}
+
+/// A definition with its code.
+#[derive(Clone, Debug, Serialize)]
+pub struct Snippet {
+    #[serde(flatten)]
+    pub symbol: SymbolMatch,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The file changed after the last index.
+    pub stale: bool,
+    pub missing: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub source_truncated: bool,
+}
+
+/// The definitions of `save` or `Store.save`, in the order of the files.
+/// `in_path` is a file or a folder.
+pub fn find_symbols(
+    db: &Connection,
+    name: &str,
+    kind: Option<&str>,
+    in_path: Option<&str>,
+) -> rusqlite::Result<Vec<SymbolMatch>> {
+    let found = select_symbols(db, name, None, kind, in_path)?;
+    match split_member_name(name).filter(|_| found.is_empty()) {
+        Some(member) => select_symbols(db, member.name, Some(member.holder), kind, in_path),
+        None => Ok(found),
+    }
+}
+
+fn select_symbols(
+    db: &Connection,
+    name: &str,
+    holder: Option<&str>,
+    kind: Option<&str>,
+    in_path: Option<&str>,
+) -> rusqlite::Result<Vec<SymbolMatch>> {
+    let mut conditions = vec!["name = ?"];
+    let mut values = vec![name.to_owned()];
+    let mut add = |condition, value: String| {
+        conditions.push(condition);
+        values.push(value);
+    };
+    if let Some(holder) = holder {
+        add("parent_name = ?", holder.to_owned());
+    }
+    if let Some(kind) = kind.filter(|kind| !kind.is_empty()) {
+        add("kind = ?", kind.to_owned());
+    }
+    match in_path.filter(|path| !path.is_empty()) {
+        Some(path) if looks_like_directory(path) => {
+            let folder = path.strip_suffix('/').unwrap_or(path);
+            add("file_path LIKE ? ESCAPE '\\'", format!("{}/%", escape_like(folder)));
+        }
+        Some(path) => add("file_path = ?", path.to_owned()),
+        None => {}
+    }
+    let sql = format!(
+        "SELECT name, kind, file_path, line_start, line_end, signature, name_line,
+                name_column_start, name_column_end, is_exported, parent_name, visibility
+         FROM symbols WHERE {}
+         ORDER BY file_path, line_start",
+        conditions.join(" AND ")
+    );
+    rows(db, &sql, params_from_iter(values), |row| {
+        Ok(SymbolMatch {
+            name: row.get(0)?,
+            kind: row.get(1)?,
+            file_path: row.get(2)?,
+            line_start: row.get(3)?,
+            line_end: row.get(4)?,
+            signature: row.get(5)?,
+            name_line: row.get(6)?,
+            name_column_start: row.get(7)?,
+            name_column_end: row.get(8)?,
+            is_exported: row.get(9)?,
+            parent_name: row.get(10)?,
+            visibility: row.get(11)?,
+        })
+    })
+}
+
+fn escape_like(text: &str) -> String {
+    let mut escaped = String::new();
+    for c in text.chars() {
+        if matches!(c, '\\' | '_' | '%') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
+}
+
+/// Reads each file once.
+pub struct SourceReader<'a> {
+    db: &'a Connection,
+    root: PathBuf,
+    files: IndexMap<String, Option<Rc<SourceFile>>>,
+}
+
+struct SourceFile {
+    text: String,
+    is_stale: bool,
+}
+
+impl<'a> SourceReader<'a> {
+    pub fn new(db: &'a Connection, root: &Path) -> Self {
+        Self { db, root: paths::canonical(root), files: IndexMap::new() }
+    }
+
+    pub fn read(&mut self, symbol: SymbolMatch) -> rusqlite::Result<Snippet> {
+        let file = if let Some(known) = self.files.get(&symbol.file_path) {
+            known.clone()
+        } else {
+            let file = self.open(&symbol.file_path)?.map(Rc::new);
+            self.files.insert(symbol.file_path.clone(), file.clone());
+            file
+        };
+        let source = file.as_ref().map(|file| lines_of(&file.text, &symbol));
+        Ok(Snippet {
+            symbol,
+            source,
+            stale: file.as_ref().is_none_or(|file| file.is_stale),
+            missing: file.is_none(),
+            source_truncated: false,
+        })
+    }
+
+    fn open(&self, path: &str) -> rusqlite::Result<Option<SourceFile>> {
+        // A link may lead to another file of the project, but not out of it.
+        let real = fs::canonicalize(self.root.join(path)).ok();
+        let bytes = real
+            .filter(|real| paths::canonical(real).starts_with(&self.root))
+            .and_then(|real| fs::read(real).ok());
+        let Some(bytes) = bytes else { return Ok(None) };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let indexed: Option<String> = self
+            .db
+            .prepare_cached("SELECT content_hash FROM files WHERE path = ?")?
+            .query_row([path], |row| row.get(0))
+            .optional()?;
+        let is_stale = indexed.is_some_and(|indexed| indexed != hash_of(&text));
+        Ok(Some(SourceFile { text, is_stale }))
+    }
+}
+
+fn lines_of(text: &str, symbol: &SymbolMatch) -> String {
+    let before = symbol.line_start.saturating_sub(1) as usize;
+    let lines = text.split('\n').take(symbol.line_end as usize).skip(before);
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// How much code an answer shows: less in a large project, where a question has
+/// more results.
+pub(crate) fn snippet_budget(db: &Connection) -> rusqlite::Result<u32> {
+    let files: u32 = db.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))?;
+    Ok(match files {
+        0..=500 => 15_000,
+        501..=5000 => 10_000,
+        _ => 6_000,
+    })
+}
+
+/// As many as fit, and whether all do. If not even the first one does, it is cut.
+pub(crate) fn within_source_budget(snippets: Vec<Snippet>, budget: u32) -> (Vec<Snippet>, bool) {
+    let mut used = 0;
+    let mut taken: Vec<Snippet> = Vec::new();
+    for mut snippet in snippets {
+        let length = snippet.source.as_deref().map_or(0, utf16_len);
+        if used + length > budget {
+            if let Some(source) = snippet.source.as_deref().filter(|_| taken.is_empty()) {
+                let mut cut = first_units(source, budget);
+                if cut.ends_with(char::REPLACEMENT_CHARACTER) && !source.starts_with(&cut) {
+                    cut.pop();
+                }
+                snippet.source = Some(cut);
+                snippet.source_truncated = true;
+                taken.push(snippet);
+            }
+            return (taken, true);
+        }
+        used += length;
+        taken.push(snippet);
+    }
+    (taken, false)
+}
+
+/// The length as JSON, which is what an answer takes of the reader's room.
+pub(crate) fn json_length(item: &impl Serialize) -> f64 {
+    f64::from(utf16_len(&crate::sql::json(item)))
+}
+
+/// The first items that fit as JSON, at least one, and how much they take.
+pub(crate) fn within_budget<T: Serialize>(items: Vec<T>, budget: f64) -> (Vec<T>, f64) {
+    let mut taken = Vec::new();
+    let mut chars = 0.0;
+    for item in items {
+        let length = json_length(&item) + 1.0;
+        if !taken.is_empty() && chars + length > budget {
+            break;
+        }
+        taken.push(item);
+        chars += length;
+    }
+    (taken, chars)
+}
+
+/// The start of a text that takes at most `most` as JSON.
+pub(crate) fn cut_to_json_length(text: &str, most: f64) -> String {
+    let mut used = 0.0;
+    let mut buffer = [0; 4];
+    let end = text.char_indices().find(|(_, c)| {
+        used += json_length(&&*c.encode_utf8(&mut buffer)) - 2.0;
+        used > most
+    });
+    text[..end.map_or(text.len(), |(index, _)| index)].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_cut_by_its_length_as_json() {
+        assert_eq!(cut_to_json_length("a\nb", 2.0), "a");
+        assert_eq!(cut_to_json_length("a\nb", 3.0), "a\n");
+        assert_eq!(cut_to_json_length("a😀b", 2.0), "a");
+        assert_eq!(cut_to_json_length("ab", -1.0), "");
+    }
+
+    #[test]
+    fn the_first_item_always_fits() {
+        assert_eq!(within_budget(vec!["abc", "d"], 1.0), (vec!["abc"], 6.0));
+        assert_eq!(within_budget(vec!["abc", "d"], 10.0), (vec!["abc", "d"], 10.0));
+    }
+}

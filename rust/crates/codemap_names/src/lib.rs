@@ -9,6 +9,7 @@ mod sql;
 mod surface;
 mod texts;
 
+pub use calls::KNOWN_KEY;
 use rusqlite::Connection;
 
 use crate::index::Index;

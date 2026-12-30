@@ -8,11 +8,12 @@ use codemap_modules::ImportFolders;
 use codemap_project::{
     Config, DiskSpelling, GitTree, Included, IncludedInAnyCase, find_files, fold, git, paths,
 };
+use codemap_text::hash;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::now;
 use crate::parallel;
-use crate::read::{Unreadable, hash, modified, read_text};
+use crate::read::{Unreadable, modified, read_text};
 
 /// Some file systems store times in steps of two seconds.
 const TIME_STEP: i64 = 2000;

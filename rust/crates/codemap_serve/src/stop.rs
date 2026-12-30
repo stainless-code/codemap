@@ -1,0 +1,50 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use codemap_db::rusqlite::{self, Connection};
+
+/// How many steps SQLite takes between two looks, less than a millisecond.
+const STEPS: i32 = 10_000;
+
+/// Tells the work of one call that nobody waits for it any more.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub(crate) fn is_set(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// Whether both are the same one.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// From now on, a query on this connection ends with the call. To interrupt
+    /// SQLite from outside isn't enough: it forgets that before a query begins.
+    pub(crate) fn ends_queries_of(&self, db: &mut Connection) -> rusqlite::Result<()> {
+        let stop = self.clone();
+        db.progress_handler(STEPS, Some(move || stop.is_set()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ends_a_query_that_begins_too_late() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let stop = Stop::default();
+        stop.ends_queries_of(&mut db).unwrap();
+        let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0));
+        assert_eq!(count("SELECT 1"), Ok(1));
+        stop.set();
+        let endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
+        assert!(count(endless).is_err());
+    }
+}

@@ -127,7 +127,8 @@ impl Coverage {
     }
 }
 
-fn most_frequent(counts: IndexMap<String, u32>) -> Vec<(String, u32)> {
+/// The first few, each with its number.
+pub fn most_frequent(counts: IndexMap<String, u32>) -> Vec<(String, u32)> {
     let mut counts: Vec<_> = counts.into_iter().collect();
     counts.sort_by(|(a, a_count), (b, b_count)| {
         b_count.cmp(a_count).then_with(|| locale_compare(a, b))

@@ -1,0 +1,207 @@
+Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--surface <file>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
+       codemap query [...] --text <text> [--regex] [-i] [-w] [--in <path>] "SELECT … FROM hits …"
+       codemap query [...] --recipe <id> [--position] [--base <ref>]   (alias: -r)
+       codemap query --print-sql <id> [--position [--params <k=v,…>]]
+       codemap query --recipe <id> [--params <k=v,…>] --print-plan
+       codemap query --baselines
+       codemap query --drop-baseline <name>
+
+Read-only SQL against the codemap index. Builds or refreshes the index when needed.
+The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a bounded result set.
+
+Flags go before or after the SQL. What follows a "--" is never a flag.
+
+Flags:
+  --no-auto-index         Query the existing index without building or refreshing it. A
+                          partial (scoped) index still answers a scoped recipe; a
+                          whole-repo run on one refuses instead of reading it. The
+                          stale warning covers commits after the index and pending
+                          sync only; uncommitted edits are not mentioned.
+  --ephemeral             Answer from an in-memory index and write nothing: no
+                          <state-dir>/index.db, no WAL/SHM, no index.lock, no base
+                          index, no .gitignore / config reconciliation, no baselines,
+                          no recipe recency. Same schema and recipes as a normal run,
+                          so rows match for everything the index pipeline rebuilds
+                          from source and git history; rows written by
+                          `codemap ingest-coverage` are absent, so coverage
+                          recipes report no measured coverage (e.g.
+                          `exports-by-coverage` lists nothing).
+                          Never reads the persistent index. A recipe that needs
+                          only some files indexes just those; every other query
+                          indexes the whole project in memory. Reports the work on
+                          stderr. Does not compose with --no-auto-index,
+                          --save-baseline, --baseline, --baselines, --drop-baseline,
+                          --print-plan, or --print-sql.
+  --json                  Alias for --format json. Default success shape: JSON
+                          array of row objects (or {"count": N} with --summary,
+                          {group_by, groups} with --group-by, the diff as an
+                          object with --baseline). On error, prints
+                          {"error":"<message>"} to stdout. The actions of a
+                          recipe come once: for the array as one stderr line
+                          that starts with "@codemap/actions", for a --group-by
+                          or --baseline object as its key "actions".
+  --format <fmt>          One of: text | json | sarif | annotations | mermaid | diff | diff-json | codeclimate | badge. Overrides --json when both are passed
+                          (so --format text + --json prints text). Default = text.
+                            text         Terminal table via console.table (default).
+                            json         Same as --json — default row array (see composed shapes above).
+                            sarif        SARIF 2.1.0 doc (GitHub Code Scanning); rule.id = codemap.<recipe>
+                                         (or codemap.adhoc for ad-hoc SQL); auto-detects file_path / path /
+                                         to_path / from_path; aggregate recipes (no location) emit results: [].
+                            annotations  GitHub Actions ::notice file=…,line=…::msg per row (PR-inline findings).
+                            mermaid      Mermaid flowchart from rows shaped as {from, to, label?, kind?}.
+                            diff         Unified diff from rows shaped as {file_path, line_start,
+                                         before_pattern, after_pattern}.
+                            diff-json    The same edits as JSON, for agents.
+                            codeclimate  GitLab Code Quality JSON array (severity minor; stable fingerprints).
+                            badge        One line with the number of rows: codemap: N found,
+                                         or codemap: not measured (say, no coverage is loaded).
+                          Formatted outputs require a flat row list — incompatible with --summary,
+                          --group-by, --save-baseline, --baseline (parser rejects at parse time).
+  --ci                    For CI: --format sarif, and exit code 1 when there are rows or when Codemap
+                          doesn't have what the query needs. Not with --json or another --format.
+  --badge-style <style>   With --format badge only: markdown (default) or json (for a shields.io endpoint
+                          badge, plus count: N, or null when not measured).
+                          Agents triage via query JSON rows — badge is presentation for README / CI paste.
+  --with-row-keys         Add row_key to each flat JSON row.
+  --surface <file>        Write a decision surface (JSON, schema version 1) for this
+                          run to <file> — atomically, via a temp file + rename. The file holds the
+                          recipe, its normalised params, the index revision, and every row with a
+                          stable signal_id and an evidence_hash, so an agent can cite findings by id
+                          and `codemap verify` can re-check them. signal_id = sha256 of the recipe
+                          (ad-hoc SQL falls back to its text), normalised params and row_key; it
+                          survives re-runs and line shifts. evidence_hash = sha256 of the row's cited
+                          columns (everything except line/column positions, volatile *_at columns,
+                          integer id columns and row_key) plus files.content_hash for every path the
+                          row cites. Stdout is unchanged. Composes with --recipe / --params, ad-hoc
+                          SQL, --changed-since and every output format; refuses --ephemeral,
+                          --summary, --group-by, the baseline verbs and the --print-* inspection
+                          flags. Re-running on an unchanged index rewrites the same bytes.
+  --summary               Print only the count (no rows). With --json: {"count": N}. Without: count: N.
+                          Recipes with several rows for one finding count findings: count: 2 cycles, 7 rows.
+                          When Codemap doesn't have what the query needs (say, no coverage is
+                          loaded), every count is null, in text "not measured".
+                          With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
+                          With --baseline, collapses to {baseline, current_row_count, added: N, removed: N}.
+                          Useful for dashboards and agent context windows where the rows are noise.
+  --changed-since <ref>   Filter result rows to those touching files changed since <ref>. The ref can be
+                          any committish (origin/main, HEAD~5, a sha, a tag). Rows are kept if any of
+                          path / file_path / from_path / to_path / resolved_path matches the changed set.
+                          Rows with no path column pass through (pair with --summary if a count matters).
+  --position              For a recipe that measures something (size, complexity, imports, coverage, …):
+                          add to each row where its number stands in this project.
+                            measured       The name of the measured column.
+                            position_pct   Things with a smaller value / all compared x 100, rounded
+                                           down. Equal values share a position. null with fewer than
+                                           20 things, and for a value that wasn't measured.
+                            compared_with  What was compared, e.g. "2431 functions outside tests",
+                                           or "functions in tests: 7, a position needs 20".
+                          Tests and other code are compared apart. --params that shorten the list
+                          don't change what is compared.
+  --base <ref>            For the same recipes: add base_value, the number at the merge base of <ref>
+                          and HEAD. null when the thing wasn't there under that path and name, wasn't
+                          measured there, or the file has two of that name, now or there. Indexes the base commit once. Refused for
+                          recipes that read coverage or Git history, and when the merge base
+                          has other settings that decide what is counted.
+  --group-by <mode>       Partition result rows by mode = owner | directory | package and print as
+                          {"group_by": "<mode>", "groups": [{key, count, rows}]} (with --json) or a
+                          two-column table (without). Mode definitions:
+                            owner     CODEOWNERS first-listed owner (last matching rule wins).
+                                      Looked up in .github/CODEOWNERS, CODEOWNERS, docs/CODEOWNERS.
+                            directory First path segment (src/cli/foo.ts → src).
+                            package   Workspace dir from package.json/workspaces or pnpm-workspace.yaml;
+                                      out-of-workspace paths bucket to "<root>".
+  --save-baseline[=<name>]
+                          Snapshot the result rows to the query_baselines table inside `<state-dir>/index.db`
+                          (default `.codemap/index.db`; no parallel JSON files; survives --full and SCHEMA bumps).
+                          for later --baseline diffs. Name defaults to the --recipe id; ad-hoc SQL
+                          must pass an explicit =<name>. Stores SQL, filled rows, row count, current git
+                          HEAD (when available), and a timestamp. Re-saving with the same name
+                          overwrites in place. Survives --full and SCHEMA_VERSION rebuilds.
+                          Refused when Codemap doesn't have what the query needs (say, no
+                          coverage is loaded).
+  --baseline[=<name>]     Diff the current result against the saved baseline of the same name.
+                          Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
+                          (with --json) or a two-section terminal dump. A recipe with
+                          identity: or measure: compares what the finding is, so moved
+                          lines and changed numbers don't count. All other rows must be
+                          exactly equal. There is no "changed" category.
+                          The key actions, when the recipe has them, is for the added rows.
+                          current_row_count, added and removed are null when not measured.
+  --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
+  --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
+  --text <text>           Search all files as `codemap search` does, and give your SQL every place
+                          as the table `hits`, for this one query: file_path, line_start,
+                          column_start, text (the line), section (code, tests or other),
+                          symbol_name and symbol_id (the function or class around it). May be
+                          repeated: lines with any of the texts. What wasn't searched is said on
+                          stderr. A recipe takes its text as a parameter instead.
+  --regex, -i, -w         With --text: JavaScript regular expressions, any case, whole words only.
+  --in <path>             With --text: a folder, a file, or a pattern such as '*.vue'.
+  --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).
+  --params <k=v[,k=v]>    Bind params for a parametrised recipe. May be repeated;
+                          last value wins on duplicate keys. Example:
+                          --params min_crap=15,min_complexity=5
+  --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
+                          With --position, the SQL of the whole calculation, ready to run.
+  --print-plan            With --recipe and --params: print the project files a scoped index would
+                          need for this run (symbol/file anchors) or "full" (global recipes).
+                          Reads the existing index when present, otherwise text-scans the include
+                          set (a file-anchored importer closure is walked on disk, through
+                          barrels); never indexes and never runs the query. With --json:
+                          {anchor, mode: "scoped" | "full", files: [...]}. No DB writes.
+  --help, -h              Show this help.
+
+Browse recipes with `codemap recipes`. Run `codemap recipes <term>` to search and see params and examples;
+`codemap recipes --json` prints the whole catalog (SQL included).
+
+Examples:
+  # Ad-hoc SQL
+  codemap query "SELECT name, file_path FROM symbols LIMIT 10"
+  codemap query --json "SELECT COUNT(*) AS n FROM symbols"
+
+  # Every place of a text, joined with the index
+  codemap query --text localStorage "SELECT h.file_path, h.line_start, s.name, s.complexity FROM hits h JOIN symbols s ON s.id = h.symbol_id"
+
+  # Answer without leaving anything in <state-dir> (npx mode)
+  codemap query --json --ephemeral "SELECT COUNT(*) AS n FROM symbols"
+  codemap query --ephemeral --recipe find-references --params name=usePermissions
+
+  # Bundled recipe (full flag and short alias)
+  codemap query --recipe fan-out
+  codemap query -r fan-out
+  codemap query --json -r deprecated-symbols
+
+  # Counts only (skip the rows)
+  codemap query --json --summary -r deprecated-symbols
+  codemap query --summary "SELECT * FROM symbols WHERE doc_comment LIKE '%@todo%'"
+
+  # PR-scoped: rows touching files changed since main
+  codemap query --json --changed-since origin/main -r fan-out
+  codemap query --json --summary --changed-since HEAD~5 "SELECT file_path FROM symbols"
+
+  # Functions in files changed since main: position in the project, and length on main
+  codemap query --json -r large-functions --params min_lines=0,row_limit=-1 --changed-since main --position --base main
+
+  # Group by directory / owner / workspace package
+  codemap query --json --group-by directory -r fan-in
+  codemap query --json --summary --group-by owner -r deprecated-symbols
+  codemap query --json --summary --group-by package "SELECT file_path FROM symbols"
+
+  # Snapshot a result, refactor, then diff
+  codemap query --save-baseline -r visibility-tags          # save under name "visibility-tags"
+  # ... refactor ...
+  codemap query --json --baseline -r visibility-tags        # full diff
+  codemap query --json --summary --baseline -r visibility-tags   # counts only
+  codemap query --save-baseline=pre-refactor "SELECT name, file_path FROM symbols WHERE visibility = 'beta'"
+  codemap query --baseline=pre-refactor "SELECT name, file_path FROM symbols WHERE visibility = 'beta'"
+  codemap query --baselines                                 # list
+  codemap query --drop-baseline pre-refactor                # delete
+
+  # Inspect recipes without touching the DB
+  codemap recipes --json
+  codemap query --print-sql fan-out
+  codemap query --recipe find-references --params name=usePermissions --print-plan
+  codemap query --recipe find-references --params name=usePermissions --print-plan --json
+
+  # Decision surface: rows an agent can cite, and codemap verify can re-check
+  codemap query --json -r fan-out --surface .codemap/surfaces/fan-out.json
