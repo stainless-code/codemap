@@ -6,4 +6,4 @@ mod rows;
 pub mod sql;
 mod table;
 
-pub use rows::{Rows, value_as_json};
+pub use rows::{Row, Rows, objects_to_table};

@@ -15,6 +15,7 @@ use rustc_hash::FxHashSet;
 use serde_json::Value;
 
 use crate::memo::Memo;
+use crate::moved::{Moved, follow};
 use crate::paths::{ends_with_one, real_path, resolve, text};
 use crate::specifier::is_relative;
 use file::{FileLists, Options, PathMap, TsconfigFile};
@@ -54,8 +55,20 @@ struct Project {
     conditions: Conditions,
 }
 
+/// The options about JSX, as a tsconfig writes them.
+#[derive(Debug, Default)]
+pub struct Jsx {
+    /// `react`, `react-jsx`, `preserve` …
+    pub mode: Option<String>,
+    pub factory: Option<String>,
+    pub fragment: Option<String>,
+    /// `reactNamespace`
+    pub namespace: Option<String>,
+}
+
 pub(crate) struct Tsconfigs {
     setting: Tsconfig,
+    moved: Rc<[Moved]>,
     files: Memo<PathBuf, Option<Rc<TsconfigFile>>>,
     merged: Memo<PathBuf, Rc<Merged>>,
     mappings: Memo<PathBuf, Rc<Mapping>>,
@@ -71,9 +84,10 @@ pub(crate) struct Tsconfigs {
 }
 
 impl Tsconfigs {
-    pub(crate) fn new(setting: Tsconfig) -> Self {
+    pub(crate) fn new(setting: Tsconfig, moved: Rc<[Moved]>) -> Self {
         Self {
             setting,
+            moved,
             files: Memo::default(),
             merged: Memo::default(),
             mappings: Memo::default(),
@@ -181,19 +195,40 @@ impl Tsconfigs {
 
     /// Whether an import that brings only types stays in the output.
     pub(crate) fn keeps_type_imports(&self, file: &Path) -> bool {
-        let configs = match &self.setting {
+        self.configs_for(file)
+            .iter()
+            .map(|config| self.merged_of(config))
+            .find(|merged| merged.options.speak_of_type_imports())
+            .is_some_and(|merged| merged.options.keep_type_imports())
+    }
+
+    /// How JSX in the file is compiled.
+    pub(crate) fn jsx_for(&self, file: &Path) -> Jsx {
+        let configs = self.configs_for(file);
+        let mut all = configs.iter().map(|config| self.merged_of(config));
+        let merged = all.find(|merged| merged.options.jsx.is_some());
+        let Some(options) = merged.as_ref().map(|merged| &merged.options) else {
+            return Jsx::default();
+        };
+        let text = |option: &Option<Value>| Some(option.as_ref()?.as_str()?.to_owned());
+        Jsx {
+            mode: text(&options.jsx),
+            factory: text(&options.jsx_factory),
+            fragment: text(&options.jsx_fragment_factory),
+            namespace: text(&options.react_namespace),
+        }
+    }
+
+    /// The config that includes the file, or else those beside each other.
+    fn configs_for(&self, file: &Path) -> Vec<PathBuf> {
+        match &self.setting {
             Tsconfig::None => Vec::new(),
             Tsconfig::File(path) => vec![path.clone()],
             Tsconfig::Nearest => self.nearest_to(folder(file)).map_or_else(Vec::new, |path| {
                 self.owner_of(&path, file)
                     .map_or_else(|| self.with_siblings(&path), |owner| vec![owner.path.clone()])
             }),
-        };
-        configs
-            .iter()
-            .map(|config| self.merged_of(config))
-            .find(|merged| merged.options.speak_of_type_imports())
-            .is_some_and(|merged| merged.options.keep_type_imports())
+        }
     }
 
     /// Where the source of `output` is, both without their extension.
@@ -274,7 +309,8 @@ impl Tsconfigs {
                     ..ResolveOptions::default()
                 })
             });
-            resolver.resolve(folder, &specifier).ok().map(|found| found.full_path())
+            let found = resolver.resolve(folder, &specifier).ok()?;
+            Some(follow(found.full_path(), &self.moved))
         })
     }
 

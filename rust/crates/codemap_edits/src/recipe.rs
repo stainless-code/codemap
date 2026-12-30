@@ -1,0 +1,273 @@
+//! Applies the rows of a recipe.
+
+use std::cell::OnceCell;
+
+use codemap_answers::{Rows, errors, sql};
+use codemap_modules::{Modules, Tsconfig};
+use codemap_project::{Config, config, find_files, paths};
+use rusqlite::Connection;
+use rusqlite::types::Value;
+use rustc_hash::FxHashSet;
+
+use crate::answer::{Answer, Mode};
+use crate::apply::apply;
+use crate::ask::Ask;
+use crate::commit::check_is_clean;
+use crate::imports::{self, Fill, For};
+use crate::migrate::Migration;
+use crate::rename::{Project, RECIPE as RENAME, Rename, Renamed};
+use crate::rows::Row;
+use crate::target::Root;
+use crate::{Place, Problem};
+
+/// What has to be known of a recipe.
+#[derive(Clone, Copy, Debug)]
+pub struct Recipe<'a> {
+    pub id: &'a str,
+    pub sql: &'a str,
+    /// It came with codemap. One of the project may have the same name.
+    pub is_bundled: bool,
+    /// One of its actions says `auto_fixable: true`. Nothing without actions.
+    pub auto_fixable: Option<bool>,
+}
+
+/// Who said that files may be changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Consent {
+    /// Nobody yet: only a preview.
+    None,
+    /// `--yes`
+    Option,
+    /// A person who saw the preview.
+    Person,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    pub config: &'a Config,
+    pub recipe: Recipe<'a>,
+    /// Those of its parameters, in their order.
+    pub values: &'a [Value],
+    pub mode: Mode,
+    pub consent: Consent,
+    /// `--force`
+    pub is_forced: bool,
+    /// `--commit`: files with changes of somebody else are refused.
+    pub commits: bool,
+}
+
+/// One pass of a run.
+#[derive(Clone, Copy)]
+pub(crate) struct Pass<'a> {
+    pub(crate) mode: Mode,
+    /// What earlier passes changed.
+    pub(crate) written: &'a FxHashSet<String>,
+}
+
+/// One run of a recipe. `db` has the index and the tables that the recipe reads.
+pub fn apply_recipe(db: &Connection, request: &Request) -> Result<Answer, Problem> {
+    run_pass(db, request, &Pass { mode: request.mode, written: &FxHashSet::default() })
+}
+
+/// What [`apply_recipe`] would do, for a person who is asked first.
+pub fn preview_recipe(db: &Connection, request: &Request) -> Result<Answer, Problem> {
+    run_pass(db, request, &Pass { mode: Mode::DryRun, written: &FxHashSet::default() })
+}
+
+pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Result<Answer, Problem> {
+    check_consent(request, pass.mode)?;
+    let Request { config, recipe, values, commits, .. } = *request;
+    // Everything from one moment of the index, if the caller didn't see to that.
+    let _moment = db.is_autocommit().then(|| db.unchecked_transaction()).transpose()?;
+    let before_write = |files: &[&str]| {
+        if commits {
+            check_is_clean(&config.root, files, pass.written, request.mode)
+        } else {
+            Ok(())
+        }
+    };
+    let project = LazyProject::new(config);
+    // One of the project with the same name may mean something else.
+    let known = if recipe.is_bundled { recipe.id } else { "" };
+    let (rows, skipped) = if known == RENAME {
+        project.rename(db, recipe.sql, values, !pass.written.is_empty())?
+    } else {
+        let rows = read_rows(db, recipe.sql, values)?;
+        let modules = || project.modules();
+        let skipped = Migration { db, root: &config.root, modules: &modules, values };
+        let skipped = skipped.check(known, &rows)?;
+        (project.fill(db, known, rows, For::Applying)?, skipped)
+    };
+    let mut answer = apply(Some(db), &config.root, &rows, pass.mode, &before_write)?;
+    answer.skipped_uses = skipped;
+    Ok(answer)
+}
+
+fn check_consent(request: &Request, mode: Mode) -> Result<(), Problem> {
+    let Request { recipe: Recipe { id, auto_fixable, .. }, .. } = request;
+    if request.is_forced {
+        return Ok(());
+    }
+    let allowed = &request.config.auto_apply_recipes;
+    let is_allowed = allowed.is_empty() || allowed.iter().any(|name| name == id);
+    let problem = if request.consent == Consent::Option && !is_allowed {
+        "is not in apply.autoApplyRecipes. Add it to config or pass --force."
+    } else if mode == Mode::DryRun {
+        return Ok(());
+    } else {
+        match auto_fixable {
+            Some(true) => return Ok(()),
+            Some(false) => "is not auto_fixable. Pass --force to apply anyway.",
+            None => "has no actions with auto_fixable: true. Pass --force to apply anyway.",
+        }
+    };
+    Err(Problem::Refused(format!("codemap apply: recipe \"{id}\" {problem}")))
+}
+
+pub(crate) fn read_rows(
+    db: &Connection,
+    query: &str,
+    values: &[Value],
+) -> Result<Vec<Row>, Problem> {
+    sql::check(query).map_err(Problem::Refused)?;
+    let rows = Rows::read(db, query, values)
+        .map_err(|error| Problem::Refused(errors::explain(&error, db, query, false)))?;
+    let to_json = |value: Value| match value {
+        Value::Null | Value::Blob(_) => serde_json::Value::Null,
+        Value::Integer(number) => number.into(),
+        Value::Real(number) => number.into(),
+        Value::Text(text) => text.into(),
+    };
+    let columns = &rows.columns;
+    let to_row = |row: Vec<Value>| columns.iter().cloned().zip(row.into_iter().map(to_json));
+    Ok(rows.rows.into_iter().map(|row| to_row(row).collect()).collect())
+}
+
+/// Most recipes don't ask where imports lead.
+struct LazyProject<'a> {
+    config: &'a Config,
+    modules: OnceCell<Modules>,
+}
+
+impl<'a> LazyProject<'a> {
+    fn new(config: &'a Config) -> Self {
+        Self { config, modules: OnceCell::new() }
+    }
+
+    fn modules(&self) -> &Modules {
+        self.modules.get_or_init(|| modules_of(self.config))
+    }
+
+    fn open<'p>(&'p self, db: &'p Connection) -> Project<'p> {
+        Project { db, root: &self.config.root, modules: self.modules() }
+    }
+
+    fn fill(
+        &self,
+        db: &Connection,
+        recipe: &str,
+        rows: Vec<Row>,
+        reader: For,
+    ) -> Result<Vec<Row>, Problem> {
+        if !imports::RECIPES.contains(&recipe) {
+            return Ok(rows);
+        }
+        let ask = Ask::new(db);
+        let root = &self.config.root;
+        let real = paths::canonical(root);
+        let modules = || self.modules();
+        let fill =
+            Fill { ask: &ask, root: Root { named: root, real: &real }, modules: &modules, reader };
+        let rows = fill.rows(recipe, rows);
+        ask.finish()?;
+        Ok(rows)
+    }
+
+    fn rename(
+        &self,
+        db: &Connection,
+        sql: &str,
+        values: &[Value],
+        is_repeat: bool,
+    ) -> Result<(Vec<Row>, Vec<Place>), Problem> {
+        let values = with_project_paths(self.config, values)?;
+        let rename = Rename::of(&values);
+        let rows = read_rows(db, sql, &values)?;
+        let all_rows = || read_rows(db, sql, &rename.values_for_all());
+        let unread = || Ok(files_with_scripts(self.config)?);
+        match self.open(db).rename(&rename, &rows, all_rows, unread) {
+            Ok(Renamed { rows, skipped }) => Ok((rows, skipped)),
+            // Nothing has the old name after the first pass.
+            Err(Problem::Refused(_)) if is_repeat && rows.is_empty() => {
+                Ok((Vec::new(), Vec::new()))
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+}
+
+/// Fills the rows of `unused-imports` and `migrate-import-source` with what
+/// stands in the files.
+///
+/// Whoever shows rows of a recipe that came with codemap calls this. The rows of
+/// all others stay as they are.
+pub fn fill_rows(
+    db: &Connection,
+    config: &Config,
+    recipe: &str,
+    rows: Vec<Row>,
+    reader: For,
+) -> Result<Vec<Row>, Problem> {
+    LazyProject::new(config).fill(db, recipe, rows, reader)
+}
+
+/// Why `codemap rename` would refuse, for those who only look at the rows of
+/// `rename-preview`.
+pub fn rename_refusal(
+    db: &Connection,
+    config: &Config,
+    values: &[Value],
+) -> Result<Option<String>, Problem> {
+    LazyProject::new(config).open(db).refusal(&Rename::of(values))
+}
+
+fn modules_of(config: &Config) -> Modules {
+    let tsconfig = match &config.tsconfig {
+        config::Tsconfig::Nearest => Tsconfig::Nearest,
+        config::Tsconfig::One(path) => Tsconfig::File(path.clone()),
+        config::Tsconfig::Off => Tsconfig::None,
+    };
+    Modules::new(&config.root, tsconfig)
+}
+
+/// `in_file` and `define_in` as the index writes them. A path outside of the
+/// project is a mistake.
+fn with_project_paths(config: &Config, values: &[Value]) -> Result<Vec<Value>, Problem> {
+    let mut values = values.to_vec();
+    for index in [3, 6] {
+        let Some(Value::Text(path)) = values.get_mut(index) else { continue };
+        if path.is_empty() {
+            continue;
+        }
+        let root = &config.root;
+        let absolute = paths::resolve(root, paths::in_project(root, path));
+        let inside = paths::below(root, &absolute)
+            .or_else(|| paths::below(&paths::canonical(root), &paths::canonical(&absolute)));
+        let Some(mut inside) = inside else {
+            return Err(Problem::Refused(format!(
+                "codemap rename: \"{path}\" is outside the project."
+            )));
+        };
+        if !inside.is_empty() && path.ends_with('/') {
+            inside.push('/');
+        }
+        *path = inside;
+    }
+    Ok(values)
+}
+
+/// Vue, Svelte, Astro and MDX, also those that the index leaves out.
+fn files_with_scripts(config: &Config) -> Result<Vec<String>, codemap_project::Refusal> {
+    let include = vec!["**/*.{astro,mdx,svelte,vue}".to_owned()];
+    Ok(find_files(&Config { include, ..config.clone() })?.paths)
+}

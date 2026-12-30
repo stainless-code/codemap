@@ -14,7 +14,10 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_db.workspace = true
 codemap_project.workspace = true
+codemap_query.workspace = true
+codemap_recipes.workspace = true
 codemap_text.workspace = true
 regex.workspace = true
 serde.workspace = true

@@ -62,48 +62,103 @@ pub fn tokens(sql: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The tables that a query reads, in lower case, without its own `WITH` names.
-pub fn sources(sql: &str) -> Vec<String> {
+/// A table that a query reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// In lower case.
+    pub table: String,
+    /// Rows come without it too, as with a `LEFT JOIN`.
+    pub is_optional: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Next {
+    Table,
+    OptionalTable,
+}
+
+/// What an open bracket has around it.
+#[derive(Clone, Copy, Default)]
+struct Level {
+    /// Where the sources of its last `FROM` start.
+    clause_start: usize,
+    is_in_from: bool,
+    is_optional: bool,
+    /// Whether the next word is a table.
+    next: Option<Next>,
+}
+
+/// The tables that a query reads, without its own `WITH` names.
+pub fn sources(sql: &str) -> Vec<Source> {
     let tokens = tokens(sql);
     let words: Vec<String> = tokens.iter().map(|token| token.to_uppercase()).collect();
     let own_names = names_of_with(&tokens, &words);
-    let mut tables = Vec::new();
-    // For each open bracket: whether a FROM is open, and whether a table comes next.
-    let mut levels = vec![(false, false)];
+    let mut sources: Vec<Source> = Vec::new();
+    let mut outer: Vec<Level> = Vec::new();
+    let mut level = Level::default();
     let mut at = 0;
     while let Some(word) = words.get(at) {
-        let (is_in_from, expects_table) = *levels.last().expect("the outermost level stays");
-        let level = levels.len() - 1;
         match &**word {
             "(" => {
-                levels[level].1 = false;
-                levels.push((expects_table, expects_table));
+                let inner = Level {
+                    clause_start: sources.len(),
+                    is_in_from: level.next.is_some(),
+                    is_optional: level.is_optional || level.next == Some(Next::OptionalTable),
+                    next: level.next.map(|_| Next::Table),
+                };
+                level.next = None;
+                outer.push(level);
+                level = inner;
             }
-            ")" if level > 0 => {
-                levels.pop();
+            ")" => {
+                if let Some(around) = outer.pop() {
+                    level = around;
+                }
             }
-            ")" => {}
-            "FROM" if at == 0 || words[at - 1] != "DISTINCT" => levels[level] = (true, true),
-            "JOIN" => levels[level].1 = true,
-            "," if is_in_from => levels[level].1 = true,
-            word if FROM_ENDS.contains(&word) => levels[level] = (false, false),
-            word if JOIN_WORDS.contains(&word) => {}
-            _ if expects_table => {
-                levels[level].1 = false;
+            "FROM" if at == 0 || words[at - 1] != "DISTINCT" => {
+                level.clause_start = sources.len();
+                level.is_in_from = true;
+                level.next = Some(Next::Table);
+            }
+            "JOIN" => {
+                let kinds =
+                    words[..at].iter().rev().take_while(|word| JOIN_WORDS.contains(&&***word));
+                let kinds: Vec<&String> = kinds.collect();
+                let has = |kind: &str| kinds.iter().any(|word| *word == kind);
+                if has("RIGHT") || has("FULL") {
+                    sources[level.clause_start..]
+                        .iter_mut()
+                        .for_each(|source| source.is_optional = true);
+                }
+                let is_optional = has("LEFT") || has("FULL");
+                level.next = Some(if is_optional { Next::OptionalTable } else { Next::Table });
+            }
+            "," if level.is_in_from => level.next = Some(Next::Table),
+            word if FROM_ENDS.contains(&word) => {
+                level.is_in_from = false;
+                level.next = None;
+            }
+            word if level.next.is_some() && !JOIN_WORDS.contains(&word) => {
+                let is_optional = level.is_optional || level.next == Some(Next::OptionalTable);
+                level.next = None;
                 let is_qualified = tokens.get(at + 1) == Some(&".");
                 if is_qualified {
                     at += 2;
                 }
                 let table = plain_name(tokens.get(at).copied().unwrap_or_default());
                 if is_qualified || !own_names.contains(&table) {
-                    tables.push(table);
+                    sources.push(Source { table, is_optional });
                 }
             }
             _ => {}
         }
         at += 1;
     }
-    tables
+    sources
+}
+
+pub fn reads(sql: &str, table: &str) -> bool {
+    sql.to_lowercase().contains(table) && sources(sql).iter().any(|source| source.table == table)
 }
 
 fn names_of_with(tokens: &[&str], words: &[String]) -> Vec<String> {
@@ -157,12 +212,19 @@ mod tests {
 
     #[test]
     fn finds_the_tables_of_a_query() {
+        let found = |sql: &str| -> Vec<String> {
+            let name = |source: Source| source.table + if source.is_optional { "?" } else { "" };
+            sources(sql).into_iter().map(name).collect()
+        };
         assert_eq!(
-            sources(
+            found(
                 "WITH own(a) AS (SELECT 1 FROM Files) SELECT x IS DISTINCT FROM y FROM own
                  LEFT JOIN \"symbols\" s ON 1, (SELECT * FROM main.calls) WHERE z IN (SELECT b FROM exports)"
             ),
-            ["files", "symbols", "calls", "exports"]
+            ["files", "symbols?", "calls", "exports"]
         );
+        assert_eq!(found("SELECT * FROM a FULL JOIN b"), ["a?", "b?"]);
+        assert_eq!(found("SELECT * FROM a LEFT JOIN (b JOIN c) JOIN d"), ["a", "b?", "c?", "d"]);
+        assert_eq!(found("SELECT (SELECT 1 FROM a) FROM b RIGHT JOIN c"), ["a", "b?", "c"]);
     }
 }

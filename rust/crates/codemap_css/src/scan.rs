@@ -200,7 +200,10 @@ pub(crate) fn custom_property_lines(
 
 pub(crate) struct ImportName<'a> {
     pub(crate) statement: usize,
+    /// Of the name, without its quote.
+    pub(crate) start: usize,
     pub(crate) escaped: &'a str,
+    pub(crate) is_quoted: bool,
 }
 
 pub(crate) fn import_names<'a>(source: &'a str, clean: &str) -> Vec<ImportName<'a>> {
@@ -239,7 +242,8 @@ pub(crate) fn import_names<'a>(source: &'a str, clean: &str) -> Vec<ImportName<'
         };
         let end = start + end;
         if js::trim(&clean[start..end]).is_empty() {
-            names.push(ImportName { statement, escaped: js::trim_end(&source[start..end]) });
+            let escaped = js::trim_end(&source[start..end]);
+            names.push(ImportName { statement, start, escaped, is_quoted: quote.is_some() });
         }
     }
     names

@@ -1,0 +1,34 @@
+# codemap_changes
+
+What a change does, for whoever reviews or continues it. Both sides are asked: the index of the project and the one of the base commit, see `codemap_commits`.
+
+- **`changes`**: declarations that were added, changed or removed, with their uses, sizes and nearest tests; what nobody uses any more; exports, packages, import cycles and settings. Port of `change-*.ts` and `lost-uses.ts`.
+- **`pr_comment`**: one Markdown comment from the JSON or SARIF of other commands. Port of `pr-comment-engine.ts`.
+- **`gate`**: the data of `codemap gate --json`. The command isn't here yet.
+
+```rust
+let base = changes::find_base(root, "origin/main")?;
+let settings = SettingsOfChange::read(location, &base.commit, None, &mut warn)?;
+let question = Question { config: &config, base, settings, limit: Some(DEFAULT_LIMIT) };
+let facts = changes::find_facts(question, open, &mut warn)?;
+```
+
+`open` opens the index of the project, and only runs if anything has changed. The facts are data. `changes::render` makes Markdown of them.
+
+A comment on GitHub has a longest size. `comment::fit` leaves out rows until it fits, and says how many and which command shows them.
+
+## Checks
+
+```bash
+just outside src/cli/cmd-pr-comment.test.ts src/cli/cmd-base-index.test.ts
+# `change-facts.test.ts` calls a function. The second preload asks the program in its place.
+cd .. && bun test --preload ./rust/tasks/against-rust.ts --preload ./rust/tasks/changes-against-rust.ts src/application/change-facts.test.ts
+```
+
+## Not here yet
+
+- **The nearest test through packages** (`package-fallback.ts`). A test that reaches a declaration only through the name of its package isn't found.
+
+## Differences
+
+- **New and deleted files without a declaration are listed** in `files.without_changed_declarations`. The TypeScript version forgets them as soon as the change adds or removes a declaration anywhere: add `a.ts` with `export function a() {}` and `b.ts` with `import "./a"`, and only Rust names `b.ts`.

@@ -3,64 +3,58 @@
 
 use std::sync::LazyLock;
 
-use codemap_answers::{Rows, value_as_json};
-use codemap_db::rusqlite::types::Value;
+use codemap_answers::Row;
 use codemap_recipes::Identity;
 use codemap_text::js;
 use regex::Regex;
-
-const NAME: &str = "row_key";
+use serde_json::Value;
 
 /// Adds the column `row_key`.
-pub fn add_row_keys(rows: &mut Rows, identity: Option<&Identity>) -> Result<(), String> {
-    let keys = rows.rows.iter().map(|row| row_key(&rows.columns, row, identity));
-    let keys: Vec<String> = keys.collect::<Result<_, _>>()?;
-    let place = rows.columns.iter().position(|name| name == NAME);
-    if place.is_none() {
-        rows.columns.push(NAME.to_owned());
-    }
-    for (row, key) in rows.rows.iter_mut().zip(keys) {
-        match place {
-            Some(place) => row[place] = Value::Text(key),
-            None => row.push(Value::Text(key)),
-        }
+pub fn add_row_keys(rows: &mut [Row], identity: Option<&Identity>) -> Result<(), String> {
+    for row in rows {
+        let key = row_key(row, identity)?;
+        row.insert("row_key".to_owned(), key.into());
     }
     Ok(())
 }
 
-pub fn row_key(
-    columns: &[String],
-    row: &[Value],
-    identity: Option<&Identity>,
-) -> Result<String, String> {
+pub fn row_key(row: &Row, identity: Option<&Identity>) -> Result<String, String> {
     /// Functions without a name are numbered in each file.
     static NUMBER: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(\$anon|\$member)_[0-9]+").expect("a valid pattern"));
-    let mut places: Vec<usize> = Vec::new();
-    if let Some(Identity::Columns(names)) = identity {
-        for name in names {
-            let place = columns.iter().position(|column| column == name).ok_or_else(|| {
-                format!(
-                    "The query result has no column \"{name}\", but the recipe's `identity:` or `measure:` names it."
-                )
-            })?;
-            places.push(place);
+    let own;
+    let columns = match identity {
+        Some(Identity::Columns(columns)) => columns,
+        other => {
+            let except = match other {
+                Some(Identity::AllExcept(column)) => Some(column),
+                _ => None,
+            };
+            own = default_columns(row, except.map(String::as_str));
+            &own
         }
-    } else {
-        let is_left_out =
-            |name: &str| matches!(identity, Some(Identity::AllExcept(except)) if except == name);
-        places.extend((0..columns.len()).filter(|place| {
-            let name = &columns[*place];
-            !is_left_out(name) && !is_position(name) && !is_id(name, &row[*place])
-        }));
-        places.sort_by(|a, b| js::compare(&columns[*a], &columns[*b]));
+    };
+    let mut fields = Row::new();
+    for column in columns {
+        let value = row.get(column).ok_or_else(|| {
+            format!(
+                "The query result has no column \"{column}\", but the recipe's `identity:` or `measure:` names it."
+            )
+        })?;
+        fields.insert(column.clone(), value.clone());
     }
-    let fields = places.iter().map(|place| {
-        let name = serde_json::Value::from(columns[*place].as_str());
-        format!("{name}:{}", value_as_json(&row[*place]))
-    });
-    let key = format!("{{{}}}", fields.collect::<Vec<_>>().join(","));
+    let key = js::stringify(&fields.into());
     Ok(NUMBER.replace_all(&key, "$1").into_owned())
+}
+
+fn default_columns(row: &Row, except: Option<&str>) -> Vec<String> {
+    let is_counted = |(column, value): &(&String, &Value)| {
+        except != Some(column) && !is_position(column) && !is_id(column, value)
+    };
+    let mut columns: Vec<String> =
+        row.iter().filter(is_counted).map(|(column, _)| column.clone()).collect();
+    columns.sort_by(|a, b| js::compare(a, b));
+    columns
 }
 
 pub(crate) fn is_position(column: &str) -> bool {
@@ -73,32 +67,23 @@ pub(crate) fn is_position(column: &str) -> bool {
 
 pub(crate) fn is_id(column: &str, value: &Value) -> bool {
     let column = column.to_ascii_lowercase();
-    let is_whole = match value {
-        Value::Integer(_) => true,
-        Value::Real(number) => number.fract() == 0.0,
-        _ => false,
-    };
-    is_whole && (column == "id" || column.len() > 3 && column.ends_with("_id"))
+    let is_name = column == "id" || column.len() > 3 && column.ends_with("_id");
+    is_name && value.as_f64().is_some_and(|number| number.fract() == 0.0)
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
     fn leaves_out_what_moves() {
-        let columns = ["name", "line_start", "file_path", "symbol_id", "head_column", "id"];
-        let columns = columns.map(str::to_owned);
-        let text = |text: &str| Value::Text(text.to_owned());
-        let row = [
-            text("$anon_12"),
-            Value::Integer(3),
-            text("a.ts"),
-            Value::Integer(9),
-            Value::Integer(1),
-            text("x"),
-        ];
-        let key = |identity| row_key(&columns, &row, identity).unwrap();
+        let row = json!({
+            "name": "$anon_12", "line_start": 3, "file_path": "a.ts",
+            "symbol_id": 9, "head_column": 1, "id": "x"
+        });
+        let key = |identity| row_key(row.as_object().unwrap(), identity).unwrap();
         assert_eq!(key(None), r#"{"file_path":"a.ts","id":"x","name":"$anon"}"#);
         let except = Identity::AllExcept("id".to_owned());
         assert_eq!(key(Some(&except)), r#"{"file_path":"a.ts","name":"$anon"}"#);

@@ -1,0 +1,55 @@
+Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
+
+List the test files that import a changed file, directly or through other files.
+Which of them run a certain function, codemap doesn't know: `codemap impact`
+lists the callers of one. stdout has only the list, stderr says what it is.
+With no index yet, a scoped index of the changed files' importer closure answers
+the run; partial coverage is reported on stderr. Pass `--no-auto-index` to read
+the existing index only (no scoped index, no refresh — for read-only CI).
+
+Path sources (first match wins):
+  1. Positional <path>... arguments
+  2. --stdin            newline-delimited paths from a pipe
+  3. --changed-since    git diff + working tree vs <ref>
+  4. (default)          same as --changed-since HEAD
+
+Paths may be relative to the current folder, project-relative,
+repository-relative (as `git diff --name-only` prints them, also for
+deleted files), or absolute inside the project. If the current folder and
+the project both have one, an argument means the one of the current folder,
+and a line of --stdin the one of the project. Paths of other packages are
+ignored.
+
+Flags:
+  --params key=value    Pass recipe params (repeatable). Supported: test_glob,
+                        max_depth, test_glob_only. changed_files is built
+                        automatically.
+  --test-glob-only      Return only files matching test_glob (or the default
+                        *.test.* / *.spec.* suffixes), excluding files the
+                        index knows only as test suites. Same as
+                        --params test_glob_only=true.
+  --no-auto-index       Read the existing index without building or refreshing it.
+                        A partial index answers only a plan it already covers;
+                        anything else refuses with the `codemap --full` hint, and
+                        a missing index is reported instead of created.
+  --json                Emit JSON array of {test_path, impact_depth,
+                        package_fallback?}. package_fallback names an
+                        import of one of the project's packages that leads to a
+                        build or nowhere: the test counts as dependent on that
+                        package as a whole, or on its entry files if all are
+                        TypeScript. Actions come once, on stderr.
+  --with-summary        With --json, emit {answer, actions?, matches, summary}
+                        instead: what the list is in words, the same rows, and
+                        {tests, max_depth_reached, terminated_by, coverage}. terminated_by is "depth" when max_depth left
+                        files unvisited, "unresolved" when an import could
+                        not be checked against a deleted file or a package.json
+                        could not be read, else "exhausted".
+  --help, -h            Show this help.
+
+Examples:
+  codemap affected --json
+  git diff --name-only origin/main | codemap affected --stdin --json
+  codemap affected src/lib/cache.ts --json
+  codemap affected --params test_glob='src/**/__tests__/*' --json
+  codemap affected src/lib/cache.ts --no-auto-index --json
+  codemap affected --changed-since origin/main --json --with-summary

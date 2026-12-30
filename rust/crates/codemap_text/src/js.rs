@@ -50,6 +50,19 @@ pub fn number(value: f64) -> String {
     ryu_js::Buffer::new().format(value).to_owned()
 }
 
+/// `12,345`
+pub fn with_commas(count: usize) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 /// `Number(text)`, or nothing for `NaN`.
 pub fn to_number(text: &str) -> Option<f64> {
     let text = trim(text);
@@ -209,6 +222,27 @@ pub fn iso_time(milliseconds: i64) -> String {
     format!("{year}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{rest:03}Z")
 }
 
+/// `Date.parse()` of what [`iso_time`] writes.
+pub fn milliseconds(iso_time: &str) -> Option<i64> {
+    let (date, time) = iso_time.strip_suffix('Z')?.split_once('T')?;
+    let numbers = |text: &str, sign: char| -> Option<Vec<i64>> {
+        text.split(sign).map(|part| part.parse().ok()).collect()
+    };
+    let [year, month, day] = numbers(date, '-')?[..] else { return None };
+    let (clock, rest) = time.split_once('.')?;
+    let [hours, minutes, seconds] = numbers(clock, ':')?[..] else { return None };
+    // http://howardhinnant.github.io/date_algorithms.html#days_from_civil
+    let year = year - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let shifted_month = (month + 9) % 12;
+    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let year_of_era = year.rem_euclid(400);
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    let seconds = (hours * 60 + minutes) * 60 + seconds;
+    Some(days * DAY + seconds * 1000 + rest.parse::<i64>().ok()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +257,7 @@ mod tests {
             (253_402_300_800_000, "+010000-01-01T00:00:00.000Z"),
         ] {
             assert_eq!(iso_time(milliseconds), text);
+            assert_eq!(super::milliseconds(text), Some(milliseconds), "{text}");
         }
     }
 
