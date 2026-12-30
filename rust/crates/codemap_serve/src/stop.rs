@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_search::text::{Bounds, Most};
@@ -8,26 +9,36 @@ use codemap_search::text::{Bounds, Most};
 const STEPS: i32 = 10_000;
 
 /// Tells the work of one call that nobody waits for it any more.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Stop(Arc<AtomicBool>);
+#[derive(Clone, Debug)]
+pub(crate) struct Stop {
+    is_set: Arc<AtomicBool>,
+    /// When the call came in. It may have waited for its turn since.
+    pub(crate) since: Instant,
+}
+
+impl Default for Stop {
+    fn default() -> Self {
+        Self { is_set: Arc::default(), since: Instant::now() }
+    }
+}
 
 impl Stop {
     pub(crate) fn is_set(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.is_set.load(Ordering::Acquire)
     }
 
     pub(crate) fn set(&self) {
-        self.0.store(true, Ordering::Release);
+        self.is_set.store(true, Ordering::Release);
     }
 
     /// For a text search, which may put this much into its answer.
     pub(crate) fn bounds(&self, most: Most) -> Bounds {
-        Bounds { most, stop: Arc::clone(&self.0) }
+        Bounds { most, stop: Arc::clone(&self.is_set) }
     }
 
     /// Whether both are the same one.
     pub(crate) fn is(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.is_set, &other.is_set)
     }
 
     /// From now on, a query on this connection ends with the call. To interrupt

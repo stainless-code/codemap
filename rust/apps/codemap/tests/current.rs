@@ -290,3 +290,17 @@ fn a_named_file_has_to_be_one() {
         assert!(notes.contains(reason), "{path}: {notes}");
     }
 }
+
+/// They hold old texts of files, which may have a password in them.
+#[test]
+fn the_first_run_removes_the_commits_of_another_version() {
+    for args in [&[][..], &["query", "--json", "SELECT 1"], &["--full"]] {
+        let project = Project::new();
+        fs::remove_file(project.root.join(".codemap/index.db")).unwrap();
+        let old = ".codemap/audit-cache/v53.4-0123456789012345678901234567890123456789";
+        project.write(&format!("{old}/secret.ts"), "export const password = 1;");
+        project.codemap(args);
+        assert!(project.root.join(".codemap/index.db").exists(), "{args:?}");
+        assert!(!project.root.join(old).exists(), "{args:?}");
+    }
+}

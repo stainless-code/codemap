@@ -24,11 +24,16 @@ pub(super) struct Response {
 
 impl Response {
     fn new(status: u16, content_type: &str, body: String) -> Self {
-        let headers = vec![
-            ("Content-Type", content_type.to_owned()),
-            ("X-Codemap-Version", VERSION.to_owned()),
-        ];
+        let headers = vec![("Content-Type", content_type.to_owned())];
         Self { status, headers, body: body.into_bytes() }
+    }
+
+    /// Only for who may know it.
+    pub(super) fn with_version(mut self, may_know: bool) -> Self {
+        if may_know {
+            self.headers.push(("X-Codemap-Version", VERSION.to_owned()));
+        }
+        self
     }
 
     fn json(body: &Value) -> Self {
@@ -64,14 +69,27 @@ pub(super) fn answer(
     body: Result<Vec<u8>, usize>,
     stop: &Stop,
 ) -> Response {
+    let has_token = access.has_token(request);
+    route(server, access, has_token, request, body, stop).with_version(has_token)
+}
+
+fn route(
+    server: &'static Server,
+    access: &Access,
+    has_token: bool,
+    request: &Request,
+    body: Result<Vec<u8>, usize>,
+    stop: &Stop,
+) -> Response {
     if let Some(reason) = access.refuse(request) {
         return Response::error(403, format!("codemap serve: {reason}"));
     }
     let Request { method, path, .. } = request;
     if (&**method, &**path) == ("GET", "/health") {
-        return health(server);
+        // For whoever looks whether the server is up, without its token.
+        return if has_token { health(server) } else { Response::json(&json!({ "ok": true })) };
     }
-    if !access.has_token(request) {
+    if !has_token {
         return Response::error(
             401,
             "codemap serve: missing or invalid Authorization: Bearer <token>.",

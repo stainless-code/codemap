@@ -1,5 +1,6 @@
 use codemap_project::Config;
 
+use crate::bases::remove_old_bases;
 use crate::database::check_database;
 use crate::phases::Phases;
 use crate::run::Problem;
@@ -25,6 +26,7 @@ impl<'a> Session<'a> {
     ) -> Result<Self, Problem> {
         let lock = Lock::acquire(&config.state_dir, report)?;
         check_database(config)?;
+        remove_old_bases(&config.state_dir);
         Ok(Self { lock: Some(lock), phases: Phases::start(measures)?, is_quiet: false, report })
     }
 
@@ -32,6 +34,7 @@ impl<'a> Session<'a> {
     pub(crate) fn wait(config: &Config, report: &'a mut dyn FnMut(Line)) -> Result<Self, Problem> {
         let lock = Lock::wait(&config.state_dir, report)?;
         check_database(config)?;
+        remove_old_bases(&config.state_dir);
         Ok(Self { lock: Some(lock), phases: Phases::start(false)?, is_quiet: true, report })
     }
 

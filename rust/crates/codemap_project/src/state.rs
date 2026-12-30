@@ -61,6 +61,11 @@ fn is_in_default_folder(path: &str) -> bool {
     })
 }
 
+/// Whether the path itself is a link, wherever that leads.
+pub fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink())
+}
+
 /// Creates the folder, with a `.gitignore` for all that isn't written by hand.
 pub fn prepare(folder: &Path) -> Result<(), Refusal> {
     let file = folder.join(".gitignore");

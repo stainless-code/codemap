@@ -64,6 +64,11 @@ impl Access {
         Some(format!("cross-origin request rejected (Origin: {origin}). {NO_BROWSERS}"))
     }
 
+    /// Whether nobody needs a token.
+    pub(super) const fn is_open(&self) -> bool {
+        self.token.is_none()
+    }
+
     pub(crate) fn has_token(&self, request: &Request) -> bool {
         let Some(token) = &self.token else { return true };
         let given = request.header("authorization").and_then(|given| given.strip_prefix("Bearer "));

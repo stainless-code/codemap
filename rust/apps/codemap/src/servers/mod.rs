@@ -51,7 +51,9 @@ pub(crate) fn serve(project: &Project) -> Result<ExitCode, Refusal> {
 /// did goes to stdout.
 pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
     let (config, part) = work_of_server(project)?;
-    // `open_current` waits too, but not longer than a person would.
+    // `open_current` waits too, but not longer than a person would. This ends
+    // when that run is gone, with the server, or after 4 hours: then nobody
+    // believes the lock any more. A call doesn't wait that long for this one.
     while Running::find(&config.state_dir).is_some() {
         thread::sleep(Duration::from_millis(50));
     }
