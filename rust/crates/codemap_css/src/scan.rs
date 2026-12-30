@@ -148,6 +148,25 @@ pub(crate) fn blank_comments_strings_and_urls(source: &str) -> String {
     clean
 }
 
+/// How many brackets are open at once. In CSS, a `]` doesn't end a `(`.
+pub(crate) fn depth_of(source: &str) -> usize {
+    let mut closers = Vec::new();
+    let mut deepest = 0;
+    for byte in source.bytes() {
+        match byte {
+            b'(' => closers.push(b')'),
+            b'[' => closers.push(b']'),
+            b'{' => closers.push(b'}'),
+            _ if closers.last() == Some(&byte) => {
+                closers.pop();
+            }
+            _ => {}
+        }
+        deepest = deepest.max(closers.len());
+    }
+    deepest
+}
+
 fn opens_unquoted_url(source: &str, parenthesis: usize) -> bool {
     let bytes = source.as_bytes();
     let Some(start) = parenthesis.checked_sub(3) else {

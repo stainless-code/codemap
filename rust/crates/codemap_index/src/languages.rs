@@ -8,10 +8,6 @@ use codemap_text::{CloneTokens, Marker};
 
 use crate::rows::{add_script, add_script_parts, add_stylesheet, add_test_suites};
 
-/// The CSS parser goes one call deeper with each bracket, and the stack of a
-/// thread is good for a few more than this.
-const MAX_DEPTH: usize = 4000;
-
 pub(crate) trait Language: Sync {
     /// What `files.language` says about such a file. Nothing for a file of
     /// another language.
@@ -143,7 +139,7 @@ impl Language for Css {
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
         let path = (file.add_to)(rows, false);
-        if is_too_deep(file.source) {
+        if codemap_css::is_too_deep(file.source) {
             let failure = add_failure(rows, path, "the CSS parser crashed on this file");
             return Extracted { failure: Some(failure), ..Extracted::default() };
         }
@@ -154,7 +150,7 @@ impl Language for Css {
     }
 
     fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
-        if !is_too_deep(source) {
+        if !codemap_css::is_too_deep(source) {
             let Stylesheet { imports, .. } = codemap_css::extract(source, path);
             add_stylesheet(rows, place, &Stylesheet { imports, ..Stylesheet::default() });
         }
@@ -219,22 +215,4 @@ fn text_format(path: &str) -> &'static str {
         "sh" => "sh",
         _ => "text",
     }
-}
-
-/// Whether the CSS parser would need more stack than there is. Brackets in texts
-/// and comments count too: too many are better than too few.
-fn is_too_deep(source: &str) -> bool {
-    let mut depth = 0_usize;
-    let mut deepest = 0;
-    for byte in source.bytes() {
-        match byte {
-            b'(' | b'[' | b'{' => {
-                depth += 1;
-                deepest = deepest.max(depth);
-            }
-            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    deepest > MAX_DEPTH
 }

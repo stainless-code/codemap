@@ -399,7 +399,10 @@ impl<'a> Folders<'a> {
     }
 }
 
-fn known_hashes(db: &Connection, paths: &[String]) -> rusqlite::Result<FxHashMap<String, String>> {
+pub(crate) fn known_hashes(
+    db: &Connection,
+    paths: &[String],
+) -> rusqlite::Result<FxHashMap<String, String>> {
     let paths = serde_json::Value::from(paths).to_string();
     db.prepare(
         "SELECT f.path, f.content_hash FROM json_each(?) p CROSS JOIN files f ON f.path = p.value",

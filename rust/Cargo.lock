@@ -589,6 +589,7 @@ dependencies = [
  "codemap_edits",
  "codemap_impact",
  "codemap_index",
+ "codemap_plan",
  "codemap_project",
  "codemap_query",
  "codemap_recipes",

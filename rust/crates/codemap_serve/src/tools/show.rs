@@ -23,7 +23,8 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     let lookup = Lookup::new(Asked { name, query, kind, in_path: r#in }, root)
         .map_err(|problem| Failure::new(400, problem.to_string()))?;
     let need = Need { reader: "codemap show", churn: false, no_update: false };
-    let open = server.index.open(&call.config, &need, call)?;
+    let open =
+        server.index.open_part(&call.config, &need, &|| lookup.choose_files(&call.config), call)?;
     let broken = |error| Failure::of_index(&error);
     let mut found = lookup.answer(&open.db).map_err(broken)?;
     if source {

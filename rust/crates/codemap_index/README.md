@@ -31,6 +31,8 @@ let Opened { db, freshness } = open_part(&config, &need, &choose, &mut |line| /*
 
 Without a complete index, `open_part` reads only these files. The index is `partial` then, and the next such question adds its own files and looks at the others again. A question about the whole project makes it complete. `choose` may read the whole project, so it never runs if the index is complete.
 
+With `"autoIndex": false` nothing is read, and a partial index answers only if it holds all these files as they are now.
+
 It becomes a whole run if the settings have changed, or if a file of the index still exists but doesn't belong to the project any more.
 
 ### An answer that only follows imports
@@ -88,6 +90,7 @@ From `codemap_modules`: `index_fingerprint`, `tsconfig_files`, `tracked_manifest
 - **An edit doesn't read the history again.** The TypeScript version deletes the churn of an edited file, asks Git for it and says `[churn] file_churn merged: 1 files`. Its summary then lacks that file in `file_churn`. Here only a new file or a new commit leads to that.
 - **`--files` says `Targeted reindex: 1 files`,** without `(setup 3ms)`, and `can't be read (not a directory)` instead of `(ENOTDIR)`.
 - **`--performance` has the phase `look`,** the search for what has changed. In the TypeScript version it is in no phase. And a phase can need less than the 20 MB of memory that Bun starts with.
+- **With `"autoIndex": false`, `show` answers from a partial index** if that holds every file with the name, as recipes do. The TypeScript version refuses. If such a file has changed since, both `show` and a server refuse, instead of answering with the old lines.
 - **A folder that can't be written to doesn't matter** as long as its index is up to date. The TypeScript version refuses to answer.
 - `export const a = <b \ />;` and `<\u0061 />`, a backslash in a JSX tag, are syntax errors here, and the file keeps its rows. In the TypeScript version, the npm package of oxc writes a JSON for such a file that can't be read. The file is stored as text, with `parser threw: JSON Parse error: …`. Bun and Node word that error differently.
 - Code that is nested or chained thousands of levels deep, like `x()()()…`, is read. The TypeScript version gives up on it, with `nested too deeply to parse` or `Maximum call stack size exceeded.`
