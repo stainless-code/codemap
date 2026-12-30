@@ -357,9 +357,9 @@ fn knows_a_file_however_the_report_writes_its_path() {
 fn names_files_that_are_newer_than_the_report() {
     let mut project = Project::new(&["old.ts".to_owned(), "new.ts".to_owned()], &[]);
     let records = ["old.ts", "new.ts"].map(|path| format!("SF:{path}\nDA:1,1\nend_of_record\n"));
-    project.write_at("project/old.ts", "old();", 999);
+    project.write_at("project/old.ts", "old();", 1_001);
     project.write_at("project/lcov.info", &records.concat(), 1_000);
-    project.write_at("project/new.ts", "new();", 1_001);
+    project.write_at("project/new.ts", "new();", 1_002);
 
     let summary = project.ingest("lcov.info").unwrap();
 

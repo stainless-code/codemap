@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use codemap_db::set_meta;
@@ -11,6 +11,9 @@ use codemap_project::paths;
 use crate::report::{FileReport, Function, Report, Statement};
 use crate::sources::Source;
 use crate::{Counts, Format, Skipped, Summary, url};
+
+/// A clone or an archive writes the report and the code at once.
+const SAME_TIME: Duration = Duration::from_secs(1);
 
 /// The name of the row for the code outside of all functions.
 const MODULE: &str = "<module>";
@@ -56,7 +59,8 @@ pub(crate) fn store(
     set_meta(&db, "coverage_last_ingested_format", format.name())?;
     db.commit()?;
     let has_changed = |path: &&String| {
-        fs::metadata(root.join(path)).and_then(|file| file.modified()).is_ok_and(|at| at > written)
+        let changed = fs::metadata(root.join(path)).and_then(|file| file.modified());
+        changed.is_ok_and(|changed| changed > written + SAME_TIME)
     };
     Ok(Summary {
         ingested: Counts { symbols, files: files.len() },

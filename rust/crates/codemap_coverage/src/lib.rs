@@ -111,10 +111,10 @@ pub fn ingest(db: &mut Connection, root: &Path, request: &Request) -> Result<Sum
 }
 
 /// Files with coverage from before their last change. Each run of the index
-/// notes when a file has changed.
+/// notes when a file has changed. Less than a second is the same time.
 pub const OUTDATED_FILES: &str = "SELECT path FROM files
     WHERE path IN (SELECT file_path FROM coverage) AND last_modified > (
-      SELECT CAST(value AS INTEGER) FROM meta
+      SELECT CAST(value AS INTEGER) + 1000 FROM meta
       WHERE key IN ('coverage_measured_at', 'coverage_last_ingested_at')
       ORDER BY key DESC LIMIT 1)";
 
