@@ -22,6 +22,17 @@ freshness.iter().flat_map(Freshness::notes).for_each(note);
 - **`churn: false`** if the answer reads neither `file_churn` nor `meta`. A new commit then needs no run.
 - **`no_update`** is `--no-auto-index`. With `"autoIndex": false` in the config, `freshness` says how far the index is behind. `query` sets `no_update` there too, as today, and compares only the commits.
 
+### An answer that only needs some files
+
+```rust
+let choose = || Ok(Some(Part { files, anchors, project })); // `Ok(None)`: all of them
+let Opened { db, freshness } = open_part(&config, &need, &choose, &mut |line| /* … */)?;
+```
+
+Without a complete index, `open_part` reads only these files. The index is `partial` then, and the next such question adds its own files and looks at the others again. A question about the whole project makes it complete. `choose` may read the whole project, so it never runs if the index is complete.
+
+It becomes a whole run if the settings have changed, or if a file of the index still exists but doesn't belong to the project any more.
+
 ## An update
 
 After each one, the index has the same rows as a new one. Only the numbers of the rows can differ. That is what `tests/updates` and `tasks/updates.ts` check.

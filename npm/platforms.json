@@ -146,21 +146,38 @@
     "os": "android",
     "cpu": "arm64",
     "runner": "ubuntu-latest",
-    "emulator": "qemu-aarch64 -L android",
-    "packages": "qemu-user"
+    "emulator": "qemu-aarch64 -L target-system",
+    "packages": "qemu-user",
+    "system": {
+      "image": "termux/termux-docker@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32",
+      "from": "/data/data/com.termux/files/usr/opt/aosp",
+      "to": "system"
+    }
   },
   {
     "target": "armv7-linux-androideabi",
     "os": "android",
     "cpu": "arm",
     "runner": "ubuntu-latest",
-    "emulator": "qemu-arm -L android",
-    "packages": "qemu-user"
+    "emulator": "qemu-arm -L target-system",
+    "packages": "qemu-user",
+    "system": {
+      "image": "termux/termux-docker@sha256:6bfeab1b2220579050fcca7e5b0d16c94fb87e6648b91228d3938376eebe586f",
+      "from": "/data/data/com.termux/files/usr/opt/aosp",
+      "to": "system"
+    }
   },
   {
     "target": "aarch64-unknown-linux-ohos",
     "os": "openharmony",
     "cpu": "arm64",
-    "runner": "ubuntu-24.04-arm"
+    "runner": "ubuntu-latest",
+    "emulator": "qemu-aarch64 -L target-system",
+    "packages": "qemu-user",
+    "system": {
+      "image": "alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2",
+      "from": "/lib",
+      "to": "lib"
+    }
   }
 ]

@@ -1,6 +1,7 @@
 //! `show`: where a symbol is declared, and its code.
 
 mod member;
+mod mentions;
 mod query;
 
 use std::path::Path;
@@ -283,7 +284,7 @@ impl Sql {
 /// The path counts from `root`, and a `/` at its end still says that it's a folder.
 fn below(root: &Path, path: &str) -> String {
     let below = paths::in_project(root, path);
-    if path.ends_with('/') && !below.is_empty() { below + "/" } else { below }
+    if path.ends_with(std::path::is_separator) && !below.is_empty() { below + "/" } else { below }
 }
 
 /// `%` and `_` as they are, in a pattern of `LIKE`.

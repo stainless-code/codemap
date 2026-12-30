@@ -313,7 +313,7 @@ impl Tsconfigs {
 
     fn resolve_base(&self, folder: &Path, base: &str) -> Option<PathBuf> {
         let specifier = base.replace('\\', "/");
-        if Path::new(&specifier).is_absolute() || is_relative(&specifier) {
+        if Path::new(&specifier).has_root() || is_relative(&specifier) {
             // TypeScript prefers `<path>.json` over a folder with the same name.
             let path = resolve(folder, &specifier);
             if is_json(&path) {

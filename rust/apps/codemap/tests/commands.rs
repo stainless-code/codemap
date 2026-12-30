@@ -10,6 +10,7 @@ use std::path::Path;
 use std::thread;
 
 use project::{Answer, codemap};
+use regex::Regex;
 use serde::Deserialize;
 
 /// Each command has a file of cases there.
@@ -57,9 +58,6 @@ fn check_file(file: &Path) -> Vec<String> {
     let mut wrong = Vec::new();
     let text = fs::read_to_string(file).unwrap();
     for case in serde_json::from_str::<Vec<Case>>(&text).unwrap() {
-        if cfg!(windows) && case.steps.iter().any(|step| !step.change.link.is_empty()) {
-            continue;
-        }
         check(&case, &mut wrong);
     }
     wrong
@@ -110,11 +108,17 @@ fn first_difference<'a>(is: &'a str, should: &'a str) -> (&'a str, &'a str) {
     (shown(is), shown(should))
 }
 
-/// Without the folder and the version.
+/// Without the folder, the version and the times.
 fn as_shown(answer: Answer, root: &Path) -> Answer {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
+    let root = root.to_str().unwrap();
+    // JSON writes each `\` of a path on Windows twice.
+    let in_json = root.replace('\\', r"\\");
+    let time = Regex::new(r" in \d+ms\.").unwrap();
     let shown = |text: String| {
-        text.replace(root.to_str().unwrap(), "<root>").replace(&version, "\"<version>\"")
+        let text = text.replace(&in_json, "<root>").replace(root, "<root>");
+        let text = text.replace(&version, "\"<version>\"");
+        time.replace_all(&text, " in <time>.").into_owned()
     };
     Answer { out: shown(answer.out), err: shown(answer.err), ..answer }
 }

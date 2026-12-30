@@ -13,7 +13,7 @@ use codemap_text::js;
 
 use crate::Project;
 use crate::args::split_flag;
-use crate::open::open_index;
+use crate::open::{Said, open_index_again};
 use crate::output::{fail, note, print};
 
 const USAGE: &str = include_str!("help/changes.txt");
@@ -92,7 +92,8 @@ fn answer(project: &Project, request: &Request) -> Result<ChangeFacts, Refusal> 
     let user = settings.user.clone();
     let config = Config::resolve(root, state_dir, user, &Overrides::default(), &mut warn)?;
     let need = Need { reader: "codemap changes", churn: false, no_update: false };
-    let open = || open_index(&config, &need);
+    let said = Said::default();
+    let open = || open_index_again(&config, &need, &said);
     let question = Question { config: &config, base, settings, limit: request.limit };
     changes::find_facts(question, open, &mut |line| note(line))
         .map_err(|problem| Refusal(problem.to_string()))

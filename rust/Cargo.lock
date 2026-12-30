@@ -142,6 +142,7 @@ dependencies = [
  "codemap_serve",
  "codemap_text",
  "dunce",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
@@ -235,6 +236,7 @@ dependencies = [
  "codemap_db",
  "codemap_project",
  "codemap_text",
+ "dunce",
  "percent-encoding",
  "rustc-hash",
  "serde",
@@ -329,6 +331,7 @@ dependencies = [
  "codemap_project",
  "codemap_text",
  "dunce",
+ "indexmap",
  "memory-stats",
  "regex",
  "rustc-hash",
@@ -388,6 +391,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "unicode-normalization",
 ]
 

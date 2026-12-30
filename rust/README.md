@@ -8,8 +8,8 @@ crates/codemap_agents   what coding agents get: `agents install`, the skill and 
 crates/codemap_answers  what every answer needs: opening the index, SQL, errors, tables and JSON
 crates/codemap_changes  what a change does: facts for a review, gates, the comment of a pull request
 crates/codemap_clones   copied code
-crates/codemap_coverage test coverage, from the report of a test runner
 crates/codemap_commits  other commits: what changed since then, and their index
+crates/codemap_coverage test coverage, from the report of a test runner
 crates/codemap_css      stylesheets
 crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
 crates/codemap_edits    apply and rename: the only part that changes files of other people
@@ -53,6 +53,17 @@ just clean   # delete all build files
 ```
 
 Build files grow quickly. Tidy up when a piece is finished, and delete only what is yours: `CARGO_HOME` is shared by all who work on this machine.
+
+## Windows
+
+A test runs on every platform unless Windows has nothing that it could test. Links are made with `tasks/link.rs`. Left out there:
+
+| Test                                                                                                    | Why                                                                                           |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `servers.rs`: a server that is told to end, and a client that leaves                                    | Nothing like SIGTERM: Windows ends a program without asking it                                |
+| `codemap_edits`: permissions stay, a folder that nobody may write to; in `edits.rs` only the last lines | No permissions as in Unix. A file that is only for reading has a test for all                 |
+| `codemap_commits`: a state folder that nobody can write to                                              | The same                                                                                      |
+| `codemap_commits`: a line break in the name of a file, there `src/-b.ts`                                | Windows doesn't allow it. `nul.ts` and `a:b.ts` neither, so no case may have a file like that |
 
 ## How it is written
 

@@ -4,6 +4,7 @@ Finds and reads code. It ports `text-search*.ts`, `enclosing-symbols.ts`, `show-
 
 - **`text`** is `search`: every line that holds a text, and the function it is in.
 - **`show`** says where a symbol is declared, by name or by a query such as `kind:class path:src/`, with its code if asked.
+- **`Lookup::choose_files`** names the files that `show <name>` needs, so that the first one in a project doesn't wait for the whole index.
 - **`file`** has the symbols, imports, exports and coverage of one file.
 - **`context`** is what an agent reads first: the size of the project, its hubs, and recipes for what it wants to do.
 
@@ -51,7 +52,3 @@ Whole commands are in `apps/codemap/tests/commands`. `tests/cases/patterns.jsonl
 - **`show save --in .`** and `path:.` in a query look in the whole project. The TypeScript version finds nothing there.
 - **Symbols on the same line** come in the order of the source. In the TypeScript version it depends on the index that SQLite uses.
 - **`show --print-sql --json`** gives the reason why a query isn't valid as JSON. The TypeScript version prints it as text.
-
-## Still missing
-
-- The first `show <name>` in a project without an index makes the whole index. The TypeScript version reads only the files with that name, which is faster in a large project. It needs an index of some files only.

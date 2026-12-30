@@ -70,9 +70,6 @@ fn indexes_small_projects_like_the_typescript_version() {
     let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
     let mut wrong = Vec::new();
     for case in &cases {
-        if cfg!(windows) && case.steps.iter().any(|step| !step.link.is_empty()) {
-            continue;
-        }
         let (_folder, root) = prepare(case);
         let is = index(&root, case);
         for (part, should) in case.is.as_object().unwrap() {

@@ -28,7 +28,7 @@ pub(super) fn find(
     changed: &[String],
 ) -> rusqlite::Result<GoneFiles> {
     let is_gone = |path: &&String| {
-        let is_outside = path.starts_with("../") || Path::new(path).is_absolute();
+        let is_outside = path.starts_with("../") || Path::new(path).has_root();
         !is_outside && !root.join(path).exists()
     };
     let gone: Vec<String> = changed.iter().filter(is_gone).cloned().collect();
