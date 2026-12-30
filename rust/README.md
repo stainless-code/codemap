@@ -17,6 +17,7 @@ crates/codemap_glob     finds files by patterns
 crates/codemap_impact   who calls what, the way from one function to another, what is around a symbol
 crates/codemap_index    a full run: reads all files and fills the index
 crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelte, Astro and MDX
+crates/codemap_mentions which texts name a file that nothing imports
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
 crates/codemap_project  root, config, Git, and which files count
@@ -30,7 +31,10 @@ tasks/compare-impact.ts compares the answers of impact in both versions
 tasks/extract           prints what single files hold, for the comparison
 tasks/modules           fills the part of codemap_modules in an index again
 tasks/names             runs codemap_names on an index, and on shaken ones
+../npm                  the list of platforms, the npm packages, archives and the formula
 ```
+
+How it is built for each platform and reaches people: [packaging](../docs/packaging.md#the-rust-version).
 
 ## Work on it
 
@@ -41,6 +45,7 @@ just ready   # everything that CI checks
 just test    # the Rust tests, and the same cases with the TypeScript version
 just cases   # write the expected rows again, after a fix in TypeScript
 just fast    # a quick build that is nearly as fast as a release
+just pack <programs> <out>   # npm packages, archives and the formula, from built programs
 just outside src/cli/cmd-show.test.ts   # tests of the TypeScript version, asked of the Rust program
 just tidy    # delete old builds, keep the latest
 just clean   # delete all build files

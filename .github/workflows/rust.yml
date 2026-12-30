@@ -24,7 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-${{ github.event.pull_request.number || github.sha }}
+  # On `main` every commit is tested; elsewhere only the newest.
+  group: rust-${{ github.event.pull_request.number || (github.ref_name == 'main' && github.sha) || github.ref_name }}
   cancel-in-progress: true
 
 env:

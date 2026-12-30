@@ -12,11 +12,7 @@ use crate::Question;
 const RENAMED: [(&str, &str); 1] = [("untested-and-dead", "exported-functions-without-callers")];
 
 /// A comment that names a recipe under its old name.
-pub(super) fn old_ignore_comments(
-    question: &Question,
-    db: &Connection,
-) -> rusqlite::Result<Option<String>> {
-    let id = question.recipe_id();
+pub(super) fn old_ignore_comments(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     let Some((old, _)) = RENAMED.iter().find(|(_, now)| *now == id) else {
         return Ok(None);
     };

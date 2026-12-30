@@ -99,10 +99,12 @@ struct Project<'a> {
     is_above_here: bool,
 }
 
+/// Where a project keeps what codemap needs.
 struct Location {
     root: PathBuf,
     /// As it was named: a link says something else about another commit.
     state_dir: PathBuf,
+    /// `--config`
     config_file: Option<PathBuf>,
 }
 

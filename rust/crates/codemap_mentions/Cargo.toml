@@ -18,6 +18,7 @@ codemap_glob.workspace = true
 codemap_js.workspace = true
 codemap_modules.workspace = true
 codemap_project.workspace = true
+codemap_search.workspace = true
 codemap_text.workspace = true
 rayon.workspace = true
 regex.workspace = true
