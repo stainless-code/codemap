@@ -1,0 +1,48 @@
+import { mock } from "bun:test";
+import * as childProcess from "node:child_process";
+import { resolve } from "node:path";
+
+const ENTRY = resolve(import.meta.dirname, "../../src/index.ts");
+const program = resolve(
+  process.env["CODEMAP_PROGRAM"] ??
+    resolve(import.meta.dirname, "../target/fast/codemap"),
+);
+
+type Command = readonly string[];
+
+function toRust(command: Command): string[] {
+  const [runtime, entry, ...args] = command;
+  const isCodemap = runtime === process.execPath && entry === ENTRY;
+  return isCodemap ? [program, ...args] : [...command];
+}
+
+type WithFile = (file: string, ...rest: unknown[]) => unknown;
+
+function withRust(start: WithFile): WithFile {
+  return (file, ...rest) => {
+    const args = Array.isArray(rest[0]) ? (rest.shift() as string[]) : [];
+    const [first, ...others] = toRust([file, ...args]);
+    return start(first!, others, ...rest);
+  };
+}
+
+const { spawn, spawnSync, execFile, execFileSync } = childProcess;
+const patched = {
+  ...childProcess,
+  spawn: withRust(spawn as WithFile),
+  spawnSync: withRust(spawnSync as WithFile),
+  execFile: withRust(execFile as WithFile),
+  execFileSync: withRust(execFileSync as WithFile),
+};
+mock.module("node:child_process", () => ({ ...patched, default: patched }));
+
+type Start = (first: Command | { cmd: Command }, options?: unknown) => unknown;
+
+for (const name of ["spawn", "spawnSync"] as const) {
+  const start = Bun[name].bind(Bun) as Start;
+  const redirected: Start = (first, options) =>
+    "cmd" in first
+      ? start({ ...first, cmd: toRust(first.cmd) })
+      : start(toRust(first), options);
+  Object.defineProperty(Bun, name, { value: redirected });
+}

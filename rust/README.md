@@ -28,14 +28,18 @@ just ready   # everything that CI checks
 just test    # the Rust tests, and the same cases with the TypeScript version
 just cases   # write the expected rows again, after a fix in TypeScript
 just fast    # a quick build that is nearly as fast as a release
-just clean   # delete the build files
+just outside src/cli/cmd-show.test.ts   # tests of the TypeScript version, asked of the Rust program
+just tidy    # delete old builds, keep the latest
+just clean   # delete all build files
 ```
+
+Build files grow quickly. Tidy up when a piece is finished, and delete only what is yours: `CARGO_HOME` is shared by all who work on this machine.
 
 ## How it is written
 
 The settings follow [oxc](https://github.com/oxc-project/oxc), [Vite+](https://github.com/voidzero-dev/vite-plus) and [rolldown](https://github.com/rolldown/rolldown), the style [BeautifulRust](https://github.com/morganlinton/BeautifulRust). What isn't obvious from `Cargo.toml` and `.clippy.toml`:
 
-- **The TypeScript version decides.** The same input gives the same rows. If it is wrong, it is fixed there first, then `just cases`.
+- **The TypeScript version decides.** The same input gives the same rows. If it is wrong, Rust does it right, and the README of the crate lists the difference.
 - **A crate for each job,** and a new one as soon as a crate has two. Only what another crate needs is `pub`.
 - **JavaScript has its own spaces, line breaks, numbers and columns.** `codemap_text` knows them. Clippy refuses `str::trim` and `str::lines`.
 - **A row never depends on the order of a hash map.** Clippy warns when one is walked through.
