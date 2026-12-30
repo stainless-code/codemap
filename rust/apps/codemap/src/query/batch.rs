@@ -140,6 +140,9 @@ fn answer(project: &Project, request: Request) -> Result<(), Refusal> {
             io::stdin()
                 .read_to_string(&mut text)
                 .map_err(|error| refusal(&format!("stdin can't be read: {error}.")))?;
+            if js::trim(&text).is_empty() {
+                return Err(refusal("stdin was empty."));
+            }
             text
         }
         Input::File(path) => fs::read_to_string(path)

@@ -1,0 +1,56 @@
+[
+  {
+    "name": "query refuses an empty name for a baseline",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export const a = 1;\n"
+        },
+        "commitAllAt": "2026-01-01T00:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "--save-baseline", "", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--save-baseline=<name>\\\" requires a non-empty name. Drop the \\\"=\\\" to use the recipe id as the default name.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--baseline", "", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--baseline=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name.\n"
+            }
+          },
+          {
+            "args": ["query", "--save-baseline=", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: \"--save-baseline=<name>\" requires a non-empty name. Drop the \"=\" to use the recipe id as the default name.\n"
+            }
+          },
+          {
+            "args": ["query", "--json", "--save-baseline=a b", "-r", "fan-in"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: \\\"--save-baseline=a b\\\" has a space in the name of the baseline. Use a name without spaces.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--baselines"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
