@@ -66,6 +66,18 @@ pub fn in_project(root: &Path, path: &str) -> String {
     }
 }
 
+/// As [`in_project`], but a path that already counts from `root`, or that is
+/// outside, stays as it is written.
+pub fn in_project_or_as_written(root: &Path, path: &str) -> String {
+    let found = in_project(root, path);
+    let is_moved = Path::new(path).is_absolute() || found != normal(&with_slashes(path));
+    if !is_moved || found == ".." || found.starts_with("../") {
+        return path.to_owned();
+    }
+    let is_folder = path.ends_with('/') && !found.is_empty();
+    if is_folder { found + "/" } else { found }
+}
+
 /// `path.posix.normalize` of Node, without a slash at the end.
 fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
