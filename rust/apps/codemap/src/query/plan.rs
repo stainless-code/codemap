@@ -3,10 +3,10 @@
 use std::process::ExitCode;
 
 use codemap_answers::sql;
-use codemap_index::modules;
+use codemap_index::{has_index, modules};
 use codemap_part::{Choice, Files, Note, NoteKind, Question, Reason, choose};
 use codemap_project::Refusal;
-use codemap_recipes::{Recipe, Values};
+use codemap_recipes::{Anchor, Plan, Recipe, Scope, Values};
 use codemap_text::js;
 use serde_json::json;
 
@@ -57,10 +57,28 @@ fn plan(
     ];
     lines.extend(notes.iter().map(explain));
     match files {
-        Files::All(reason) => lines.push(format!("mode: full — {}", reason_of(reason))),
+        Files::All(reason) => {
+            lines.push(format!("mode: full — {}", reason_of(reason, recipe.plan.as_ref())));
+        }
         Files::Only(files) => {
             let s = if files.len() == 1 { "" } else { "s" };
             lines.push(format!("mode: scoped ({} file{s})", files.len()));
+            let from = if recipe.anchor() == Anchor::Symbol {
+                "the files came from a text search for the name."
+            } else {
+                "imports and importers were resolved from the files on disk."
+            };
+            lines.push(if has_index(&config.database) {
+                format!("note: {from}")
+            } else {
+                format!("note: no index at the configured database path — {from}")
+            });
+            if files.is_empty() {
+                lines.push(
+                    "note: no file matched the anchor value, so a scoped index would need nothing."
+                        .to_owned(),
+                );
+            }
             lines.extend(files.iter().map(|file| format!("  {file}")));
         }
     }
@@ -70,18 +88,27 @@ fn plan(
 fn explain(note: &Note) -> String {
     let value = js::stringify(&note.value.as_str().into());
     let about = match note.kind {
-        NoteKind::OutsideRoot => "is outside the project root",
-        NoteKind::LinkOutside => "is a symlink to a target outside the project root",
-        NoteKind::Link => "is a symbolic link or passes through one, and links are skipped",
-        NoteKind::Missing => "is not a file in this project",
-        NoteKind::Folder => "is a directory, not a file",
-        NoteKind::EmptyPrefix => "matches no included file in this project",
+        NoteKind::OutsideRoot => {
+            "path {} is outside the project root — it is not read and not planned."
+        }
+        NoteKind::LinkOutside => {
+            "path {} is a symlink to a target outside the project root — it is not read and not planned."
+        }
+        NoteKind::Link => {
+            "path {} is a symbolic link or passes through one — links are skipped and it is not read or planned."
+        }
+        NoteKind::Missing => "path {} is not a file in this project — it is not planned.",
+        NoteKind::Folder => {
+            "path {} is a directory, not a file — this anchor names exact files, so it is not planned."
+        }
+        NoteKind::EmptyPrefix => {
+            "prefix {} matches no included file in this project — it is not planned."
+        }
     };
-    let what = if note.kind == NoteKind::EmptyPrefix { "prefix" } else { "path" };
-    format!("note: anchor {what} {value} {about}. It is not planned.")
+    format!("note: anchor {}", about.replacen("{}", &value, 1))
 }
 
-fn reason_of(reason: Reason) -> &'static str {
+fn reason_of(reason: Reason, plan: Option<&Plan>) -> &'static str {
     match reason {
         Reason::Global => "whole-repo recipe; it needs a complete index, not a scoped one.",
         Reason::NoAnchor => {
@@ -91,16 +118,19 @@ fn reason_of(reason: Reason) -> &'static str {
             "every anchor value supplied for this run was dropped (see the notes above), so the recipe reads the whole repo and needs a complete index."
         }
         Reason::UnresolvedImports => {
-            "a file imports something that can't be mapped to a file, which may be the deleted one."
+            "an importer of a deleted file uses a specifier no project mapping expands, so a scoped index could miss it; this run needs a complete index."
+        }
+        Reason::NeedsIndex if plan.is_some_and(|plan| plan.scope != Scope::Neighbours) => {
+            "this recipe walks a graph past the anchor's one hop, which only a complete index has."
         }
         Reason::NeedsIndex => {
-            "this recipe also reads files that only the index leads to, such as callers of callers."
+            "this recipe also reads files that don't have the name in them, so this run needs a complete index."
         }
         Reason::NotSearchable => {
-            "a text search can't find every file with this name: it is `default`, or no plain identifier."
+            "a text search cannot find every file that can hold this name (`default`, or a name that is not a plain identifier), so this run needs a complete index."
         }
         Reason::TooCommon => {
-            "more than a quarter of the files mention this name, so a full index is as fast."
+            "more than a quarter of the repo's files mention this name, so a full index is as fast as a scoped one."
         }
     }
 }

@@ -32,6 +32,7 @@ tasks/compare-impact.ts compares the answers of impact in both versions
 tasks/extract           prints what single files hold, for the comparison
 tasks/modules           fills the part of codemap_modules in an index again
 tasks/names             runs codemap_names on an index, and on shaken ones
+tasks/wanted-differences.md  tests of the TypeScript version that this one shouldn't pass
 tasks/updates.ts        edits a project at random; an updated index has to equal a new one
 ../npm                  the list of platforms, the npm packages, archives and the formula
 ```

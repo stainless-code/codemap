@@ -25,5 +25,5 @@ Imports are found without a parser, also in comments. A file too many costs a fe
 
 ## Differences
 
-- **`--print-plan` always reads the files.** The TypeScript version asks the index if there is one, for which it has a second planner of 1,000 lines that no answer uses. Here the option shows what the first run reads, with an index or without.
+- **`--print-plan` always reads the files.** The TypeScript version asks the index if there is one, for which it has a second planner of 1,000 lines that no answer uses. Here the option names the files that a run without an index reads, and says `full` where that run reads the whole project: for a recipe of the project about a name, or one that follows calls.
 - **`show deeplyNested` with `autoIndex: false`** answers from an index of some files if every file with that name is in it, as recipes do. The TypeScript version always wants the whole index.
