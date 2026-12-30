@@ -53,7 +53,7 @@ A new index is made if another version wrote the old one, if settings, manifests
 
 All of it is one transaction, so an update that is killed leaves the index as it was.
 
-`open_current` looks without a lock first. If nobody has written since, that look still counts once it has the lock.
+`open_current` looks without a lock first. That look still counts once it has the lock, but only if it got it at once and nobody has written since.
 
 ## A file that isn't an index
 
@@ -65,6 +65,8 @@ All of it is one transaction, so an update that is killed leaves the index as it
 
 The next index is written beside the old one, with the ending `.codemap-new`, because `mine.db.new` could be somebody's file. `codemap unlock` leaves an `index.lock` that codemap didn't write.
 
+**codemap follows no link in its state folder,** because a repository can bring one. `index.db` and the files that SQLite puts beside it are refused if one of them is a link. `errors.log`, `index.lock`, `.gitignore` and `audit-cache` take the place of a link. Whoever adds a file writes it with `state::write_own` or `state::append_own` from `codemap_project`.
+
 ## A worktree
 
 Without a complete index, a run first looks at the other worktrees of the repository. It copies the index whose commit differs in the fewest files, and then updates the copy. So the first question in a new worktree doesn't wait for a whole run. `Started from a copy of …` says so, or why the nearest one can't be copied.
@@ -75,7 +77,9 @@ Without a complete index, a run first looks at the other worktrees of the reposi
 
 ## The first index
 
-It is written to `index.db.codemap-new`, without the log of SQLite, and gets its name when it is complete. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
+Whatever begins an index works on a draft beside it: a whole run, the first question that needs only some files, `--files`, and the copy for a worktree. It gets its name when all of it is done. So a run that is killed leaves no index, or the one from before. `draft.rs` is for those that take several transactions.
+
+The draft is `index.db.codemap-new`. A whole run writes it without the log of SQLite. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
 
 ## Files that a parser can't take
 

@@ -6,7 +6,7 @@ use std::{fmt, fs};
 
 use rusqlite::{Connection, ErrorCode};
 
-use crate::{TABLES, open_read_only};
+use crate::{TABLES, beside, open_read_only};
 
 /// Marks a file as an index, whatever tables it has: `cdmp`. Versions up to
 /// 0.18.1 don't set it.
@@ -39,19 +39,17 @@ const TYPICAL: [(&str, [&str; 3]); 2] = [
 #[derive(Debug)]
 pub struct NotAnIndex {
     path: PathBuf,
+    /// Goes on after the path.
     reason: String,
+    pub is_link: bool,
 }
 
 impl Error for NotAnIndex {}
 
 impl fmt::Display for NotAnIndex {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        let Self { path, reason } = self;
-        write!(
-            formatter,
-            "{} is not an index of codemap: {reason}. So codemap doesn't change it.",
-            path.display()
-        )
+        let Self { path, reason, .. } = self;
+        write!(formatter, "{} {reason}. So codemap doesn't change it.", path.display())
     }
 }
 
@@ -59,8 +57,20 @@ pub(crate) fn mark(db: &Connection) -> rusqlite::Result<()> {
     db.pragma_update(None, "application_id", APPLICATION_ID)
 }
 
+/// SQLite would write through a link, and also through one that has the name of a
+/// file that it puts beside the index.
+pub fn find_link(path: &Path) -> Option<NotAnIndex> {
+    let is_link = |path: &PathBuf| fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink());
+    let path =
+        ["", "-wal", "-shm", "-journal"].map(|end| beside(path, end)).into_iter().find(is_link)?;
+    Some(NotAnIndex { path, reason: "is a link".to_owned(), is_link: true })
+}
+
 /// Before anything is written to `path`. A file that is missing or empty is fine.
 pub fn find_foreign(path: &Path) -> rusqlite::Result<Option<NotAnIndex>> {
+    if let Some(link) = find_link(path) {
+        return Ok(Some(link));
+    }
     if fs::metadata(path).map_or(true, |found| found.is_file() && found.len() == 0) {
         return Ok(None);
     }
@@ -70,14 +80,23 @@ pub fn find_foreign(path: &Path) -> rusqlite::Result<Option<NotAnIndex>> {
         }
         reason => reason?,
     };
-    Ok(reason.map(|reason| NotAnIndex { path: path.to_owned(), reason }))
+    Ok(reason.map(|reason| NotAnIndex {
+        path: path.to_owned(),
+        reason: format!("is not an index of codemap: {reason}"),
+        is_link: false,
+    }))
 }
 
 pub(crate) fn refuse_foreign(path: &Path) -> rusqlite::Result<()> {
-    match find_foreign(path)? {
-        None => Ok(()),
-        Some(foreign) => Err(rusqlite::Error::ToSqlConversionFailure(foreign.into())),
-    }
+    find_foreign(path)?.map_or(Ok(()), refuse)
+}
+
+pub(crate) fn refuse_link(path: &Path) -> rusqlite::Result<()> {
+    find_link(path).map_or(Ok(()), refuse)
+}
+
+fn refuse(foreign: NotAnIndex) -> rusqlite::Result<()> {
+    Err(rusqlite::Error::ToSqlConversionFailure(foreign.into()))
 }
 
 fn why_foreign(db: &Connection) -> rusqlite::Result<Option<String>> {
@@ -192,7 +211,7 @@ mod tests {
         ] {
             let (_folder, path) = made_by(sql);
             let before = fs::read(&path).unwrap();
-            assert_eq!(reason(&path).as_deref(), Some(why), "{sql}");
+            assert!(reason(&path).unwrap().ends_with(why), "{sql}");
             let refused = open(&path).unwrap_err().to_string();
             assert!(refused.contains(why), "{refused}");
             assert!(delete(&path).unwrap_err().to_string().contains(why), "{sql}");

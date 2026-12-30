@@ -18,7 +18,7 @@ use std::{fs, io};
 pub use copy::{copy, delete};
 pub use erase::{Erased, erase};
 pub use insert::{Insert, Values};
-pub use own::{NotAnIndex, find_foreign};
+pub use own::{NotAnIndex, find_foreign, find_link};
 pub use rusqlite;
 use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
@@ -76,6 +76,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+    own::refuse_link(path)?;
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(BUSY)?;
     if !can_share(&db) && !has_wal(path) {

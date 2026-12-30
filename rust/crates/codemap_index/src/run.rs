@@ -7,6 +7,7 @@ use codemap_modules::Coverage;
 use codemap_project::{Config, Refusal};
 use serde::{Deserialize, Serialize};
 
+use crate::draft::Draft;
 use crate::full::write_new;
 use crate::inspect::{Unusable, look};
 use crate::phases::Phase;
@@ -113,10 +114,8 @@ pub fn run_update(
     let started = Instant::now();
     let mut session = Session::start(config, measures, report)?;
     session.phases.enter(Phase::Look);
-    if !open::has_all(config)? {
-        worktree::start(config, &mut session);
-    }
-    let found = find_changes(config)?;
+    let copy = if open::has_all(config)? { None } else { worktree::start(config, &mut session) };
+    let found = find_changes(copy.as_ref().map_or(config, Draft::config))?;
     session.phases.enter(Phase::Other);
     let indexed = match found {
         Ok((db, config, plan)) => {
@@ -127,9 +126,12 @@ pub fn run_update(
                 session.result("  Index is up to date");
                 session.phases.note_idle();
             }
-            write_changes(db, &config, plan, &mut session)?
+            let indexed = write_changes(db, &config, plan, &mut session)?;
+            copy.map_or(Ok(()), Draft::finish)?;
+            indexed
         }
         Err(reason) => {
+            drop(copy);
             if matches!(reason, Unusable::Outdated) {
                 session.detail(reason.reason());
                 session.result(REQUESTED);

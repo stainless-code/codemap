@@ -3,10 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use codemap_db::{beside, delete, unfinished};
+use codemap_db::beside;
 use codemap_project::{Config, git, paths};
 
 use crate::copy::{Fit, copy, fit};
+use crate::draft::Draft;
 use crate::run::Problem;
 use crate::session::Session;
 
@@ -15,34 +16,29 @@ struct Nearest {
     fit: Fit,
 }
 
-/// Puts a copy in the place of an index that is missing or not complete, and
-/// says so. The copy still has to follow the files. Whoever calls this holds
-/// the lock.
-pub(crate) fn start(config: &Config, session: &mut Session) -> bool {
-    let Some(Nearest { database, fit }) = nearest(config) else { return false };
-    let misfit = match fit {
-        Fit::Misfit(reason) => Some(reason),
-        Fit::Changed(_) => put_in_place(&database, config).err().map(|error| error.to_string()),
+/// Copies an index for a project whose own is missing or not complete, and says
+/// so. The copy still has to follow the files: until then it has what somebody
+/// wrote in the other worktree. Whoever calls this holds the lock.
+pub(crate) fn start(config: &Config, session: &mut Session) -> Option<Draft> {
+    let Nearest { database, fit } = nearest(config)?;
+    let copied = match fit {
+        Fit::Misfit(reason) => Err(reason),
+        Fit::Changed(_) => draft_from(&database, config).map_err(|error| error.to_string()),
     };
     let from = database.display();
-    session.note(match &misfit {
-        None => format!("Started from a copy of {from}."),
-        Some(reason) => {
+    session.note(match &copied {
+        Ok(_) => format!("Started from a copy of {from}."),
+        Err(reason) => {
             format!("Making a new index. The one in {from} can't be copied: {reason}.")
         }
     });
-    misfit.is_none()
+    copied.ok()
 }
 
-fn put_in_place(from: &Path, config: &Config) -> Result<(), Problem> {
-    let unfinished = unfinished(&config.database);
-    let copied = copy(from, &unfinished, Some(&config.database))
-        .and_then(|()| Ok(codemap_db::put_in_place(&unfinished, &config.database)?));
-    if copied.is_err() {
-        // The next run removes what is left.
-        drop(delete(&unfinished));
-    }
-    copied
+fn draft_from(database: &Path, config: &Config) -> Result<Draft, Problem> {
+    let draft = Draft::new(config)?;
+    copy(database, &draft.config().database, Some(&config.database))?;
+    Ok(draft)
 }
 
 /// The one whose commit differs in the fewest files.

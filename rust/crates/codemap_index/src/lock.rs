@@ -27,6 +27,8 @@ const MAX_REMOVAL: Duration = Duration::from_secs(1);
 pub struct Lock {
     path: PathBuf,
     content: Content,
+    /// Another program had it first, also one that was dead.
+    pub(crate) has_waited: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -80,11 +82,15 @@ impl Lock {
     pub(crate) fn wait(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
         let ends_at = Instant::now() + MAX_WAIT;
         let mut pause = Duration::from_millis(20);
+        let mut has_waited = false;
         loop {
             match Self::try_acquire(state_dir, report) {
-                Ok(lock) => return Ok(lock),
+                Ok(mut lock) => {
+                    lock.has_waited |= has_waited;
+                    return Ok(lock);
+                }
                 Err(Failure::NotWritable(refusal)) => return Err(refusal),
-                Err(Failure::Held { .. }) => {}
+                Err(Failure::Held { .. }) => has_waited = true,
             }
             let left = ends_at.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -134,7 +140,7 @@ impl Lock {
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
         let not_writable = |error| Failure::NotWritable(state::cannot_write(state_dir, &error));
         fs::create_dir_all(state_dir).map_err(not_writable)?;
-        let mut lock = Self { path, content };
+        let mut lock = Self { path, content, has_waited: false };
         let Err(error) = lock.create() else { return Ok(lock) };
         if error.kind() != ErrorKind::AlreadyExists {
             return Err(not_writable(error));
@@ -147,6 +153,7 @@ impl Lock {
         if is_dead(holder.as_ref()) && remove_if(&lock.path, is_dead).is_ok_and(|removed| removed) {
             report(Line::Note(format!("[codemap] removing stale index lock (pid {pid})")));
             if lock.create().is_ok() {
+                lock.has_waited = true;
                 return Ok(lock);
             }
         }
@@ -161,12 +168,8 @@ impl Lock {
             return;
         }
         self.content.files = Some(Progress { done, total });
-        let next = self.path.with_extension("lock.next");
-        let written = fs::write(&next, self.text()).and_then(|()| fs::rename(&next, &self.path));
-        if written.is_err() {
-            // Windows refuses to replace a file that another process is reading.
-            drop(fs::remove_file(next));
-        }
+        // It is only for people who wait.
+        drop(state::write_own(&self.path, &self.text()));
     }
 
     fn create(&self) -> std::io::Result<()> {

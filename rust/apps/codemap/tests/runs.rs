@@ -249,3 +249,52 @@ fn performance_divides_the_whole_run_into_phases() {
     assert_eq!(report["slowest_files"].as_array().unwrap().len(), 10);
     assert!(text(&run).contains("  Performance breakdown (ms) and peak memory\n    collect: "));
 }
+
+/// `--files` begins one that holds only these.
+#[test]
+fn a_first_part_that_is_killed_leaves_no_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    write_files(root, "old");
+    let names: Vec<String> = (0..FILES).map(|index| format!("{index}.css")).collect();
+    let args: Vec<&str> =
+        std::iter::once("--files").chain(names.iter().map(String::as_str)).collect();
+
+    kill_halfway(root, &args);
+
+    assert_eq!(classes(root), "{\"error\":\"There is no index. Run `codemap --full`.\"}\n");
+    assert!(!root.join(".codemap/index.db").exists());
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let author = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    let done = Command::new("git").current_dir(root).args(author).args(args).output().unwrap();
+    assert!(done.status.success(), "{}", text(&done));
+}
+
+/// The other worktree has names that nobody has committed.
+#[test]
+fn a_first_run_in_a_worktree_that_is_killed_leaves_no_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let [main, worktree] = ["main", "worktree"].map(|name| folder.path().join(name));
+    fs::create_dir(&main).unwrap();
+    write_files(&main, "old");
+    git(&main, &["init", "-q"]);
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-qm", "a"]);
+    fs::write(main.join("0.css"), ".secret {}\n").unwrap();
+    assert!(codemap(&main, &["--full"]).status().unwrap().success());
+    git(&main, &["worktree", "add", "-q", worktree.to_str().unwrap()]);
+    for index in 0..FILES / 4 {
+        fs::write(worktree.join(format!("{index}.css")), format!(".new{index} {{}}\n")).unwrap();
+    }
+
+    kill_halfway(&worktree, &[]);
+
+    assert_eq!(classes(&worktree), "{\"error\":\"There is no index. Run `codemap --full`.\"}\n");
+    let run = codemap(&worktree, &[]).output().unwrap();
+    assert!(text(&run).contains("Started from a copy of "), "{}", text(&run));
+    let sql = "SELECT count(*) AS n FROM css_classes WHERE name = 'secret'";
+    let secret = codemap(&worktree, &["query", "--json", sql]).output().unwrap();
+    assert_eq!(text(&secret), "[{\"n\":0}]\n");
+}

@@ -7,7 +7,8 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_project::{Config, Refusal, find_files};
 
 use crate::coverage::{self, IndexCoverage};
-use crate::database::check_database;
+use crate::database::{check_database, check_link};
+use crate::draft::Draft;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
 use crate::imports_only::read_imports;
@@ -180,23 +181,33 @@ fn update(
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
     let mut session = Session::wait(config, report)?;
-    let has_all = has_all(config)? || worktree::start(config, &mut session);
+    let mut has_all = has_all(config)?;
+    let copy = if has_all { None } else { worktree::start(config, &mut session) };
+    has_all |= copy.is_some();
     if has_all {
+        let config = copy.as_ref().map_or(config, Draft::config);
         let db = codemap_db::open(&config.database)?;
         db.busy_timeout(Duration::from_secs(1))?;
         let config = settings::with_stored(&db, config);
         let state = match seen {
-            Some(seen) if seen.is_still_true(&db)? => seen.state,
+            Some(seen) if !session.has_waited() && seen.is_still_true(&db)? => seen.state,
             _ => inspect(&db, &config, need.churn)?,
         };
-        match state {
-            State::Current => return Ok(None),
-            State::Unusable => {}
+        let done = match state {
+            State::Unusable => None,
+            State::Current => {
+                drop(db);
+                Some(None)
+            }
             State::Behind(snapshot) => {
                 let plan = Plan::new(*snapshot, !need.churn);
                 let indexed = write_changes(db, &config, plan, &mut session)?;
-                return Ok(Some((indexed.mode, indexed.files)));
+                Some(Some((indexed.mode, indexed.files)))
             }
+        };
+        if let Some(done) = done {
+            copy.map_or(Ok(()), Draft::finish)?;
+            return Ok(done);
         }
     }
     if let Some(choose) = choose.filter(|_| !has_all)
@@ -228,6 +239,7 @@ fn open_as_it_is(config: &Config, need: &Need, choose: Option<Choose>) -> Result
             codemap_db::message(&error)
         ))
     };
+    check_link(config)?;
     if !config.database.exists() {
         return refuse(ABSENT);
     }

@@ -9,6 +9,7 @@ mod copies;
 mod copy;
 mod coverage;
 mod database;
+mod draft;
 mod files;
 mod fingerprint;
 mod freshness;
@@ -36,7 +37,9 @@ use std::time::SystemTime;
 
 use codemap_project::Config;
 
-pub use bases::{UNFINISHED, base_folder, remove_base, remove_old_bases, start_of_base_names};
+pub use bases::{
+    UNFINISHED, base_folder, create_base_folder, remove_base, remove_old_bases, start_of_base_names,
+};
 pub use commit::{CommitToIndex, index_commit};
 pub use coverage::IndexCoverage;
 pub use database::check_database;

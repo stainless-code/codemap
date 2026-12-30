@@ -47,6 +47,11 @@ impl<'a> Session<'a> {
         self.lock.is_some()
     }
 
+    /// Whether time passed until this run had the lock. The files may have changed.
+    pub(crate) fn has_waited(&self) -> bool {
+        self.lock.as_ref().is_some_and(|lock| lock.has_waited)
+    }
+
     /// For others who wait for the lock.
     pub(crate) fn report_progress(&mut self, done: usize, total: usize) {
         if let Some(lock) = &mut self.lock {

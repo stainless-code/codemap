@@ -160,6 +160,7 @@ impl Project<'_> {
             return Err(Refusal(format!("Codemap: project folder {root} is not a folder.")));
         }
         let state_dir = state::folder(&root, self.args.state_dir.as_deref());
+        state::check_folder(&state_dir)?;
         let config_file =
             self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
         Ok(Location { root, state_dir, config_file })
