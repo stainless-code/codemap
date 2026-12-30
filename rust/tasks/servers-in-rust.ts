@@ -2,10 +2,16 @@
  * For tests that start a server inside of the test: `createMcpServer` and
  * `handleRequest` pass everything on to the Rust program.
  */
-import { mock } from "bun:test";
+import { afterAll, mock } from "bun:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -31,11 +37,7 @@ interface Options {
 }
 
 const folder = mkdtempSync(join(tmpdir(), "codemap-against-rust-"));
-const children = new Set<ChildProcess>();
-process.on("exit", () => {
-  for (const child of children) child.kill("SIGKILL");
-  rmSync(folder, { recursive: true, force: true });
-});
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 /** The settings that a test gives to the runtime, by project. */
 const settings = new Map<string, string>();
@@ -67,6 +69,7 @@ function argsFor({ root, stateDir }: Options, command: string[]): string[] {
   const given = settings.get(root);
   if (given !== undefined && !findsSettings(root, given)) {
     const file = join(folder, `${files++}.json`);
+    mkdirSync(folder, { recursive: true });
     writeFileSync(file, given);
     args.push("--config", file);
   }
@@ -82,8 +85,6 @@ function start(program: string, args: string[], env: NodeJS.ProcessEnv = {}) {
     if (!/: listening on |, shutting down\.\.\.$/.test(line))
       console.error(line);
   });
-  children.add(child);
-  child.once("exit", () => children.delete(child));
   return child;
 }
 
@@ -165,6 +166,10 @@ export function useServersOf(program: string, version: string): void {
   }));
 }
 
+/** Its input closes with the test, however that ends. */
+const UNTIL_INPUT_ENDS =
+  'exec 3<&0; "$0" "$@" & server=$!; (cat <&3 > /dev/null; kill $server) & wait $server';
+
 async function startHttp(program: string, options: Options): Promise<number> {
   const probe = createServer();
   await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
@@ -173,7 +178,8 @@ async function startHttp(program: string, options: Options): Promise<number> {
   const { host = "127.0.0.1", token } = options;
   const command = ["serve", "--host", host, "--port", String(port)];
   if (token !== undefined) command.push("--token", token);
-  const child = start(program, argsFor(options, command));
+  const args = [program, ...argsFor(options, command)];
+  const child = start("sh", ["-c", UNTIL_INPUT_ENDS, ...args]);
   const url = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
   const isUp = () =>
     fetch(`${url}/health`).then(
