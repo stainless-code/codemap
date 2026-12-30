@@ -98,11 +98,7 @@ impl<'a> Context<'a> {
 
     /// A lone half of a surrogate pair becomes U+FFFD, as in the index.
     pub(crate) fn string(&self, text: JSStr<'a>) -> &'a str {
-        text.as_str().unwrap_or_else(|| {
-            let text: String =
-                text.chars().map(|c| c.to_char().unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
-            self.keep(&text)
-        })
+        crate::source::string(self.arena, text)
     }
 
     pub(crate) fn names_here(&self) -> Names<'a, 'a> {

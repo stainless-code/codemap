@@ -29,6 +29,7 @@ mod rows;
 mod runtime_markers;
 mod scopes;
 mod script_parts;
+mod source;
 mod symbols;
 mod test_loaders;
 mod tests;
@@ -46,15 +47,17 @@ use context::Context;
 use depth::with_stack;
 use imports_walk::ImportsWalk;
 use jsdoc::JsDocs;
-use lines::Lines;
 use parse::{Lang, Parsed};
 use scopes::Scopes;
 use script_parts::PartKind;
 use this_class::ThisClasses;
 use walk::Walk;
 
+pub use lines::{Lines, Position};
+pub use oxc;
 pub use oxc::allocator::Allocator;
 pub use rows::*;
+pub use source::{Source, string, string_text};
 pub use value_type::ValueType;
 
 /// Reads one file. `path` is the one in the index, from the root of the project.
