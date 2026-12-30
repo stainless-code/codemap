@@ -28,6 +28,7 @@ This is the next version of codemap. It has these commands so far:
   codemap schema [--compact]          # tables and columns of the index
   codemap changes [--base <ref>] [--limit <N>] [--json]
   codemap pr-comment <report>... [--json]
+  codemap verify --surface <file> --cite <signal_id> | --doc <path> [--json]
   codemap version
 
 Short names for some recipes (they take the flags of query):

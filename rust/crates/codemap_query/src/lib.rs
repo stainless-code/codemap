@@ -13,6 +13,7 @@ mod row_key;
 mod schema;
 pub mod signals;
 mod surface;
+pub mod verify;
 
 pub use baselines::{
     Baseline, compare_with_baseline, drop_baseline, list_baselines, save_baseline,

@@ -7,6 +7,7 @@ mod project;
 
 use std::fs;
 use std::path::Path;
+use std::thread;
 
 use project::{Answer, codemap};
 use serde::Deserialize;
@@ -44,17 +45,24 @@ struct Run {
 
 #[test]
 fn commands_print_the_same_as_in_the_typescript_version() {
-    let mut wrong = Vec::new();
-    for file in fs::read_dir(CASES).unwrap() {
-        let text = fs::read_to_string(file.unwrap().path()).unwrap();
-        for case in serde_json::from_str::<Vec<Case>>(&text).unwrap() {
-            if cfg!(windows) && case.steps.iter().any(|step| !step.change.link.is_empty()) {
-                continue;
-            }
-            check(&case, &mut wrong);
-        }
-    }
+    let files = fs::read_dir(CASES).unwrap().map(|file| file.unwrap().path());
+    let wrong: Vec<String> = thread::scope(|scope| {
+        let checks: Vec<_> = files.map(|file| scope.spawn(move || check_file(&file))).collect();
+        checks.into_iter().flat_map(|check| check.join().unwrap()).collect()
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+fn check_file(file: &Path) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let text = fs::read_to_string(file).unwrap();
+    for case in serde_json::from_str::<Vec<Case>>(&text).unwrap() {
+        if cfg!(windows) && case.steps.iter().any(|step| !step.change.link.is_empty()) {
+            continue;
+        }
+        check(&case, &mut wrong);
+    }
+    wrong
 }
 
 fn check(case: &Case, wrong: &mut Vec<String>) {

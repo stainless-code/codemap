@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { createRandom, pick } from "./random";
@@ -9,7 +10,7 @@ import type { Random } from "./random";
 const USAGE = `usage: bun rust/tasks/compare-commands.ts <command> <folder> <state folder> <state folder of TypeScript> <first seed> <count>
 
 Runs a command with random questions about the project in both versions, and
-compares what they print and their exit codes. Commands: context, show. Each version has
+compares what they print and their exit codes. Commands: context, show, verify. Each version has
 its own index, so make both first. Exit code 1 if an answer differs.`;
 
 const PROGRAM =
@@ -112,9 +113,76 @@ const askContext = (random: Random): string[] =>
       option === "--for" ? [option, pick(random, INTENTS)] : [option],
     );
 
+const SURFACES = [
+  ["--recipe", "fan-out"],
+  ["--recipe", "files-largest", "--params", "row_limit=50"],
+  ["--recipe", "large-functions"],
+  ["--recipe", "deprecated-symbols"],
+  ["--recipe", "exported-functions-without-callers"],
+  ["SELECT name, kind, file_path, line_start FROM symbols LIMIT 5000"],
+  ["SELECT DISTINCT kind FROM symbols"],
+];
+
+interface Surface {
+  path: string;
+  ids: string[];
+}
+
+/** Some rows are changed or missing in the file, as if the project had changed. */
+function writeSurface(args: string[], index: number): Surface {
+  const path = join(resolve(typescriptDir!), `surface-${index}.json`);
+  const query = ["query", "--json", ...args, "--surface", path];
+  const { stdout, stderr, status } = runTypescript(query);
+  if (status !== "0") throw new Error(stderr || stdout);
+  const surface = JSON.parse(readFileSync(path, "utf8")) as {
+    rows: { signal_id: string; evidence_hash: string }[];
+  };
+  const ids = surface.rows.map((row) => row.signal_id);
+  surface.rows = surface.rows.filter((_, at) => at % 7 !== 3);
+  for (const row of surface.rows.filter((_, at) => at % 5 === 2)) {
+    row.evidence_hash = "changed";
+  }
+  for (const row of surface.rows.filter((_, at) => at % 11 === 4)) {
+    row.signal_id = `sig_${row.signal_id.slice(4).split("").toReversed().join("")}`;
+    ids.push(row.signal_id);
+  }
+  writeFileSync(path, JSON.stringify(surface));
+  return { path, ids };
+}
+
+const surfaces = command === "verify" ? SURFACES.map(writeSurface) : [];
+
+function askVerify(random: Random): string[] {
+  const { path, ids } = pick(random, surfaces);
+  const doc = join(resolve(typescriptDir!), "cited.md");
+  const cited = Array.from({ length: 1 + random(30) }, () => {
+    const id = pick(random, ids);
+    return pick(random, [
+      id,
+      `\`${id}\``,
+      `_${id}_`,
+      `[codemap:${id}],`,
+      `x_${id}`,
+      id.slice(0, -random(30)),
+      id.toUpperCase(),
+      `${id}${pick(random, ["_", "a", "_`", "handler"])}`,
+    ]);
+  });
+  writeFileSync(doc, cited.join(pick(random, [" ", "\n", " \u00e9"])));
+  const cites = Array.from({ length: random(4) }, () => pick(random, ids));
+  return [
+    "--surface",
+    path,
+    ...cites.flatMap((id) => ["--cite", id]),
+    ...(cites.length === 0 || random(2) === 0 ? ["--doc", doc] : []),
+    ...(random(2) === 0 ? ["--json"] : []),
+  ];
+}
+
 const QUESTIONS: Record<string, typeof askShow> = {
   context: askContext,
   show: askShow,
+  verify: askVerify,
 };
 
 const ask = QUESTIONS[command ?? ""];
@@ -130,7 +198,6 @@ function run(program: string[], state: string, args: string[]) {
     resolve(folder!),
     "--state-dir",
     resolve(state),
-    command!,
     ...args,
   ];
   const { stdout, stderr, status } = spawnSync(first!, rest, {
@@ -142,14 +209,18 @@ function run(program: string[], state: string, args: string[]) {
   return { stdout: withoutVersion, stderr, status: String(status) };
 }
 
+function runTypescript(args: string[]) {
+  return run([process.execPath, TYPESCRIPT], typescriptDir!, args);
+}
+
 const symbols = readSymbols();
 let different = 0;
 const took = { typescript: 0, rust: 0 };
 for (let i = 0; i < Number(count); i++) {
   const seed = Number(firstSeed) + i;
-  const args = ask(createRandom(seed), symbols);
+  const args = [command!, ...ask(createRandom(seed), symbols)];
   const start = performance.now();
-  const should = run([process.execPath, TYPESCRIPT], typescriptDir!, args);
+  const should = runTypescript(args);
   const between = performance.now();
   const is = run([PROGRAM], stateDir!, args);
   took.typescript += between - start;
@@ -157,7 +228,7 @@ for (let i = 0; i < Number(count); i++) {
   const parts = Object.keys(should) as (keyof typeof should)[];
   const wrong = parts.filter((part) => should[part] !== is[part]);
   if (wrong.length === 0 || different++ >= SHOWN) continue;
-  console.log(`seed ${seed}: codemap ${command} ${args.join(" ")}`);
+  console.log(`seed ${seed}: codemap ${args.join(" ")}`);
   for (const part of wrong) {
     const [left, right] = [should[part], is[part]].map((text) =>
       text.split(/\n|(?<=[,{])/),

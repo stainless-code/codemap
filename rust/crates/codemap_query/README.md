@@ -8,6 +8,7 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 - **`signals`** gives rows a `signal_id` and an `evidence_hash`, so that an agent can cite them.
 - **`Question::notices`** says what an answer doesn't know: missing coverage, no rules, a limit that cut the list. `not_measured` means that a count would be a lie.
 - **`format`** writes rows for other programs, also those of gates. **`group_rows`**, **`compare_with_baseline`** and **`surface`** are `--group-by`, `--baseline` and `--surface`.
+- **`verify`** asks the question of a surface again, and says for each cited `signal_id` whether its row is still the same.
 
 ## Still missing
 

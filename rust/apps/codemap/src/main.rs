@@ -20,6 +20,7 @@ mod servers;
 mod show;
 mod skill;
 mod trace;
+mod verify;
 
 use std::env;
 use std::path::PathBuf;
@@ -80,6 +81,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("schema") => return Ok(schema::run(&project)),
         Some("search") => return Ok(search::run(&project)),
         Some("show") => return Ok(show::run(&project)),
+        Some("verify") => return Ok(verify::run(&project)),
         Some(alias) if aliases::recipe_of(alias).is_some() => {
             if asks_for_help {
                 print(aliases::help(alias));

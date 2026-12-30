@@ -1,0 +1,553 @@
+[
+  {
+    "name": "verify",
+    "steps": [
+      {
+        "write": {
+          "src/entry.ts": "export function entry() { return 1; }\n",
+          "src/gone.ts": "export const gone = () => 1;\n",
+          "src/other.ts": "export const entry = 1;\n",
+          "src/same.ts": "export const same = 1;\n",
+          ".codemap/recipes/by-two.sql": "SELECT file_path, name, kind, line_start FROM symbols WHERE name = ? AND (? IS NULL OR 1) ORDER BY file_path\n",
+          ".codemap/recipes/by-two.md": "---\nparams:\n  - name: name\n    type: string\n    required: true\n  - name: file_path\n    type: string\n---\nBy name and file.\n",
+          ".codemap/recipes/all.sql": "SELECT kind, name, file_path FROM symbols ORDER BY name, file_path\n",
+          ".codemap/recipes/all.md": "---\nidentity:\n  - kind\n  - name\n---\nAll.\n",
+          "src/twin.ts": "export const same = 1;\n",
+          "review.md": "# Review\n\nDead [codemap:sig_9b19fd5b6d30c821676bbf6160d5898d], `sig_4ab2dd2aa9af586f257649ae2583e19b` and _sig_4ab2dd2aa9af586f257649ae2583e19b_.\nBroken: sig_4ab2dd2aa9af586f257649ae2583e19, no id: sig_handler.\n",
+          "none.md": "Nothing here.\n",
+          "old.json": "{\"version\": 2}",
+          "list.json": "7",
+          "empty.json": "{\"version\": 1}",
+          ".codemap/config.json": "{\"include\": [\"src/*.ts\"]}"
+        },
+        "index": true
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "all",
+              "--surface",
+              "all.json",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"function\",\"name\":\"entry\",\"file_path\":\"src/entry.ts\"},{\"kind\":\"const\",\"name\":\"entry\",\"file_path\":\"src/other.ts\"},{\"kind\":\"function\",\"name\":\"gone\",\"file_path\":\"src/gone.ts\"},{\"kind\":\"const\",\"name\":\"same\",\"file_path\":\"src/same.ts\"},{\"kind\":\"const\",\"name\":\"same\",\"file_path\":\"src/twin.ts\"}]\n",
+              "err": "Wrote decision surface all.json (5 row(s), surface version 1).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "by-two",
+              "--params",
+              "name=entry",
+              "--surface",
+              "two.json",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/entry.ts\",\"name\":\"entry\",\"kind\":\"function\",\"line_start\":1},{\"file_path\":\"src/other.ts\",\"name\":\"entry\",\"kind\":\"const\",\"line_start\":1}]\n",
+              "err": "Wrote decision surface two.json (2 row(s), surface version 1).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "SELECT name, file_path FROM symbols",
+              "--surface",
+              "sql.json",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"entry\",\"file_path\":\"src/other.ts\"},{\"name\":\"same\",\"file_path\":\"src/same.ts\"},{\"name\":\"same\",\"file_path\":\"src/twin.ts\"},{\"name\":\"entry\",\"file_path\":\"src/entry.ts\"},{\"name\":\"gone\",\"file_path\":\"src/gone.ts\"}]\n",
+              "err": "Wrote decision surface sql.json (5 row(s), surface version 1).\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "all.json",
+              "--cite",
+              "sig_bbcf9e73ebc8ecfa07031e6636939c55",
+              "--cite",
+              "sig_5dc85cfd60fcb2a6039fb9fe6d44532a",
+              "--cite",
+              "sig_faabdb93088d56e3230d11ffb9e9f1be",
+              "--cite",
+              "sig_5031e93be69eb628812e4f3377172388"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Decision surface: all.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_bbcf9e73ebc8ecfa07031e6636939c55  all {\"kind\":\"function\",\"name\":\"entry\"}\nvalid   sig_5dc85cfd60fcb2a6039fb9fe6d44532a  all {\"kind\":\"const\",\"name\":\"entry\"}\nvalid   sig_faabdb93088d56e3230d11ffb9e9f1be  all {\"kind\":\"function\",\"name\":\"gone\"}\nvalid   sig_5031e93be69eb628812e4f3377172388  all {\"kind\":\"const\",\"name\":\"same\"}\n\n4 citation(s): 4 valid, 0 stale, 0 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "all.json",
+              "--cite",
+              "sig_bbcf9e73ebc8ecfa07031e6636939c55",
+              "--cite",
+              "sig_00000000000000000000000000000000",
+              "--cite",
+              "sig_bbcf9e73ebc8ecfa07031e6636939c55",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"all.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 2,\n    \"valid\": 1,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_bbcf9e73ebc8ecfa07031e6636939c55\",\n      \"status\": \"valid\",\n      \"recipe_id\": \"all\",\n      \"row_key\": \"{\\\"kind\\\":\\\"function\\\",\\\"name\\\":\\\"entry\\\"}\",\n      \"sources\": [\n        \"--cite\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_00000000000000000000000000000000\",\n      \"status\": \"unknown\",\n      \"reason\": \"not-in-surface\",\n      \"sources\": [\n        \"--cite\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_02244caca7896e8281f45c69c921d8bf",
+              "--cite",
+              "sig_96aecd4d86466eba44a6a363b7d409f8"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Decision surface: two.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_02244caca7896e8281f45c69c921d8bf  by-two {\"file_path\":\"src/entry.ts\",\"kind\":\"function\",\"name\":\"entry\"}\nvalid   sig_96aecd4d86466eba44a6a363b7d409f8  by-two {\"file_path\":\"src/other.ts\",\"kind\":\"const\",\"name\":\"entry\"}\n\n2 citation(s): 2 valid, 0 stale, 0 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_96aecd4d86466eba44a6a363b7d409f8",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"surface\": \"two.json\",\n  \"surface_version\": 1,\n  \"ok\": true,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 1,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_96aecd4d86466eba44a6a363b7d409f8\",\n      \"status\": \"valid\",\n      \"recipe_id\": \"by-two\",\n      \"row_key\": \"{\\\"file_path\\\":\\\"src/other.ts\\\",\\\"kind\\\":\\\"const\\\",\\\"name\\\":\\\"entry\\\"}\",\n      \"sources\": [\n        \"--cite\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["verify", "--surface", "sql.json", "--doc", "review.md"],
+            "is": {
+              "code": 1,
+              "out": "Decision surface: sql.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_9b19fd5b6d30c821676bbf6160d5898d  (ad-hoc SQL) {\"file_path\":\"src/gone.ts\",\"name\":\"gone\"}\nvalid   sig_4ab2dd2aa9af586f257649ae2583e19b  (ad-hoc SQL) {\"file_path\":\"src/same.ts\",\"name\":\"same\"}\nunknown sig_4ab2dd2aa9af586f257649ae2583e19   malformed citation id\n\n3 citation(s): 2 valid, 0 stale, 1 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "sql.json",
+              "--doc=review.md",
+              "--cite=sig_9b19fd5b6d30c821676bbf6160d5898d",
+              "--doc",
+              "review.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"sql.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 3,\n    \"valid\": 2,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_9b19fd5b6d30c821676bbf6160d5898d\",\n      \"status\": \"valid\",\n      \"recipe_id\": null,\n      \"row_key\": \"{\\\"file_path\\\":\\\"src/gone.ts\\\",\\\"name\\\":\\\"gone\\\"}\",\n      \"sources\": [\n        \"--cite\",\n        \"review.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_4ab2dd2aa9af586f257649ae2583e19b\",\n      \"status\": \"valid\",\n      \"recipe_id\": null,\n      \"row_key\": \"{\\\"file_path\\\":\\\"src/same.ts\\\",\\\"name\\\":\\\"same\\\"}\",\n      \"sources\": [\n        \"review.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_4ab2dd2aa9af586f257649ae2583e19\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"review.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["verify", "--surface", "sql.json", "--doc", "none.md"],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.\n"
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "sql.json",
+              "--doc",
+              "none.md",
+              "--json"
+            ],
+            "is": {
+              "code": 2,
+              "out": "{\"error\":\"codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["verify"],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: --surface <file> is required. Write one with `codemap query --recipe <id> --surface <file>`.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": ["verify", "--help"],
+            "is": {
+              "code": 0,
+              "out": "Usage: codemap verify --surface <file> (--cite <signal_id> | --doc <path>)... [--json] [--no-auto-index]\n\nCheck citations against a decision surface and the current index.\n  --surface <file>    Decision surface written by `codemap query --surface <file>`.\n  --cite <signal_id>  Citation to check (repeatable).\n  --doc <path>        Document to scan for citation tokens (repeatable). A token is\n                      a `sig_` id as it appears in prose — `[codemap:sig_…]` scans.\n  --json              Print the report as one JSON object.\n  --no-auto-index     Verify against the existing index without refreshing it.\n\nEach citation is reported as:\n  valid    The row is still returned and its evidence hash is unchanged.\n  stale    The row is still returned, but its evidence changed (edited or moved code).\n  unknown  The id is malformed, not in the surface, or the row is no longer returned.\n\nExit codes:\n  0  every citation is valid\n  1  at least one citation is stale or unknown\n  2  usage or config error (bad flags, unreadable surface, params or schema mismatch)\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["verify", "--surface", "all.json"],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: nothing to check. Pass --cite <signal_id> and/or --doc <path>.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              " ",
+              "--cite",
+              "sig_00000000000000000000000000000000"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: --surface <file> is required. Write one with `codemap query --recipe <id> --surface <file>`.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": ["verify", "--surface", "all.json", "--cite", "sig_1"],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: --cite \"sig_1\" is not a signal_id. Cite the `sig_` id exactly as the surface records it.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": ["verify", "--surface", "all.json", "--doc", " "],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: --doc requires a path.\nRun codemap verify --help for usage.\n"
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "list.json",
+              "--cite",
+              "sig_00000000000000000000000000000000"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap: decision surface \"list.json\" is not a JSON object.\n"
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "old.json",
+              "--cite",
+              "sig_00000000000000000000000000000000"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap: decision surface \"old.json\" has version 2; this build writes and reads version 1. Regenerate it with `codemap query --surface`.\n"
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "old.json",
+              "--cite",
+              "sig_00000000000000000000000000000000",
+              "--json"
+            ],
+            "is": {
+              "code": 2,
+              "out": "{\"error\":\"codemap: decision surface \\\"old.json\\\" has version 2; this build writes and reads version 1. Regenerate it with `codemap query --surface`.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "empty.json",
+              "--cite",
+              "sig_00000000000000000000000000000000"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: decision surface has no `recipe`.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/entry.ts": "\nexport function entry() { return 1; }\n",
+          "src/other.ts": "export const renamed = 1;\n",
+          "src/twin.ts": "export const twin = 1;\n"
+        },
+        "delete": ["src/gone.ts"],
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_02244caca7896e8281f45c69c921d8bf",
+              "--no-auto-index"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Decision surface: two.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_02244caca7896e8281f45c69c921d8bf  by-two {\"file_path\":\"src/entry.ts\",\"kind\":\"function\",\"name\":\"entry\"}\n\n1 citation(s): 1 valid, 0 stale, 0 unknown.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "all.json",
+              "--cite",
+              "sig_bbcf9e73ebc8ecfa07031e6636939c55",
+              "--cite",
+              "sig_5dc85cfd60fcb2a6039fb9fe6d44532a",
+              "--cite",
+              "sig_faabdb93088d56e3230d11ffb9e9f1be",
+              "--cite",
+              "sig_5031e93be69eb628812e4f3377172388"
+            ],
+            "is": {
+              "code": 1,
+              "out": "Decision surface: all.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_bbcf9e73ebc8ecfa07031e6636939c55  all {\"kind\":\"function\",\"name\":\"entry\"} - evidence changed\nunknown sig_5dc85cfd60fcb2a6039fb9fe6d44532a  all {\"kind\":\"const\",\"name\":\"entry\"} - no longer in the index\nunknown sig_faabdb93088d56e3230d11ffb9e9f1be  all {\"kind\":\"function\",\"name\":\"gone\"} - no longer in the index\nstale   sig_5031e93be69eb628812e4f3377172388  all {\"kind\":\"const\",\"name\":\"same\"} - evidence changed\n\n4 citation(s): 0 valid, 2 stale, 2 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "all.json",
+              "--cite",
+              "sig_bbcf9e73ebc8ecfa07031e6636939c55",
+              "--cite",
+              "sig_00000000000000000000000000000000",
+              "--cite",
+              "sig_bbcf9e73ebc8ecfa07031e6636939c55",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"all.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 2,\n    \"valid\": 0,\n    \"stale\": 1,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_bbcf9e73ebc8ecfa07031e6636939c55\",\n      \"status\": \"stale\",\n      \"recipe_id\": \"all\",\n      \"row_key\": \"{\\\"kind\\\":\\\"function\\\",\\\"name\\\":\\\"entry\\\"}\",\n      \"sources\": [\n        \"--cite\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_00000000000000000000000000000000\",\n      \"status\": \"unknown\",\n      \"reason\": \"not-in-surface\",\n      \"sources\": [\n        \"--cite\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_02244caca7896e8281f45c69c921d8bf",
+              "--cite",
+              "sig_96aecd4d86466eba44a6a363b7d409f8"
+            ],
+            "is": {
+              "code": 1,
+              "out": "Decision surface: two.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_02244caca7896e8281f45c69c921d8bf  by-two {\"file_path\":\"src/entry.ts\",\"kind\":\"function\",\"name\":\"entry\"} - evidence changed\nunknown sig_96aecd4d86466eba44a6a363b7d409f8  by-two {\"file_path\":\"src/other.ts\",\"kind\":\"const\",\"name\":\"entry\"} - no longer in the index\n\n2 citation(s): 0 valid, 1 stale, 1 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_96aecd4d86466eba44a6a363b7d409f8",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"two.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 1,\n    \"valid\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_96aecd4d86466eba44a6a363b7d409f8\",\n      \"status\": \"unknown\",\n      \"reason\": \"missing\",\n      \"recipe_id\": \"by-two\",\n      \"row_key\": \"{\\\"file_path\\\":\\\"src/other.ts\\\",\\\"kind\\\":\\\"const\\\",\\\"name\\\":\\\"entry\\\"}\",\n      \"sources\": [\n        \"--cite\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["verify", "--surface", "sql.json", "--doc", "review.md"],
+            "is": {
+              "code": 1,
+              "out": "Decision surface: sql.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nunknown sig_9b19fd5b6d30c821676bbf6160d5898d  (ad-hoc SQL) {\"file_path\":\"src/gone.ts\",\"name\":\"gone\"} - no longer in the index\nvalid   sig_4ab2dd2aa9af586f257649ae2583e19b  (ad-hoc SQL) {\"file_path\":\"src/same.ts\",\"name\":\"same\"}\nunknown sig_4ab2dd2aa9af586f257649ae2583e19   malformed citation id\n\n3 citation(s): 1 valid, 0 stale, 2 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "sql.json",
+              "--doc=review.md",
+              "--cite=sig_9b19fd5b6d30c821676bbf6160d5898d",
+              "--doc",
+              "review.md",
+              "--json"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\n  \"surface\": \"sql.json\",\n  \"surface_version\": 1,\n  \"ok\": false,\n  \"counts\": {\n    \"total\": 3,\n    \"valid\": 1,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"citations\": [\n    {\n      \"signal_id\": \"sig_9b19fd5b6d30c821676bbf6160d5898d\",\n      \"status\": \"unknown\",\n      \"reason\": \"missing\",\n      \"recipe_id\": null,\n      \"row_key\": \"{\\\"file_path\\\":\\\"src/gone.ts\\\",\\\"name\\\":\\\"gone\\\"}\",\n      \"sources\": [\n        \"--cite\",\n        \"review.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_4ab2dd2aa9af586f257649ae2583e19b\",\n      \"status\": \"valid\",\n      \"recipe_id\": null,\n      \"row_key\": \"{\\\"file_path\\\":\\\"src/same.ts\\\",\\\"name\\\":\\\"same\\\"}\",\n      \"sources\": [\n        \"review.md\"\n      ]\n    },\n    {\n      \"signal_id\": \"sig_4ab2dd2aa9af586f257649ae2583e19\",\n      \"status\": \"unknown\",\n      \"reason\": \"malformed\",\n      \"sources\": [\n        \"review.md\"\n      ]\n    }\n  ]\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["verify", "--surface", "sql.json", "--doc", "none.md"],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.\n"
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "sql.json",
+              "--doc",
+              "none.md",
+              "--json"
+            ],
+            "is": {
+              "code": 2,
+              "out": "{\"error\":\"codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/by-two.md": "---\nparams:\n  - name: name\n    type: string\n    required: true\n  - name: path\n    type: string\n---\nBy name and file.\n"
+        },
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_02244caca7896e8281f45c69c921d8bf"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: the surface's recorded parameter order ([\"name\",\"file_path\"]) does not match recipe \"by-two\"'s declared params (name, path), so the recorded statement cannot be bound safely. Regenerate it with `codemap query --surface`.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/by-two.md": "---\nparams:\n  - name: name\n    type: number\n  - name: file_path\n    type: string\n---\nBy name and file.\n"
+        },
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_02244caca7896e8281f45c69c921d8bf"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: the surface's params do not match recipe \"by-two\": codemap query --recipe by-two: --params name=\"entry\" is not a number.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/by-two.md": "---\nparams:\n  - name: file_path\n    type: string\n---\nBy name and file.\n"
+        },
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_02244caca7896e8281f45c69c921d8bf",
+              "--json"
+            ],
+            "is": {
+              "code": 2,
+              "out": "{\"error\":\"codemap verify: the surface's recorded parameter order ([\\\"name\\\",\\\"file_path\\\"]) does not match recipe \\\"by-two\\\"'s declared params (file_path), so the recorded statement cannot be bound safely. Regenerate it with `codemap query --surface`.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "delete": [".codemap/recipes/by-two.md"],
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "two.json",
+              "--cite",
+              "sig_02244caca7896e8281f45c69c921d8bf"
+            ],
+            "is": {
+              "code": 2,
+              "out": "",
+              "err": "codemap verify: recipe \"by-two\" is not available (or declares no params), so the surface's params (name) cannot be bound. Regenerate it with `codemap query --surface`.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
