@@ -13,8 +13,7 @@ use rustc_hash::FxHashSet;
 
 use super::changes::{Change, GateChanges};
 use super::compare::{GateSource, compare_gates};
-
-const UNREAD: &str = "Codemap can't tell whether this change alters a gate: it would have to run the config file for that. The version at the merge base counts until the merge.";
+use crate::changes::cannot_tell;
 
 #[derive(Debug)]
 pub struct Limits {
@@ -51,9 +50,13 @@ impl Limits {
         let commit = merge_base(location.root, name).map_err(|reason| refusal(&reason))?;
         let (user, recipes) = read_base(location, &commit, warn)
             .map_err(|reason| refusal(&unusable_config(&commit, &reason)))?;
+        let unread = format!(
+            "{} The version at the merge base counts until the merge.",
+            cannot_tell("a gate")
+        );
         let mut base = BaseLimits {
             commit,
-            changes: GateChanges::Unread { unread: UNREAD.to_owned() },
+            changes: GateChanges::Unread { unread },
             new_gates: Vec::new(),
             new_recipes: Catalog::default(),
             user,

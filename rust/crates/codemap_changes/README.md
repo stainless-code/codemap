@@ -37,5 +37,6 @@ cd .. && bun test --preload ./rust/tasks/against-rust.ts --preload ./rust/tasks/
 
 - **New and deleted files without a declaration are listed** in `files.without_changed_declarations`. The TypeScript version forgets them as soon as the change adds or removes a declaration anywhere: add `a.ts` with `export function a() {}` and `b.ts` with `import "./a"`, and only Rust names `b.ts`.
 - **The fields of `lost_last_use` always come in one order.** In the TypeScript version `used_before` stands before `test_files` for a file, and behind it for a name.
+- **The answer says which config isn't run.** If a change has a `config.ts` that would have to be run, the TypeScript version says that it "would have to run the config file". Rust says that it doesn't run the one of the change: the one of the base may run, see `codemap_commits`.
 - **A command that refuses leaves no state folder behind.** With `--state-dir` outside of the repository, or a `--base` that doesn't exist, the TypeScript version of `gate` and `query` creates the folder first.
 - **An unknown option of `gate` is refused** in the words of the other commands, not in those of Node's `parseArgs`.

@@ -1,5 +1,7 @@
 //! The config of a commit, and the recipes beside it. A config that has to be
-//! run is run on a copy of the commit, so it can't reach into the project.
+//! run is run in a copy of the commit, so that it imports the files of that
+//! commit. It can still write wherever its user can: the README says which
+//! configs are run, and why.
 
 use std::fs;
 use std::path::{Path, PathBuf};

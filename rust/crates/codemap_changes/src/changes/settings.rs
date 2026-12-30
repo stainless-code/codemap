@@ -4,7 +4,12 @@ use codemap_commits::{Location, OldSettings, unusable_config};
 use codemap_project::config::{Overrides, UserConfig, find};
 use codemap_project::{Config, Refusal};
 
-const NEEDS_RUNNING: &str = "Codemap can't tell whether this change alters a setting: it would have to run the config file for that.";
+/// `what` is what the config file of the change could alter.
+pub(crate) fn cannot_tell(what: &str) -> String {
+    format!(
+        "Codemap can't tell whether this change alters {what}, because it doesn't run the config file of the change."
+    )
+}
 
 /// The settings that count for both sides of a comparison.
 #[derive(Debug)]
@@ -42,7 +47,7 @@ impl SettingsOfChange {
                     None => usable(location, commit, old)?,
                 },
                 changed: None,
-                unknown: Some(format!("{NEEDS_RUNNING} {what_counts}")),
+                unknown: Some(format!("{} {what_counts}", cannot_tell("a setting"))),
             });
         };
         let compared = old.and_then(|old| {
