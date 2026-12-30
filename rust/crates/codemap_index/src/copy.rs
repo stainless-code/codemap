@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_db::{is_outdated, meta};
+use codemap_db::{is_outdated, meta, saved};
 use codemap_modules::Fingerprint;
-use codemap_project::{Config, Included, git};
+use codemap_project::{Config, Included, Refusal, git};
 
 use crate::run::Problem;
 use crate::{changes, coverage, fingerprint, settings};
@@ -68,8 +68,9 @@ fn meta_of(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
 }
 
 /// Copies an index, also while another program writes to it, without what
-/// people recorded and chose there.
-pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), Problem> {
+/// people saved and chose there. The copy gets what they saved in `replaced`, the
+/// index whose place it takes.
+pub(crate) fn copy(from: &Path, to: &Path, replaced: Option<&Path>) -> Result<(), Problem> {
     let source = codemap_db::open_read_only(from)?;
     source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
     codemap_db::copy(&source, to)?;
@@ -77,14 +78,18 @@ pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), Problem> {
     let mut copy = codemap_db::open(to)?;
     copy.execute_batch("PRAGMA synchronous = OFF")?;
     let transaction = copy.transaction()?;
-    transaction.execute_batch(
-        "DELETE FROM query_baselines;
-         DELETE FROM coverage;
-         DELETE FROM recipe_recency;
-         DELETE FROM meta WHERE key LIKE 'coverage~_last~_%' ESCAPE '~';",
-    )?;
+    saved::forget(&transaction)?;
+    transaction.execute_batch("DELETE FROM meta WHERE key LIKE 'coverage~_last~_%' ESCAPE '~';")?;
     settings::forget(&transaction)?;
     transaction.commit()?;
+    if let Some(replaced) = replaced.filter(|path| path.exists()) {
+        let lost = saved::take_over(&codemap_db::open_read_only(replaced)?, &mut copy)?;
+        if !lost.is_empty() {
+            let lost = lost.join(" and ");
+            let reason = format!("what is saved in {lost} doesn't fit into the copy");
+            return Err(Refusal(reason).into());
+        }
+    }
     copy.execute_batch("PRAGMA synchronous = NORMAL")?;
     copy.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
     copy.close().map_err(|(_, error)| error)?;

@@ -3,14 +3,9 @@
 use std::time::Duration;
 
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::types::Value;
-use rusqlite::{Connection, ffi, params_from_iter};
+use rusqlite::{Connection, ffi};
 
-use crate::{BUSY, create_tables, drop_index, set_meta};
-
-/// These hold what people and commands wrote. No run can make it again, so a
-/// new index keeps it.
-pub(crate) const SAVED: [&str; 3] = ["query_baselines", "coverage", "recipe_recency"];
+use crate::{BUSY, create_tables, drop_index, saved, set_meta};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Erased {
@@ -51,42 +46,9 @@ fn empty_with_saved(old: &Connection) -> rusqlite::Result<(Connection, Vec<&'sta
     )?;
     // If this run stops now, the next one starts anew too.
     set_meta(&empty, "schema_version", "0")?;
-    let mut lost = Vec::new();
-    for table in SAVED {
-        if old.table_exists(None, table)? && take_over(table, old, &mut empty).is_err() {
-            lost.push(table);
-        }
-    }
+    let lost = saved::take_over(old, &mut empty)?;
     empty.execute_batch("VACUUM")?;
     Ok((empty, lost))
-}
-
-/// All rows, or none if one of them doesn't fit.
-fn take_over(table: &str, old: &Connection, new: &mut Connection) -> rusqlite::Result<()> {
-    let columns = |db: &Connection| -> rusqlite::Result<Vec<String>> {
-        db.prepare("SELECT name FROM pragma_table_info(?)")?
-            .query_map([table], |row| row.get(0))?
-            .collect()
-    };
-    let known = columns(new)?;
-    let columns: Vec<String> =
-        columns(old)?.into_iter().filter(|column| known.contains(column)).collect();
-    let names = columns.join(", ");
-    let places = vec!["?"; columns.len()].join(", ");
-
-    let transaction = new.transaction()?;
-    {
-        let mut insert =
-            transaction.prepare(&format!("INSERT INTO {table} ({names}) VALUES ({places})"))?;
-        let mut read = old.prepare(&format!("SELECT {names} FROM {table}"))?;
-        let mut rows = read.query([])?;
-        while let Some(row) = rows.next()? {
-            let values: Vec<Value> =
-                (0..columns.len()).map(|at| row.get(at)).collect::<Result<_, _>>()?;
-            insert.execute(params_from_iter(values))?;
-        }
-    }
-    transaction.commit()
 }
 
 #[cfg(test)]
@@ -120,7 +82,7 @@ mod tests {
              INSERT INTO meta VALUES ('schema_version', '45');
              CREATE VIRTUAL TABLE source_fts USING fts5(file_path, content);
              INSERT INTO source_fts VALUES ('a.ts', 'an-old-password');
-             CREATE VIEW broken AS SELECT no_such_function(name) FROM no_such_table;
+             CREATE VIEW test_files AS SELECT no_such_function(name) FROM no_such_table;
              CREATE TABLE symbols (name TEXT);
              CREATE TRIGGER late AFTER INSERT ON symbols BEGIN SELECT no_such_function(1); END;
              CREATE TABLE query_baselines (
