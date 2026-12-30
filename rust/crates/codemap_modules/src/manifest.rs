@@ -110,33 +110,6 @@ pub(crate) fn entry_of<'a>(exports: &'a Value, subpath: &'a str) -> (Option<&'a 
     found
 }
 
-/// `replaceAll("*", star)` of JavaScript, where `$&` and the like in `star`
-/// have a meaning.
-pub(crate) fn replace_stars(path: &str, star: &str) -> String {
-    let mut out = String::with_capacity(path.len() + star.len());
-    let mut done = 0;
-    for (at, _) in path.match_indices('*') {
-        out.push_str(&path[done..at]);
-        done = at + 1;
-        let mut rest = star;
-        while let Some(dollar) = rest.find('$') {
-            out.push_str(&rest[..dollar]);
-            let meant = match rest.as_bytes().get(dollar + 1) {
-                Some(b'$') => Some("$"),
-                Some(b'&') => Some("*"),
-                Some(b'`') => Some(&path[..at]),
-                Some(b'\'') => Some(&path[at + 1..]),
-                _ => None,
-            };
-            out.push_str(meant.unwrap_or("$"));
-            rest = &rest[dollar + if meant.is_some() { 2 } else { 1 }..];
-        }
-        out.push_str(rest);
-    }
-    out.push_str(&path[done..]);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,12 +121,5 @@ mod tests {
         assert_eq!(entry_of(&exports, "./a/c.js"), (Some(&Value::from(2)), "c"));
         assert_eq!(entry_of(&exports, "./x"), (Some(&Value::from(1)), "x"));
         assert_eq!(entry_of(&exports, "."), (None, ""));
-    }
-
-    #[test]
-    fn a_dollar_is_replaced_like_in_javascript() {
-        assert_eq!(replace_stars("./src/*/*.ts", "a$b"), "./src/a$b/a$b.ts");
-        assert_eq!(replace_stars("a*b", "$$"), "a$b");
-        assert_eq!(replace_stars("a*b", "$&$`$'"), "a*abb");
     }
 }

@@ -13,7 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
 use crate::json::texts;
-use crate::manifest::{Manifest, entry_of, replace_stars};
+use crate::manifest::{Manifest, entry_of};
 use crate::memo::Memo;
 use crate::own_package::OwnPackage;
 use crate::own_packages::is_declaration;
@@ -292,5 +292,5 @@ fn entry_targets(package: &Manifest, subpath: &str) -> Vec<String> {
     };
     let (entry, star): (Option<&Value>, _) = entry_of(exports, subpath);
     let targets = entry.map_or_else(Vec::new, texts);
-    targets.into_iter().map(|target| replace_stars(target, star)).collect()
+    targets.into_iter().map(|target| target.replace('*', star)).collect()
 }
