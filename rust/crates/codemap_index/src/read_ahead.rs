@@ -58,11 +58,16 @@ impl Drop for ReadAhead {
 }
 
 fn read_all(database: &Path, is_over: &AtomicBool) -> io::Result<()> {
-    // Never closed: a program that closes a file loses all locks that it has on
-    // it, also those of SQLite. Then another program could remove the log of an
-    // update that is going on.
+    let file = File::open(database)?;
+    // Never closed on Unix: a program that closes a file loses all locks that it
+    // has on it, also those of SQLite. Then another program could remove the log
+    // of an update that is going on.
     // <https://sqlite.org/howtocorrupt.html#_posix_advisory_locks_canceled_by_a_separate_thread_doing_close_>
-    let mut file: &'static File = Box::leak(Box::new(File::open(database)?));
+    // Windows keeps the locks, but doesn't rename a folder with an open file.
+    #[cfg(unix)]
+    let mut file: &File = Box::leak(Box::new(file));
+    #[cfg(not(unix))]
+    let mut file = &file;
     let size = file.metadata()?.len();
     if is_in_memory(file, size)? || size > free_memory() / 2 {
         return Ok(());
@@ -118,6 +123,17 @@ mod tests {
         let (_folder, path) = index();
         assert!(ReadAhead::start(&path, FEWEST_FILES - 1).is_none());
         assert!(ReadAhead::start(&path, FEWEST_FILES).is_some());
+    }
+
+    /// Windows renames no folder with an open file in it, such as that of a new
+    /// index of a commit.
+    #[test]
+    fn the_folder_of_the_index_can_move_afterwards() {
+        let (folder, path) = index();
+        drop(ReadAhead::start(&path, FEWEST_FILES));
+        let elsewhere = folder.path().with_extension("moved");
+        std::fs::rename(folder.path(), &elsewhere).unwrap();
+        std::fs::rename(elsewhere, folder.path()).unwrap();
     }
 
     /// Without a file, the update says what is wrong.

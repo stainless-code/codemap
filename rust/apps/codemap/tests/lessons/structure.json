@@ -422,5 +422,44 @@
         ]
       }
     ]
+  },
+  {
+    "name": "names behind `export =` and in `declare module`",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "typings/shrink.d.ts": "declare module \"shrink\" {\n  namespace Shrink {\n    interface Options {}\n  }\n  function Shrink(options: Shrink.Options): void;\n  export = Shrink;\n}\n",
+      "src/rules.d.ts": "interface Docs {}\ndeclare const rules: Docs;\ndeclare namespace rules {\n  export type { Docs };\n}\nexport = rules;\n",
+      "src/index.ts": "import shrink, { type Options } from \"shrink\";\nimport type { Docs } from \"./rules\";\nexport function run(options: Options, docs: Docs) {\n  shrink(options);\n}\n"
+    },
+    "asks": [
+      {
+        "recipe": "find-symbol-references",
+        "params": "name=Options,file_path=typings/shrink.d.ts",
+        "columns": ["file_path", "line_start", "kind"],
+        "is": ["src/index.ts 1 value", "src/index.ts 3 type"]
+      },
+      {
+        "recipe": "find-symbol-references",
+        "params": "name=Shrink,file_path=typings/shrink.d.ts",
+        "columns": ["file_path", "line_start", "kind"],
+        "is": [
+          "src/index.ts 1 value",
+          "src/index.ts 4 value",
+          "typings/shrink.d.ts 5 type",
+          "typings/shrink.d.ts 6 value"
+        ]
+      },
+      {
+        "recipe": "find-symbol-references",
+        "params": "name=Docs,file_path=src/rules.d.ts",
+        "columns": ["file_path", "line_start", "kind"],
+        "is": [
+          "src/index.ts 2 value",
+          "src/index.ts 3 type",
+          "src/rules.d.ts 2 type",
+          "src/rules.d.ts 4 value"
+        ]
+      }
+    ]
   }
 ]
