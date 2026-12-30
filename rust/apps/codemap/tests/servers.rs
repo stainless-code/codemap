@@ -472,6 +472,20 @@ fn a_question_about_tests_reads_only_the_imports() {
     assert!(answer.contains("two.test.ts") && answer.contains("incremental"), "{answer}");
 }
 
+/// Whatever the index is like: there is nothing to look up in it.
+#[test]
+fn no_changed_file_needs_no_index() {
+    let folder = separate_files();
+    let root = folder.path();
+    let run = codemap(root, &["--files", "one.ts"]).stdout(Stdio::null()).status();
+    assert!(run.unwrap().success());
+    fs::write(root.join(".codemap/config.json"), r#"{ "autoIndex": false }"#).unwrap();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    mcp.ask_tool(1, "affected", &json!({ "paths": [] }));
+    let answer = mcp.receive().to_string();
+    assert!(answer.contains("No file has changed") && !answer.contains("isError"), "{answer}");
+}
+
 #[test]
 fn questions_at_once_each_get_their_files() {
     let folder = separate_files();

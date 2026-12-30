@@ -5,7 +5,7 @@ use codemap_impact::{
     PathVia, Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore,
     find_impact, nothing_affected, trace,
 };
-use codemap_index::{Need, has_index};
+use codemap_index::{Need, count_files};
 use codemap_project::paths;
 use codemap_query::files_changed_since;
 use codemap_text::js;
@@ -162,13 +162,11 @@ pub(super) fn answer_affected(
             .collect(),
     };
     let changed = changed_paths(&config.root, written);
-    let open = if changed.is_empty() {
-        if !has_index(&config.database) {
-            // There is nothing to look up in one.
-            return Ok(answer_of_affected(nothing_affected(&config.root, &config.test_reads, 0)));
-        }
-        server.index.open_any(config, "affected", call)?
-    } else if !config.auto_index && !config.database.exists() {
+    if changed.is_empty() {
+        let files = count_files(&config.database);
+        return Ok(answer_of_affected(nothing_affected(&config.root, &config.test_reads, files)));
+    }
+    let open = if !config.auto_index && !config.database.exists() {
         return Err(Failure::new(
             400,
             format!(
