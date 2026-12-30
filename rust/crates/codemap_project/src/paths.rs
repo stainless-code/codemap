@@ -82,9 +82,9 @@ pub fn in_project(root: &Path, path: &str) -> String {
     let written = Path::new(&typed);
     // Node takes `/a` for a full path on Windows too, `is_absolute` doesn't.
     if written.has_root() {
-        let found = below(root, &resolve(root, written))
-            .or_else(|| below(&canonical(root), &canonical(written)));
-        return found.unwrap_or_else(|| format!("../{path}"));
+        let written = resolve(root, written);
+        let found = below(root, &written).or_else(|| below(&canonical(root), &canonical(&written)));
+        return found.unwrap_or_else(|| way(root, &written));
     }
     let candidate = normal(&typed);
     let prefix = git::find_top(root).and_then(|top| below(&top, root)).unwrap_or_default();
@@ -251,6 +251,17 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(in_project_or_as_written(&root, r"src\new.ts"), "src/new.ts");
             assert_eq!(resolve(&root, format!(r"\\?\{full}\src")), root.join("src"));
+        }
+    }
+
+    #[test]
+    fn a_full_path_outside_is_named_from_the_project() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = canonical(folder.path());
+        let root = top.join("app");
+        fs::create_dir(&root).unwrap();
+        for (path, expected) in [("application/x.ts", "../application/x.ts"), ("", "..")] {
+            assert_eq!(in_project(&root, top.join(path).to_str().unwrap()), expected);
         }
     }
 
