@@ -27,10 +27,10 @@
 ["src/a.ts",4,"function",0,3,"top"],
 ["src/a.ts",5,"function",0,4,"describeLike"],
 ["src/a.ts",6,"arrow",0,5,null]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"src/a.ts","helper",1,16],
-[2,"src/a.ts","outer",2,16],
-[3,"src/a.ts","top",3,16]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"src/a.ts","helper",1,16,1,16],
+[2,"src/a.ts","outer",2,16,2,16],
+[3,"src/a.ts","top",3,16,3,16]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","unindexed_scope_local_id"], "rows": [
 [1,"src/a.ts","x",1,23,"value",1,null],
 [2,"src/a.ts","x",1,43,"value",1,null],

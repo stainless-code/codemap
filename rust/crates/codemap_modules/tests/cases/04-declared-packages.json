@@ -5,6 +5,25 @@
     "node_modules/prettier/package.json": "{\n  \"name\": \"prettier\",\n  \"version\": \"1.0.0\"\n}\n",
     "package.json": "{\n  \"scripts\": {\n    \"build\": \"tsc\"\n  },\n  \"dependencies\": {\n    \"typescript\": \"1.0.0\",\n    \"prettier\": \"1.0.0\"\n  }\n}\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 0,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "f96b1234d185e4b3e6068a4604c243e914315f585ce284e6a593bcb52ebd934a"
+  },
   "libraries": [],
   "rows": {
     "files": [

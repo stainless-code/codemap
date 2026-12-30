@@ -59,14 +59,17 @@ impl Churn {
         db: &Connection,
         config: &Config,
         report: &mut dyn FnMut(Line),
-    ) -> rusqlite::Result<()> {
+    ) -> rusqlite::Result<bool> {
         let indexed: FxHashSet<String> = db
             .prepare("SELECT path FROM files")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         if let Some(file) = &config.churn.file {
             match from_file::read(&config.root, file, &indexed) {
-                Ok(rows) => return store_file(db, &config.root, &rows, report),
+                Ok(rows) => {
+                    store_file(db, &config.root, &rows, report)?;
+                    return Ok(true);
+                }
                 Err(problem) => {
                     let reason = problem.reason.strip_suffix('.').unwrap_or(&problem.reason);
                     let instead = if problem.names_no_indexed_file {
@@ -76,7 +79,7 @@ impl Churn {
                     };
                     report(Line::Note(format!("[churn] {reason}; {instead}.")));
                     if problem.names_no_indexed_file {
-                        return Ok(());
+                        return Ok(false);
                     }
                 }
             }
@@ -85,6 +88,7 @@ impl Churn {
             Some(reading) => reading.join().expect("reading the history doesn't panic"),
             None => history::read(&self.root, self.since.as_deref(), config.churn.lines, &indexed),
         };
+        let is_read = matches!(outcome, Outcome::Read(_));
         let mut skipped = |reason: &str| report(Line::Note(format!("[churn] skipped: {reason}")));
         match outcome {
             Outcome::NoRepository => skipped("not a git repository"),
@@ -117,7 +121,7 @@ impl Churn {
                 stamp(db, &history, self.half_life_days, self.since.as_deref())?;
             }
         }
-        Ok(())
+        Ok(is_read && config.churn.file.is_none())
     }
 }
 

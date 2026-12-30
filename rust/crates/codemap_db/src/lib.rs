@@ -28,6 +28,23 @@ const SETTINGS: &str = "
     PRAGMA mmap_size = 268435456;
     PRAGMA cache_size = -16384;";
 
+/// The types of the rows allow no other values than these conditions. SQLite
+/// would test them again for each row, a fifth of the time of a full run. Tests
+/// leave them on.
+const CONDITIONS_OFF: &str =
+    if cfg!(debug_assertions) { "" } else { "PRAGMA ignore_check_constraints = ON;" };
+
+/// For sorting the lookup indexes. In memory, SQLite sorts all rows as one list
+/// on one core. With files, it sorts pieces that fit into the cache of the
+/// processor, on several: a third of the time and of the memory in vscode.
+fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
+    // Beside the index, where there is room for it. A small `/tmp` may fill up.
+    if let Some(folder) = database.parent().and_then(Path::to_str) {
+        db.pragma_update(None, "temp_store_directory", folder)?;
+    }
+    db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
+}
+
 const BUSY: Duration = Duration::from_millis(100);
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -146,8 +163,15 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
 ) -> Result<T, E> {
     // SQLite ignores both inside a transaction.
     db.execute_batch("PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;")?;
+    db.execute_batch(CONDITIONS_OFF)?;
+    if let Some(path) = db.path().map(PathBuf::from).filter(|path| !path.as_os_str().is_empty()) {
+        sort_in_files(db, &path)?;
+    }
     let result = replace(db, write);
-    db.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
+    db.execute_batch(
+        "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;
+         PRAGMA ignore_check_constraints = OFF;",
+    )?;
     result
 }
 
@@ -197,6 +221,8 @@ fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
     db.execute_batch(
         "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;",
     )?;
+    db.execute_batch(CONDITIONS_OFF)?;
+    sort_in_files(&db, path)?;
     let written = replace(&mut db, write)?;
     // Later, this would need the file for itself for a moment.
     db.execute_batch("PRAGMA journal_mode = WAL;")?;

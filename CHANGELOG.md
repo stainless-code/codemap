@@ -1,5 +1,30 @@
 # @stainless-code/codemap
 
+## 0.18.1
+
+### Patch Changes
+
+- [#827](https://github.com/stainless-code/codemap/pull/827) [`4e78104`](https://github.com/stainless-code/codemap/commit/4e78104cf495e91f879fbb75943fa4a5a0a750a8) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`css_variables` names the variable in a value such as `var(--space)`.** Before, the value was `var([object Object])`, and `env([object Object])` for `env()`. Inside another function, such as `calc()`, the variable is still missing. The index is built again once after the update.
+
+- [#823](https://github.com/stainless-code/codemap/pull/823) [`1806e6c`](https://github.com/stainless-code/codemap/commit/1806e6c1d9b1f699278894fee3361c1665d86e5f) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Files that Nitro loads by their folder are no longer listed as unused.** Next to a `nitro.config.*`, or in a package that declares `nitro` or `nitropack`, everything in `api/`, `routes/`, `middleware/`, `plugins/`, `tasks/`, `modules/` and `utils/` inside of `server/` counts as an entry file, and what these files import counts as reached. Before, `unreached-files` listed all of them, and a gate with the scope `introduced` reported each new API route. In a Nuxt app all these folders count now, not only `api/` and `routes/`.
+
+  Codemap doesn't read the settings of Nitro. If your folder has another name, name it once in the Codemap config: `"entryFiles": ["backend/api/**", "backend/plugins/**"]`. The index is built again once after the update.
+
+- [#824](https://github.com/stainless-code/codemap/pull/824) [`2963b4b`](https://github.com/stainless-code/codemap/commit/2963b4b99335e81597a26b2b0e0fb16c57b02c76) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **The gate "New import cycles" fails only for new cycles.** Before, it also failed when a file joined a cycle that was there before, and in a project with a large old cycle that is almost every new file near it. Now such a file passes, and the answer names it: "1 file joined an old import cycle (2 files before, 3 now): src/c.ts". It stands in the terminal, in all formats, in the comment of the GitHub Action, and with `--json` in `grown_cycles`.
+
+  - **A cycle is new** when no two of its files were in one cycle together before.
+  - **Two old cycles that become one** count as a new one. Before, they counted only when another file came with them.
+  - **`codemap changes`** uses the same rule. Its `import_cycles` has only new cycles, and `grown_cycles` the old ones with more files.
+  - **The gate doesn't see** a new way inside an old cycle, such as a new file and a file of that cycle that import each other.
+
+  This goes for every gate on `circular-imports` with the scope `introduced`. For copied code nothing changes: a new copy in an old group still counts.
+
+- [#824](https://github.com/stainless-code/codemap/pull/824) [`5a4a683`](https://github.com/stainless-code/codemap/commit/5a4a683325c3c88ea49e62f2ffe7daa0cc6912cc) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **An import that brings only types no longer makes an import cycle, also without the word `type`.** With `import { Shape } from "./shape"`, where `Shape` is an interface or a type alias, TypeScript drops the import, so the two files don't load each other. `circular-imports`, the gate "New import cycles" and `codemap changes` counted it before. In NestJS, 11 cycles with 80 files are left of 16 with 131.
+
+  A class, an enum, a default import, `import * as`, `export *` and a name that codemap can't find count as before, and so does every import in a JavaScript file. With `verbatimModuleSyntax` in the tsconfig, only the word `type` decides, because TypeScript then keeps the import.
+
+  The index is built again once after the update.
+
 ## 0.18.0
 
 ### Minor Changes

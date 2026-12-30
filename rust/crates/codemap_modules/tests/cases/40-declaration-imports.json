@@ -4,6 +4,27 @@
     "rules.d.ts": "export interface X { a: string }\n",
     "src/util.ts": "import type { X } from \"../rules\";\nexport type Y = X;\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 2,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "."
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a2057d268e337f2932704bb5b1f090886f15a469c8326d64ffe1018ef741fbc6"
+  },
   "libraries": [],
   "rows": {
     "files": [

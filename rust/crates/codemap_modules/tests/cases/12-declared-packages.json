@@ -7,6 +7,25 @@
     "apps/a/package.json": "{\n  \"dependencies\": {\n    \"two\": \"1.0.0\"\n  }\n}\n",
     "apps/a/a.ts": "import \"three\";\nimport \"four\";\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 0,
+      "external": 2,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "7ede6f4495515a8b08dc98755f10237a3b7d6091ad96d8855c9b135659250fe1"
+  },
   "libraries": [
     ["apps/a/a.ts","three"],
     ["apps/a/a.ts","four"]

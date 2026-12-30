@@ -17,6 +17,9 @@ pub struct Files {
     pub paths: Vec<String>,
     /// How many were left out because a tool wrote them.
     pub bundled: usize,
+    /// What Git tracks, and new files that it doesn't ignore. Empty without a
+    /// repository.
+    pub known_to_git: FxHashSet<String>,
 }
 
 /// The files that the config asks for and that Git doesn't ignore.
@@ -27,11 +30,12 @@ pub fn find_files(config: &Config) -> Result<Files, Refusal> {
         let found = find_on_disk(config, excluded);
         (found, listed.join().expect("listing the files doesn't panic"))
     });
-    let mut paths = match listed? {
+    let listed = listed?;
+    let mut paths = match &listed {
         None => found,
         Some(listed) => {
-            let mut paths = tracked_exceptions(config, &listed);
-            paths.extend(keep_listed(&config.root, found, &listed));
+            let mut paths = tracked_exceptions(config, listed);
+            paths.extend(keep_listed(&config.root, found, listed));
             paths
         }
     };
@@ -41,7 +45,7 @@ pub fn find_files(config: &Config) -> Result<Files, Refusal> {
     if config.skip_bundled_files {
         paths = without_bundled(&config.root, paths);
     }
-    Ok(Files { bundled: found - paths.len(), paths })
+    Ok(Files { bundled: found - paths.len(), paths, known_to_git: listed.unwrap_or_default() })
 }
 
 pub fn no_match_message(patterns: &[String]) -> String {

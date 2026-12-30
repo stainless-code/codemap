@@ -32,12 +32,12 @@
 ["service.ts",4,"arrow",3,4,null]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"service.ts","./bus","import","bus.ts","[\"bus\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"service.ts",1,"./bus","bus","bus","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"bus.ts","Bus",1,13],
-[2,"bus.ts","bus",5,13],
-[3,"service.ts","Service",2,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"service.ts",1,"./bus",1,9,"bus","bus","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"bus.ts","Bus",1,13,1,13],
+[2,"bus.ts","bus",5,13,5,13],
+[3,"service.ts","Service",2,13,2,13]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
 [1,"bus.ts","_event",2,5,"value",2,0],
 [2,"bus.ts","_listener",2,21,"value",2,0],

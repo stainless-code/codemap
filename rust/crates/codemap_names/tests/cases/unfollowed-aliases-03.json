@@ -25,13 +25,13 @@
 [1,"src/shop.ts","components/price","import","[\"price\"]",1],
 [2,"src/shop.ts","react","import","[\"React\"]",3],
 [3,"src/shop.ts","helpers/price","import","[\"helper\"]",4]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"src/shop.ts",1,"components/price","price","price","named"],
-[2,"src/shop.ts",2,"react","default","React","default"],
-[3,"src/shop.ts",3,"helpers/price","default","helper","default"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"src/components/price.ts","price",1,16],
-[2,"src/react.ts","own",1,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"src/shop.ts",1,"components/price",1,9,"price","price","named"],
+[2,"src/shop.ts",2,"react",3,7,"default","React","default"],
+[3,"src/shop.ts",3,"helpers/price",4,7,"default","helper","default"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"src/components/price.ts","price",1,16,1,16],
+[2,"src/react.ts","own",1,13,1,13]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
 [1,"src/react.ts","own",1,13,"value",1],
 [2,"src/shop.ts","price",1,9,"value",0],

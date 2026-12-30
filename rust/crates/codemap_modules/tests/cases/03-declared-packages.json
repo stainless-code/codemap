@@ -5,6 +5,25 @@
     "package.json": "{\n  \"dependencies\": {\n    \"lost\": \"1.0.0\"\n  },\n  \"catalog\": {\n    \"lost\": \"1.0.0\"\n  },\n  \"workspaces\": {\n    \"catalogs\": {\n      \"old\": {\n        \"lost\": \"1.0.0\"\n      }\n    }\n  }\n}\n",
     "pnpm-workspace.yaml": "catalog:\n  lost: 1.0.0\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 0,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "8e25356c6f5ede2e4ccfa21ed63f70b1790e8cda81146e80e91b07697a7d2b07"
+  },
   "libraries": [],
   "rows": {
     "files": [

@@ -62,6 +62,31 @@ fn a_run_that_is_killed_leaves_the_old_index() {
     assert!(!lock.exists());
 }
 
+#[test]
+fn a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::create_dir(root.join(".codemap")).unwrap();
+    fs::write(root.join(".codemap/config.json"), r#"{"churn":{"file":"churn.json"}}"#).unwrap();
+    fs::write(root.join("a.css"), ".old {}").unwrap();
+    let write_churn = |commits: &str| {
+        let rows = format!(r#"[{{"file_path":"a.css","commit_count":{commits}}}]"#);
+        fs::write(root.join("churn.json"), rows).unwrap();
+    };
+    write_churn("2");
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    fs::write(root.join("a.css"), ".new {}").unwrap();
+    write_churn("1.5");
+
+    let failed = codemap(root, &["--full"]).output().unwrap();
+
+    assert_eq!(failed.status.code(), Some(1));
+    let said = text(&failed);
+    let reason = "cannot store REAL value in INTEGER column file_churn.commit_count";
+    assert!(said.contains(reason), "{said}");
+    assert_eq!(classes(root), "[{\"start\":\"old\",\"n\":1}]\n");
+}
+
 fn kill_halfway(root: &Path) {
     let lock = root.join(".codemap/index.lock");
     let mut run = codemap(root, &["--full"]).spawn().unwrap();
@@ -123,4 +148,28 @@ fn a_query_says_when_there_is_no_usable_index() {
     fs::write(root.join(".codemap/index.db"), "not a database, but long enough".repeat(100))
         .unwrap();
     assert!(ask().contains("file is not a database"), "{}", ask());
+}
+
+#[test]
+fn performance_divides_the_whole_run_into_phases() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    write_files(root, "a");
+    let file = root.join("performance.json");
+
+    let run = codemap(root, &["--full", "--performance"])
+        .env("CODEMAP_PERFORMANCE_JSON", &file)
+        .output()
+        .unwrap();
+
+    let content = fs::read_to_string(file).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&content).unwrap();
+    let phases = report.as_object().unwrap().iter().filter_map(|(name, time)| {
+        let is_sum = matches!(name.as_str(), "run_ms" | "total_ms");
+        (name.ends_with("_ms") && !is_sum).then(|| time.as_u64().unwrap())
+    });
+    assert_eq!(phases.sum::<u64>(), report["run_ms"].as_u64().unwrap());
+    assert!(report["peak_memory_bytes"]["insert"].as_u64().unwrap() > 1024 * 1024);
+    assert_eq!(report["slowest_files"].as_array().unwrap().len(), 10);
+    assert!(text(&run).contains("  Performance breakdown (ms) and peak memory\n    collect: "));
 }

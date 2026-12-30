@@ -1,0 +1,119 @@
+{
+  "files": {
+    "package.json": "{\"name\": \"r\", \"workspaces\": [\"packages/*\"], \"scripts\": {\"a\": \"b\"}, \"exports\": {\"b\": 1, \"2\": -0.0, \"1\": [1e+21, 0.1]}}",
+    "packages/a/package.json": "﻿{\"name\":\"a\"}",
+    "packages/b/package.json": "{",
+    "packages/c/package.json": "[]",
+    "packages/d/package.json": "null",
+    "packages/e/package.json": "5",
+    "packages/a/pnpm-workspace.yaml": "packages:\n  - \"x/*\"\n",
+    "pnpm-workspace.yaml": "# none\n",
+    "tsconfig.json": "{\"extends\": [\"./base\", \"lib/tsconfig.json\"], \"references\": [{\"path\": \"./packages/a\"}, {\"path\": \"./gone\"}]}",
+    "base.json": "{ // é\n }",
+    "packages/a/tsconfig.json": "{\"extends\": \"../../tsconfig.json\"}",
+    "node_modules/lib/tsconfig.json": "{}",
+    "dist/package.json": "{\"name\":\"built\"}",
+    "dist/deep/tsconfig.json": "{}",
+    "dist/node_modules/x/package.json": "{}",
+    "Build/package.json": "{}",
+    "dist/a.ts": "",
+    "a.ts": "import \"a\";"
+  },
+  "isRepository": true,
+  "given": {
+    "gitFiles": [
+      "Build/package.json",
+      "a.ts",
+      "base.json",
+      "dist/a.ts",
+      "dist/deep/tsconfig.json",
+      "dist/node_modules/x/package.json",
+      "dist/package.json",
+      "node_modules/lib/tsconfig.json",
+      "package.json",
+      "packages/a/package.json",
+      "packages/a/pnpm-workspace.yaml",
+      "packages/a/tsconfig.json",
+      "packages/b/package.json",
+      "packages/c/package.json",
+      "packages/d/package.json",
+      "packages/e/package.json",
+      "pnpm-workspace.yaml",
+      "tsconfig.json"
+    ]
+  },
+  "meta": {
+    "resolution_coverage": {
+      "total": 1,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 1,
+      "unresolved_ratio": 1,
+      "top_unresolved": [
+        {
+          "specifier": "a",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "packages",
+      "packages/a"
+    ],
+    "tsconfig_files": [
+      "base.json",
+      "dist/deep/tsconfig.json",
+      "gone/tsconfig.json",
+      "packages/a/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [
+      "dist/deep/tsconfig.json",
+      "dist/package.json"
+    ],
+    "inputs": "01ae42b37373500e37105338b34887e1c8a9194ac49b188109f82a4d22fa6c29"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["Build/package.json","json",0],
+      ["a.ts","ts",0],
+      ["base.json","json",0],
+      ["dist/a.ts","ts",0],
+      ["dist/deep/tsconfig.json","json",0],
+      ["dist/package.json","json",0],
+      ["package.json","json",0],
+      ["packages/a/package.json","json",0],
+      ["packages/a/pnpm-workspace.yaml","yaml",0],
+      ["packages/a/tsconfig.json","json",0],
+      ["packages/b/package.json","json",0],
+      ["packages/c/package.json","json",0],
+      ["packages/d/package.json","json",0],
+      ["packages/e/package.json","json",0],
+      ["pnpm-workspace.yaml","yaml",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"a.ts","a","import",0,null]
+    ],
+    "import_specifiers": [
+      ["a.ts",1,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["Build/package.json",null,1,"package",null,null],
+      ["dist/package.json","built",0,"package",null,null],
+      ["package.json","r",0,"package",null,null],
+      ["packages/a/package.json","a",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

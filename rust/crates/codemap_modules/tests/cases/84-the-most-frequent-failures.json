@@ -1,0 +1,136 @@
+{
+  "files": {
+    "1.ts": "import \"./b-x\";\nimport \"./B\";\nimport \"./a\";\nimport \"./_a\";\nimport \"./é\";\nimport \"./e\";\nimport \"./10\";\nimport \"./2\";\nimport \"../o\";\nimport \"./x.scss\";\nimport \"node:fs\";\nimport \"react\";\nimport \"#p\";\nimport \"@/x\";\nimport \"\";",
+    "2.ts": "import \"./é\";\nimport \"./a\";\nimport \"./x.scss\";\nimport \"./y.scss\";\nimport \"./A\";",
+    "d/3.ts": "import \"./A\";\nimport \"./a.b\";\nimport \"./a-b\";",
+    "x.scss": "",
+    "y.scss": "",
+    "tsconfig.json": "{\"compilerOptions\": {\"paths\": {\"@/*\": [\"./s/*\"]}}}"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 23,
+      "resolved": 1,
+      "external": 2,
+      "not_indexed": 3,
+      "unresolved": 17,
+      "unresolved_ratio": 0.952,
+      "top_unresolved": [
+        {
+          "specifier": "./a",
+          "count": 2
+        },
+        {
+          "specifier": "./A",
+          "count": 2
+        },
+        {
+          "specifier": "./é",
+          "count": 2
+        },
+        {
+          "specifier": "",
+          "count": 1
+        },
+        {
+          "specifier": "../o",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": [
+        {
+          "specifier": "./x.scss",
+          "count": 2
+        },
+        {
+          "specifier": "./y.scss",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      ".",
+      "..",
+      "d"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "b82e7924b9a0b322b91a1a10eeabdf879bcb03f906fa2aab6c3608b4900f5589"
+  },
+  "libraries": [
+    ["1.ts","node:fs"],
+    ["1.ts","react"]
+  ],
+  "rows": {
+    "files": [
+      ["1.ts","ts",0],
+      ["2.ts","ts",0],
+      ["d/3.ts","ts",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"1.ts","./b-x","import",0,null],
+      [2,"1.ts","./B","import",0,null],
+      [3,"1.ts","./a","import",0,null],
+      [4,"1.ts","./_a","import",0,null],
+      [5,"1.ts","./é","import",0,null],
+      [6,"1.ts","./e","import",0,null],
+      [7,"1.ts","./10","import",0,null],
+      [8,"1.ts","./2","import",0,"2.ts"],
+      [9,"1.ts","../o","import",0,null],
+      [10,"1.ts","./x.scss","import",0,"x.scss"],
+      [11,"1.ts","node:fs","import",0,null],
+      [12,"1.ts","react","import",0,null],
+      [13,"1.ts","#p","import",0,null],
+      [14,"1.ts","@/x","import",0,null],
+      [15,"1.ts","","import",0,null],
+      [16,"2.ts","./é","import",0,null],
+      [17,"2.ts","./a","import",0,null],
+      [18,"2.ts","./x.scss","import",0,"x.scss"],
+      [19,"2.ts","./y.scss","import",0,"y.scss"],
+      [20,"2.ts","./A","import",0,null],
+      [21,"d/3.ts","./A","import",0,null],
+      [22,"d/3.ts","./a.b","import",0,null],
+      [23,"d/3.ts","./a-b","import",0,null]
+    ],
+    "import_specifiers": [
+      ["1.ts",1,"","","side-effect",0],
+      ["1.ts",2,"","","side-effect",0],
+      ["1.ts",3,"","","side-effect",0],
+      ["1.ts",4,"","","side-effect",0],
+      ["1.ts",5,"","","side-effect",0],
+      ["1.ts",6,"","","side-effect",0],
+      ["1.ts",7,"","","side-effect",0],
+      ["1.ts",8,"","","side-effect",0],
+      ["1.ts",9,"","","side-effect",0],
+      ["1.ts",10,"","","side-effect",0],
+      ["1.ts",11,"","","side-effect",0],
+      ["1.ts",12,"","","side-effect",0],
+      ["1.ts",13,"","","side-effect",0],
+      ["1.ts",14,"","","side-effect",0],
+      ["1.ts",15,"","","side-effect",0],
+      ["2.ts",16,"","","side-effect",0],
+      ["2.ts",17,"","","side-effect",0],
+      ["2.ts",18,"","","side-effect",0],
+      ["2.ts",19,"","","side-effect",0],
+      ["2.ts",20,"","","side-effect",0],
+      ["d/3.ts",21,"","","side-effect",0],
+      ["d/3.ts",22,"","","side-effect",0],
+      ["d/3.ts",23,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["1.ts","2.ts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

@@ -113,6 +113,7 @@ fn trend(value: Option<&Value>) -> Result<Option<String>, String> {
 fn as_number(value: &Value) -> Option<f64> {
     match value {
         Value::Number(number) => number.as_f64(),
+        Value::Bool(is_one) => Some(f64::from(u8::from(*is_one))),
         Value::String(text) => {
             js::trim(text).parse().ok().filter(|number: &f64| number.is_finite())
         }

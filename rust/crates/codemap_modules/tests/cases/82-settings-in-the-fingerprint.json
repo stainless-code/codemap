@@ -1,0 +1,199 @@
+{
+  "files": {
+    "a.ts": "",
+    "é/tsconfig.json": "{}",
+    "é/b.ts": "import \"./c\";",
+    "out/package.json": "{}"
+  },
+  "config": {
+    "include": [
+      "**/*.ts",
+      "!**/x.ts"
+    ],
+    "excludeDirNames": [
+      "out",
+      "é-x",
+      "Zed",
+      "a"
+    ],
+    "skipBundledFiles": false,
+    "tsconfigPath": "é/tsconfig.json",
+    "boundaries": [
+      {
+        "name": "b",
+        "from_glob": "é/*",
+        "to_glob": "a\"b"
+      },
+      {
+        "name": "c",
+        "from_glob": "x",
+        "to_glob": "y",
+        "action": "allow"
+      }
+    ],
+    "rules": [
+      {
+        "kind": "banned-import",
+        "name": "i",
+        "source": "lodash"
+      },
+      {
+        "kind": "banned-call",
+        "name": "c",
+        "from": "é/*",
+        "callee": "eval",
+        "message": "no\n\t "
+      },
+      {
+        "kind": "banned-import",
+        "name": "j",
+        "from": "a*",
+        "source": "x",
+        "message": "why"
+      },
+      {
+        "kind": "banned-call",
+        "name": "d",
+        "callee": "alert"
+      }
+    ],
+    "entryFiles": [
+      "a.ts",
+      "é"
+    ],
+    "churn": {
+      "halfLifeDays": 0.5,
+      "since": "2 weeks ago",
+      "lines": true
+    }
+  },
+  "given": {
+    "include": [
+      "**/*.ts",
+      "!**/x.ts"
+    ],
+    "excludeDirNames": [
+      "out",
+      "é-x",
+      "Zed",
+      "a"
+    ],
+    "excludeTrackedDirNames": [
+      "out",
+      "é-x",
+      "Zed",
+      "a"
+    ],
+    "skipBundledFiles": false,
+    "boundaries": [
+      {
+        "name": "b",
+        "from_glob": "é/*",
+        "to_glob": "a\"b",
+        "action": "deny"
+      },
+      {
+        "name": "c",
+        "from_glob": "x",
+        "to_glob": "y",
+        "action": "allow"
+      }
+    ],
+    "rules": [
+      {
+        "kind": "banned-import",
+        "name": "i",
+        "from_glob": "*",
+        "source_glob": "lodash",
+        "message": null
+      },
+      {
+        "kind": "banned-call",
+        "name": "c",
+        "from_glob": "é/*",
+        "callee_glob": "eval",
+        "message": "no\n\t "
+      },
+      {
+        "kind": "banned-import",
+        "name": "j",
+        "from_glob": "a*",
+        "source_glob": "x",
+        "message": "why"
+      },
+      {
+        "kind": "banned-call",
+        "name": "d",
+        "from_glob": "*",
+        "callee_glob": "alert",
+        "message": null
+      }
+    ],
+    "entryFiles": [
+      "a.ts",
+      "é"
+    ],
+    "tsconfigPath": "é/tsconfig.json",
+    "churn": {
+      "halfLifeDays": 0.5,
+      "since": "2 weeks ago",
+      "lines": true,
+      "file": null
+    }
+  },
+  "meta": {
+    "resolution_coverage": {
+      "total": 1,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 1,
+      "unresolved_ratio": 1,
+      "top_unresolved": [
+        {
+          "specifier": "./c",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "é"
+    ],
+    "tsconfig_files": [
+      "é/tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "cc3e0ba594487a5a5a61f234a2a7da257306094790d636dfd91496dec613bd15",
+    "index_fingerprint": [
+      "26e402bbf4f7314895dddb03388452653e685f5ee21bdc52e5c47e0f4087813a",
+      "9310d4d44a63272de27164fb66170a228adb007432e018d31ab1b8030bcc02f5",
+      "47e750b9c068dd3e07e7610241158c4d52bc1d343e58fc2ec64127eead45f0e6",
+      "313c44e5c550827a938801649a2661294ba042a2709592fd6238221813e5ac1e",
+      "e6591722ee3e212bf9eda82d9910956dc95eaffe95880c3ff3c40bdb2fd343d0",
+      "4601865f0307d3d265d98736aae50d2c6f1f63a5c7d038ff0134a82e5774c43f"
+    ]
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["a.ts","ts",0],
+      ["é/b.ts","ts",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"é/b.ts","./c","import",0,null]
+    ],
+    "import_specifiers": [
+      ["é/b.ts",1,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

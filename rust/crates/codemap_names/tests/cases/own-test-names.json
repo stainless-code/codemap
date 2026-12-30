@@ -42,8 +42,8 @@
 ["src/setup.js",0,"module",null,1,null],
 ["src/setup.js",1,"function",0,1,"test"],
 ["src/setup.js",2,"arrow",0,1,"expect"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"src/exported.ts","bench",1,13]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"src/exported.ts","bench",1,13,1,13]]},
 "test_suites": {"columns": ["id","file_path","name","kind","line_start","line_end","is_skipped","is_only","framework"], "rows": [
 [1,"src/a.test.js","x","test",1,1,0,0,"unknown"],
 [2,"src/a.test.js","y","it",1,1,0,0,"unknown"],

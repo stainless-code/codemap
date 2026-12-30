@@ -2,7 +2,9 @@
 //! everything that is derived from them in one transaction.
 
 mod churn;
+mod fingerprint;
 mod lock;
+mod phases;
 mod pool;
 mod read;
 mod rows;

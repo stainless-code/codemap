@@ -7,15 +7,21 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
+import { settingsOf } from "../rust/tasks/modules/settings";
+import { readResolverInputs } from "./application/index-fingerprint";
 import { createExternalImportCheck } from "./application/resolution-coverage";
 import { runCodemapIndex } from "./application/run-index";
 import { resolveCodemapConfig } from "./config";
+import type { CodemapUserConfig, ResolvedCodemapConfig } from "./config";
+import { NEAREST_TSCONFIG } from "./constants";
+import { getMeta } from "./db";
 import type { CodemapDatabase } from "./db";
 import { configureResolver } from "./resolver";
 import { initCodemap } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
+import { gitRun, initGitRepository } from "./test-helpers/git-repo";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
 import { tempDirs } from "./test-helpers/temp-dirs";
 import { canCreateSymlinks } from "./test/symlink-capable";
@@ -24,16 +30,21 @@ const TESTS = join(import.meta.dir, "../rust/crates/codemap_modules/tests");
 const CASES = join(TESTS, "cases");
 
 type Rows = Record<string, unknown[][]>;
+type Settings = Record<string, unknown>;
+type SettingsBesidesTheDefault = Settings;
+
+type TextByPath = Record<string, string>;
+type TargetByPath = Record<string, string>;
+type ImportOfLibrary = [file: string, source: string];
 
 interface Case {
-  /** Path and text of each file. */
-  files: Record<string, string>;
-  /** Path and target, both in the project. */
-  links?: Record<string, string>;
-  /** Without it: the nearest one of each file. */
-  tsconfigPath?: string | null;
-  /** File and name of the imports that belong to a library. */
-  libraries?: string[][];
+  files: TextByPath;
+  links?: TargetByPath;
+  config?: CodemapUserConfig;
+  isRepository?: boolean;
+  given?: SettingsBesidesTheDefault;
+  meta?: object;
+  libraries?: ImportOfLibrary[];
   rows?: Rows;
 }
 
@@ -76,21 +87,76 @@ function readLibraries(
   rows: Rows,
   root: string,
   tsconfigPath: string | null,
-): string[][] {
+): ImportOfLibrary[] {
   const isLibrary = createExternalImportCheck({ root, tsconfigPath });
   const [file, source] = ["file_path", "source"].map((name) =>
     TABLES["imports"]!.indexOf(name),
   ) as [number, number];
-  return rows["imports"]!.map((row) => [
+  return rows["imports"]!.map((row): ImportOfLibrary => [
     row[file] as string,
     row[source] as string,
-  ]).filter(([file_path = "", source = ""]) =>
+  ]).filter(([file_path, source]) =>
     isLibrary({ file_path, source, resolved_path: null }),
   );
 }
 
-/** One line for each row. */
-function print({ rows = {}, libraries = [], ...input }: Case): string {
+function readSettingsWithPathsBelowProject(
+  config: ResolvedCodemapConfig,
+): Settings {
+  const { tsconfigPath, churn, ...others } = settingsOf(config);
+  const isPath = tsconfigPath !== null && tsconfigPath !== NEAREST_TSCONFIG;
+  return {
+    ...others,
+    tsconfigPath: isPath ? relative(config.root, tsconfigPath) : tsconfigPath,
+    churn,
+  };
+}
+
+function readDefaults(root: string): Settings {
+  const path = join(TESTS, "default-settings.json");
+  const settings = readSettingsWithPathsBelowProject(
+    resolveCodemapConfig(root, {}),
+  );
+  const defaults = { ...settings, gitFiles: [] };
+  if (process.env["UPDATE_CASES"]) {
+    writeFileSync(path, `${JSON.stringify(defaults, null, 2)}\n`);
+  }
+  expect(defaults).toEqual(read(path));
+  return defaults;
+}
+
+const withoutDepthOutside = (folder: string): string =>
+  folder.startsWith("..") ? ".." : folder;
+
+const withoutTimesOfInstalled = (fingerprint: string[]): string[] =>
+  fingerprint.toSpliced(5, 1);
+
+function readMetaRows(
+  db: CodemapDatabase,
+  config: ResolvedCodemapConfig,
+  { gitFiles }: { gitFiles: string[] },
+  hasSettings: boolean,
+): object {
+  const list = (key: string) => JSON.parse(getMeta(db, key) ?? "null");
+  const folders: [string][] = list("import_folders");
+  const fingerprint = getMeta(db, "index_fingerprint")!.split(":");
+  return {
+    resolution_coverage: list("resolution_coverage"),
+    import_folders: folders.map(([folder]) => withoutDepthOutside(folder)),
+    tsconfig_files: list("tsconfig_files"),
+    tracked_manifests: list("tracked_manifests"),
+    inputs: readResolverInputs(config, { files: gitFiles }).fingerprint,
+    ...(hasSettings && {
+      index_fingerprint: withoutTimesOfInstalled(fingerprint),
+    }),
+  };
+}
+
+function printWithOneRowPerLine({
+  rows = {},
+  libraries = [],
+  ...input
+}: Case): string {
   const list = (items: readonly unknown[][], indent: string): string => {
     const lines = items.map((item) => `\n${indent}  ${JSON.stringify(item)}`);
     return `[${lines.join()}${lines.length > 0 ? `\n${indent}` : ""}]`;
@@ -110,23 +176,37 @@ test.each(readdirSync(CASES))(
     const input: Case = read(path);
     if (input.links !== undefined && !canCreateSymlinks()) return;
     const root = writeProject(input);
-    const { tsconfigPath } = input;
-    const config = resolveCodemapConfig(
-      root,
-      tsconfigPath === undefined ? {} : { tsconfigPath },
-    );
+    if (input.isRepository) {
+      initGitRepository(root);
+      gitRun(root, "add", "--all", "--force");
+    }
+    const config = resolveCodemapConfig(root, input.config ?? {});
     initCodemap(config);
     configureResolver(root, config.tsconfigPath);
     const db = openCodemapDatabase(":memory:");
     await runCodemapIndex(db, { mode: "full", quiet: true });
     const rows = readRows(db);
+    const settings = readSettingsWithPathsBelowProject(config);
+    const defaults = readDefaults(root);
+    const given = Object.fromEntries(
+      Object.entries(settings).filter(
+        ([key, value]) => !Bun.deepEquals(value, defaults[key]),
+      ),
+    );
+    const hasSettings = input.config !== undefined;
+    const meta = readMetaRows(db, config, settingsOf(config), hasSettings);
     db.close();
     const libraries = readLibraries(rows, root, config.tsconfigPath);
     if (process.env["UPDATE_CASES"]) {
-      writeFileSync(path, print({ ...input, libraries, rows }));
+      writeFileSync(
+        path,
+        printWithOneRowPerLine({ ...input, given, meta, libraries, rows }),
+      );
     }
     const expected: Case = read(path);
     expect(rows).toEqual(expected.rows!);
+    expect(given).toEqual(expected.given!);
+    expect(meta).toEqual(expected.meta!);
     expect(libraries).toEqual(expected.libraries!);
   },
 );

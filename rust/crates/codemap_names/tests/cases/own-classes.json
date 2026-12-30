@@ -150,17 +150,17 @@
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"src/b.ts","./a","import","src/a.ts","[\"child\",\"single\",\"Child\",\"Base\"]",1],
 [2,"src/b.ts","./a","import","src/a.ts","[\"* as all\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"src/b.ts",1,"./a","default","child","default"],
-[2,"src/b.ts",1,"./a","single","single","named"],
-[3,"src/b.ts",1,"./a","Child","Child","named"],
-[4,"src/b.ts",1,"./a","Base","Base","named"],
-[5,"src/b.ts",2,"./a","*","all","namespace"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"src/a.ts","Base",1,13],
-[2,"src/a.ts","Child",2,13],
-[3,"src/a.ts","default",null,null],
-[4,"src/a.ts","single",12,41]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"src/b.ts",1,"./a",1,7,"default","child","default"],
+[2,"src/b.ts",1,"./a",1,16,"single","single","named"],
+[3,"src/b.ts",1,"./a",1,24,"Child","Child","named"],
+[4,"src/b.ts",1,"./a",1,31,"Base","Base","named"],
+[5,"src/b.ts",2,"./a",1,62,"*","all","namespace"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"src/a.ts","Base",1,13,1,13],
+[2,"src/a.ts","Child",2,13,2,13],
+[3,"src/a.ts","default",12,7,null,null],
+[4,"src/a.ts","single",12,41,12,41]]},
 "dynamic_imports": {"columns": ["id","file_path","line_start","source_kind","source_text","resolved_path"], "rows": [
 [1,"src/b.ts",1,"literal","./a","src/a.ts"],
 [2,"src/b.ts",1,"literal","./a","src/a.ts"]]},

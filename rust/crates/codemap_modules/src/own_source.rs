@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use crate::json::{is_truthy, texts};
 use crate::manifest::{Manifest, entry_of, replace_stars};
 use crate::memo::Memo;
 use crate::own_packages::{is_declaration, is_in_build_folder};
@@ -84,44 +85,55 @@ impl OwnSources {
         is_declaration(path) && self.is_file(path) && !is_in_build_folder(package, path)
     }
 
-    /// By `outDir` and `rootDir` of the tsconfig.
     fn compiled_from(&self, package: &Manifest, path: &str) -> Files {
         self.compiled.get(&(package.folder.clone(), path.to_owned()), || {
-            let start = resolve(&self.root, &package.folder);
-            let output = resolve(&self.root, without_extension(path));
-            let sources = self.tsconfigs.sources_of(&start, &output);
-            let names = sources.iter().filter_map(|source| inside(&self.root, source));
-            self.files_named(&names.collect::<Vec<_>>()).into()
+            self.files_named(&self.compiled_names(package, path)).into()
         })
     }
 
-    /// By the usual places: `dist/esm/a.js` and `src/a.ts`.
+    /// By `outDir` and `rootDir` of the tsconfig.
+    fn compiled_names(&self, package: &Manifest, path: &str) -> Vec<String> {
+        let start = resolve(&self.root, &package.folder);
+        let output = resolve(&self.root, without_extension(path));
+        let sources = self.tsconfigs.sources_of(&start, &output);
+        let below = |source: &PathBuf| {
+            // The project itself is `""`.
+            source.starts_with(&self.root).then(|| inside(&self.root, source).unwrap_or_default())
+        };
+        sources.iter().filter_map(below).collect()
+    }
+
     fn same_named(&self, package: &Manifest, path: &str) -> Vec<String> {
-        let is_build = is_in_build_folder(package, path);
-        if !is_build && self.is_file(path) {
+        if !is_in_build_folder(package, path) && self.is_file(path) {
             return Vec::new();
         }
-        let folder = &package.folder;
-        let path = without_extension(path).trim_end_matches('/');
-        let in_package = match folder.as_str() {
-            "." => Some(path),
-            folder => path.strip_prefix(folder).and_then(|rest| rest.strip_prefix('/')),
-        };
-        let Some((first, rest)) = in_package.and_then(|path| path.split_once('/')) else {
-            return Vec::new();
-        };
-        if matches!(first, ".." | "src") {
-            return Vec::new();
-        }
-        let after_format = rest.split_once('/').filter(|(part, _)| FORMAT_FOLDERS.contains(part));
-        let mut names = Vec::new();
-        for name in std::iter::once(rest).chain(after_format.map(|(_, rest)| rest)) {
-            names.push(join(&join(folder, "src"), name));
-            if is_build {
-                names.push(join(folder, name));
+        self.files_named(&same_names(package, path))
+    }
+
+    /// Every file that an entry of the package could lead to, there or not.
+    pub(crate) fn places_of(&self, package: &Manifest, subpath: &str) -> Vec<String> {
+        let exports = package.fields.get("exports").filter(|exports| is_truthy(exports));
+        let (files, star) = match exports {
+            Some(exports) => {
+                let (entry, star) = entry_of(exports, subpath);
+                (entry.map_or_else(Vec::new, texts), star)
             }
-        }
-        self.files_named(&names)
+            None if subpath == "." => {
+                let fields =
+                    [package.fields.get("main"), package.fields.get("module"), package.types()];
+                (fields.into_iter().flatten().flat_map(texts).chain(["."]).collect(), "")
+            }
+            None => (vec![subpath], ""),
+        };
+        let paths = files.into_iter().map(|file| join(&package.folder, &replace_stars(file, star)));
+        paths
+            .flat_map(|path| {
+                let mut places = self.compiled_names(package, &path);
+                places.extend(same_names(package, &path));
+                places.insert(0, path);
+                places
+            })
+            .collect()
     }
 
     fn files_named(&self, names: &[String]) -> Vec<String> {
@@ -139,6 +151,35 @@ impl OwnSources {
         }
         Vec::new()
     }
+}
+
+/// By the usual places: `dist/esm/a.js` and `src/a.ts`. Without extensions.
+fn same_names(package: &Manifest, path: &str) -> Vec<String> {
+    let folder = &package.folder;
+    let is_build = is_in_build_folder(package, path);
+    let path = without_extension(path).trim_end_matches('/');
+    let in_package = match folder.as_str() {
+        "." => Some(path),
+        // An import of `./` leaves a `/` at its end.
+        folder => {
+            path.strip_prefix(folder.trim_end_matches('/')).and_then(|rest| rest.strip_prefix('/'))
+        }
+    };
+    let Some((first, rest)) = in_package.and_then(|path| path.split_once('/')) else {
+        return Vec::new();
+    };
+    if matches!(first, ".." | "src") {
+        return Vec::new();
+    }
+    let after_format = rest.split_once('/').filter(|(part, _)| FORMAT_FOLDERS.contains(part));
+    let mut names = Vec::new();
+    for name in std::iter::once(rest).chain(after_format.map(|(_, rest)| rest)) {
+        names.push(join(&join(folder, "src"), name));
+        if is_build {
+            names.push(join(folder, name));
+        }
+    }
+    names
 }
 
 fn without_extension(path: &str) -> &str {

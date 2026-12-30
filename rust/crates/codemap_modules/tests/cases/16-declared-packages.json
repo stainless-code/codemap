@@ -5,6 +5,32 @@
     "src/a.css": "@import \"e-style/theme.css\";\n",
     "src/local.ts": ""
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 8,
+      "resolved": 1,
+      "external": 6,
+      "not_indexed": 0,
+      "unresolved": 1,
+      "unresolved_ratio": 0.5,
+      "top_unresolved": [
+        {
+          "specifier": "#alias",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "src"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a0bf84e709604e6d2ded9cae974b6206930564f42752d5bc50a1c35374d67244"
+  },
   "libraries": [
     ["src/a.css","e-style/theme.css"],
     ["src/all.ts","a-default"],

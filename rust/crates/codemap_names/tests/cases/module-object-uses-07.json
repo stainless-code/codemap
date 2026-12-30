@@ -30,22 +30,22 @@
 ["ui/big.tsx",0,"module",1]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"main.ts","./ui/big","import","ui/big.ts","[\"* as big\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"main.ts",1,"./ui/big","*","big","namespace"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"ui/big.ts","name0",1,13],
-[2,"ui/big.ts","name1",2,13],
-[3,"ui/big.ts","name2",3,13],
-[4,"ui/big.ts","name3",4,13],
-[5,"ui/big.ts","name4",5,13],
-[6,"ui/big.ts","name5",6,13],
-[7,"ui/big.ts","name6",7,13],
-[8,"ui/big.ts","name7",8,13],
-[9,"ui/big.ts","name8",9,13],
-[10,"ui/big.ts","name9",10,13],
-[11,"ui/big.ts","name10",11,13],
-[12,"ui/big.ts","name11",12,13],
-[13,"ui/big.tsx","other",1,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"main.ts",1,"./ui/big",1,12,"*","big","namespace"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"ui/big.ts","name0",1,13,1,13],
+[2,"ui/big.ts","name1",2,13,2,13],
+[3,"ui/big.ts","name2",3,13,3,13],
+[4,"ui/big.ts","name3",4,13,4,13],
+[5,"ui/big.ts","name4",5,13,5,13],
+[6,"ui/big.ts","name5",6,13,6,13],
+[7,"ui/big.ts","name6",7,13,7,13],
+[8,"ui/big.ts","name7",8,13,8,13],
+[9,"ui/big.ts","name8",9,13,9,13],
+[10,"ui/big.ts","name9",10,13,10,13],
+[11,"ui/big.ts","name10",11,13,11,13],
+[12,"ui/big.ts","name11",12,13,12,13],
+[13,"ui/big.tsx","other",1,13,1,13]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
 [1,"main.ts","big",1,12,"value",0],
 [2,"main.ts","use",2,0,"value",0],

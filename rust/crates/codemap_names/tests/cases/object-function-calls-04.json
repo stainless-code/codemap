@@ -37,15 +37,15 @@
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","is_type_only","line_number"], "rows": [
 [1,"store.ts","./type","import","type.ts","[\"Store\"]",1,1],
 [2,"use.ts","./store","import","store.ts","[\"store\"]",0,1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
-[1,"store.ts",1,"./type","Store","Store","named",1],
-[2,"use.ts",2,"./store","store","store","named",0]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"store.ts","store",2,13],
-[2,"type.ts","Store",1,17],
-[3,"use.ts","open",2,16],
-[4,"use.ts","close",3,16],
-[5,"use.ts","pass",4,16]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"store.ts",1,"./type",1,14,"Store","Store","named",1],
+[2,"use.ts",2,"./store",1,9,"store","store","named",0]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column","is_type_only"], "rows": [
+[1,"store.ts","store",2,13,2,13,0],
+[2,"type.ts","Store",1,17,1,17,1],
+[3,"use.ts","open",2,16,2,16,0],
+[4,"use.ts","close",3,16,3,16,0],
+[5,"use.ts","pass",4,16,4,16,0]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
 [1,"store.ts","Store",1,14,"value",0,0],
 [2,"store.ts","store",2,13,"value",0,1],

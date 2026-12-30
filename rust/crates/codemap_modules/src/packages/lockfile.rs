@@ -18,6 +18,10 @@ use crate::pattern::pattern;
 type Peers = IndexMap<String, IndexSet<String>>;
 type Reader = fn(&str) -> Peers;
 
+/// Their names, in the same order.
+pub(crate) const LOCKFILES: [&str; 5] =
+    [READERS[0].0, READERS[1].0, READERS[2].0, READERS[3].0, READERS[4].0];
+
 /// The first one in a folder counts.
 const READERS: [(&str, Reader); 5] = [
     ("pnpm-lock.yaml", read_pnpm_lock),

@@ -42,10 +42,10 @@
 ["src/store.ts",13,"method",1,15,"both"]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"src/store.ts","./barrel","import","src/barrel.ts","[\"Parent\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"src/store.ts",1,"./barrel","Parent","Parent","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"src/store.ts","Store",2,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"src/store.ts",1,"./barrel",1,9,"Parent","Parent","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"src/store.ts","Store",2,13,2,13]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
 [1,"src/store.ts","Parent",1,9,"value",0,0],
 [2,"src/store.ts","Parent",2,27,"value",1,0],

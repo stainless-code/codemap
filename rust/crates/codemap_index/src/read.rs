@@ -4,7 +4,7 @@ use std::env;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use codemap_css::Stylesheet;
 use codemap_db::rows::{Cell, Rows, Table};
@@ -26,6 +26,7 @@ pub(crate) struct Content {
     pub(crate) rows: Rows,
     /// Why the rows may not be all there is.
     pub(crate) failure: Option<String>,
+    pub(crate) took: Duration,
 }
 
 /// What happened to a file before.
@@ -39,7 +40,7 @@ pub(crate) enum Attempt<'a> {
 enum Parsed<'a> {
     Text,
     Stylesheet(Stylesheet),
-    Script(FileRows<'a>),
+    Script(Box<FileRows<'a>>),
     Parts(ScriptRows<'a>),
     /// The parser didn't come to an end.
     Failed(String),
@@ -85,6 +86,7 @@ pub(crate) fn is_stylesheet(path: &str) -> bool {
 
 pub(crate) fn read(root: &Path, path: &str, attempt: Attempt) -> Result<Content, Unreadable> {
     let (source, found) = read_text(&root.join(path)).map_err(|error| Unreadable::from(&error))?;
+    let started = Instant::now();
     let language = language_of(path);
     let arena = Allocator::new();
     let parsed = match attempt {
@@ -124,7 +126,7 @@ pub(crate) fn read(root: &Path, path: &str, attempt: Attempt) -> Result<Content,
         add_markers(&mut rows, place, &markers(&source));
         add_suppressions(&mut rows, place, &suppressions(&source));
     }
-    Ok(Content { rows, failure })
+    Ok(Content { rows, failure, took: started.elapsed() })
 }
 
 fn parse<'a>(
@@ -139,7 +141,7 @@ fn parse<'a>(
         }
         "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
         "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => {
-            Parsed::Script(codemap_js::extract(arena, source, path))
+            Parsed::Script(codemap_js::extract(arena, source, path).into())
         }
         _ => codemap_js::extract_script_parts(arena, source, path)
             .map_or(Parsed::Text, Parsed::Parts),

@@ -100,6 +100,22 @@ impl Resolver {
         }
     }
 
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn tsconfigs(&self) -> &Tsconfigs {
+        &self.tsconfigs
+    }
+
+    pub(crate) fn packages(&self) -> &OwnPackages {
+        &self.packages
+    }
+
+    pub(crate) fn sources(&self) -> &OwnSources {
+        &self.sources
+    }
+
     pub(crate) fn keeps_type_imports(&self, file: &str) -> bool {
         self.tsconfigs.keeps_type_imports(&self.root.join(file))
     }

@@ -9,15 +9,21 @@ use std::time::{Duration, Instant};
 
 use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
-use codemap_modules::{Modules, Tsconfig};
-use codemap_project::config::{self, Boundary, DEFAULT_INCLUDE, Rule};
-use codemap_project::{Config, Refusal, find_files, git, no_match_message, state};
+use codemap_modules::{
+    Coverage, ExportGraph, Fingerprint, Modules, ResolverInputs, write_re_export_chains,
+};
+use codemap_names::Names;
+use codemap_project::config::{Boundary, DEFAULT_INCLUDE, Rule};
+use codemap_project::{
+    Config, Files as ProjectFiles, Refusal, find_files, git, no_match_message, state,
+};
 use codemap_text::js;
 
 use crate::churn::Churn;
+use crate::phases::{Phase, Phases};
 use crate::pool::{Finished, Pool};
 use crate::read::{Attempt, Content, Files, Unreadable, is_stylesheet, positive_number, read};
-use crate::{Line, Lock, now, settings};
+use crate::{Line, Lock, fingerprint, now, settings};
 
 /// Others can see how far a run is, but not after each file.
 const PROGRESS_EVERY: usize = 250;
@@ -69,20 +75,29 @@ impl fmt::Display for Problem {
 impl std::error::Error for Problem {}
 
 /// `codemap --full`: a new index, from all files.
-pub fn run_full(config: &Config, report: &mut dyn FnMut(Line)) -> Result<(), Problem> {
+///
+/// With `measures`, it says at the end how much each part has cost.
+pub fn run_full(
+    config: &Config,
+    measures: bool,
+    report: &mut dyn FnMut(Line),
+) -> Result<(), Problem> {
     let mut lock = Lock::acquire(&config.state_dir, report)?;
     let started = Instant::now();
+    let mut phases = Phases::start(measures)?;
     if let Some(folder) = config.database.parent() {
         fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
     }
     let listed_at = now();
     let is_first = !config.database.exists() && env::var_os(LOG_THE_FIRST_INDEX).is_none();
-    if is_first {
-        let run = Run::prepare(config, listed_at, report)?;
-        codemap_db::create(&config.database, |db| run.write(db, &mut lock, report))?;
+    let coverage = if is_first {
+        let run = Run::prepare(config, listed_at, &mut phases, report)?;
+        codemap_db::create(&config.database, |db| run.write(db, &mut lock, &mut phases, report))?
     } else {
-        rebuild(config, listed_at, &mut lock, report)?;
-    }
+        rebuild(config, listed_at, &mut lock, &mut phases, report)?
+    };
+    report_coverage(&coverage, report);
+    phases.finish(report);
 
     let db = codemap_db::open_read_only(&config.database)?;
     let files: i64 = db.query_row("SELECT count(*) FROM files", [], |row| row.get(0))?;
@@ -92,10 +107,11 @@ pub fn run_full(config: &Config, report: &mut dyn FnMut(Line)) -> Result<(), Pro
         |row| row.get(0),
     )?;
     report(Line::Result(format!(
-        "  Indexed {files} {} in {} · {} database",
+        "  Indexed {files} {} in {} · {} database · {}",
         if files == 1 { "file" } else { "files" },
         duration(started.elapsed()),
         bytes(size),
+        share_resolved(&coverage),
     )));
     Ok(())
 }
@@ -105,8 +121,9 @@ fn rebuild(
     config: &Config,
     listed_at: i64,
     lock: &mut Lock,
+    phases: &mut Phases,
     report: &mut dyn FnMut(Line),
-) -> Result<(), Problem> {
+) -> Result<Coverage, Problem> {
     let mut db = codemap_db::open(&config.database)?;
     db.busy_timeout(Duration::from_secs(1))?;
     let is_outdated = codemap_db::is_outdated(&db)?;
@@ -117,11 +134,11 @@ fn rebuild(
             return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
         }
     }
-    let run = Run::prepare(&config, listed_at, report)?;
-    codemap_db::rebuild(&mut db, |db| run.write(db, lock, report))
+    let run = Run::prepare(&config, listed_at, phases, report)?;
+    codemap_db::rebuild(&mut db, |db| run.write(db, lock, phases, report))
 }
 
-fn collect(config: &Config, report: &mut dyn FnMut(Line)) -> Result<Vec<String>, Refusal> {
+fn collect(config: &Config, report: &mut dyn FnMut(Line)) -> Result<ProjectFiles, Refusal> {
     let files = find_files(config)?;
     if files.paths.is_empty() && files.bundled == 0 && config.include != DEFAULT_INCLUDE {
         report(Line::Note(no_match_message(&config.include)));
@@ -132,7 +149,7 @@ fn collect(config: &Config, report: &mut dyn FnMut(Line)) -> Result<Vec<String>,
             files.bundled
         )));
     }
-    Ok(files.paths)
+    Ok(files)
 }
 
 struct Run<'a> {
@@ -143,19 +160,27 @@ struct Run<'a> {
     started: Instant,
     paths: Vec<String>,
     churn: Churn,
+    inputs: ResolverInputs,
+    fingerprint: Fingerprint,
 }
 
 impl<'a> Run<'a> {
     fn prepare(
         config: &'a Config,
         listed_at: i64,
+        phases: &mut Phases,
         report: &mut dyn FnMut(Line),
     ) -> Result<Self, Problem> {
         let commit = git::head(&config.root);
         report(Line::Result("  Full rebuild requested...".to_owned()));
-        let paths = collect(config, report)?;
+        phases.enter(Phase::Collect);
+        let ProjectFiles { paths, known_to_git, .. } = collect(config, report)?;
+        phases.enter(Phase::Other);
         let churn = Churn::start(config, Arc::new(paths.iter().cloned().collect()))?;
-        Ok(Self { config, commit, listed_at, started: Instant::now(), paths, churn })
+        // Before the files: what changes from here on is seen by the next run.
+        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, &commit);
+        let started = Instant::now();
+        Ok(Self { config, commit, listed_at, started, paths, churn, inputs, fingerprint })
     }
 
     /// Everything between the first and the last row, in one transaction.
@@ -163,35 +188,67 @@ impl<'a> Run<'a> {
         self,
         db: &Connection,
         lock: &mut Lock,
+        phases: &mut Phases,
         report: &mut dyn FnMut(Line),
-    ) -> Result<(), Problem> {
+    ) -> Result<Coverage, Problem> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
-        let files = self.store_files(db, lock, report)?;
-        let modules = Modules::new(&self.config.root, tsconfig(self.config));
+        let files = self.store_files(db, lock, phases, report)?;
+        let modules = Modules::new(&self.config.root, fingerprint::tsconfig(self.config));
         // Before the lookup indexes, which would have to follow each change.
+        phases.enter(Phase::Insert);
         modules.resolve_imports(db)?;
+        phases.enter(Phase::IndexCreate);
         codemap_db::create_indexes(db)?;
+        phases.enter(Phase::Other);
         self.store_meta(db)?;
-        modules.link(db)?;
-        codemap_names::rebuild(db, &mut |file, source| modules.is_library(file, source))?;
+        modules.write_packages(db)?;
+        phases.enter(Phase::ModuleCycles);
+        let exports = ExportGraph::load(db)?;
+        modules.write_cycles(db, &exports)?;
+        phases.enter(Phase::ReExportChains);
+        write_re_export_chains(db, &exports)?;
+        drop(exports);
+        phases.enter(Phase::Bindings);
+        let mut names = Names::load(db)?;
+        names.bind()?;
+        phases.enter(Phase::Heritage);
+        names.resolve_heritage()?;
+        phases.enter(Phase::Calls);
+        names.resolve_calls(&mut |file, source| modules.is_library(file, source))?;
+        drop(names);
+        phases.enter(Phase::IndexCreate);
         codemap_db::create_link_indexes(db)?;
+        phases.enter(Phase::Other);
         if self.config.clones.enabled {
             report(Line::Note(
                 "[clones] this version can't look for copied code yet, so the clone tables stay empty."
                     .to_owned(),
             ));
         }
+        phases.enter(Phase::Stats);
         self.report_files(db, &files, report)?;
+        phases.enter(Phase::Other);
         store_rules(db, self.config)?;
-        self.churn.store(db, self.config, report)?;
-        Ok(())
+        phases.enter(Phase::Stats);
+        let coverage = modules.write_meta(db, &self.inputs, self.listed_at)?;
+        phases.enter(Phase::Churn);
+        let is_churn_read = self.churn.store(db, self.config, report)?;
+        let mut fingerprint = self.fingerprint;
+        if !(is_churn_read || self.commit.is_empty() && self.config.churn.file.is_none()) {
+            // The next run tries again.
+            fingerprint.churn = String::new();
+        }
+        set_meta(db, "index_fingerprint", &fingerprint.to_string())?;
+        phases.enter(Phase::Commit);
+        Ok(coverage)
     }
 
     fn store_files(
         &self,
         db: &Connection,
         lock: &mut Lock,
+        phases: &mut Phases,
         report: &mut dyn FnMut(Line),
     ) -> Result<Stored, Problem> {
         let total = self.paths.len();
@@ -204,7 +261,9 @@ impl<'a> Run<'a> {
             if index % PROGRESS_EVERY == 0 {
                 lock.report_progress(index, total);
             }
+            phases.enter(Phase::Parse);
             let finished = pool.next()?.expect("one for each path");
+            phases.enter(Phase::Insert);
             if let Finished::Crashed(reason) = &finished {
                 self.log_error(path, &format!("the parser panicked: {reason}"));
             }
@@ -215,6 +274,7 @@ impl<'a> Run<'a> {
                     continue;
                 }
             };
+            phases.add_parsed(path, content.took);
             if let Some(reason) = &content.failure {
                 stored.failures += 1;
                 self.report_error(path, reason, report);
@@ -227,6 +287,7 @@ impl<'a> Run<'a> {
             }
             stored.files += 1;
         }
+        phases.enter(Phase::Other);
         if let [(_, reason), ..] = &stored.unreadable[..] {
             let count = stored.unreadable.len();
             let paths = first_paths(stored.unreadable.iter().map(|(path, _)| path), count);
@@ -314,12 +375,42 @@ struct Stored {
     unreadable: Vec<(String, String)>,
 }
 
-fn tsconfig(config: &Config) -> Tsconfig {
-    match &config.tsconfig {
-        config::Tsconfig::Nearest => Tsconfig::Nearest,
-        config::Tsconfig::One(path) => Tsconfig::File(path.clone()),
-        config::Tsconfig::Off => Tsconfig::None,
+fn report_coverage(coverage: &Coverage, report: &mut dyn FnMut(Line)) {
+    let mut print = |line: String| report(Line::Result(line));
+    print("  Resolution coverage".to_owned());
+    print(RULER.to_owned());
+    for (name, count) in [
+        ("resolved:", coverage.resolved),
+        ("external:", coverage.external),
+        ("not_indexed:", coverage.not_indexed),
+        ("unresolved:", coverage.unresolved),
+    ] {
+        print(format!("  {name:<14}{count}"));
     }
+    let percent = coverage.unresolved_ratio() * 100.0;
+    print(format!("  {percent:.1}% of local imports lack graph edges"));
+    for (title, specifiers) in [
+        ("Top unresolved specifiers", &coverage.top_unresolved),
+        ("Top non-indexed specifiers", &coverage.top_not_indexed),
+    ] {
+        if specifiers.is_empty() {
+            continue;
+        }
+        print(RULER.to_owned());
+        print(format!("  {title}"));
+        for (specifier, count) in specifiers {
+            print(format!("    {specifier:<30}{count}"));
+        }
+    }
+    print(String::new());
+}
+
+fn share_resolved(coverage: &Coverage) -> String {
+    if coverage.resolved + coverage.unresolved + coverage.not_indexed == 0 {
+        return "no local imports".to_owned();
+    }
+    let percent = (1.0 - coverage.unresolved_ratio()) * 100.0;
+    format!("{percent:.1}% of local imports resolved")
 }
 
 fn threads() -> usize {
