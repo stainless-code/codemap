@@ -35,6 +35,7 @@ const TRIES: usize = 3;
 pub fn index_commit(target: CommitToIndex, project: &Config) -> Result<(), Problem> {
     let mut report = |_| {};
     let mut session = Session::start(target.config, false, &mut report)?;
+    session.is_quiet = true;
     // The files alone have all that it takes, whatever is wrong with the other
     // index.
     if let Some(snapshot) = start_with_copy(&target, project).ok().flatten() {
