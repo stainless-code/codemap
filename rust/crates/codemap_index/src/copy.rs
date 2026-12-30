@@ -70,7 +70,10 @@ fn meta_of(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
 /// Copies an index, also while another program writes to it, without what
 /// people recorded and chose there.
 pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), Problem> {
-    codemap_db::copy_files::<Problem>(from, to)?;
+    let source = codemap_db::open_read_only(from)?;
+    source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
+    codemap_db::copy(&source, to)?;
+    drop(source);
     let mut copy = codemap_db::open(to)?;
     copy.execute_batch("PRAGMA synchronous = OFF")?;
     let transaction = copy.transaction()?;

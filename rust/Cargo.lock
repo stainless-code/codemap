@@ -262,7 +262,6 @@ version = "0.0.0"
 dependencies = [
  "codemap_text",
  "rusqlite",
- "rustix",
  "serde_json",
  "tempfile",
 ]
@@ -382,6 +381,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_db",
  "codemap_text",
+ "dunce",
  "fast-glob",
  "indexmap",
  "oxc_resolver",
@@ -429,6 +429,7 @@ name = "codemap_query"
 version = "0.0.0"
 dependencies = [
  "codemap_answers",
+ "codemap_commits",
  "codemap_db",
  "codemap_edits",
  "codemap_impact",

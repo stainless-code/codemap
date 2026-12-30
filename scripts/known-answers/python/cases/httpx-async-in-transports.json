@@ -1,0 +1,31 @@
+{
+  "kind": "structure",
+  "question": "Which functions in httpx/_transports/ are declared with `async def`, nested ones included?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.is_async = 1 AND s.file_path LIKE 'httpx/_transports/%'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpx/_transports/asgi.py#ASGIResponseStream.__aiter__",
+    "httpx/_transports/asgi.py#ASGITransport.handle_async_request",
+    "httpx/_transports/asgi.py#ASGITransport.handle_async_request.receive",
+    "httpx/_transports/asgi.py#ASGITransport.handle_async_request.send",
+    "httpx/_transports/base.py#AsyncBaseTransport.__aenter__",
+    "httpx/_transports/base.py#AsyncBaseTransport.__aexit__",
+    "httpx/_transports/base.py#AsyncBaseTransport.handle_async_request",
+    "httpx/_transports/base.py#AsyncBaseTransport.aclose",
+    "httpx/_transports/default.py#AsyncResponseStream.__aiter__",
+    "httpx/_transports/default.py#AsyncResponseStream.aclose",
+    "httpx/_transports/default.py#AsyncHTTPTransport.__aenter__",
+    "httpx/_transports/default.py#AsyncHTTPTransport.__aexit__",
+    "httpx/_transports/default.py#AsyncHTTPTransport.handle_async_request",
+    "httpx/_transports/default.py#AsyncHTTPTransport.aclose",
+    "httpx/_transports/mock.py#MockTransport.handle_async_request"
+  ],
+  "found": "Python's ast"
+}

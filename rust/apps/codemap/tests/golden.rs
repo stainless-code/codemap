@@ -163,10 +163,11 @@ fn golden_questions_have_their_rows() {
         scenarios.iter().filter_map(|scenario| answer(scenario)).collect()
     };
     let mut wrong: Vec<String> = thread::scope(|scope| {
-        let parts = others.chunks(others.len().div_ceil(4));
-        #[expect(clippy::needless_collect, reason = "all of them have to start first")]
-        let parts: Vec<_> = parts.map(|part| scope.spawn(|| answers(part))).collect();
-        parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+        let (first, second) = others.split_at(others.len() / 2);
+        let first = scope.spawn(|| answers(first));
+        let mut wrong = answers(second);
+        wrong.extend(first.join().unwrap());
+        wrong
     });
     for scenario in changing {
         project.set_up(&scenario.pre_setup);

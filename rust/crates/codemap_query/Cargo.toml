@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 codemap_answers.workspace = true
+codemap_commits.workspace = true
 codemap_db.workspace = true
 codemap_edits.workspace = true
 codemap_impact.workspace = true

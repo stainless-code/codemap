@@ -1,0 +1,35 @@
+{
+  "kind": "tests",
+  "question": "Which tests and test classes in tests/ are marked with `skip` or `skipif`?",
+  "project": "httpie",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name, file_path, line_start FROM test_suites WHERE (is_skipped = 1 OR is_conditional = 1) AND file_path LIKE 'tests/%'"
+    ]
+  },
+  "unit": "names",
+  "with_tests": true,
+  "answer": [
+    "test_config_file_inaccessible",
+    "test_explicit_xdg_config_home",
+    "test_default_xdg_config_home",
+    "test_legacy_config_dir",
+    "test_windows_config_dir",
+    "test_unset_host_header",
+    "test_plugins_upgrade",
+    "test_follow_redirect_with_repost",
+    "test_verbose_follow_redirect_with_repost",
+    "test_output_devnull",
+    "test_ciphers_none_can_be_selected",
+    "test_pretty_redirected_stream",
+    "test_reading_from_stdin",
+    "test_stdin_read_warning",
+    "test_stdin_read_warning_with_quiet",
+    "test_stdin_read_warning_blocking_exit",
+    "TestWindowsOnly",
+    "test_windows_colorized_output"
+  ],
+  "found": "Python's ast"
+}

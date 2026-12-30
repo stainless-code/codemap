@@ -23,7 +23,7 @@ use crate::files::read_files;
 use crate::phases::Phase;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
-use crate::{copies, fingerprint, now, rules, settings};
+use crate::{Line, copies, fingerprint, now, rules, settings};
 
 /// For measuring: how long the first index takes when it is written like the
 /// later ones, through the log of SQLite.
@@ -47,6 +47,18 @@ pub(crate) fn write_new(
     } else {
         rebuild(config, named, listed_at, session)
     }
+}
+
+/// A new index that is gone after the answer. It neither reads nor writes the
+/// one of the project. Gives also how many files it has.
+pub fn index_in_memory(
+    config: &Config,
+    report: &mut dyn FnMut(Line),
+) -> Result<(Connection, usize), Problem> {
+    let mut session = Session::alone(report);
+    let run = Run::prepare(config, &[], now(), &mut session)?;
+    let (db, indexed) = codemap_db::create_in_memory(|db| run.write(db, &mut session))?;
+    Ok((db, indexed.files))
 }
 
 /// Takes the place of a copy that didn't work out.
