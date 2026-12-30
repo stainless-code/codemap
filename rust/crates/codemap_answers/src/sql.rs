@@ -46,7 +46,7 @@ pub fn first_keyword(sql: &str) -> Option<String> {
 }
 
 /// Without comments.
-fn tokens(sql: &str) -> Vec<&str> {
+pub fn tokens(sql: &str) -> Vec<&str> {
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r#"(?x) --[^\n]* | /\*(?s:.*?)(?:\*/|$)

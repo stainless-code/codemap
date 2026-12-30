@@ -1,0 +1,25 @@
+//! Writes the list of the recipes in `templates/recipes`, so that a new file is
+//! all that a new recipe needs.
+
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::{env, fs, io};
+
+fn main() -> io::Result<()> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates/recipes");
+    println!("cargo::rerun-if-changed={}", folder.display());
+    let mut files: Vec<PathBuf> =
+        folder.read_dir()?.map(|entry| Ok(entry?.path())).collect::<io::Result<_>>()?;
+    files.retain(|file| file.extension().is_some_and(|extension| extension == "sql"));
+    files.sort();
+    let mut list = "&[\n".to_owned();
+    for sql in files {
+        let id = sql.file_stem().unwrap_or_default();
+        let about = sql.with_extension("md");
+        writeln!(list, "    ({id:?}, include_str!({sql:?}), include_str!({about:?})),")
+            .map_err(io::Error::other)?;
+    }
+    list.push_str("]\n");
+    let target = env::var_os("OUT_DIR").ok_or_else(|| io::Error::other("no OUT_DIR"))?;
+    fs::write(Path::new(&target).join("bundled.rs"), list)
+}

@@ -259,7 +259,22 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+ "tempfile",
  "unicode-normalization",
+]
+
+[[package]]
+name = "codemap_recipes"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_db",
+ "codemap_project",
+ "codemap_text",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
