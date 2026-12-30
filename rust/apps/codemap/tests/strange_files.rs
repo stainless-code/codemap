@@ -35,6 +35,20 @@ fn a_long_file_is_not_a_deep_one() {
     assert_eq!(query(root, "SELECT name FROM symbols"), "[{\"name\":\"found\"}]");
 }
 
+/// Reading it took more than the ten seconds that a file has, while every link
+/// of the chain and every member of the enum looked at all others.
+#[test]
+fn a_chain_of_calls_and_a_large_enum_are_read_in_time() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join("chain.ts"), format!("a{};", ".b()\n".repeat(20_000))).unwrap();
+    let members: String = (0..100_000).map(|number| format!("B{number}, ")).collect();
+    fs::write(root.join("enum.ts"), format!("export enum A {{ {members} }}")).unwrap();
+    let run = codemap(root, &["--full"]);
+    assert!(!run.contains("Parse error"), "{run}");
+    assert_eq!(query(root, "SELECT count(*) AS n FROM calls"), "[{\"n\":20000}]");
+}
+
 #[test]
 fn a_file_that_cannot_be_read_stops_nobody() {
     const ERRORS: &str = "SELECT file_path, message FROM parse_errors ORDER BY 1";
