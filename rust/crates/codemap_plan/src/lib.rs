@@ -6,6 +6,7 @@ mod graph;
 mod index;
 mod mentions;
 mod name_checks;
+mod part;
 mod texts;
 
 use codemap_db::rusqlite;

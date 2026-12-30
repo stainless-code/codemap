@@ -8,7 +8,7 @@ use codemap_project::{Config, DiskSpelling};
 use codemap_recipes::{FILE_PARAMS, Scope};
 use codemap_text::js;
 
-use crate::graph::{column, json, neighbours};
+use crate::graph::{column, direct_importers, json, neighbours};
 use crate::index::{from_disk, open};
 use crate::{BadPath, NeedsAll, Note, Plan, Problem};
 
@@ -83,6 +83,9 @@ impl Plan<'_> {
                 let start: Vec<String> = files.iter().chain(&gone).cloned().collect();
                 let found = importers_of(&db, &start, self.depth(), &importers)?;
                 files = found.into_keys().filter(|file| !gone.contains(file)).collect();
+                if self.depth() > 0 {
+                    files.extend(direct_importers(&db, &start)?);
+                }
             }
             Scope::Neighbours => {
                 files.extend(neighbours(&db, &files)?);

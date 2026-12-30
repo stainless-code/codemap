@@ -64,3 +64,19 @@ fn writes_nothing_and_sees_the_files_as_they_are() {
     assert!(rows.contains("\"file_path\":\"a.ts\""), "{rows}");
     assert_eq!(files_in(root), before);
 }
+
+#[test]
+fn has_no_base_because_that_would_be_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_codemap"))
+        .current_dir(folder.path())
+        .env_remove("CODEMAP_ROOT")
+        .env_remove("CODEMAP_STATE_DIR")
+        .args(["query", "--ephemeral", "--base", "HEAD", "--recipe", "fan-in"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let reason = String::from_utf8(output.stderr).unwrap();
+    assert!(reason.contains("ephemeral mode writes no base index"), "{reason}");
+    assert_eq!(files_in(folder.path()), BTreeMap::new());
+}

@@ -493,6 +493,9 @@ impl Typed {
         if self.no_auto_index {
             return Err("--ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.".into());
         }
+        if self.base.is_some() {
+            return Err("ephemeral mode writes no base index under <state-dir>/, so it has no --base path; run without ephemeral.".into());
+        }
         Ok(())
     }
 

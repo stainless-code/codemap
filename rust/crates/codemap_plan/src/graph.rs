@@ -8,6 +8,14 @@ const NEIGHBOURS: &str = "
     SELECT to_path FROM start CROSS JOIN dependencies ON from_path = path
     UNION SELECT from_path FROM start CROSS JOIN dependencies ON to_path = path";
 
+/// `dependencies` has no import that is only a type, `import("./a").A`, and none
+/// of a file that Git ignores. A recipe may list both.
+const IMPORTERS: &str = "
+    WITH start(path) AS (SELECT value FROM json_each(?))
+    SELECT file_path FROM start CROSS JOIN imports ON resolved_path = path
+    UNION SELECT file_path FROM exports WHERE re_export_resolved_path IN (SELECT path FROM start)
+    UNION SELECT file_path FROM start CROSS JOIN dynamic_imports ON resolved_path = path";
+
 const DECLARED_IN: &str = "
     SELECT DISTINCT file_path FROM json_each(?) wanted
     CROSS JOIN symbols ON symbols.name = wanted.value";
@@ -76,7 +84,14 @@ pub(crate) fn json(texts: &[String]) -> String {
 
 /// What they import, and who imports them.
 pub(crate) fn neighbours(db: &Connection, files: &[String]) -> rusqlite::Result<Vec<String>> {
-    column(db, NEIGHBOURS, [json(files)])
+    let mut found = column(db, NEIGHBOURS, [json(files)])?;
+    found.extend(direct_importers(db, files)?);
+    Ok(found)
+}
+
+/// Files with any kind of import of them.
+pub(crate) fn direct_importers(db: &Connection, files: &[String]) -> rusqlite::Result<Vec<String>> {
+    column(db, IMPORTERS, [json(files)])
 }
 
 pub(crate) fn declared_in(db: &Connection, names: &[String]) -> rusqlite::Result<Vec<String>> {

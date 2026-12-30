@@ -158,3 +158,16 @@ fn a_name_that_most_files_have_needs_no_plan() {
     let (many, ..) = Project::new(&files).plan("find-references", "name=run");
     assert_eq!(many, Err(NeedsAll::NameTooCommon));
 }
+
+#[test]
+fn knows_every_kind_of_import() {
+    let project = Project::new(&[
+        ("src/x.ts", "export const x = 1;\nexport type X = 1;\n"),
+        ("src/type.ts", "export type T = import(\"./x\").X;\n"),
+        ("src/lazy.ts", "export const load = () => import(\"./x\");\n"),
+        ("src/barrel.ts", "export { x } from \"./x\";\n"),
+        ("src/other.ts", "export const other = 1;\n"),
+    ]);
+    let files = project.files("importers-of-file", "target=src/x.ts");
+    assert_eq!(files, ["src/barrel.ts", "src/lazy.ts", "src/type.ts", "src/x.ts"]);
+}
