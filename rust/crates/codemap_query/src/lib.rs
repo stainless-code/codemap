@@ -1,6 +1,7 @@
 //! Answers `codemap query`: SQL and recipes on the index, and what is done with
 //! their rows.
 
+mod as_json;
 mod baselines;
 mod changed;
 mod diff;
@@ -14,6 +15,7 @@ mod schema;
 pub mod signals;
 mod surface;
 
+pub use as_json::Shape;
 pub use baselines::{
     Baseline, compare_with_baseline, drop_baseline, list_baselines, save_baseline,
 };

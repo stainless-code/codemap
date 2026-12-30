@@ -11,8 +11,8 @@ mod output;
 mod query;
 mod recipes;
 mod schema;
-mod servers;
 mod search;
+mod servers;
 mod skill;
 mod trace;
 
