@@ -33,6 +33,9 @@ struct Case {
     is: Value,
     #[serde(default)]
     better: Vec<Better>,
+    /// Lines that TypeScript doesn't have.
+    #[serde(default)]
+    also_says: Vec<String>,
 }
 
 /// A row that is new has no `before`, one that is gone no `after`.
@@ -88,7 +91,12 @@ fn indexes_small_projects_like_the_typescript_version() {
     let mut better = Vec::new();
     for case in &mut cases {
         let (_folder, root) = prepare(case);
-        let is = index(&root, case);
+        let mut is = index(&root, case);
+        for line in &case.also_says {
+            let says = is["says"].as_array_mut().unwrap();
+            let at = says.iter().position(|said| said == line);
+            says.remove(at.unwrap_or_else(|| panic!("{}: nothing says {line}", case.name)));
+        }
         better.push(find_better(&case.is["rows"], &is["rows"]));
         if let Value::Array(rows) = &mut case.is["rows"] {
             replace(rows, &case.better);

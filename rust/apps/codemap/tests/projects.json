@@ -2590,6 +2590,9 @@
   },
   {
     "name": "a repository in a repository",
+    "alsoSays": [
+      "  inner is a repository of its own, so its files aren't in this index. To ask there, run `codemap --root <root>/inner`."
+    ],
     "steps": [
       {
         "write": {
