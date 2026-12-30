@@ -1,5 +1,7 @@
 //! Whether the index still says what the files say.
 
+use std::thread;
+
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{Fingerprint, ResolverInputs};
@@ -133,13 +135,18 @@ pub(crate) fn look(
         let (tree, seen) = GitTree::read_beside(config, || Look::at(db, config));
         (tree, seen?)
     };
+    let without_git = if tree.is_none() { tracked_manifests(db)? } else { FxHashSet::default() };
     let (known_to_git, manifests) = match &tree {
-        Some(tree) => (tree.files.clone(), tree.manifests.clone()),
-        None => (tracked_manifests(db)?, None),
+        Some(tree) => (&tree.files, tree.manifests.clone()),
+        None => (&without_git, None),
     };
     let commit = tree.as_ref().map_or_else(|| git::head(&config.root), |tree| tree.head.clone());
-    let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, manifests, &commit);
     let is_moved = is_moved(db, config)?;
+    let ((inputs, fingerprint), changes) = thread::scope(|scope| {
+        let read = scope.spawn(|| fingerprint::read(config, known_to_git, manifests, &commit));
+        let changes = changes::find(db, config, tree.as_ref(), seen, is_moved);
+        (read.join().expect("reading the inputs doesn't panic"), changes)
+    });
     let is_usable = if is_moved {
         stored.settings == fingerprint.settings
     } else {
@@ -148,7 +155,7 @@ pub(crate) fn look(
     if !is_usable {
         return Ok(Err(Unusable::MadeDifferently));
     }
-    let Some(changes) = changes::find(db, config, tree.as_ref(), seen, is_moved)? else {
+    let Some(changes) = changes? else {
         return Ok(Err(Unusable::Unknown));
     };
     if changes::is_new_index_faster(db, changes.paths())? {
