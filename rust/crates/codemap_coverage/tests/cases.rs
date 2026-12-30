@@ -335,7 +335,7 @@ fn compiled_code_without_a_way_to_its_source_is_left_out() {
             project.answer(&Ask { path: ask.to_owned(), runtime, confine_to_root: false }).unwrap();
 
         assert_eq!((summary.ingested.files, summary.skipped.compiled_files), (0, 1), "{ask}");
-        assert!(project.counts().is_empty());
+        assert_eq!(project.counts(), []);
     }
 }
 

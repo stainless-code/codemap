@@ -1,13 +1,14 @@
 //! What V8 writes itself, into the folder that `NODE_V8_COVERAGE` names.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use codemap_project::Refusal;
 use codemap_text::js;
+use rustc_hash::FxHashMap;
 use serde::Deserialize;
 
 use crate::report::{FileReport, Report, Statement};
@@ -21,7 +22,7 @@ struct Payload {
     result: Option<Vec<Script>>,
     /// Of the scripts that aren't what their file has, such as TypeScript.
     #[serde(default, rename = "source-map-cache")]
-    compiled: HashMap<String, Compiled>,
+    compiled: FxHashMap<String, Compiled>,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +80,8 @@ pub(crate) fn read(root: &Path, folder: &Path, files: &[PathBuf]) -> Result<Repo
             };
             for (index, source) in map.sources.iter().enumerate() {
                 let Some(source) = source else { continue };
-                let run = Run { ranges: ranges.clone(), map: Some((map.clone(), index)) };
+                let map = Some((Rc::clone(&map), index));
+                let run = Run { ranges: Rc::clone(&ranges), map };
                 runs_of.entry(source.clone()).or_default().push(run);
             }
         }
