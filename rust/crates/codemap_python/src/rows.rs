@@ -145,6 +145,10 @@ fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
         let (at, detail) = (marker.at, marker.detail.as_deref());
         row.add(&[&path, &kind, &at.line, &at.column, &marker.end, &detail, &marker.scope]);
     });
+    add_tests(rows, path, facts);
+}
+
+pub(crate) fn add_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
     rows.table(Table::TestSuites, &facts.suites, |row, suite| {
         row.add(&[
             &path,

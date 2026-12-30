@@ -76,11 +76,12 @@ pub(super) fn save(server: &'static Server, args: Value, call: &Call) -> Result<
         Source::read(server, &call.config.root, sql, recipe.as_deref(), params.as_ref(), unknown)?;
     let open = open(server, sql::reads_churn(&sql), call)?;
     let config = &call.config;
+    let bounds = call.stop.bounds(MOST_HITS);
     let question = Question {
         sql: &sql,
         recipe: recipe.as_ref(),
         values: &values.0,
-        most_hits: Some(MOST_HITS),
+        search_bounds: Some(&bounds),
         ..Question::default()
     }
     .prepare(&open.db, config)
@@ -160,12 +161,13 @@ pub(super) fn decision_surface(
         .transpose()
         .map_err(refuse)?;
     let open = open(server, sql::reads_churn(&sql), call)?;
+    let bounds = call.stop.bounds(MOST_HITS);
     let question = Question {
         sql: &sql,
         recipe,
         values: &values.0,
         changed_files: changed_files.as_ref(),
-        most_hits: Some(MOST_HITS),
+        search_bounds: Some(&bounds),
         ..Question::default()
     }
     .prepare(&open.db, config)

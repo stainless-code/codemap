@@ -26,11 +26,11 @@ pub struct CloneTokens {
     pub lines: String,
 }
 
-/// The SHA-256 of a text in hex, as in `files.content_hash`.
-pub fn hash(text: &str) -> String {
+/// The SHA-256 in hex, as in `files.content_hash`.
+pub fn hash(content: impl AsRef<[u8]>) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(text) {
+    for byte in Sha256::digest(content) {
         hex.push(DIGITS[usize::from(byte >> 4)].into());
         hex.push(DIGITS[usize::from(byte & 15)].into());
     }

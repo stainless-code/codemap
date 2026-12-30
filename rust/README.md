@@ -21,6 +21,7 @@ crates/codemap_mentions which texts name a file that nothing imports
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
 crates/codemap_plan     which files a run of a recipe needs: --print-plan
+crates/codemap_pin      the version that a project wants: finds, downloads and starts it
 crates/codemap_project  root, config, Git, and which files count
 crates/codemap_python   Python files
 crates/codemap_serve    `mcp` and `serve`: the tools for agents and scripts

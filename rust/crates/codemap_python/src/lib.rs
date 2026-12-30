@@ -122,6 +122,17 @@ fn read(
     Extracted { failure: failure_of(&facts), clone_tokens, markers }
 }
 
+/// Adds only the rows about its tests. `place` is the path of the file.
+pub fn add_tests(source: &str, path: &str, rows: &mut Rows, place: Cell) {
+    depth::with_stack(source, || {
+        let parsed = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
+        let lines = Lines::of(source);
+        let mut walk = Walk::new(source, path, &lines);
+        walk.module(parsed.suite());
+        rows::add_tests(rows, place, &walk.finish());
+    });
+}
+
 fn failure_of(facts: &Facts) -> Option<String> {
     facts.errors.first().map(|error| format!("syntax error: {}", error.message))
 }

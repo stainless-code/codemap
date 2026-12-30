@@ -6,7 +6,7 @@ use codemap_db::rows::{Cell, Rows, Table};
 use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
 use codemap_text::{CloneTokens, Marker};
 
-use crate::rows::{add_script, add_script_parts, add_stylesheet};
+use crate::rows::{add_script, add_script_parts, add_stylesheet, add_test_suites};
 
 /// The CSS parser goes one call deeper with each bracket, and the stack of a
 /// thread is good for a few more than this.
@@ -19,9 +19,9 @@ pub(crate) trait Language: Sync {
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted;
 
-    /// Adds only the rows that say which other files it loads. Nothing for a
-    /// language whose imports nobody follows. `place` is the path of the file.
-    fn add_imports(&self, _path: &str, _source: &str, _rows: &mut Rows, _place: Cell) {}
+    /// Adds only the rows that say which other files it loads, and which tests it
+    /// has. `place` is the path of the file.
+    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell);
 
     /// In the message when it crashes.
     fn parser(&self) -> &'static str {
@@ -101,12 +101,13 @@ impl Language for Script {
         Extracted { failure, clone_tokens, markers: None }
     }
 
-    fn add_imports(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
         let arena = Allocator::new();
-        let FileRows { imports, exports, dynamic_imports, .. } =
+        let FileRows { imports, exports, dynamic_imports, test_suites, .. } =
             codemap_js::extract(&arena, source, path);
         let parts = ScriptRows { imports, exports, dynamic_imports, ..Default::default() };
         add_script_parts(rows, place, &parts);
+        add_test_suites(rows, place, &test_suites);
     }
 }
 
@@ -127,7 +128,7 @@ impl Language for ScriptParts {
         Extracted { failure, ..Extracted::default() }
     }
 
-    fn add_imports(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
         let arena = Allocator::new();
         if let Some(parts) = codemap_js::extract_script_parts(&arena, source, path) {
             add_script_parts(rows, place, &parts);
@@ -152,7 +153,7 @@ impl Language for Css {
         Extracted::default()
     }
 
-    fn add_imports(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
         if !is_too_deep(source) {
             let Stylesheet { imports, .. } = codemap_css::extract(source, path);
             add_stylesheet(rows, place, &Stylesheet { imports, ..Stylesheet::default() });
@@ -177,6 +178,11 @@ impl Language for Python {
             clone_tokens: found.clone_tokens,
             markers: Some(found.markers),
         }
+    }
+
+    /// Nobody follows the imports, so they are left out.
+    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+        codemap_python::add_tests(source, path, rows, place);
     }
 }
 

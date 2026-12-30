@@ -284,6 +284,19 @@ fn a_first_answer_says_as_much_as_a_later_one() {
     for answer in [first, later] {
         assert!(answer.err.contains(LEFT_OUT), "{}", answer.err);
     }
+
+    // It reads only the imports of all files.
+    let (_folder, root) = without_index(true);
+    let question = ["affected", "app/save.py", "web/save.ts", "--json"];
+    let first = codemap(&root, &question);
+    assert!(!root.join(".codemap/index.db").exists());
+    assert_eq!(codemap(&root, &["--full"]).code, Some(0));
+    let later = codemap(&root, &question);
+    assert_eq!(first.out, later.out);
+    for answer in [first, later] {
+        let said = answer.err;
+        assert!(said.contains("nothing follows the imports in 1 Python file"), "{said}");
+    }
 }
 
 #[test]

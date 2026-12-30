@@ -25,6 +25,10 @@ pub use spelling::{DiskSpelling, fold};
 pub use tree::GitTree;
 pub use typed::TypedPaths;
 
+/// Set for a version that a project pins, so that it doesn't look for a pin
+/// itself. It isn't for the programs that this one starts.
+pub const PINNED: &str = "CODEMAP_PIN_RESOLVED";
+
 /// A release sets the version of its packages when it builds.
 pub const VERSION: &str = match option_env!("CODEMAP_VERSION") {
     Some(version) => version,

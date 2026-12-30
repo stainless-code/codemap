@@ -212,7 +212,11 @@ fn add_functions(rows: &mut Rows, path: Cell, file: &FileRows) {
             &marker.scope_local_id,
         ]);
     });
-    rows.table(Table::TestSuites, &file.test_suites, |row, suite| {
+    add_test_suites(rows, path, &file.test_suites);
+}
+
+pub(crate) fn add_test_suites(rows: &mut Rows, path: Cell, suites: &[codemap_js::TestSuiteRow]) {
+    rows.table(Table::TestSuites, suites, |row, suite| {
         row.add(&[
             &path,
             &suite.name,

@@ -182,7 +182,7 @@ pub fn is_known_extension(path: &str, config: &Config) -> bool {
     language_of(path, "", config.python).1 != "text"
 }
 
-fn first_line(source: &str) -> &str {
+pub(crate) fn first_line(source: &str) -> &str {
     source.split('\n').next().unwrap_or_default()
 }
 

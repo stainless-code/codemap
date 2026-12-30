@@ -16,20 +16,22 @@ impl Plan<'_> {
         recipe: &Recipe,
         resolved: &Resolved,
     ) -> Result<Option<Part>, Problem> {
-        // An answer says how many Python files it leaves out, and a part of the
-        // project doesn't have all of them.
-        if recipe.anchor() == Anchor::Global || config.python {
+        let mut plan = Plan::empty(recipe, resolved);
+        // A plan reads much of the project, so it isn't made for nothing.
+        // It says how many Python files it leaves out, and a part of the project
+        // doesn't have all of them.
+        if config.python || !(plan.anchor == Anchor::File || plan.needs_only_mentions()) {
             return Ok(None);
         }
-        let plan = Plan::make(config, recipe, resolved)?;
-        let is_enough = plan.anchor == Anchor::File || plan.needs_only_mentions();
-        if !is_enough || plan.unusable == Some(Unusable::Unreadable) {
+        plan.choose(config)?;
+        if plan.unusable == Some(Unusable::Unreadable) {
             return Ok(None);
         }
         let anchors = plan.asked_for();
         let Ok(files) = plan.files else { return Ok(None) };
-        let project = find_files(config)?.paths.into_iter().collect();
-        Ok(Some(Part { files, anchors, project }))
+        let project =
+            plan.project.map_or_else(|| Ok(find_files(config)?.paths), Ok::<_, Problem>)?;
+        Ok(Some(Part { files, anchors, project: project.into_iter().collect() }))
     }
 
     /// The names and paths in the parameters, each once.

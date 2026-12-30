@@ -11,6 +11,7 @@ mod section;
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
@@ -48,8 +49,16 @@ pub struct Request {
     pub may_have_no_files: bool,
     /// Lines aren't cut, and the answer has [`Answer::hashes`].
     pub as_rows: bool,
-    /// For a server, which has to send the answer.
-    pub most: Option<Most>,
+    /// On a server, which has other questions to answer too.
+    pub bounds: Option<Bounds>,
+}
+
+/// How far a search may go.
+#[derive(Clone, Debug)]
+pub struct Bounds {
+    pub most: Most,
+    /// Set when nobody waits for the answer any more.
+    pub stop: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -279,6 +288,7 @@ const MOST_SLOW_FILES: usize = 3;
 
 struct Scanner<'a> {
     config: &'a Config,
+    stop: Option<&'a AtomicBool>,
     pattern: &'a Pattern,
     /// The same in any case, for an answer without a hit.
     any_case: Option<Pattern>,
@@ -291,7 +301,11 @@ type Looked = Vec<(String, Result<Seen, Problem>)>;
 impl Scanner<'_> {
     fn look(&self, paths: Vec<String>) -> Looked {
         let look = |(bytes, link_free): &mut (Vec<u8>, paths::LinkFree), path: String| {
-            let seen = self.look_into(&path, bytes, link_free);
+            let seen = if is_set(self.stop) {
+                Err(Problem::Missing)
+            } else {
+                self.look_into(&path, bytes, link_free)
+            };
             (path, seen)
         };
         paths.into_par_iter().map_init(Default::default, look).collect()
@@ -356,8 +370,10 @@ impl Scanner<'_> {
 fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, Refusal> {
     let has_other_case = !(request.regex || request.ignore_case || request.as_rows);
     let in_any_case = || Pattern::new(&Request { ignore_case: true, ..request.clone() });
+    let stop = request.bounds.as_ref().map(|bounds| &*bounds.stop);
     let scanner = Scanner {
         config,
+        stop,
         pattern,
         any_case: has_other_case.then(in_any_case).transpose()?,
         has_hit: AtomicBool::new(false),
@@ -370,6 +386,9 @@ fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, R
         }
         None => scanner.look_into_all(&wanted)?,
     };
+    if is_set(stop) {
+        return Err(Refusal("Stopped, because nobody waits for the answer any more.".to_owned()));
+    }
     if let Some(asked) = request.in_path.as_ref().filter(|_| looked.is_empty())
         && !request.may_have_no_files
     {
@@ -384,6 +403,10 @@ fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, R
         )));
     }
     Ok(scan)
+}
+
+fn is_set(stop: Option<&AtomicBool>) -> bool {
+    stop.is_some_and(|stop| stop.load(Ordering::Acquire))
 }
 
 fn sum_up(config: &Config, looked: Looked, is_beyond_ascii: bool) -> Scan {
@@ -516,7 +539,7 @@ fn without_functions(enclosing: &Enclosing, hits: &[Hit]) -> rusqlite::Result<Ve
 }
 
 fn check_size(found: usize, request: &Request) -> Result<(), Refusal> {
-    let Some(most) = request.most else { return Ok(()) };
+    let Some(Bounds { most, .. }) = &request.bounds else { return Ok(()) };
     let asked = match request.limit {
         Limit::All => found,
         Limit::Most(limit) => limit.min(found),
@@ -633,7 +656,7 @@ impl<'a> Reader<'a> {
     }
 
     fn check_units(&self) -> Result<(), Refusal> {
-        let most = self.request.most.and_then(|most| most.units);
+        let most = self.request.bounds.as_ref().and_then(|bounds| bounds.most.units);
         if most.is_none_or(|most| self.units <= most) {
             return Ok(());
         }
@@ -674,4 +697,28 @@ fn cut_line(line: &str, column: u32) -> (String, Option<Cut>) {
 fn cut_end(line: &str) -> String {
     let end = js::byte_at(line, LINE_UNITS);
     if end == line.len() { line.to_owned() } else { format!("{}…", &line[..end]) }
+}
+
+#[cfg(test)]
+mod tests {
+    use codemap_project::config::Overrides;
+
+    use super::*;
+
+    #[test]
+    fn a_search_ends_when_nobody_waits_for_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::write(root.join("a.txt"), "HIT").unwrap();
+        let state = root.join(".codemap");
+        let config = Config::load(root, &state, None, &Overrides::default(), &mut |_| {}).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let bounds = Bounds { most: Most { lines: 1, units: None }, stop: Arc::clone(&stop) };
+        let request =
+            Request { texts: vec!["HIT".to_owned()], bounds: Some(bounds), ..Request::default() };
+        assert_eq!(search(&config, None, &request).unwrap().searched_files, 1);
+        stop.store(true, Ordering::Release);
+        let refusal = search(&config, None, &request).unwrap_err();
+        assert_eq!(refusal.0, "Stopped, because nobody waits for the answer any more.");
+    }
 }
