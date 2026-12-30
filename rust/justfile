@@ -22,7 +22,7 @@ check:
 # Both versions read the same cases: Rust here, TypeScript with bun
 test *args:
   cargo test --workspace --locked {{args}}
-  cd .. && bun test src/css-cases.test.ts
+  cd .. && bun test src/*-cases.test.ts
 
 lint:
   CARGO_BUILD_WARNINGS=deny cargo lint
@@ -38,7 +38,7 @@ hygiene:
 
 # Write the expected rows of all cases again, with the TypeScript version
 cases:
-  cd .. && UPDATE_CASES=1 bun test src/css-cases.test.ts
+  cd .. && UPDATE_CASES=1 bun test src/*-cases.test.ts
 
 # A build for comparing and measuring by hand
 fast:
