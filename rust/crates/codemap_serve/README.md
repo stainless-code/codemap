@@ -64,5 +64,4 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 ## Not here yet
 
-- **The tool `verify`, the resource `codemap://files/{path}`, and `base` in `query_recipe`.** They wait for the crates that answer.
 - **An index of only the files around a question.** The first question makes the whole index. The TypeScript version starts with a part, and says `"coverage": "partial"`.
