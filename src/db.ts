@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 54;
+export const SCHEMA_VERSION = 55;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -759,7 +759,8 @@ export function createTables(db: CodemapDatabase) {
     WITH sources(file_path, line_number, source, is_type_only, is_resolved) AS (
       SELECT file_path, line_number, source, is_type_only, resolved_path IS NOT NULL
       FROM imports
-      WHERE resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0
+      WHERE (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
+        AND file_path NOT IN (SELECT path FROM structure_only_files)
       UNION ALL
       SELECT file_path, line_start, re_export_source, 0, NULL
       FROM exports
@@ -769,6 +770,7 @@ export function createTables(db: CodemapDatabase) {
       FROM dynamic_imports
       WHERE source_kind = 'literal'
         AND (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
+        AND file_path NOT IN (SELECT path FROM structure_only_files)
     ),
     named AS (
       SELECT *, substr(source, 1, instr(source || '/', '/') - 1) AS first_part
@@ -974,7 +976,9 @@ built_in(path) AS (
 
     -- Nobody follows their imports and names yet, so what they use is unknown.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
-    SELECT path FROM files WHERE language IN ('python');
+    SELECT path FROM files WHERE language = 'python';
+    -- Every question asks for them, and most projects have none.
+    CREATE INDEX IF NOT EXISTS idx_files_structure_only ON files(language, path) WHERE language = 'python';
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
