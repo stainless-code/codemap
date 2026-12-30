@@ -5,7 +5,7 @@ a command in a script, a pattern that loads a whole folder. They are the rows of
 the table `file_mentions`, for queries such as the recipe `unreached-files`.
 
 ```rust
-let mentions = find_mentions(&db, &config, unlinked)?; // paths of the view unlinked_files
+let mentions = find_mentions(&db, &config, unlinked, None)?; // paths of the view unlinked_files
 ```
 
 It reads every file that Git doesn't ignore, also those outside the index, all

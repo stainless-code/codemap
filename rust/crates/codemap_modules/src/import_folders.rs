@@ -95,9 +95,14 @@ impl ImportFolders {
     }
 
     /// Whether the index has to store other times, at least.
-    #[expect(dead_code, reason = "updates are the next step")]
     pub(crate) fn are_stale(&self) -> bool {
         !self.looks_different.is_empty()
+    }
+
+    /// The folders that decide where an import leads and that look different now,
+    /// or that are new.
+    pub(crate) fn is_changed(&self, folder: &str) -> bool {
+        self.changed.contains(folder) || !self.known.contains_key(folder)
     }
 
     /// The folders that the imports of `files` depend on are added. `removed`
@@ -190,18 +195,18 @@ fn is_of_editor_or_system(name: &str) -> bool {
     name == ".DS_Store" || name.starts_with(".#") || name.ends_with(['~', '#']) || is_swap_file
 }
 
-struct Finder<'a> {
+pub(crate) struct Finder<'a> {
     resolver: &'a Resolver,
     folders_at: Memo<String, Vec<String>>,
     nearest: Memo<String, String>,
 }
 
 impl<'a> Finder<'a> {
-    fn new(resolver: &'a Resolver) -> Self {
+    pub(crate) fn new(resolver: &'a Resolver) -> Self {
         Self { resolver, folders_at: Memo::default(), nearest: Memo::default() }
     }
 
-    fn add_folders_of(
+    pub(crate) fn add_folders_of(
         &self,
         file: &str,
         source: &str,

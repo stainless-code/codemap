@@ -52,9 +52,11 @@ fn a_run_that_is_killed_leaves_the_old_index() {
     assert_eq!(old, format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
     write_files(root, "new");
 
-    kill_halfway(root);
+    for args in [&["--full"][..], &[]] {
+        kill_halfway(root, args);
+        assert_eq!(classes(root), old, "{args:?}");
+    }
 
-    assert_eq!(classes(root), old);
     let next = codemap(root, &["--full"]).output().unwrap();
     assert!(next.status.success());
     assert!(text(&next).contains("[codemap] removing stale index lock (pid "));
@@ -87,9 +89,9 @@ fn a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index() {
     assert_eq!(classes(root), "[{\"start\":\"old\",\"n\":1}]\n");
 }
 
-fn kill_halfway(root: &Path) {
+fn kill_halfway(root: &Path, args: &[&str]) {
     let lock = root.join(".codemap/index.lock");
-    let mut run = codemap(root, &["--full"]).spawn().unwrap();
+    let mut run = codemap(root, args).spawn().unwrap();
     // It has written rows as soon as it has finished some files.
     while !fs::read_to_string(&lock)
         .is_ok_and(|lock| lock.contains("\"files\"") && !lock.contains("\"done\":0,"))
@@ -108,7 +110,7 @@ fn a_first_run_that_is_killed_leaves_no_index() {
     let unfinished = root.join(".codemap/index.db.new");
     write_files(root, "old");
 
-    kill_halfway(root);
+    kill_halfway(root, &["--full"]);
 
     assert_eq!(classes(root), "{\"error\":\"There is no index. Run `codemap --full`.\"}\n");
     assert!(unfinished.exists());

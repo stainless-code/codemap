@@ -1,0 +1,315 @@
+#!/usr/bin/env bun
+/**
+ * Changes a project at random, step by step. After each step, the updated
+ * index has to have the same rows as a new one.
+ */
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+
+import { openCodemapDatabase } from "../../src/sqlite-db";
+import { indexRows } from "../../src/test-helpers/index-rows";
+import {
+  seededRandom,
+  WORKSPACE_VARIANTS,
+} from "../../src/test-helpers/workspace-variants";
+
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small> <seed> <seconds> [program]
+
+The project is copied first. "small" is a workspace of a few files, where each
+step takes little time.`;
+
+const [given, seedText, seconds, program] = process.argv.slice(2);
+if (!given || !seedText || !seconds) throw new Error(USAGE);
+const isSmall = given === "small";
+if (!isSmall && !existsSync(given)) throw new Error(`There is no ${given}`);
+const PROGRAM = resolve(
+  program ?? join(import.meta.dirname, "../target/fast/codemap"),
+);
+const next = seededRandom(Number(seedText));
+const pick = <T>(items: readonly T[]): T => items[next(items.length)]!;
+
+const folder = mkdtempSync(join(tmpdir(), "codemap-updates-"));
+const root = join(folder, "project");
+const at = (path: string) => join(root, path);
+const read = (path: string) => readFileSync(at(path), "utf8");
+const write = (path: string, text: string) => {
+  mkdirSync(dirname(at(path)), { recursive: true });
+  writeFileSync(at(path), text);
+};
+
+function run(command: string, args: string[], stateDir?: string): string {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const { status, stdout, stderr } = spawnSync(command, args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+    env: { ...env, ...(stateDir && { CODEMAP_STATE_DIR: stateDir }) },
+  });
+  if (status !== 0) {
+    throw new Error(`${command} ${args.join(" ")}: ${status}\n${stderr}`);
+  }
+  return stdout;
+}
+const git = (...args: string[]) =>
+  run("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+
+if (isSmall) {
+  mkdirSync(root);
+  for (const [path, [text]] of Object.entries(WORKSPACE_VARIANTS)) {
+    write(path, text!);
+  }
+  git("init", "-q");
+} else {
+  // On APFS a clone takes no room.
+  const flags = process.platform === "darwin" ? ["-cR"] : ["-R"];
+  spawnSync("cp", [...flags, resolve(given), root]);
+}
+if (!existsSync(at(".git"))) git("init", "-q");
+if (isSmall) {
+  git("add", "-A");
+  git("commit", "-q", "-m", "first");
+}
+
+const isCode = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
+const files = () =>
+  git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    .split("\0")
+    .filter((path) => path !== "" && existsSync(at(path)));
+const codeFiles = () => files().filter(isCode);
+const pathTo = (from: string, to: string) => {
+  const path = relative(dirname(from), to).replace(/\.[cm]?[jt]sx?$/, "");
+  return path.startsWith(".") ? path : `./${path}`;
+};
+const changeLine = (path: string, change: (line: string) => string) => {
+  const lines = read(path).split("\n");
+  const index = next(lines.length);
+  lines[index] = change(lines[index]!);
+  write(path, lines.join("\n"));
+};
+const NAME = /\bexport (?:const|function|class|interface|type) (\w+)/g;
+
+let made = 0;
+const STEPS: Record<string, () => string> = {
+  "add a function": () => {
+    const path = pick(codeFiles());
+    const n = made++;
+    write(path, `${read(path)}\nexport function made${n}() { return ${n}; }\n`);
+    return path;
+  },
+  "delete a line": () => {
+    const path = pick(codeFiles());
+    changeLine(path, () => "");
+    return path;
+  },
+  "add a line at the top": () => {
+    const path = pick(codeFiles());
+    write(path, `// a note\n${read(path)}`);
+    return path;
+  },
+  "rename an export": () => {
+    const path = pick(codeFiles());
+    const names = [...read(path).matchAll(NAME)].map((match) => match[1]!);
+    if (names.length === 0) return `${path} (none)`;
+    const name = pick(names);
+    const text = read(path).replaceAll(
+      new RegExp(`\\b${name}\\b`, "g"),
+      `${name}X`,
+    );
+    write(path, text);
+    return `${path} ${name}`;
+  },
+  "make a type of a value": () => {
+    const path = pick(codeFiles());
+    const kinds = [
+      ["interface ", "class "],
+      ["class ", "interface "],
+      ["import {", "import type {"],
+      ["import type {", "import {"],
+      ["export const ", "const "],
+      ["export function ", "function "],
+      ["export {", "export type {"],
+    ] as const;
+    const [from, to] = pick(kinds);
+    write(path, read(path).replace(from, to));
+    return `${path} ${from}-> ${to}`;
+  },
+  "import another file": () => {
+    const [path, target] = [pick(codeFiles()), pick(codeFiles())];
+    const how = pick(["* as other", "{ made0 }", "other", "type { Made }"]);
+    const text = `import ${how} from "${pathTo(path, target)}";\n`;
+    write(path, text + read(path));
+    return `${path} ${text.trim()}`;
+  },
+  "export from another file": () => {
+    const [path, target] = [pick(codeFiles()), pick(codeFiles())];
+    const how = pick(["*", "* as inner", "{ made1 }", "{ default }"]);
+    const text = `\nexport ${how} from "${pathTo(path, target)}";\n`;
+    write(path, read(path) + text);
+    return `${path} ${text.trim()}`;
+  },
+  "take the content of another file": () => {
+    const [path, target] = [pick(codeFiles()), pick(codeFiles())];
+    write(path, read(target));
+    return `${path} <- ${target}`;
+  },
+  "delete a file": () => {
+    const path = pick(files());
+    rmSync(at(path));
+    return path;
+  },
+  "move a file": () => {
+    const path = pick(files());
+    const other = join(
+      dirname(pick(files())),
+      `moved${made++}-${path.split("/").at(-1)}`,
+    );
+    mkdirSync(dirname(at(other)), { recursive: true });
+    renameSync(at(path), at(other));
+    return `${path} -> ${other}`;
+  },
+  "add a file that may be imported": () => {
+    const wanted = codeFiles().flatMap((path) =>
+      [...read(path).matchAll(/from "(\.[^"]+)"/g)].map((match) =>
+        join(dirname(path), match[1]!),
+      ),
+    );
+    const base = wanted.length > 0 ? pick(wanted) : "added";
+    const path = base + pick([".ts", ".tsx", ".js", ".d.ts", "/index.ts"]);
+    if (existsSync(at(path))) return `${path} (there)`;
+    write(path, `export const made0 = 1;\nexport default 2;\n`);
+    return path;
+  },
+  "write a file as it was": () => {
+    const path = pick(files());
+    const now = new Date();
+    utimesSync(at(path), now, now);
+    return path;
+  },
+  "undo with Git": () => {
+    const path = pick(files());
+    spawnSync("git", ["checkout", "--", path], { cwd: root });
+    return path;
+  },
+  commit: () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "step");
+    return "";
+  },
+  "go back one commit": () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "before");
+    spawnSync("git", ["checkout", "-q", "HEAD~1"], { cwd: root });
+    return "";
+  },
+};
+if (isSmall) {
+  STEPS["take another variant"] = () => {
+    const path = pick(Object.keys(WORKSPACE_VARIANTS));
+    const variant = next(WORKSPACE_VARIANTS[path]!.length);
+    write(path, WORKSPACE_VARIANTS[path]![variant]!);
+    return `${path} ${variant}`;
+  };
+  const others = Object.keys(STEPS);
+  for (const name of others) STEPS[`${name} `] = STEPS[name]!;
+  for (let more = 0; more < 12; more++) {
+    STEPS[`take another variant ${more}`] = STEPS["take another variant"]!;
+  }
+}
+
+const stateOf = (name: string) => join(folder, name);
+const NOT_COMPARED =
+  /^(indexed_at|files_listed_at|import_folders|index_settings|project_root)$/;
+function rowsOf(stateDir: string): Record<string, string[]> {
+  const db = openCodemapDatabase(join(stateDir, "index.db"), true);
+  try {
+    const meta = db
+      .query<{ key: string; value: string }>("SELECT * FROM meta ORDER BY key")
+      .all()
+      .filter(({ key }) => !NOT_COMPARED.test(key));
+    const churn = db
+      .query<object>("SELECT * FROM file_churn ORDER BY file_path")
+      .all()
+      .map((row) => JSON.stringify({ ...row, computed_at: 0 }));
+    const folders = db
+      .query<{ value: string }>(
+        "SELECT value FROM meta WHERE key = 'import_folders'",
+      )
+      .get()!.value;
+    return {
+      ...indexRows(db),
+      meta: meta.map((row) => `${row.key}: ${row.value}`),
+      file_churn: churn,
+      import_folders: (JSON.parse(folders) as [string][])
+        .map(([path]) => path)
+        .sort(),
+    };
+  } finally {
+    db.close();
+  }
+}
+
+for (const name of ["updated", "new"]) {
+  mkdirSync(stateOf(name));
+  // With so few tokens there are copies in small files, too.
+  const clones = { enabled: true, ...(isSmall && { minTokens: 4 }) };
+  writeFileSync(join(stateOf(name), "config.json"), JSON.stringify({ clones }));
+}
+run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
+const end = performance.now() + Number(seconds) * 1000;
+let steps = 0;
+let updates = 0;
+const history: string[] = [];
+try {
+  while (performance.now() < end) {
+    for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
+      const name = pick(Object.keys(STEPS));
+      history.push(`${name}: ${STEPS[name]!()}`);
+    }
+    const args = steps % 3 === 2 ? ["query", "SELECT 1, 'churn'"] : [];
+    const said = run(PROGRAM, ["--root", root, ...args], stateOf("updated"));
+    if (/Incremental/.test(said) && !/full rebuild/.test(said)) updates++;
+    run(PROGRAM, ["--root", root, "--full"], stateOf("new"));
+    const [ours, wanted] = [rowsOf(stateOf("updated")), rowsOf(stateOf("new"))];
+    // An update never forgets a folder, which only costs a look.
+    ours["import_folders"] = ours["import_folders"]!.filter((path) =>
+      wanted["import_folders"]!.includes(path),
+    );
+    const wrong = Object.keys(wanted).filter(
+      (table) => ours[table]!.join("\n") !== wanted[table]!.join("\n"),
+    );
+    steps++;
+    if (wrong.length === 0) continue;
+    console.log(`seed ${seedText}, step ${steps}: ${wrong.join(", ")} differ`);
+    for (const line of history.slice(-6)) console.log(`  ${line}`);
+    for (const table of wrong) {
+      const [a, b] = [new Set(ours[table]), new Set(wanted[table])];
+      const extra = ours[table]!.filter((row) => !b.has(row)).slice(0, 3);
+      const missing = wanted[table]!.filter((row) => !a.has(row)).slice(0, 3);
+      console.log(`  ${table}`);
+      for (const row of extra) console.log(`    + ${row.slice(0, 600)}`);
+      for (const row of missing) console.log(`    - ${row.slice(0, 600)}`);
+    }
+    if (process.env["KEEP"]) {
+      cpSync(folder, process.env["KEEP"], { recursive: true });
+    }
+    process.exitCode = 1;
+    break;
+  }
+} finally {
+  rmSync(folder, { recursive: true, force: true });
+}
+console.log(`seed ${seedText}: ${steps} steps, ${updates} updates`);

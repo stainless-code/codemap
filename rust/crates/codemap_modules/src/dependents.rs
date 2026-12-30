@@ -2,6 +2,7 @@
 //! its source: the import ends at a build, or nowhere. A change in the package
 //! can concern all of them.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -36,15 +37,28 @@ pub struct Dependents {
 pub struct NamedImport {
     pub file: String,
     pub specifier: String,
-    pub resolved: Option<String>,
     pub is_type_only: bool,
+}
+
+struct ReadImport {
+    import: NamedImport,
+    leads_to: LeadsTo,
+}
+
+enum LeadsTo {
+    File(String),
+    /// Certainly to no file.
+    Nothing,
+    /// The index doesn't say where a re-export leads outside of it. Looking on
+    /// the disk takes time, and most of them name a library.
+    NotLookedUp,
 }
 
 pub struct PackageDependents<'a> {
     modules: &'a Modules,
     project_files: FxHashSet<String>,
     /// By the name of the package.
-    imports: FxHashMap<String, Vec<NamedImport>>,
+    imports: FxHashMap<String, Vec<ReadImport>>,
     known: Memo<String, Rc<[Rc<Dependents>]>>,
 }
 
@@ -63,7 +77,7 @@ impl<'a> PackageDependents<'a> {
             .prepare("SELECT path FROM files")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        let mut imports: FxHashMap<String, Vec<NamedImport>> = FxHashMap::default();
+        let mut imports: FxHashMap<String, Vec<ReadImport>> = FxHashMap::default();
         let mut statement = db.prepare(IMPORTS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
@@ -72,18 +86,15 @@ impl<'a> PackageDependents<'a> {
                 continue;
             }
             let file: String = row.get(0)?;
-            let mut resolved: Option<String> = row.get(2)?;
+            let leads_to = match row.get(2)? {
+                Some(path) => LeadsTo::File(path),
+                None if row.get(3)? => LeadsTo::NotLookedUp,
+                None => LeadsTo::Nothing,
+            };
             let of_package = imports.entry(package_name(specifier).to_owned()).or_default();
-            if resolved.is_none() && row.get(3)? {
-                // The index doesn't say where a re-export leads outside of it.
-                resolved = modules.resolve(&file, specifier, ImportKind::Import);
-            }
-            of_package.push(NamedImport {
-                file,
-                specifier: specifier.to_owned(),
-                resolved,
-                is_type_only: row.get(4)?,
-            });
+            let import =
+                NamedImport { file, specifier: specifier.to_owned(), is_type_only: row.get(4)? };
+            of_package.push(ReadImport { import, leads_to });
         }
         Ok(Self { modules, project_files, imports, known: Memo::default() })
     }
@@ -114,22 +125,35 @@ impl<'a> PackageDependents<'a> {
         let mut unfollowed = Vec::new();
         for package in folders.into_iter().flat_map(|folder| self.modules.packages_around(folder)) {
             if seen.insert(package.folder().to_owned()) {
-                unfollowed
-                    .extend(self.open_imports(&package).filter(|import| self.can_use_code(import)));
+                let open = self.open_imports(&package).filter(|import| self.can_use_code(import));
+                unfollowed.extend(open.map(|read| &read.import));
             }
         }
         unfollowed
     }
 
-    fn can_use_code(&self, NamedImport { specifier, resolved, .. }: &NamedImport) -> bool {
-        let ending = specifier.rsplit_once('.').map_or("", |(_, ending)| ending);
-        let is_declared = |path: &String| is_declaration(path) && self.project_files.contains(path);
-        !ending.eq_ignore_ascii_case("css")
-            && ending != "json"
-            && !resolved.as_ref().is_some_and(is_declared)
+    fn target_of<'i>(&self, read: &'i ReadImport) -> Option<Cow<'i, str>> {
+        let ReadImport { import, leads_to } = read;
+        match leads_to {
+            LeadsTo::File(path) => Some(Cow::Borrowed(path)),
+            LeadsTo::Nothing => None,
+            LeadsTo::NotLookedUp => self
+                .modules
+                .resolve(&import.file, &import.specifier, ImportKind::Import)
+                .map(Cow::Owned),
+        }
     }
 
-    fn open_imports(&self, package: &OwnPackage) -> impl Iterator<Item = &NamedImport> {
+    fn can_use_code(&self, read: &ReadImport) -> bool {
+        let ending = read.import.specifier.rsplit_once('.').map_or("", |(_, ending)| ending);
+        let is_declared =
+            |path: Cow<str>| is_declaration(&path) && self.project_files.contains(&*path);
+        !ending.eq_ignore_ascii_case("css")
+            && ending != "json"
+            && !self.target_of(read).is_some_and(is_declared)
+    }
+
+    fn open_imports(&self, package: &OwnPackage) -> impl Iterator<Item = &ReadImport> {
         let build = Build::of(self, package);
         let named = self.imports.get(package.name()).map_or(&[][..], Vec::as_slice);
         named.iter().filter(move |import| self.is_open(package, import, &build))
@@ -151,7 +175,7 @@ impl<'a> PackageDependents<'a> {
         self.known.get(package.folder(), || {
             let mut groups: IndexMap<Vec<String>, IndexMap<String, String>> = IndexMap::new();
             let mut sources_of: FxHashMap<&str, Vec<String>> = FxHashMap::default();
-            for import in self.open_imports(package) {
+            for ReadImport { import, .. } in self.open_imports(package) {
                 let sources = sources_of
                     .entry(&import.specifier)
                     .or_insert_with(|| self.sources_of(package, &import.specifier));
@@ -168,18 +192,19 @@ impl<'a> PackageDependents<'a> {
     }
 
     /// Whether the import doesn't lead to source of the package.
-    fn is_open(&self, package: &OwnPackage, import: &NamedImport, build: &Build) -> bool {
-        let NamedImport { file, specifier, resolved, .. } = import;
+    fn is_open(&self, package: &OwnPackage, read: &ReadImport, build: &Build) -> bool {
+        let NamedImport { file, specifier, .. } = &read.import;
+        let resolved = self.target_of(read);
         let is_project_file = |path: &str| self.project_files.contains(path);
         let meant =
             self.modules.packages_meant_by(file, specifier, resolved.as_deref(), is_project_file);
         if meant.is_some_and(|meant| meant.iter().all(|one| one.folder() != package.folder())) {
             return false;
         }
-        resolved.as_ref().is_none_or(|resolved| {
-            !is_project_file(resolved)
-                || package.is_not_source(resolved)
-                || build.is_from_source(self, resolved)
+        resolved.is_none_or(|resolved| {
+            !is_project_file(&resolved)
+                || package.is_not_source(&resolved)
+                || build.is_from_source(self, &resolved)
         })
     }
 

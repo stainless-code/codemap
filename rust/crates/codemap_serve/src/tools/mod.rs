@@ -20,6 +20,7 @@ use codemap_db::rusqlite::Connection;
 use codemap_index::Freshness;
 use codemap_project::Refusal;
 use codemap_text::{js, removed_message};
+pub use query::read_batch;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 

@@ -27,6 +27,10 @@ const REMOVED_COLUMNS: [(&str, &str, &str); 1] = [(
     r#"`value_type` has the type as JSON: `"Repo"` for `x: Repo`, `["Repo","new"]` for `new Repo()`, `["db",".Repo","new"]` for `new db.Repo()`. For a function it is what the function returns"#,
 )];
 
+/// How the rows of a recipe with the id behind it are called in the SQL that
+/// compares what it measures.
+pub const MEASURE_ALIAS: &str = "measure of ";
+
 /// Rules came to the schema later than its last version.
 const RULES: [&str; 2] = ["banned_import_rules", "banned_call_rules"];
 const PLACEHOLDERS: &str = "The SQL needs one `?` for each parameter of the recipe, in the same order, also for a parameter that only fills `hits`. For example: `WITH params(text) AS (SELECT ?) SELECT * FROM hits`.";
@@ -54,6 +58,9 @@ pub fn explain(error: &rusqlite::Error, db: &Connection, query: &str, is_own: bo
     if is_own && is_write && sql::first_keyword(query).as_deref() == Some("WITH") {
         return READ_ONLY.to_owned();
     }
+    if let Some(problem) = unknown_measure(&message) {
+        return problem;
+    }
     let hint = if let Some(table) = message.strip_prefix("no such table: ") {
         about_table(table, db)
     } else if let Some(column) = message.strip_prefix("no such column: ") {
@@ -66,6 +73,13 @@ pub fn explain(error: &rusqlite::Error, db: &Connection, query: &str, is_own: bo
         Ok(Hint::Add(text)) => format!("{message}.{text}"),
         Err(_) => message,
     }
+}
+
+/// A person wrote the column into the head of the recipe, not into the SQL.
+fn unknown_measure(message: &str) -> Option<String> {
+    let name = message.strip_prefix("no such column: ")?.strip_prefix(MEASURE_ALIAS)?;
+    let (recipe, column) = name.rsplit_once('.')?;
+    Some(format!("Recipe \"{recipe}\" has no column \"{column}\", but its `measure:` names it."))
 }
 
 enum Hint {

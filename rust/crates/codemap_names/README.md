@@ -1,6 +1,6 @@
 # codemap_names
 
-Which name means what, and who calls whom: `bindings`, the bases in `type_heritage`, the targets in `calls`, and `call_sources`. It ports `bindings-engine.ts`, `heritage-resolver.ts`, `call-resolver.ts` and what those use from `src/application/`, for a full rebuild.
+Which name means what, and who calls whom: `bindings`, the bases in `type_heritage`, the targets in `calls`, and `call_sources`. It ports `bindings-engine.ts`, `heritage-resolver.ts`, `call-resolver.ts` and what those use from `src/application/`, for a new index and for updates.
 
 ```rust
 codemap_names::rebuild(&transaction, &mut |file, source| packages.is_library(file, source))?;
@@ -22,7 +22,25 @@ It also writes `declared_test_globals` to `meta`, which an update compares.
 
 ## How it works
 
-`Index` holds what the files declare, import and export, with a number for each name and path. References and calls are read one by one and never held together. Updates can load an `Index` for fewer files later; nothing else depends on it being whole.
+`Index` holds what the files declare, import and export, with a number for each name and path. References and calls are read one by one and never held together.
+
+### An update
+
+```rust
+let mut changes = Changes::new(db);
+changes.come_or_go(path)?;               // each file that is new or gone
+let kept = changes.replace(path, rows)?; // before its new rows are stored
+let reach = changes.reach(&relinked)?;   // once all imports are resolved
+let mut names = ChangedNames::load(db, reach)?;
+names.bind()?;
+names.resolve_heritage()?;
+names.resolve_calls(&mut is_library)?;
+```
+
+- **`surface.rs`** compares what others see of a file before and after. A symbol that looks the same to them keeps its number.
+- **`reach.rs`** finds the files that take one of the changed names, also through barrels.
+- **The `Index` of an update starts empty.** Whoever asks it for a file that isn't loaded gets a wrong answer and leaves a note. Then the missing files are loaded and all is asked again, until nothing is missing. If the change reaches more than a third of the files, it loads all at once.
+- **Only rows that differ are written.**
 
 `Exports::origin` walks every `export *` and remembers the answer. The TypeScript version first leaves out the branches that can't have the name. The result is the same: such a branch adds neither a declaration nor a dead end, and where it could (near the limit of 10 steps), that version walks all of them too.
 
