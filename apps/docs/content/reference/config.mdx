@@ -136,13 +136,13 @@ Codemap knows a framework by itself when three things are true: it loads files b
 
 [`unimported-exports`](/recipes#unimported-exports) and [`exported-functions-without-callers`](/recipes#exported-functions-without-callers) then list them last, and [`unreached-files`](/recipes#unreached-files) lists neither them nor what they import. What such a file passes on from others counts too. For a database schema behind `db/index.ts`, name only that file.
 
-When the settings of your framework give a folder another name, name that folder. For Nitro with `serverDir: "backend"`:
+When the settings of your framework give a folder another name, name each folder in it that the framework loads. For Nitro with `serverDir: "backend"`, in a project with API routes and plugins:
 
 ```json
-{ "entryFiles": ["backend/api/**", "backend/routes/**", "backend/plugins/**"] }
+{ "entryFiles": ["backend/api/**", "backend/plugins/**"] }
 ```
 
-Write one pattern for each folder: `{api,routes}` doesn't work. `*` matches `/` too, and `**/*.credentials.ts` doesn't match a file in the project folder itself. A pattern that matches nothing is named in a message.
+Every folder needs its own pattern: `{api,plugins}` doesn't work. `*` matches `/` too, and `**/*.credentials.ts` doesn't match a file in the project folder itself. A pattern that matches nothing is named in a message.
 
 ## Tests that read files
 
