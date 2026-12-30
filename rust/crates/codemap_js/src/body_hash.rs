@@ -22,14 +22,12 @@ fn is_skipped(field: &str) -> bool {
             | "cooked"
             | "decorators"
             | "flags"
-            | "name"
             | "optional"
             | "raw"
             | "regex"
             | "returnType"
             | "typeAnnotation"
             | "typeParameters"
-            | "value"
     )
 }
 

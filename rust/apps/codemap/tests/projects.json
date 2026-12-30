@@ -5807,6 +5807,16 @@
       },
       {
         "before": {
+          "table": "symbols",
+          "row": "[4,\"button.tsx\",\"Button\",\"function\",4,7,\"Button(...)\",1,0,null,null,null,null,null,1.0,0,4,13,19,0,4,1,0,null,0,0,\"24ad612d3b02180a8fe160f48f0acfaa56c7a24d229d47d57fd73b04e0f68e6e\",null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[4,\"button.tsx\",\"Button\",\"function\",4,7,\"Button(...)\",1,0,null,null,null,null,null,1.0,0,4,13,19,0,4,1,0,null,0,0,\"b20e7f1d6a6a3a6792a600282d89a88d49162146321c39b5606da18a6522cd9f\",null,null,null]"
+        }
+      },
+      {
+        "before": {
           "table": "type_members",
           "row": "[2,\"button.tsx\",\"Props\",\"onPress\",null,1,0,null,3]"
         },
@@ -9122,7 +9132,39 @@
         }
       ],
       "answers": []
-    }
+    },
+    "better": [
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[1,\"src/a.ts\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"5576eb2e3d6ab7df07d3fb28b40a67aaa8e6e667977235fbd4f4a6bb8ab37d55\",null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[1,\"src/a.ts\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"7c25faf07d12d3d45c8f1770bd2d6621a48fb3a6c427fce85eae72d87c6f6477\",null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[13,\"src/same.js\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"a54a93b7fe3f108131196fbab2125318ff4e04fee2455b608c3f38e592dff2ad\",null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[13,\"src/same.js\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"4a9cd3b69c29dfc756a7583d73ca920dc60ff1fe2e28bc20f82d28e5e698de8c\",null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[7,\"src/b.tsx\",\"b\",\"function\",1,8,\"b(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,8,1,0,null,0,0,\"c24702120afc302f0bf960490e275fd198c3aa485b9d2748eff9eddc3ecbd809\",null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[7,\"src/b.tsx\",\"b\",\"function\",1,8,\"b(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,8,1,0,null,0,0,\"682cdc1b7664e99c91f5ab2c71ac520dffa133f0f342b14d9f04adf3c666b7a2\",null,null,null]"
+        }
+      }
+    ]
   },
   {
     "name": "short copied code, wanted by the config",

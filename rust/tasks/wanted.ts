@@ -56,6 +56,15 @@ const isCompleteType: Column = (before, after) => {
   );
 };
 
+const hashBefore = new Map<unknown, unknown>();
+
+/** Two functions that had different hashes never get the same one. */
+const separatesMore: Column = (before, after) => {
+  if (before === null || after === null) return false;
+  if (!hashBefore.has(after)) hashBefore.set(after, before);
+  return hashBefore.get(after) === before;
+};
+
 export const WANTED: readonly Wanted[] = [
   {
     name: "Types are complete",
@@ -65,6 +74,10 @@ export const WANTED: readonly Wanted[] = [
       "type_heritage.type_args": isCompleteType,
       "type_members.type": isCompleteType,
     },
+  },
+  {
+    name: "The hash of a body sees the values of objects and elements",
+    columns: { "symbols.body_hash": separatesMore },
   },
 ];
 

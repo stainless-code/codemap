@@ -65,6 +65,7 @@ oxc reads nothing of a file with a fatal error, so most broken files prove littl
 Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, by the same name, so a comparison reports only what else differs. In the cases, `better` holds these rows.
 
 - **Types are complete** in signatures, return types, members and the types behind a base. There, `x: "a" | string` is `string`, `x: A | (() => void)` is `A`, `Promise<"x">` is `Promise`, `[start: number]` is `[]`, and `(A | B)[]` is `A | B[]`. What has no short form stands as it is written, on one line and without comments.
+- **The hash of a body sees the values of objects and elements,** and what a class in it holds. There, `{ x: 1 }` and `{ x: save(all) }` give the same `body_hash`, and so do `<Shop at={1} />` and `<Shop at={load(all)} />`. Names still don't count.
 
 ## Bugs in the TypeScript version
 
@@ -78,17 +79,6 @@ Copied, so that both give the same rows. To be fixed there first.
        @Query("page")
        page?: string,
      ) {}
-   }
-   ```
-
-1. **Functions with different objects have the same `body_hash`,** and so do components with different elements, because `value` and `name` are left out everywhere and not only in literals and identifiers.
-
-   ```tsx
-   function a() {
-     return { x: 1 };
-   }
-   function b() {
-     return { x: save(all) }; // the same hash
    }
    ```
 
