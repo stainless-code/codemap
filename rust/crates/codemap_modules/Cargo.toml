@@ -27,5 +27,6 @@ sha2.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
+dunce.workspace = true
 serde.workspace = true
 tempfile.workspace = true

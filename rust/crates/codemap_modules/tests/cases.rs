@@ -101,7 +101,7 @@ struct Project(PathBuf);
 impl Project {
     fn write(name: &str, case: &Map<String, Value>) -> Self {
         let folder = format!("codemap-modules-{}-{name}", std::process::id());
-        let root = std::env::temp_dir().canonicalize().unwrap().join(folder);
+        let root = dunce::canonicalize(std::env::temp_dir()).unwrap().join(folder);
         fs::create_dir(&root).unwrap();
         let place = |path: &str| {
             let path = root.join(path);

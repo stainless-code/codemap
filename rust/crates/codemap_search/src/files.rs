@@ -154,6 +154,9 @@ fn open(path: &Path) -> io::Result<File> {
 
 #[cfg(not(unix))]
 fn open(path: &Path) -> io::Result<File> {
+    if fs::symlink_metadata(path)?.is_symlink() {
+        return Err(io::ErrorKind::Other.into());
+    }
     OpenOptions::new().read(true).open(path)
 }
 
