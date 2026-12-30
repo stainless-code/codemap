@@ -14,6 +14,7 @@ publish = false
 codemap_agents = { path = "crates/codemap_agents" }
 codemap_answers = { path = "crates/codemap_answers" }
 codemap_clones = { path = "crates/codemap_clones" }
+codemap_coverage = { path = "crates/codemap_coverage" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_edits = { path = "crates/codemap_edits" }
@@ -49,6 +50,7 @@ oxc_data_structures = { version = "=0.155.0", features = ["code_buffer"] }
 oxc_estree = { version = "=0.155.0", features = ["serialize"] }
 # The version that oxc-resolver 11.24.2 on npm is built from. Raise both together.
 oxc_resolver = "=11.24.2"
+percent-encoding = "2"
 rayon = "1"
 regex = "1"
 regex-automata = "0.4"

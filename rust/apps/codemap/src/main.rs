@@ -5,6 +5,7 @@ mod args;
 mod explore;
 mod impact;
 mod index;
+mod ingest_coverage;
 mod open;
 mod output;
 mod query;
@@ -59,6 +60,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("mcp") => return servers::mcp(&project),
         Some(servers::INDEX) => return servers::index(&project),
+        Some("ingest-coverage") => return ingest_coverage::run(&project),
         Some("query") => return Ok(query::run(&project)),
         Some("impact") => return Ok(impact::run(&project)),
         Some("trace") => return Ok(trace::run(&project)),
