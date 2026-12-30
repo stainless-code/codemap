@@ -48,13 +48,15 @@ impl Stack {
 }
 
 /// At most how many tokens the parser is in the middle of. Every token may open a
-/// level, and only a closed bracket, a `,` or a `;` ends one for sure. Text counts
+/// level, and only a closed bracket and a `;` end one for sure, and mostly a `,`. Text counts
 /// like code, because telling them apart needs a parser.
 fn most_open_tokens(source: &str) -> usize {
     let mut around = Vec::new();
     let mut open = 0;
     let mut most = 0;
     let mut was_word = 0;
+    // In `a<b, a<b, …` each `,` stands between two that are still open.
+    let mut has_angle = false;
     for &byte in source.as_bytes() {
         let kind = KINDS[usize::from(byte)];
         // A word counts once, at its first letter.
@@ -62,15 +64,23 @@ fn most_open_tokens(source: &str) -> usize {
         open += usize::from(kind & TOKENS) - (is_word & was_word);
         was_word = is_word;
         if kind & (OPENS | CLOSES | SEPARATES) == 0 {
+            has_angle |= byte == b'<';
             continue;
         }
         if kind & OPENS != 0 {
-            around.push(open);
+            around.push((open, has_angle));
+            has_angle = false;
+            continue;
+        }
+        if byte == b',' && has_angle {
             continue;
         }
         most = most.max(open);
-        let outer = if kind & CLOSES == 0 { around.last().copied() } else { around.pop() };
-        open = outer.unwrap_or(0);
+        (open, has_angle) = if kind & CLOSES == 0 {
+            (around.last().map_or(0, |&(open, _)| open), false)
+        } else {
+            around.pop().unwrap_or_default()
+        };
     }
     most.max(open)
 }
@@ -89,7 +99,8 @@ const fn kinds() -> [u8; 256] {
     let mut byte: u8 = 0;
     loop {
         kinds[byte as usize] = match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'$' | 0x80.. => WORD,
+            // Others than ASCII can be a space, so each of their bytes counts.
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'$' => WORD,
             b'(' | b'[' | b'{' => OPENS | TOKENS_PER_BRACKET,
             b')' | b']' | b'}' => CLOSES,
             b',' | b';' => SEPARATES,
@@ -101,5 +112,32 @@ const fn kinds() -> [u8; 256] {
             return kinds;
         }
         byte += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each has more signs than there is stack for, if all of them were open.
+    #[test]
+    fn a_long_file_is_not_a_deep_one() {
+        const LINES: usize = 100_000;
+        let many = |part: &str| part.repeat(LINES);
+        let in_element = format!("const a = <div>{}</div>", many("<p>((( it's {b} `text</p>\n"));
+        for (what, source, lang) in [
+            ("notes", many("// TODO later than that\n"), Lang::Ts),
+            ("a comment", format!("/*{}*/", many("((( it's\n")), Lang::Ts),
+            ("a string", format!("a = '{}'", many("(((it `")), Lang::Ts),
+            ("a template", format!("a = `{}`", many("((( it's ")), Lang::Ts),
+            ("patterns", many("a = /\\(\\(['\"`(]/\n"), Lang::Ts),
+            ("text in JSX", in_element, Lang::Tsx),
+            ("no semicolons", many("function a(b, c) {\n  return b < c\n}\n"), Lang::Ts),
+            ("a bundle", many("function a(b){return b<c?(d)<e:/[(]'/.test(f)}"), Lang::Js),
+        ] {
+            let quick = Stack::for_tokens(most_open_tokens(&source));
+            assert!(quick.0 > LARGEST_STACK, "the quick count is enough for {what}");
+            assert!(Stack::for_code(&source, lang).is_some(), "{what}");
+        }
     }
 }

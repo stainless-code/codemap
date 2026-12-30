@@ -32,6 +32,18 @@ impl Plan<'_> {
         Ok(Some(Part { files, anchors, project: project.into_iter().collect() }))
     }
 
+    /// As [`Self::part_for`], for an index that stays. One that holds nothing would
+    /// say nothing about later questions.
+    pub fn part_to_keep(
+        config: &Config,
+        recipe: &Recipe,
+        resolved: &Resolved,
+    ) -> Result<Option<Part>, Problem> {
+        let part = Plan::part_for(config, recipe, resolved)?;
+        let is_about_files = recipe.anchor() == Anchor::File;
+        Ok(part.filter(|part| !(part.files.is_empty() && is_about_files)))
+    }
+
     /// The names and paths in the parameters, each once.
     fn asked_for(&self) -> Vec<String> {
         let prefixes = self.recipe.plan.as_ref().map_or(&[][..], |plan| &plan.prefix_params);
