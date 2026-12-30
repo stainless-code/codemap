@@ -20,7 +20,7 @@ const REST: u32 = 10;
 const LONGEST_REST: Duration = Duration::from_secs(5);
 /// After a look that failed. It doubles each time, for what stays broken.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
-const LONGEST_PAUSE: Duration = Duration::from_secs(5 * 60);
+const LONGEST_PAUSE: Duration = Duration::from_mins(5);
 
 /// What the watcher of a program does right now.
 #[derive(Debug, Default)]

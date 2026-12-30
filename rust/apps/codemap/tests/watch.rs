@@ -292,6 +292,6 @@ fn an_edit_during_a_failure_is_not_forgotten() {
     watching.wait_for("reindex failed");
 
     // Nothing in the project changes any more.
-    version(&watching, codemap_db::SCHEMA_VERSION.trim());
+    version(&watching, codemap_db::SCHEMA_VERSION.trim_ascii());
     watching.becomes(&[("src/a.ts", "edited"), START[1], START[2]]);
 }

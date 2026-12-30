@@ -1,4 +1,4 @@
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process;
@@ -218,6 +218,7 @@ fn remove_if(lock: &Path, is_wanted: impl FnOnce(Option<&Content>) -> bool) -> i
 /// program ends. It is the folder itself, so nothing is left over.
 #[cfg(unix)]
 fn alone(folder: &Path) -> io::Result<File> {
+    use std::fs::TryLockError;
     let folder = File::open(folder)?;
     match folder.try_lock() {
         Err(TryLockError::WouldBlock) => Err(ErrorKind::WouldBlock.into()),
@@ -280,7 +281,7 @@ pub fn is_alive(pid: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Barrier;
+    use std::sync::{Barrier, Mutex};
 
     use super::*;
 
@@ -331,15 +332,17 @@ mod tests {
         for _ in 0..200 {
             leave_dead_lock(folder.path());
             let start = Barrier::new(6);
-            let run = || {
-                start.wait();
-                acquire(folder.path()).ok()
-            };
-            let locks: Vec<Lock> = thread::scope(|scope| {
-                let runs: Vec<_> = (0..6).map(|_| scope.spawn(run)).collect();
-                runs.into_iter().filter_map(|run| run.join().unwrap()).collect()
+            let locks = Mutex::new(Vec::new());
+            thread::scope(|scope| {
+                for _ in 0..6 {
+                    scope.spawn(|| {
+                        start.wait();
+                        let lock = acquire(folder.path()).ok();
+                        locks.lock().unwrap().extend(lock);
+                    });
+                }
             });
-            assert_eq!(locks.len(), 1);
+            assert_eq!(locks.into_inner().unwrap().len(), 1);
         }
     }
 
