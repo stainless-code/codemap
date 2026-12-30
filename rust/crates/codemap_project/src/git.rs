@@ -13,7 +13,7 @@ use regex::Regex;
 use rustc_hash::FxHashSet;
 
 use crate::paths::{self, FileState};
-use crate::{PINNED, Refusal};
+use crate::{PINNED, Refusal, program};
 
 /// They name a repository, for example in a hook. Ours is the one of the project.
 const REPOSITORY_VARIABLES: [&str; 11] = [
@@ -45,6 +45,12 @@ pub fn other_checkout(root: &Path, path: &str) -> Option<PathBuf> {
     (find_top(&root).as_deref() != Some(checkout)).then(|| checkout.to_owned())
 }
 
+/// Whether both are worktrees of one repository.
+pub fn share_repository(one: &Path, other: &Path) -> bool {
+    let common = |folder| common_folder(folder).map(|common| paths::canonical(&common));
+    common(one) == common(other)
+}
+
 /// A repository that is only named by variables, for a folder without one.
 fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
     let read = |name| env::var_os(name).filter(|value| !value.is_empty());
@@ -60,7 +66,7 @@ fn may_have_repository(folder: &Path) -> bool {
 }
 
 pub fn command(folder: &Path) -> Command {
-    let mut git = Command::new("git");
+    let mut git = program::command("git");
     git.current_dir(folder).env("LC_ALL", "C").env("LANG", "C").stdin(Stdio::null());
     for name in REPOSITORY_VARIABLES.iter().chain(&[PINNED]) {
         git.env_remove(name);
@@ -100,11 +106,7 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     static FILTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?im)^\s*partialclonefilter\s*=\s*"?([^\s"]+)"#).expect("a valid pattern")
     });
-    let config = folder_of_repository(folder).and_then(|git_dir| {
-        let common = fs::read_to_string(git_dir.join("commondir"))
-            .map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii()));
-        fs::read(common.join("config")).ok()
-    });
+    let config = common_folder(folder).and_then(|common| fs::read(common.join("config")).ok());
     // Git works without this file, and reports one that it can't read.
     let config = config.unwrap_or_default();
     let config = String::from_utf8_lossy(&config);
@@ -116,6 +118,38 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     } else {
         LocalHistory::Commits
     }
+}
+
+/// What Git can say about a file that isn't there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Past {
+    Known,
+    Unknown,
+    /// Without a repository, a commit or the whole history, nobody can tell.
+    Unclear,
+}
+
+/// Whether there is or was a file with this path, from here or from the top of
+/// the repository.
+pub fn past_of(folder: &Path, path: &str) -> Past {
+    if find_top(folder).is_some_and(|top| top.join(path).exists()) {
+        return Past::Known;
+    }
+    // Asking for a commit that isn't here would download it. And what was in a
+    // submodule, only the submodule knows.
+    let has_all = !head(folder).is_empty()
+        && other_checkout(folder, path).is_none()
+        && local_history(folder) != LocalHistory::Commits
+        && ask(folder, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("false");
+    if !has_all {
+        return Past::Unclear;
+    }
+    let (here, from_top) = (format!(":(literal){path}"), format!(":(top,literal){path}"));
+    // Without the full history, Git leaves out a side branch that made a file and
+    // deleted it.
+    let last = ["log", "--all", "--full-history", "--max-count=1", "--format=%H", "--"];
+    let found = ask(folder, &[&last[..], &[&here, &from_top]].concat());
+    if found.is_some() { Past::Known } else { Past::Unknown }
 }
 
 /// Changes whenever Git adds, commits or switches. Nothing without a repository.
@@ -136,6 +170,23 @@ pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     }
     let link = fs::read_to_string(path).ok()?;
     Some(top.join(link.strip_prefix("gitdir: ")?.trim_ascii_end()))
+}
+
+/// Where all worktrees of a repository keep what they share.
+pub(crate) fn common_folder(folder: &Path) -> Option<PathBuf> {
+    let git_dir = folder_of_repository(folder)?;
+    let common = fs::read_to_string(git_dir.join("commondir"));
+    Some(common.map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii())))
+}
+
+/// The folders of repositories that the one of `folder` only refers to.
+pub(crate) fn list_submodules(folder: &Path) -> Vec<String> {
+    let listed = command(folder).args(["ls-files", "--stage", "-z"]).output();
+    let listed = listed.map_or_else(|_| Vec::new(), |output| output.stdout);
+    // `160000 <hash> <stage>\t<path>`
+    let submodules = listed.split(|byte| *byte == 0).filter(|record| record.starts_with(b"160000"));
+    let paths = submodules.filter_map(|record| record.splitn(2, |byte| *byte == b'\t').nth(1));
+    paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect()
 }
 
 pub(crate) fn tracks_files_in(folder: &Path) -> bool {
@@ -211,7 +262,7 @@ fn list(
         return Ok(None);
     }
     // The TypeScript version keeps the variables here.
-    let listed = Command::new("git")
+    let listed = program::command("git")
         .arg("ls-files")
         .args(which)
         .args(["-t", "-z"])

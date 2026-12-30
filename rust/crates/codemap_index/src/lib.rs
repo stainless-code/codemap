@@ -24,19 +24,22 @@ mod part;
 mod phases;
 mod pool;
 mod read;
+mod read_ahead;
 mod report;
 mod rows;
 mod rules;
 mod run;
 mod session;
 mod settings;
+mod symbol_code;
 mod update;
 mod worktree;
 
+use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use codemap_project::Config;
+use codemap_project::{Config, git, paths};
 
 pub use bases::{
     UNFINISHED, base_folder, create_base_folder, remove_base, remove_old_bases, start_of_base_names,
@@ -57,6 +60,7 @@ pub use open::{
 pub use part::{Choose, Part};
 pub use read::is_known_extension;
 pub use run::{Mode, Problem, run_files, run_full, run_update};
+pub use symbol_code::{Indexed, Place, SymbolCode, SymbolReader};
 
 /// One line for the person who runs codemap.
 #[derive(Debug)]
@@ -77,6 +81,27 @@ pub fn is_indexed(config: &Config, path: &str) -> bool {
             let sql = "SELECT 1 FROM files WHERE path = ?";
             db.prepare(sql).and_then(|mut find| find.exists([path])).unwrap_or(false)
         })
+}
+
+/// The checkout that a path belongs to, if this index doesn't answer for it.
+pub fn other_checkout(config: &Config, path: &str) -> Option<PathBuf> {
+    let checkout = git::other_checkout(&config.root, path)?;
+    // Without a repository around them, the files of several are in one index.
+    let folder = paths::in_project(&config.root, &checkout.to_string_lossy());
+    let is_known = codemap_db::open_read_only(&config.database).is_ok_and(|db| {
+        let sql = "SELECT 1 FROM files WHERE substr(path, 1, length(?1)) = ?1";
+        db.prepare(sql).and_then(|mut find| find.exists([format!("{folder}/")])).unwrap_or(false)
+    });
+    (!is_known).then_some(checkout)
+}
+
+/// The same for `affected`, which knows who imports a file of a submodule or of a
+/// clone in the project.
+pub fn checkout_without_importers(config: &Config, path: &str) -> Option<PathBuf> {
+    other_checkout(config, path).filter(|checkout| {
+        !checkout.starts_with(paths::canonical(&config.root))
+            || git::share_repository(&config.root, checkout)
+    })
 }
 
 /// Milliseconds since 1970.

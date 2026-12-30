@@ -220,8 +220,12 @@ fn remove_if(lock: &Path, is_wanted: impl FnOnce(Option<&Content>) -> bool) -> i
     if !is_own(lock) {
         return Err(ErrorKind::InvalidData.into());
     }
-    if !is_wanted(Content::read(lock).as_ref()) {
+    let held = Content::read(lock);
+    if !is_wanted(held.as_ref()) {
         return Ok(false);
+    }
+    if let Some(held) = held {
+        drop(fs::remove_file(state::unfinished(lock, held.pid)));
     }
     match fs::remove_file(lock) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
@@ -321,9 +325,11 @@ pub fn is_alive(pid: u32) -> bool {
 
 #[cfg(not(unix))]
 fn is_listed(pid: u32) -> bool {
+    use codemap_project::program;
+
     let filter = format!("PID eq {pid}");
-    let listed =
-        process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();
+    let mut tasklist = program::command("tasklist");
+    let listed = tasklist.args(["/NH", "/FO", "CSV", "/FI", &filter]).output();
     // Without an answer the program may still run.
     listed.map_or(true, |listed| {
         String::from_utf8_lossy(&listed.stdout).contains(&format!("\"{pid}\""))
@@ -418,6 +424,18 @@ mod tests {
             fs::write(folder.path().join(LOCK), left).unwrap();
             assert_eq!(remove(false), Ok(true), "{left}");
         }
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_run_that_was_killed_while_it_reported() {
+        let folder = tempfile::tempdir().unwrap();
+        let next = state::unfinished(&folder.path().join(LOCK), 999_999_999);
+        leave_dead_lock(folder.path());
+        fs::write(&next, "{").unwrap();
+
+        drop(acquire(folder.path()).unwrap());
+
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0, "{}", next.display());
     }
 
     #[test]

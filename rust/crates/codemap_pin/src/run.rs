@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_project::{PINNED, Refusal};
+use codemap_project::{PINNED, Refusal, program};
 
 use crate::archive::first_line;
 use crate::cache::way_out;
@@ -40,9 +40,9 @@ impl Program {
 
     fn command(&self) -> Command {
         let mut command = match self {
-            Self::Own(program) => Command::new(program),
+            Self::Own(program) => program::command(program),
             Self::WithNode { node, entry } => {
-                let mut command = Command::new(node);
+                let mut command = program::command(node);
                 command.arg(entry);
                 command
             }

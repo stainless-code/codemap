@@ -1,0 +1,35 @@
+{
+  "resolution_coverage": {"total":9,"resolved":8,"external":0,"not_indexed":0,"unresolved":1,"unresolved_ratio":0.111,"top_unresolved":[{"specifier":"./b","count":1}],"top_not_indexed":[]},
+  "inputs": "55bc48738f22e86e2d629dcef816a3bf7f0b10682429dab622dc73ec4630d623",
+  "imports": [
+    [1,"app/src/app.tsx","./Menu","import",0,"app/src/Menu.tsx"],
+    [2,"app/src/app.tsx","./Only","import",0,"app/src/Only.ios.tsx"],
+    [3,"app/src/app.tsx","./Folder","import",0,"app/src/Folder/index.tsx"],
+    [4,"app/src/app.tsx","./Side","import",0,"app/src/Side/index.tsx"],
+    [5,"app/src/app.tsx","./named.ios","import",0,"app/src/named.ios.ts"],
+    [6,"app/src/app.tsx","./written.js","import",0,"app/src/written.ts"],
+    [7,"app/src/app.tsx","./typed","import",0,"app/src/typed.ts"],
+    [8,"web/src/app.ts","./a","import",0,"web/src/a.ts"],
+    [9,"web/src/app.ts","./b","import",0,null]
+  ],
+  "dependencies": [
+    ["app/src/app.tsx","app/src/Folder/index.native.tsx","static"],
+    ["app/src/app.tsx","app/src/Folder/index.tsx","static"],
+    ["app/src/app.tsx","app/src/Menu.android.ts","static"],
+    ["app/src/app.tsx","app/src/Menu.ios.tsx","static"],
+    ["app/src/app.tsx","app/src/Menu.tsx","static"],
+    ["app/src/app.tsx","app/src/Only.android.tsx","static"],
+    ["app/src/app.tsx","app/src/Only.ios.tsx","static"],
+    ["app/src/app.tsx","app/src/Side.web.tsx","static"],
+    ["app/src/app.tsx","app/src/Side/index.tsx","static"],
+    ["app/src/app.tsx","app/src/lazy.ios.ts","dynamic"],
+    ["app/src/app.tsx","app/src/lazy.ts","dynamic"],
+    ["app/src/app.tsx","app/src/named.ios.ts","static"],
+    ["app/src/app.tsx","app/src/shown.native.ts","static"],
+    ["app/src/app.tsx","app/src/shown.ts","static"],
+    ["app/src/app.tsx","app/src/typed.ts","static"],
+    ["app/src/app.tsx","app/src/written.ts","static"],
+    ["app/src/app.tsx","app/src/written.web.ts","static"],
+    ["web/src/app.ts","web/src/a.ts","static"]
+  ]
+}

@@ -123,7 +123,12 @@ impl Question {
                     is_glob_only: self.test_glob_only,
                 };
                 let changed = &self.changed_paths;
-                let question = AffectedQuestion { changed, filter, max_depth: self.max_depth };
+                let question = AffectedQuestion {
+                    changed,
+                    are_typed: false,
+                    filter,
+                    max_depth: self.max_depth,
+                };
                 serde_json::to_string(&affected(db, &project, &question)?)?
             }
             command => return Err(format!("no question `{command}`").into()),

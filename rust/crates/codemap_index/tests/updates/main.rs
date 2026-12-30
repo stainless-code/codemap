@@ -440,6 +440,50 @@ const OWN_SOURCE: MovingImport = MovingImport {
     ],
 };
 
+/// All of these files are in the index too, and one goes before the other.
+const FILES_OF_ONE_NAME: &[MovingImport] = &[
+    MovingImport {
+        source: "./widget",
+        files: &[],
+        steps: &[
+            (|project| project.write("src/widget.css", "a {}"), None),
+            (|project| project.write("src/widget/index.tsx", G), Some("src/widget/index.tsx")),
+            (|project| project.write("src/widget.json", "{}"), Some("src/widget/index.tsx")),
+            (|project| project.remove("src/widget"), Some("src/widget.json")),
+            (|project| project.remove("src/widget.json"), None),
+        ],
+    },
+    MovingImport {
+        source: "./menu",
+        files: &[("package.json", r#"{"name":"app","dependencies":{"react-native":"1"}}"#)],
+        steps: &[
+            (|project| project.write("src/menu.ts", G), Some("src/menu.ts")),
+            (|project| project.write("src/menu.ios.ts", G), Some("src/menu.ts")),
+            (|project| project.write("src/menu/index.web.tsx", G), Some("src/menu.ts")),
+            (|project| project.remove("src/menu.ts"), Some("src/menu.ios.ts")),
+            (|project| project.write("src/menu.native.js", G), Some("src/menu.native.js")),
+            (|project| project.write("src/menu.ts", G), Some("src/menu.ts")),
+            (|project| project.remove("src/menu.ios.ts"), Some("src/menu.ts")),
+            (|project| project.write("package.json", r#"{"name":"app"}"#), Some("src/menu.ts")),
+        ],
+    },
+    MovingImport {
+        source: "./made",
+        files: &[("tsconfig.json", r#"{"compilerOptions":{"moduleSuffixes":[".gen",""]}}"#)],
+        steps: &[
+            (|project| project.write("src/made.ts", G), Some("src/made.ts")),
+            (|project| project.write("src/made.gen.ts", G), Some("src/made.gen.ts")),
+            (|project| project.write("src/made.ios.ts", G), Some("src/made.gen.ts")),
+            (|project| project.write("tsconfig.json", "{}"), Some("src/made.ts")),
+        ],
+    },
+];
+
+#[test]
+fn an_import_leads_to_the_best_of_the_files_with_its_name() {
+    each_at_once(FILES_OF_ONE_NAME, |import| follow(import, Way::Update));
+}
+
 #[test]
 fn an_import_of_an_own_package_leads_to_its_source() {
     follow(&OWN_SOURCE, Way::Update);

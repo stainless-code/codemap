@@ -1,19 +1,44 @@
 WITH params(target, row_limit) AS (
   SELECT ?, ?
 ),
+platforms(ending) AS (
+  VALUES ('.native.'), ('.ios.'), ('.android.'), ('.web.'), ('.windows.'), ('.macos.')
+),
+-- With React Native, `./menu` also means `menu.ios.ts`, which only `dependencies`
+-- has. The import itself leads to the plain file, or to that of another platform.
+other_platforms AS MATERIALIZED (
+  SELECT d.from_path AS file_path, x.to_path AS path
+  FROM params p
+  JOIN platforms f ON instr(p.target, f.ending) > 0
+  JOIN dependencies d ON d.to_path = p.target
+  JOIN dependencies x ON x.from_path = d.from_path AND x.to_path != p.target
+   AND substr(x.to_path, 1, instr(p.target, f.ending))
+     IN (substr(p.target, 1, instr(p.target, f.ending)),
+         substr(p.target, 1, instr(p.target, f.ending) - 1) || '/')
+  WHERE NOT EXISTS (
+    SELECT 1 FROM imports i WHERE i.file_path = d.from_path AND i.resolved_path = p.target
+  )
+),
+places AS MATERIALIZED (
+  SELECT target AS path, NULL AS importer FROM params
+  UNION ALL
+  SELECT path, file_path FROM other_platforms
+),
 uses AS (
   SELECT i.file_path, i.kind, i.line_number AS line, s.imported_name AS name
-  FROM params p
-  JOIN imports i ON i.resolved_path = p.target
+  FROM places p
+  CROSS JOIN imports i ON i.resolved_path = p.path AND i.file_path = ifnull(p.importer, i.file_path)
   LEFT JOIN import_specifiers s ON s.import_id = i.id AND s.kind != 'side-effect'
   UNION ALL
   SELECT e.file_path, 're-export', e.line_start, COALESCE(e.re_export_imported_name, e.name)
-  FROM params p
-  JOIN exports e ON e.re_export_resolved_path = p.target AND e.is_re_export = 1
+  FROM places p
+  CROSS JOIN exports e ON e.re_export_resolved_path = p.path AND e.is_re_export = 1
+   AND e.file_path = ifnull(p.importer, e.file_path)
   UNION ALL
   SELECT d.file_path, iif(d.source_kind = 'type', 'type', 'dynamic'), d.line_start, d.type_taken
-  FROM params p
-  JOIN dynamic_imports d ON d.resolved_path = p.target
+  FROM places p
+  CROSS JOIN dynamic_imports d ON d.resolved_path = p.path
+   AND d.file_path = ifnull(p.importer, d.file_path)
 )
 SELECT
   file_path,
