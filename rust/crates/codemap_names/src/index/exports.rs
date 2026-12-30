@@ -39,6 +39,9 @@ pub(crate) struct Exports {
     /// The targets of `export *`, each once, also when none could be resolved.
     stars: FxHashMap<File, Vec<File>>,
     star_links: FxHashSet<(File, File)>,
+    /// What stands in the namespace behind `export = name`, as in
+    /// `declare namespace name { export type { Docs } }`.
+    in_namespace: FxHashSet<Place>,
     /// The files that publish a name themselves.
     publishers: FxHashMap<Name, Vec<File>>,
     /// Of files with many `export *`, the targets that have one, too.
@@ -52,6 +55,15 @@ const EXPORTS: &str = "
            re_export_resolved_path, re_export_imported_name
     FROM exports";
 
+const IN_NAMESPACE: &str = r#"
+    SELECT r.file_path, r.name
+    FROM symbols n
+    JOIN scopes s ON s.file_path = n.file_path AND s.parent_local_id = 0
+      AND s.kind = 'namespace' AND s.owner_symbol_name = n.name AND s.line_start = n.line_start
+    JOIN "references" r ON r.file_path = s.file_path AND r.scope_local_id = s.local_id
+      AND r.kind = 'value'
+    WHERE n.kind = 'namespace' AND n.is_default_export = 1 AND n.scope_local_id = 0"#;
+
 impl Exports {
     pub(super) fn new(loaded: &Rc<Loaded>) -> Self {
         Self {
@@ -59,6 +71,7 @@ impl Exports {
             named: FxHashMap::default(),
             stars: FxHashMap::default(),
             star_links: FxHashSet::default(),
+            in_namespace: FxHashSet::default(),
             publishers: FxHashMap::default(),
             deeper: RefCell::default(),
             origins: RefCell::default(),
@@ -97,7 +110,18 @@ impl Exports {
                 self.local.insert((file, name), imported.unwrap_or(name));
             }
         }
+        let is_chosen = files.condition("n.file_path");
+        let mut statement = db.prepare_cached(&format!("{IN_NAMESPACE} AND {is_chosen}"))?;
+        let mut rows = statement.query(files.params())?;
+        while let Some(row) = rows.next()? {
+            self.in_namespace.insert((row.file(0, texts)?, row.name(1, texts)?));
+        }
         Ok(())
+    }
+
+    pub(crate) fn is_in_namespace(&self, file: File, name: Name) -> bool {
+        self.loaded.look(file);
+        self.in_namespace.contains(&(file, name))
     }
 
     /// The name of the declaration that the file itself publishes as `name`.

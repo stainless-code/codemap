@@ -136,6 +136,21 @@ impl<'a> Binding<'a> {
 
 impl Index {
     pub(crate) fn resolve(&self, site: Site) -> Binding<'_> {
+        let binding = self.look_up(site);
+        let is_found = !matches!(binding, Binding::Unresolved | Binding::Global);
+        if is_found || site.link.is_some() || site.space == Space::Type {
+            return binding;
+        }
+        // `export type { Docs }` in a namespace has no row in `exports`.
+        let is_in_namespace =
+            site.scope.is_some_and(|scope| self.scopes.group_of(site.file, scope).is_some());
+        let exported = is_in_namespace
+            .then(|| self.declaration_around(Site { link: Some(Link::Export), ..site }))
+            .flatten();
+        exported.map_or(binding, Binding::SameFile)
+    }
+
+    fn look_up(&self, site: Site) -> Binding<'_> {
         let is_own = site.link != Some(Link::TypeImport);
         if is_own && let Some(symbol) = self.declaration_around(site) {
             return Binding::SameFile(symbol);
@@ -190,7 +205,40 @@ impl Index {
         if let Some((file, name)) = self.exports.origin(file, name, Modules::AsNames) {
             return Some(Binding::ReExported(self.top_level(file, name, need)));
         }
+        if let Some(symbol) = self.behind_export_equals(file, name, need) {
+            return Some(Binding::Imported(Some(symbol)));
+        }
         self.exports.re_export(file, name).map(|_| Binding::Imported(None))
+    }
+
+    /// With `export = name`, the members of the namespace `name` are exports.
+    pub(crate) fn behind_export_equals(
+        &self,
+        file: File,
+        name: Name,
+        need: Need,
+    ) -> Option<&Symbol> {
+        let local = self.exports.local(file, Name::DEFAULT)?;
+        let mut declared = self.symbols.named_in(file, local, 0).iter();
+        let namespace = declared.find(|symbol| {
+            symbol.kind == Kind::Namespace && symbol.scope == 0 && !symbol.is_global()
+        })?;
+        let members = self.exported_members(namespace, name);
+        members.min_by_key(|symbol| need.rank(symbol.kind)).or_else(|| {
+            let is_passed_on = self.exports.is_in_namespace(file, name);
+            is_passed_on.then(|| self.top_level(file, name, need)).flatten()
+        })
+    }
+
+    fn exported_members(&self, namespace: &Symbol, name: Name) -> impl Iterator<Item = &Symbol> {
+        let file = namespace.file;
+        let group = self.scopes.group_of_declaration(namespace);
+        let named = self.symbols.named(file, name).iter();
+        named.filter(move |symbol| {
+            symbol.is_exported
+                && group.is_some()
+                && self.scopes.group_of(file, symbol.scope) == group
+        })
     }
 
     /// What `declare module "x" { … }` declares for a file that imports it. Of
@@ -204,22 +252,31 @@ impl Index {
     }
 
     fn quoted_members(&self, file: File, import: Import) -> Vec<&Symbol> {
-        let Import { source, imported: name, .. } = import;
-        let mut blocks = self.symbols.declared(file, source).iter();
-        let block = blocks.find(|symbol| symbol.form == Form::QuotedModule);
+        let mut blocks = self.symbols.declared(file, import.source).iter();
         // All blocks of a file for one module are in one group.
-        let Some(group) = block.and_then(|block| self.scopes.group_of_declaration(block)) else {
+        let Some(block) = blocks.find(|symbol| symbol.form == Form::QuotedModule) else {
             return Vec::new();
         };
-        let is_in_block = |scope| self.scopes.group_of(file, scope) == Some(group);
-        let named = |name| self.symbols.named(file, name).iter();
-        if name != Name::DEFAULT {
-            let members = named(name).filter(|symbol| symbol.is_exported);
-            return members.filter(|symbol| is_in_block(symbol.scope)).collect();
-        }
+        let group = self.scopes.group_of_declaration(block);
+        let is_in_block = |scope| group.is_some() && self.scopes.group_of(file, scope) == group;
         let defaults = self.symbols.defaults(file).iter();
-        let defaults = defaults.filter(|symbol| is_in_block(symbol.scope));
-        defaults.flat_map(|one| named(one.name).filter(|symbol| symbol.id == one.id)).collect()
+        let defaults: Vec<&Symbol> = defaults
+            .filter(|one| is_in_block(one.scope))
+            .flat_map(|one| {
+                let named = self.symbols.named(file, one.name).iter();
+                named.filter(|symbol| symbol.id == one.id)
+            })
+            .collect();
+        if import.imported == Name::DEFAULT {
+            return defaults;
+        }
+        let members: Vec<&Symbol> = self.exported_members(block, import.imported).collect();
+        if !members.is_empty() {
+            return members;
+        }
+        let namespace = defaults.into_iter().find(|symbol| symbol.kind == Kind::Namespace);
+        let members = namespace.map(|it| self.exported_members(it, import.imported));
+        members.into_iter().flatten().collect()
     }
 
     /// The module that `declare module "./x" { … }` around a scope adds to.
@@ -307,12 +364,7 @@ impl Index {
         name: Name,
         matches: impl Fn(&Symbol) -> bool,
     ) -> Option<&Symbol> {
-        let group = self.scopes.group_of_declaration(namespace)?;
-        self.symbols.named(namespace.file, name).iter().find(|symbol| {
-            symbol.is_exported
-                && self.scopes.group_of(symbol.file, symbol.scope) == Some(group)
-                && matches(symbol)
-        })
+        self.exported_members(namespace, name).find(|symbol| matches(symbol))
     }
 
     /// The namespace that shares its name with a function or a class.
