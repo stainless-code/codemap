@@ -86,6 +86,18 @@ Each line has a test in `apps/codemap/tests`: `python_links.rs`, `python_recipes
 
 **What stays open without types.** `x.save()` on a parameter, or on a variable of a function, leads to no method. `impact` names such places as possible callers. An annotation that names one class would be enough for many of them. That is level 3.
 
+## What it costs
+
+Django, 2,900 files in Python, on a busy Mac Studio in December 2026. Level 1 only reads the files, level 2 also links them. Medians of 5 runs of each, by turns, with the lowest and the highest.
+
+|                        |          Level 1 |          Level 2 |
+| ---------------------- | ---------------: | ---------------: |
+| New index, computing   |  3.6 s (2.8–3.9) |  6.4 s (4.6–7.2) |
+| New index, most memory | 171 MB (168–173) | 247 MB (228–271) |
+| After an edit          | 0.28 s (0.2–0.3) | 0.34 s (0.3–0.4) |
+
+A project without the setting pays nothing: in six projects in TypeScript with 5 million rows, every row is the same, and so are the times.
+
 ## The parser
 
 `ruff_python_parser` 0.0.25, the parser of [ruff](https://github.com/astral-sh/ruff). A probe in December 2026 compared it with tree-sitter-python 0.25. The judge was `ast` of Python 3.15, on its standard library: 2,064 files, 40 MB, 89,855 functions and classes.
