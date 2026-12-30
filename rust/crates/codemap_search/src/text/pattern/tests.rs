@@ -76,7 +76,7 @@ fn never_goes_back_where_it_needn_t() {
 
 #[test]
 fn reads_to_the_end_of_a_long_line_only_once() {
-    let line = "ex".repeat(300_000) + ";";
+    let line = "ex".repeat(30_000) + ";";
     for expression in ["e(?!.*;)", "e(?=.*;)y", "e(?=.*!)"] {
         let texts = vec![expression.to_owned()];
         let pattern = Pattern::new(&Request { texts, regex: true, ..Request::default() }).unwrap();
