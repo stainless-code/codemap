@@ -1,0 +1,197 @@
+{
+  "files": {
+    "package.json": "{ \"name\": \"repo\", \"workspaces\": [\"app\", \"web\"] }\n",
+    "app/package.json": "{ \"name\": \"app\", \"dependencies\": { \"react-native\": \"^0.85.0\" } }\n",
+    "app/src/app.tsx": "import { Menu } from './Menu';\nimport { Only } from './Only';\nimport { Folder } from './Folder';\nimport { Side } from './Side';\nimport { named } from './named.ios';\nimport { written } from './written.js';\nimport { typed } from './typed';\nexport { shown } from './shown';\nconst lazy = import('./lazy');\nMenu; Only; Folder; Side; named; written; typed; lazy;\n",
+    "app/src/Menu.tsx": "export const Menu = 1;\n",
+    "app/src/Menu.ios.tsx": "export const Menu = 2;\n",
+    "app/src/Menu.android.ts": "export const Menu = 3;\n",
+    "app/src/Menu.test.tsx": "export const Menu = 4;\n",
+    "app/src/Only.ios.tsx": "export const Only = 1;\n",
+    "app/src/Only.android.tsx": "export const Only = 2;\n",
+    "app/src/Folder/index.tsx": "export const Folder = 1;\n",
+    "app/src/Folder/index.native.tsx": "export const Folder = 2;\n",
+    "app/src/Side/index.tsx": "export const Side = 1;\n",
+    "app/src/Side.web.tsx": "export const Side = 2;\n",
+    "app/src/named.ios.ts": "export const named = 1;\n",
+    "app/src/named.android.ts": "export const named = 2;\n",
+    "app/src/written.ts": "export const written = 1;\n",
+    "app/src/written.web.ts": "export const written = 2;\n",
+    "app/src/shown.ts": "export const shown = 1;\n",
+    "app/src/shown.native.ts": "export const shown = 2;\n",
+    "app/src/lazy.ts": "export const lazy = 1;\n",
+    "app/src/lazy.ios.ts": "export const lazy = 2;\n",
+    "app/src/typed.ts": "export const typed = 1;\n",
+    "app/src/typed.ios.css": ".a {}\n",
+    "web/package.json": "{ \"name\": \"web\" }\n",
+    "web/src/app.ts": "import { a } from './a';\nimport { b } from './b';\na; b;\n",
+    "web/src/a.ts": "export const a = 1;\n",
+    "web/src/a.web.ts": "export const a = 2;\n",
+    "web/src/b.web.ts": "export const b = 1;\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 9,
+      "resolved": 7,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 2,
+      "unresolved_ratio": 0.222,
+      "top_unresolved": [
+        {
+          "specifier": "./b",
+          "count": 1
+        },
+        {
+          "specifier": "./Only",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "app/src",
+      "app/src/Folder",
+      "app/src/Side",
+      "web/src"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "972e69320464cccd0f54c369c96260d79466187b1e5adc9db368a27103623e66"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/package.json","json",0],
+      ["app/src/Folder/index.native.tsx","tsx",0],
+      ["app/src/Folder/index.tsx","tsx",0],
+      ["app/src/Menu.android.ts","ts",0],
+      ["app/src/Menu.ios.tsx","tsx",0],
+      ["app/src/Menu.test.tsx","tsx",0],
+      ["app/src/Menu.tsx","tsx",0],
+      ["app/src/Only.android.tsx","tsx",0],
+      ["app/src/Only.ios.tsx","tsx",0],
+      ["app/src/Side.web.tsx","tsx",0],
+      ["app/src/Side/index.tsx","tsx",0],
+      ["app/src/app.tsx","tsx",0],
+      ["app/src/lazy.ios.ts","ts",0],
+      ["app/src/lazy.ts","ts",0],
+      ["app/src/named.android.ts","ts",0],
+      ["app/src/named.ios.ts","ts",0],
+      ["app/src/shown.native.ts","ts",0],
+      ["app/src/shown.ts","ts",0],
+      ["app/src/typed.ios.css","css",0],
+      ["app/src/typed.ts","ts",0],
+      ["app/src/written.ts","ts",0],
+      ["app/src/written.web.ts","ts",0],
+      ["package.json","json",0],
+      ["web/package.json","json",0],
+      ["web/src/a.ts","ts",0],
+      ["web/src/a.web.ts","ts",0],
+      ["web/src/app.ts","ts",0],
+      ["web/src/b.web.ts","ts",0]
+    ],
+    "symbols": [
+      ["app/src/Folder/index.native.tsx","Folder","const",0],
+      ["app/src/Folder/index.tsx","Folder","const",0],
+      ["app/src/Menu.android.ts","Menu","const",0],
+      ["app/src/Menu.ios.tsx","Menu","const",0],
+      ["app/src/Menu.test.tsx","Menu","const",0],
+      ["app/src/Menu.tsx","Menu","const",0],
+      ["app/src/Only.android.tsx","Only","const",0],
+      ["app/src/Only.ios.tsx","Only","const",0],
+      ["app/src/Side.web.tsx","Side","const",0],
+      ["app/src/Side/index.tsx","Side","const",0],
+      ["app/src/app.tsx","lazy","const",0],
+      ["app/src/lazy.ios.ts","lazy","const",0],
+      ["app/src/lazy.ts","lazy","const",0],
+      ["app/src/named.android.ts","named","const",0],
+      ["app/src/named.ios.ts","named","const",0],
+      ["app/src/shown.native.ts","shown","const",0],
+      ["app/src/shown.ts","shown","const",0],
+      ["app/src/typed.ts","typed","const",0],
+      ["app/src/written.ts","written","const",0],
+      ["app/src/written.web.ts","written","const",0],
+      ["web/src/a.ts","a","const",0],
+      ["web/src/a.web.ts","a","const",0],
+      ["web/src/b.web.ts","b","const",0]
+    ],
+    "imports": [
+      [1,"app/src/app.tsx","./Menu","import",0,"app/src/Menu.tsx"],
+      [2,"app/src/app.tsx","./Only","import",0,null],
+      [3,"app/src/app.tsx","./Folder","import",0,"app/src/Folder/index.tsx"],
+      [4,"app/src/app.tsx","./Side","import",0,"app/src/Side/index.tsx"],
+      [5,"app/src/app.tsx","./named.ios","import",0,"app/src/named.ios.ts"],
+      [6,"app/src/app.tsx","./written.js","import",0,"app/src/written.ts"],
+      [7,"app/src/app.tsx","./typed","import",0,"app/src/typed.ts"],
+      [8,"web/src/app.ts","./a","import",0,"web/src/a.ts"],
+      [9,"web/src/app.ts","./b","import",0,null]
+    ],
+    "import_specifiers": [
+      ["app/src/app.tsx",1,"Menu","Menu","named",0],
+      ["app/src/app.tsx",2,"Only","Only","named",0],
+      ["app/src/app.tsx",3,"Folder","Folder","named",0],
+      ["app/src/app.tsx",4,"Side","Side","named",0],
+      ["app/src/app.tsx",5,"named","named","named",0],
+      ["app/src/app.tsx",6,"written","written","named",0],
+      ["app/src/app.tsx",7,"typed","typed","named",0],
+      ["web/src/app.ts",8,"a","a","named",0],
+      ["web/src/app.ts",9,"b","b","named",0]
+    ],
+    "exports": [
+      [1,"app/src/Folder/index.native.tsx","Folder",0,0,null,null,null],
+      [2,"app/src/Folder/index.tsx","Folder",0,0,null,null,null],
+      [3,"app/src/Menu.android.ts","Menu",0,0,null,null,null],
+      [4,"app/src/Menu.ios.tsx","Menu",0,0,null,null,null],
+      [5,"app/src/Menu.test.tsx","Menu",0,0,null,null,null],
+      [6,"app/src/Menu.tsx","Menu",0,0,null,null,null],
+      [7,"app/src/Only.android.tsx","Only",0,0,null,null,null],
+      [8,"app/src/Only.ios.tsx","Only",0,0,null,null,null],
+      [9,"app/src/Side.web.tsx","Side",0,0,null,null,null],
+      [10,"app/src/Side/index.tsx","Side",0,0,null,null,null],
+      [11,"app/src/app.tsx","shown",1,0,"./shown","shown","app/src/shown.ts"],
+      [12,"app/src/lazy.ios.ts","lazy",0,0,null,null,null],
+      [13,"app/src/lazy.ts","lazy",0,0,null,null,null],
+      [14,"app/src/named.android.ts","named",0,0,null,null,null],
+      [15,"app/src/named.ios.ts","named",0,0,null,null,null],
+      [16,"app/src/shown.native.ts","shown",0,0,null,null,null],
+      [17,"app/src/shown.ts","shown",0,0,null,null,null],
+      [18,"app/src/typed.ts","typed",0,0,null,null,null],
+      [19,"app/src/written.ts","written",0,0,null,null,null],
+      [20,"app/src/written.web.ts","written",0,0,null,null,null],
+      [21,"web/src/a.ts","a",0,0,null,null,null],
+      [22,"web/src/a.web.ts","a",0,0,null,null,null],
+      [23,"web/src/b.web.ts","b",0,0,null,null,null]
+    ],
+    "dynamic_imports": [
+      [1,"app/src/app.tsx","literal","./lazy","app/src/lazy.ts"]
+    ],
+    "dependencies": [
+      ["app/src/app.tsx","app/src/Folder/index.tsx","static"],
+      ["app/src/app.tsx","app/src/Menu.tsx","static"],
+      ["app/src/app.tsx","app/src/Side/index.tsx","static"],
+      ["app/src/app.tsx","app/src/lazy.ts","dynamic"],
+      ["app/src/app.tsx","app/src/named.ios.ts","static"],
+      ["app/src/app.tsx","app/src/shown.ts","static"],
+      ["app/src/app.tsx","app/src/typed.ts","static"],
+      ["app/src/app.tsx","app/src/written.ts","static"],
+      ["web/src/app.ts","web/src/a.ts","static"]
+    ],
+    "package_entries": [
+      ["app/package.json","app",0,"package",null,null],
+      ["package.json","repo",0,"package",null,null],
+      ["web/package.json","web",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["app/package.json","react-native","dependencies","^0.85.0","react-native",null,null,null]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": [
+      ["app/src/app.tsx","shown","app/src/shown.ts","shown",1,0]
+    ]
+  }
+}

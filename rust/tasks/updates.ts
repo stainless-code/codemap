@@ -232,6 +232,7 @@ const STEPS: Record<string, () => string> = {
       ["exports", { ".": { types: `${built}.d.ts`, default: `${source}.ts` } }],
       ["imports", { "#inner/*": pick(["./dist/*.js", "./src/*.ts"]) }],
       ["workspaces", pick([["packages/*"], ["*"], []])],
+      ["dependencies", pick([{ "react-native": "1.0.0" }, undefined])],
       [pick(["main", "types", "source", "exports", "name"]), undefined],
     ]);
     write(path, JSON.stringify({ ...manifest, [field]: value }, null, 2));
@@ -247,6 +248,7 @@ const STEPS: Record<string, () => string> = {
       ["rootDir", pick(["src", "code", "."])],
       ["outDir", pick(["dist", "build"])],
       ["baseUrl", pick([".", "src", undefined])],
+      ["moduleSuffixes", pick([[".gen", ""], [".ios"], undefined])],
     ]);
     const compilerOptions = { ...Object(config["compilerOptions"]) };
     compilerOptions[field] = value;
@@ -300,8 +302,14 @@ const STEPS: Record<string, () => string> = {
     const sources = codeFiles().filter((path) => path.includes("/src/"));
     const isSource = sources.length > 0 && next(3) > 0;
     const path = pick(isSource ? sources : codeFiles());
-    const ending = pick([".ts", ".tsx", ".js", ".mts"]);
-    const twin = path.replace(/(\.d)?\.[^./]+$/, ending);
+    const ending = pick([
+      ...[".ts", ".tsx", ".js", ".mts", "/index.ts", ".css", ".json"],
+      ...[".ios.ts", ".native.tsx", ".web.js", "/index.ios.ts", ".gen.ts"],
+    ]);
+    const twin = path.replace(
+      /(\.d|\.ios|\.native|\.web|\.gen)?\.[^./]+$/,
+      ending,
+    );
     if (existsSync(at(twin))) rmSync(at(twin));
     else write(twin, "export const made0 = 1;\n");
     return twin;

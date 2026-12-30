@@ -15,10 +15,11 @@ use crate::memo::Memo;
 use crate::moved::{Moved, follow};
 use crate::own_packages::OwnPackages;
 use crate::own_source::OwnSources;
-use crate::paths::{extension, inside, join, resolve, text};
+use crate::paths::{extension, folder_of, inside, join, resolve, text};
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, is_relative, package_name, without_query,
 };
+use crate::suffixes::{REACT_NATIVE, Suffixes};
 use crate::tsconfig::{Conditions, Tsconfig, Tsconfigs};
 
 /// Packages can offer another file to each.
@@ -55,9 +56,24 @@ struct Options {
     importer: Importer,
     kind: ImportKind,
     has_tsconfig: bool,
-    only_declarations: bool,
+    endings: Endings,
+    suffixes: Suffixes,
     conditions: Conditions,
 }
+
+/// Which files an import without an ending can mean.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Endings {
+    Code,
+    /// For `require` of Node, which takes `a.json` before `a/index.js`.
+    CodeAndJson,
+    /// What bundlers try too, where nothing else is found: a folder with code goes
+    /// before a stylesheet of the same name.
+    All,
+    Declarations,
+}
+
+pub(crate) const CODE: [&str; 8] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
 /// Who asks, and in which way.
 #[derive(Clone)]
@@ -244,11 +260,64 @@ impl Resolver {
     }
 
     fn find(&self, query: &Query, source: &str, has_tsconfig: bool) -> Answer {
+        let suffixes = self.suffixes_for(query);
+        let find = |endings, suffixes: &Suffixes| {
+            self.find_with(query, source, has_tsconfig, endings, suffixes)
+        };
+        if query.only_declarations {
+            return find(Endings::Declarations, &suffixes);
+        }
+        let first = match (query.importer, query.kind) {
+            (Importer::JavaScript, ImportKind::Require) => Endings::CodeAndJson,
+            _ => Endings::Code,
+        };
+        // The plain file stands for those of the platforms, also in a folder.
+        let plain = if suffixes == Suffixes::Platforms { &Suffixes::None } else { &suffixes };
+        let mut answer = find(first, plain);
+        if query.importer == Importer::Stylesheet {
+            return answer;
+        }
+        if matches!(answer, Answer::Nothing { .. }) && *plain != suffixes {
+            answer = find(first, &suffixes);
+        }
+        if matches!(answer, Answer::Nothing { .. }) { find(Endings::All, plain) } else { answer }
+    }
+
+    fn suffixes_for(&self, query: &Query) -> Suffixes {
+        if query.importer == Importer::Stylesheet {
+            return Suffixes::None;
+        }
+        if inside(&self.root, query.file).is_some_and(|file| self.has_platforms(&file)) {
+            return Suffixes::Platforms;
+        }
+        self.tsconfigs.suffixes_for(query.file).map_or(Suffixes::None, Suffixes::Tsconfig)
+    }
+
+    /// Whether the package of the file uses React Native, which has files for one
+    /// platform.
+    pub(crate) fn has_platforms(&self, file: &str) -> bool {
+        self.packages.uses_one_of(folder_of(file), &REACT_NATIVE)
+    }
+
+    /// Whether another file can go before the one with the plain name.
+    pub(crate) fn has_module_suffixes(&self, file: &str) -> bool {
+        !self.has_platforms(file) && self.tsconfigs.suffixes_for(&self.root.join(file)).is_some()
+    }
+
+    fn find_with(
+        &self,
+        query: &Query,
+        source: &str,
+        has_tsconfig: bool,
+        endings: Endings,
+        suffixes: &Suffixes,
+    ) -> Answer {
         let options = Options {
             importer: query.importer,
             kind: query.kind,
             has_tsconfig,
-            only_declarations: query.only_declarations,
+            endings,
+            suffixes: suffixes.clone(),
             conditions: Rc::clone(&query.conditions),
         };
         let engine = self.engines.get(&options, || {
@@ -329,6 +398,10 @@ impl ImportKind {
 }
 
 impl Options {
+    fn aliases(&self, aliases: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+        aliases.iter().map(|(from, to)| ((*from).to_owned(), self.suffixes.with(to))).collect()
+    }
+
     fn for_oxc(&self, tsconfig: Option<&Tsconfig>) -> ResolveOptions {
         if self.importer == Importer::Stylesheet {
             return ResolveOptions {
@@ -350,10 +423,10 @@ impl Options {
         };
         // A file that runs stays the target. A declaration answers only where
         // nothing else does, and never for a package from npm.
-        if self.only_declarations {
+        if self.endings == Endings::Declarations {
             return ResolveOptions {
-                extensions: owned(&[".d.ts", ".d.mts", ".d.cts"]),
-                extension_alias: aliases(&[
+                extensions: self.suffixes.with(&[".d.ts", ".d.mts", ".d.cts"]),
+                extension_alias: self.aliases(&[
                     (".js", &[".d.ts"]),
                     (".jsx", &[".d.ts"]),
                     (".mjs", &[".d.mts"]),
@@ -365,17 +438,19 @@ impl Options {
             };
         }
         ResolveOptions {
-            extensions: owned(&[
-                ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".css",
-            ]),
+            extensions: match self.endings {
+                Endings::All => [self.suffixes.with(&CODE), owned(&[".json", ".css"])].concat(),
+                Endings::CodeAndJson => [self.suffixes.with(&CODE), owned(&[".json"])].concat(),
+                _ => self.suffixes.with(&CODE),
+            },
             extension_alias: if self.importer == Importer::JavaScript {
-                aliases(&[
+                self.aliases(&[
                     (".js", &[".js", ".ts", ".tsx"]),
                     (".mjs", &[".mjs", ".mts"]),
                     (".cjs", &[".cjs", ".cts"]),
                 ])
             } else {
-                aliases(&[
+                self.aliases(&[
                     (".js", &[".ts", ".tsx", ".js"]),
                     (".mjs", &[".mts", ".mjs"]),
                     (".cjs", &[".cts", ".cjs"]),
@@ -403,8 +478,4 @@ fn discovery(setting: &Tsconfig) -> Option<TsconfigDiscovery> {
 
 fn owned(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|text| (*text).to_owned()).collect()
-}
-
-fn aliases(aliases: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
-    aliases.iter().map(|(from, to)| ((*from).to_owned(), owned(to))).collect()
 }

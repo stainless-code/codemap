@@ -1,9 +1,11 @@
 //! Fills `resolved_path` of all imports, and with it `dependencies`.
 
 use rusqlite::{Connection, params};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::resolver::{ImportKind, Resolver};
+use crate::specifier::without_query;
+use crate::suffixes::for_other_platforms;
 
 /// One place that names a module.
 struct Import {
@@ -68,7 +70,11 @@ pub(crate) fn resolve_imports(
     let mut insert_edge = db.prepare(
         "INSERT OR IGNORE INTO dependencies (from_path, to_path, kind) VALUES (?, ?, ?)",
     )?;
+    let mut with_platforms: Vec<String> = Vec::new();
     for Import { source, id, file, specifier, kind } in imports {
+        if with_platforms.last() != Some(&file) && resolver.has_platforms(&file) {
+            with_platforms.push(file.clone());
+        }
         let Some(target) = resolver.resolve(&file, &specifier, kind) else {
             continue;
         };
@@ -83,6 +89,42 @@ pub(crate) fn resolve_imports(
         update.execute(params![target, id])?;
         if let Some(kind) = edge.filter(|_| is_indexed) {
             insert_edge.execute([&file, &target, kind])?;
+        }
+    }
+    if !with_platforms.is_empty() {
+        let indexed = places.into_keys().collect();
+        for file in &with_platforms {
+            write_platform_edges(db, file, &indexed)?;
+        }
+    }
+    Ok(())
+}
+
+/// `resolved_path` has room for one file, but an import of React Native uses one
+/// for each platform. The others are only in `dependencies`.
+pub(crate) fn write_platform_edges(
+    db: &Connection,
+    file: &str,
+    indexed: &FxHashSet<String>,
+) -> rusqlite::Result<()> {
+    let mut links = db.prepare_cached(
+        "SELECT 1, source, resolved_path, 'static' FROM imports
+         WHERE file_path = ?1 AND resolved_path IS NOT NULL
+         UNION SELECT 1, re_export_source, re_export_resolved_path, 'static' FROM exports
+         WHERE file_path = ?1 AND re_export_resolved_path IS NOT NULL
+         UNION SELECT 2, source_text, resolved_path, 'dynamic' FROM dynamic_imports
+         WHERE file_path = ?1 AND resolved_path IS NOT NULL AND source_kind = 'literal'
+         ORDER BY 1, 2",
+    )?;
+    let mut insert_edge = db.prepare_cached(
+        "INSERT OR IGNORE INTO dependencies (from_path, to_path, kind) VALUES (?, ?, ?)",
+    )?;
+    let mut links = links.query([file])?;
+    while let Some(link) = links.next()? {
+        let (source, target) = (link.get_ref(1)?.as_str()?, link.get_ref(2)?.as_str()?);
+        let others = for_other_platforms(without_query(source), target, indexed);
+        for other in others.into_iter().filter(|other| *other != file) {
+            insert_edge.execute([file, other, link.get_ref(3)?.as_str()?])?;
         }
     }
     Ok(())

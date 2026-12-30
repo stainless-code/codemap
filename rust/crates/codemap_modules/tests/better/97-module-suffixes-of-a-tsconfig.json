@@ -1,0 +1,30 @@
+{
+  "resolution_coverage": {"total":9,"resolved":8,"external":0,"not_indexed":0,"unresolved":1,"unresolved_ratio":0.111,"top_unresolved":[{"specifier":"./b","count":1}],"top_not_indexed":[]},
+  "import_folders": [
+    "inherits",
+    "plain",
+    "src",
+    "src/e"
+  ],
+  "imports": [
+    [1,"inherits/app.ts","./a","import",0,"inherits/a.gen.ts"],
+    [2,"plain/app.ts","./a","import",0,"plain/a.ts"],
+    [3,"plain/app.ts","./b","import",0,null],
+    [4,"src/app.ts","./a","import",0,"src/a.gen.ts"],
+    [5,"src/app.ts","./b","import",0,"src/b.gen.ts"],
+    [6,"src/app.ts","./c.js","import",0,"src/c.gen.ts"],
+    [7,"src/app.ts","./d","import",0,"src/d.ts"],
+    [8,"src/app.ts","./e","import",0,"src/e/index.gen.ts"],
+    [9,"src/app.ts","./data.json","import",0,"src/data.json"]
+  ],
+  "dependencies": [
+    ["inherits/app.ts","inherits/a.gen.ts","static"],
+    ["plain/app.ts","plain/a.ts","static"],
+    ["src/app.ts","src/a.gen.ts","static"],
+    ["src/app.ts","src/b.gen.ts","static"],
+    ["src/app.ts","src/c.gen.ts","static"],
+    ["src/app.ts","src/d.ts","static"],
+    ["src/app.ts","src/data.json","static"],
+    ["src/app.ts","src/e/index.gen.ts","static"]
+  ]
+}

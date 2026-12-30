@@ -22,6 +22,7 @@ pub(crate) struct OwnPackages {
     workspaces: Memo<String, Rc<Members>>,
     named: Memo<(String, String), Option<Named>>,
     real_paths: Memo<String, Option<PathBuf>>,
+    uses: Memo<String, bool>,
 }
 
 #[derive(Clone)]
@@ -38,6 +39,7 @@ impl OwnPackages {
             workspaces: Memo::default(),
             named: Memo::default(),
             real_paths: Memo::default(),
+            uses: Memo::default(),
         }
     }
 
@@ -70,6 +72,19 @@ impl OwnPackages {
         };
         let targets = texts(entry).into_iter();
         targets.map(|target| paths::join(&manifest.folder, &target.replace('*', star))).collect()
+    }
+
+    /// Whether a package around the folder depends on one of these.
+    pub(crate) fn uses_one_of(&self, folder: &str, names: &[&str]) -> bool {
+        self.uses.get(folder, || {
+            is_own_code(folder)
+                && folders_up_from(folder).any(|folder| match self.manifest_in(folder) {
+                    Found::Manifest(manifest) => {
+                        names.iter().any(|name| manifest.dependency(name).is_some())
+                    }
+                    _ => false,
+                })
+        })
     }
 
     /// The package whose `package.json` is in this very folder.

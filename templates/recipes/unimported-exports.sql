@@ -10,7 +10,21 @@ ignored_files AS MATERIALIZED (
 entry_files AS MATERIALIZED (
   SELECT path, rule FROM framework_entry_files
 ),
-re_exports AS MATERIALIZED (
+platforms(ending) AS (
+  VALUES ('.native.'), ('.ios.'), ('.android.'), ('.web.'), ('.windows.'), ('.macos.')
+),
+-- With React Native, `./menu` also means `menu.ios.ts`, which only `dependencies` has.
+platform_files AS MATERIALIZED (
+  SELECT d.from_path AS file_path, f.path,
+    substr(f.path, 1, instr(f.path, p.ending) - 1) AS stem
+  FROM platforms p
+  CROSS JOIN files f ON instr(f.path, p.ending) > 0
+  CROSS JOIN dependencies d ON d.to_path = f.path
+  WHERE NOT EXISTS (
+    SELECT 1 FROM imports i WHERE i.file_path = d.from_path AND i.resolved_path = f.path
+  )
+),
+plain_re_exports AS MATERIALIZED (
   SELECT file_path, name, re_export_resolved_path AS source_path,
     COALESCE(re_export_imported_name, '*') AS source_name
   FROM exports
@@ -23,6 +37,14 @@ re_exports AS MATERIALIZED (
   JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
    AND COALESCE(e.re_export_imported_name, e.name) = s.local_name
   WHERE s.kind = 'namespace'
+),
+re_exports AS MATERIALIZED (
+  SELECT * FROM plain_re_exports
+  UNION
+  SELECT x.file_path, x.name, p.path, x.source_name
+  FROM platform_files p
+  CROSS JOIN plain_re_exports x ON x.file_path = p.file_path
+   AND substr(x.source_path, 1, length(p.stem) + 1) IN (p.stem || '.', p.stem || '/')
 ),
 -- Who reads a name of a file, also through barrels. The name '*' is all of them.
 reads(path, name, reader) AS (
@@ -38,6 +60,21 @@ reads(path, name, reader) AS (
     iif(name = '*' AND file_path NOT IN (SELECT path FROM import_only_files), 'whole object', 'import')
   FROM module_object_uses
   WHERE file_path NOT IN (SELECT path FROM ignored_files)
+  UNION
+  SELECT p.path, s.imported_name, 'import'
+  FROM platform_files p
+  CROSS JOIN imports i ON i.file_path = p.file_path
+   AND substr(i.resolved_path, 1, length(p.stem) + 1) IN (p.stem || '.', p.stem || '/')
+  CROSS JOIN import_specifiers s ON s.import_id = i.id
+  WHERE s.kind IN ('named', 'default')
+    AND p.file_path NOT IN (SELECT path FROM ignored_files)
+  UNION
+  SELECT p.path, m.name,
+    iif(m.name = '*' AND m.file_path NOT IN (SELECT path FROM import_only_files), 'whole object', 'import')
+  FROM platform_files p
+  CROSS JOIN module_object_uses m ON m.file_path = p.file_path
+   AND substr(m.module, 1, length(p.stem) + 1) IN (p.stem || '.', p.stem || '/')
+  WHERE m.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
   SELECT file_path, '*', iif(is_private, 'private package', 'public package')
   FROM package_entries
