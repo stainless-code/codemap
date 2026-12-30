@@ -12,8 +12,8 @@ use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use crate::Refusal;
 use crate::paths::{self, FileState};
+use crate::{PINNED, Refusal};
 
 /// They name a repository, for example in a hook. Ours is the one of the project.
 const REPOSITORY_VARIABLES: [&str; 11] = [
@@ -52,7 +52,7 @@ fn may_have_repository(folder: &Path) -> bool {
 pub fn command(folder: &Path) -> Command {
     let mut git = Command::new("git");
     git.current_dir(folder).env("LC_ALL", "C").env("LANG", "C").stdin(Stdio::null());
-    for name in REPOSITORY_VARIABLES {
+    for name in REPOSITORY_VARIABLES.iter().chain(&[PINNED]) {
         git.env_remove(name);
     }
     git.envs(named_repository(folder).into_iter().flatten());

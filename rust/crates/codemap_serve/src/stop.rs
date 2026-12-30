@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use codemap_db::rusqlite::{self, Connection};
+use codemap_search::text::{Bounds, Most};
 
 /// How many steps SQLite takes between two looks, less than a millisecond.
 const STEPS: i32 = 10_000;
@@ -17,6 +18,11 @@ impl Stop {
 
     pub(crate) fn set(&self) {
         self.0.store(true, Ordering::Release);
+    }
+
+    /// For a text search, which may put this much into its answer.
+    pub(crate) fn bounds(&self, most: Most) -> Bounds {
+        Bounds { most, stop: Arc::clone(&self.0) }
     }
 
     /// Whether both are the same one.
