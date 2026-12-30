@@ -295,12 +295,32 @@ pub fn is_alive(pid: u32) -> bool {
 }
 
 /// Whether a program with this number is running.
+///
+/// Each look starts a program, about 50 ms. Whoever waits for another run asks
+/// again and again, so "yes" holds for a moment.
 #[cfg(not(unix))]
 pub fn is_alive(pid: u32) -> bool {
+    use std::sync::{Mutex, PoisonError};
+    const HOLDS: Duration = Duration::from_millis(250);
+    static SEEN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+
     // Windows lists what it does when nothing runs as 0.
     if pid == 0 {
         return false;
     }
+    let seen = *SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    if seen.is_some_and(|(seen, at)| seen == pid && at.elapsed() < HOLDS) {
+        return true;
+    }
+    let is_alive = is_listed(pid);
+    if is_alive {
+        *SEEN.lock().unwrap_or_else(PoisonError::into_inner) = Some((pid, Instant::now()));
+    }
+    is_alive
+}
+
+#[cfg(not(unix))]
+fn is_listed(pid: u32) -> bool {
     let filter = format!("PID eq {pid}");
     let listed =
         process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();
@@ -360,7 +380,9 @@ mod tests {
     #[test]
     fn a_dead_lock_goes_to_one_of_many() {
         let folder = tempfile::tempdir().unwrap();
-        for _ in 0..200 {
+        // A round takes about 400 ms there, see `is_alive`.
+        let rounds = if cfg!(windows) { 10 } else { 200 };
+        for _ in 0..rounds {
             leave_dead_lock(folder.path());
             let start = Barrier::new(6);
             let locks = Mutex::new(Vec::new());
@@ -407,6 +429,24 @@ mod tests {
         // It belongs to somebody else.
         #[cfg(unix)]
         assert!(is_alive(1));
+    }
+
+    #[test]
+    fn notices_that_a_program_has_ended() {
+        // It waits for its input.
+        let mut other = process::Command::new("sort")
+            .stdin(process::Stdio::piped())
+            .stdout(process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(is_alive(other.id()));
+        other.kill().unwrap();
+        other.wait().unwrap();
+        let ends_at = Instant::now() + Duration::from_secs(10);
+        while is_alive(other.id()) {
+            assert!(Instant::now() < ends_at, "it still counts as running");
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
