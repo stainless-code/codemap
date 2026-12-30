@@ -13,13 +13,22 @@ use codemap_js::{Allocator, Source};
 use rustc_hash::FxHashMap;
 
 /// Nothing if it can't be read. Bytes that are no text become U+FFFD, as in the
-/// index.
+/// index. It leaves out files with 16 bits for each letter, but the compiler
+/// reads them, so they can use a symbol.
 pub(crate) fn read_text(root: &Path, file: &str) -> Option<String> {
     let path = root.join(file);
     // A pipe would be read forever.
     let is_file = path.metadata().is_ok_and(|found| found.is_file());
     let bytes = if is_file { fs::read(path).ok()? } else { return None };
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    let wide = |unit: fn([u8; 2]) -> u16| {
+        let units = bytes.as_chunks::<2>().0.iter().map(|two| unit(*two));
+        char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+    };
+    Some(match bytes.as_slice() {
+        [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+        bytes => String::from_utf8_lossy(bytes).into_owned(),
+    })
 }
 
 /// Remembers the trees of the few files that are asked about several times.
@@ -60,7 +69,7 @@ impl<'a> Sources<'a> {
     }
 }
 
-const fn is_module_statement(statement: &Statement) -> bool {
+pub(crate) const fn is_module_statement(statement: &Statement) -> bool {
     matches!(
         statement,
         Statement::ImportDeclaration(_)
