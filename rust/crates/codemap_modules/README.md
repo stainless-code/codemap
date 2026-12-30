@@ -1,6 +1,6 @@
 # codemap_modules
 
-Where imports lead, and what follows from that: packages, cycles, barrels, re-exports. It ports `src/resolver.ts` and what that uses, and from `src/application/` the packages, `cycles-engine.ts` and the re-export chains of `bindings-engine.ts`, for a full rebuild.
+Where imports lead, and what follows from that: packages, cycles, barrels, re-exports. It ports `src/resolver.ts` and what that uses, and from `src/application/` the packages, `cycles-engine.ts` and the re-export chains of `bindings-engine.ts`, for a new index and for updates.
 
 ```rust
 let listed_at = /* now, in milliseconds: `files_listed_at` in `meta` */;
@@ -35,6 +35,17 @@ codemap_db::rebuild(&mut db, |db| {
 
 `Modules` remembers what it read from the disk. **Each run needs a new one,** also in a process that keeps running. `root` can be any path to the project, and every path in the index is relative to its real path. The connection needs `foreign_keys` off, as in `codemap_db::rebuild`.
 
+## An update
+
+`update.rs` has the counterparts, for an index whose changed files have new rows:
+
+1. **`resolve_imports_of`** resolves the imports of the files that were read.
+2. **`relink`** resolves those of other files again where they can lead elsewhere: the target came or went, the project was moved, packages were installed, or a folder that decides about the import looks different. `import_folders` in `meta` holds these folders.
+3. **`update_packages`** writes the tables about packages again if a `package.json`, any file that came or went, or an install can change them. Otherwise only the mentions in the files that were read.
+4. **`update_meta`** does what `write_meta` does, and reads the imports only if some have changed.
+
+`ModuleLinks` before and after an edit, and `can_type_links_change`, tell whether the cycles have to be found again.
+
 ## The fingerprint
 
 Seven hashes with `:` between them. The next run compares them with its own.
@@ -60,10 +71,6 @@ Seven hashes with `:` between them. The next run compares them with its own.
 - **`packages/`** reads manifests, lockfiles, configs and scripts. Its longer regular expressions are those of the TypeScript version, read by [`regress`](https://github.com/ridiculousfish/regress), which knows JavaScript's syntax.
 
 **Faster than the TypeScript version** for one reason above all: oxc-resolver forgets that it couldn't load a tsconfig, for example because it extends a package that isn't installed, and reads it again for each import. This crate remembers the failure.
-
-## Not here yet
-
-- **Updates.** `resolve` and `is_library` work for single files. `refreshUnchangedModuleEdges`, `import-places.ts` and `canTypeLinksChange` are missing. `link` expects empty tables.
 
 ## Known differences
 
@@ -126,5 +133,14 @@ Copied, except for the seventh, so that both give the same rows. To be fixed the
 6. **`$$` in an import of an own package means `$`,** because `replaceAll("*", rest)` reads it as a pattern. With `"./*": "./dist/*.js"`, the import `@w/core/$$a` leads to `src/$a.ts`, although `src/$$a.ts` is there.
 
 7. **The first update after a full run believes that packages were installed,** and resolves all their imports again. A full run hashes the lockfiles and `node_modules` in the order of the disk, an update in the order of Git. In a project with six `node_modules`, `installed` went from `c982…` to `c397…` although nothing had changed. `discoverManifestPaths` in `index-fingerprint.ts` should give the order of `findManifests` in `git-tree.ts`. **Not copied:** this crate always uses the order of the update.
+
+8. **An edit that adds only an `import()` doesn't remember where it looked.** If its target comes later and isn't in the index, the next update doesn't notice:
+
+   ```ts
+   // the edit adds this line; Git ignores src/dist/, which doesn't exist yet
+   export const late = () => import("./dist/g");
+   ```
+
+   `import_folders` gets no entry for `src`. After a build has written `src/dist/g.ts`, an update says "Index is up to date" and `dynamic_imports.resolved_path` stays empty until the next full run. **Not copied.**
 
 Not wrong, but slow: it doesn't remember a tsconfig that it couldn't load either, see above.

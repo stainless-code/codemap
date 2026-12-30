@@ -37,17 +37,20 @@ interface Release {
   cases: Record<string, Numbers | null>;
 }
 
-const USAGE = `usage: bun run known-answers [--package <tgz|folder|version>] [--project <name>] [--json] [--save]
+const USAGE = `usage: bun run known-answers [--package <tgz|folder|version> | --program <file>]
+                             [--project <name>] [--json] [--save]
 
   --package <what>   a packed .tgz, a folder with a built dist, or a version from
                      npm (default: this repository, after bun run build)
+  --program <file>   a program that runs without Node, such as the Rust version
   --project <name>   only this project of projects.json; give it again for more
   --json             print every number, every missing and every wrong item
   --save             write the numbers to last-release.json, unless one is worse
   --accept-worse     with --save: write worse numbers too
   --timeout <s>      seconds for one question (default: 60); a clone, an install
                      or an index may take ten times as long
-  --data <folder>    other cases, projects.json and last-release.json
+  --data <folder>    other cases, projects.json and last-release.json, and a
+                     config.json for the projects
 
 Ends with 1 when a case is worse than in last-release.json. The rules are in
 scripts/known-answers/README.md.`;
@@ -58,6 +61,7 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+(-[\w.-]+)?$/;
 const { values: options } = parseArgs({
   options: {
     package: { type: "string", default: join(import.meta.dirname, "../..") },
+    program: { type: "string" },
     project: { type: "string", multiple: true },
     json: { type: "boolean", default: false },
     save: { type: "boolean", default: false },
@@ -108,6 +112,21 @@ function entryOf(spec: string): string {
   return join(installed, "dist/index.mjs");
 }
 
+function codemapOf(program: string | undefined, spec: string) {
+  if (program !== undefined) {
+    const start = [resolve(program)];
+    const { stdout, error } = spawnSync(start[0]!, ["--version"], {
+      encoding: "utf8",
+    });
+    if (error) fail(`${program}: ${error.message}`);
+    return { start, version: stdout.trim() };
+  }
+  const entry = entryOf(spec);
+  if (!existsSync(entry)) fail(`No ${entry}. Run bun run build first.`);
+  const { version } = readJson<Release>(join(entry, "../../package.json"));
+  return { start: ["node", entry], version };
+}
+
 function checkOut(name: string, { url, commit, folder }: Project): string {
   const root = join(WORK_DIR, "projects", name);
   const git = (...args: string[]) => run(root, ["git", ...args]);
@@ -132,8 +151,8 @@ async function askCase(
   const command = known.ask.codemap ?? fail(`${id} has no codemap command.`);
   const started = performance.now();
   const { stdout, stderr, killed } = await promisify(execFile)(
-    "node",
-    [...codemap, ...command],
+    codemap[0]!,
+    [...codemap.slice(1), ...command],
     { maxBuffer: Infinity, timeout: QUESTION_MS, killSignal: "SIGKILL" },
   ).then(
     (output) => ({ ...output, killed: false }),
@@ -152,16 +171,18 @@ async function askCase(
 }
 
 async function askProject(
-  entry: string,
+  start: string[],
   name: string,
   project: Project,
   cases: [string, KnownCase][],
 ): Promise<{ indexMs: number | null; results: Result[] }> {
   try {
     const root = checkOut(name, project);
-    const codemap = [entry, "--root", root];
+    const config = join(options.data, "config.json");
+    const codemap = [...start, "--root", root];
+    if (existsSync(config)) codemap.push("--config", resolve(config));
     const started = performance.now();
-    run(root, ["node", ...codemap]);
+    run(root, codemap);
     const indexMs = performance.now() - started;
     const results: Result[] = [];
     const waiting = cases.values();
@@ -244,16 +265,14 @@ async function main(): Promise<void> {
       fail(`${path} isn't a folder of yours. Look at it and remove it.`);
     }
   }
-  const entry = entryOf(options.package);
-  if (!existsSync(entry)) fail(`No ${entry}. Run bun run build first.`);
-  const { version } = readJson<Release>(join(entry, "../../package.json"));
+  const { start, version } = codemapOf(options.program, options.package);
 
   const timed = [];
   const all: Result[] = [];
   for (const name of names) {
     const own = cases.filter(([, { project }]) => project === name);
     console.error(`${name}: ${own.length} cases`);
-    const asked = await askProject(entry, name, projects[name]!, own);
+    const asked = await askProject(start, name, projects[name]!, own);
     timed.push({ project: name, "index s": seconds(asked.indexMs) });
     all.push(...asked.results);
   }

@@ -1,0 +1,25 @@
+{
+  "kind": "structure",
+  "question": "Which functions of httpx/_api.py have a parameter `timeout` with the default `DEFAULT_TIMEOUT_CONFIG`?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, owner_name AS name, line_start FROM function_params WHERE name = 'timeout' AND default_text = 'DEFAULT_TIMEOUT_CONFIG' AND file_path = 'httpx/_api.py'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "request",
+    "stream",
+    "get",
+    "options",
+    "head",
+    "post",
+    "put",
+    "patch",
+    "delete"
+  ],
+  "found": "Python's ast"
+}

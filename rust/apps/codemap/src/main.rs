@@ -15,7 +15,6 @@ mod output;
 mod pr_comment;
 mod query;
 mod recipes;
-mod removed;
 mod schema;
 mod search;
 mod servers;
@@ -71,8 +70,8 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some(codemap_serve::BASE_INDEX) => return servers::base_index(&project),
         Some("ingest-coverage") => return ingest_coverage::run(&project),
         Some("changes") => return Ok(changes::run(&project)),
-        Some("pr-comment") => return Ok(pr_comment::run(&project)),
         Some("gate") => return Ok(gate::run(&project)),
+        Some("pr-comment") => return Ok(pr_comment::run(&project)),
         Some("query") => return Ok(query::run(&project)),
         Some("affected") => return Ok(affected::run(&project)),
         Some("impact") => return Ok(impact::run(&project)),

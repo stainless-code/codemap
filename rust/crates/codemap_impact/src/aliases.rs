@@ -79,7 +79,7 @@ pub fn unfollowed_aliases(
 ) -> rusqlite::Result<Vec<NamedImport>> {
     let mut unresolved = rows(db, UNRESOLVED, [], |row| {
         let (file, specifier, is_type_only) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        Ok(NamedImport { file, specifier, resolved: None, is_type_only })
+        Ok(NamedImport { file, specifier, is_type_only })
     })?;
     unresolved.retain(|import| {
         !import.specifier.starts_with(['.', '/']) && !is_made_up(&import.specifier)

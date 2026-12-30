@@ -1,8 +1,10 @@
 //! Whether the index holds the whole project. After `--files` in a project
 //! without an index it holds only those.
 
-use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{meta, set_meta};
+use indexmap::IndexSet;
+use rustc_hash::FxHashSet;
 use serde::Serialize;
 
 const STATE: &str = "index_coverage";
@@ -60,6 +62,39 @@ impl IndexCoverage {
 /// Nothing before the first run is complete.
 pub(crate) fn state(db: &Connection) -> rusqlite::Result<Option<String>> {
     if db.table_exists(None, "meta")? { meta(db, STATE) } else { Ok(None) }
+}
+
+/// What an index that doesn't hold the whole project holds from now on, too.
+/// `included` is how many files the project has.
+pub(crate) fn add(
+    db: &Connection,
+    files: &[String],
+    anchors: &[String],
+    included: usize,
+) -> rusqlite::Result<()> {
+    let mut is_indexed = db.prepare("SELECT 1 FROM files WHERE path = ?")?;
+    let mut held = Vec::new();
+    for file in union(list(db, FILES)?, files) {
+        if is_indexed.exists([&file])? {
+            held.push(file);
+        }
+    }
+    let to_json = |texts: Vec<String>| serde_json::Value::from(texts).to_string();
+    set_meta(db, STATE, "partial")?;
+    set_meta(db, ANCHORS, &to_json(union(list(db, ANCHORS)?, anchors)))?;
+    set_meta(db, FILES, &to_json(held))?;
+    set_meta(db, INCLUDED, &included.to_string())
+}
+
+fn union(known: Vec<String>, more: &[String]) -> Vec<String> {
+    let all: IndexSet<String> = known.into_iter().chain(more.iter().cloned()).collect();
+    all.into_iter().collect()
+}
+
+/// Those of `files` that a partial index doesn't hold.
+pub(crate) fn missing(db: &Connection, files: &[String]) -> rusqlite::Result<Vec<String>> {
+    let held: FxHashSet<String> = list(db, FILES)?.into_iter().collect();
+    Ok(files.iter().filter(|file| !held.contains(*file)).cloned().collect())
 }
 
 fn is_partial(db: &Connection) -> rusqlite::Result<bool> {

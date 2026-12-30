@@ -1,5 +1,6 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
+mod copy;
 mod insert;
 pub mod rows;
 mod store;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
+pub use copy::{copy, delete, forget_recorded};
 pub use insert::{Insert, Values};
 pub use rusqlite;
 use rusqlite::{
@@ -197,6 +199,21 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
     result
 }
 
+/// Everything that an update writes, in one transaction. `files` is about how
+/// many change: more of them need more memory at once.
+pub fn update<T, E: From<rusqlite::Error>>(
+    db: &mut Connection,
+    files: usize,
+    write: impl FnOnce(&Transaction) -> Result<T, E>,
+) -> Result<T, E> {
+    let megabytes = (files / 4).clamp(16, 256);
+    db.execute_batch(&format!("PRAGMA cache_size = -{}", megabytes * 1024))?;
+    db.execute_batch(CONDITIONS_OFF)?;
+    let result = replace(db, write);
+    db.execute_batch("PRAGMA ignore_check_constraints = OFF")?;
+    result
+}
+
 fn replace<T, E: From<rusqlite::Error>>(
     db: &mut Connection,
     write: impl FnOnce(&Transaction) -> Result<T, E>,
@@ -237,13 +254,7 @@ fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
     write: impl FnOnce(&Transaction) -> Result<T, E>,
 ) -> Result<T, E> {
     let mut db = Connection::open(path)?;
-    db.execute_batch(SETTINGS)?;
-    // Without any journal, a statement that fails would leave half of its rows.
-    // In memory it costs nothing, because a new file has no old pages to keep.
-    db.execute_batch(
-        "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;",
-    )?;
-    db.execute_batch(CONDITIONS_OFF)?;
+    prepare_new(&db)?;
     sort_in_files(&db, path)?;
     let written = replace(&mut db, write)?;
     // Later, this would need the file for itself for a moment.
@@ -252,6 +263,27 @@ fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
     // Windows only syncs a file that is open for writing.
     OpenOptions::new().write(true).open(path)?.sync_all()?;
     Ok(written)
+}
+
+/// An index that no file has, for one answer. It can only be read.
+pub fn create_in_memory<T, E: From<rusqlite::Error>>(
+    write: impl FnOnce(&Transaction) -> Result<T, E>,
+) -> Result<(Connection, T), E> {
+    let mut db = Connection::open_in_memory()?;
+    prepare_new(&db)?;
+    let written = replace(&mut db, write)?;
+    db.execute_batch("PRAGMA query_only = 1;")?;
+    Ok((db, written))
+}
+
+fn prepare_new(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(SETTINGS)?;
+    // Without any journal, a statement that fails would leave half of its rows.
+    // In memory it costs nothing, because a new file has no old pages to keep.
+    db.execute_batch(
+        "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;",
+    )?;
+    db.execute_batch(CONDITIONS_OFF)
 }
 
 fn beside(path: &Path, ending: &str) -> PathBuf {

@@ -1,0 +1,24 @@
+{
+  "kind": "tests",
+  "question": "Which test methods are in tests/utils_tests/test_crypto.py?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name, file_path, line_start FROM test_suites WHERE kind IN ('it', 'test') AND file_path = 'tests/utils_tests/test_crypto.py'"
+    ]
+  },
+  "unit": "names",
+  "with_tests": true,
+  "answer": [
+    "test_constant_time_compare",
+    "test_salted_hmac",
+    "test_salted_hmac_default_algorithm_deprecation",
+    "test_invalid_algorithm",
+    "test_public_vectors",
+    "test_regression_vectors",
+    "test_default_hmac_alg"
+  ],
+  "found": "Python's ast"
+}

@@ -33,14 +33,18 @@ struct State {
     run: Option<Run>,
     /// How many runs have ended. A call that waits compares it.
     ended: u64,
-    /// What the last run said, or why it failed
-    outcome: Result<String, String>,
+    outcome: Outcome,
     is_stopped: bool,
 }
 
 impl State {
-    const NEW: Self = Self { run: None, ended: 0, outcome: Ok(String::new()), is_stopped: false };
+    const NEW: Self =
+        Self { run: None, ended: 0, outcome: Ok(Ok(String::new())), is_stopped: false };
 }
+
+/// What the last run said, or the reason that it gave for not doing its work.
+/// The outer error is a run that crashed.
+type Outcome = Result<Result<String, String>, String>;
 
 #[derive(Debug)]
 struct Run {
@@ -57,9 +61,11 @@ pub(crate) struct Work<'a> {
     pub(crate) config: &'a Config,
 }
 
-/// What a run said, and whether it began with this call.
+/// A run that ended by itself.
 pub(crate) struct Done {
-    pub(crate) said: String,
+    /// What it said, or the reason that it gave for not doing its work
+    pub(crate) said: Result<String, String>,
+    /// Whether it began with this call
     pub(crate) is_own: bool,
 }
 
@@ -152,10 +158,14 @@ impl Helper {
         let mut state = self.state();
         let Some(mut run) = state.run.take() else { return };
         state.outcome = match run.child.wait() {
-            Ok(status) if status.success() => Ok(said),
-            Ok(status) => {
-                Err(last.unwrap_or_else(|| format!("The index run stopped early ({status}).")))
-            }
+            Ok(status) if status.success() => Ok(Ok(said)),
+            Ok(status) => match last {
+                Some(reason) if status.code() == Some(1) => Ok(Err(reason)),
+                last => {
+                    let last = last.map_or_else(String::new, |line| format!(" {line}"));
+                    Err(format!("The index run stopped early ({status}).{last}"))
+                }
+            },
             Err(error) => Err(error.to_string()),
         };
         state.ended += 1;

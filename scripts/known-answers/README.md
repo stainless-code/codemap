@@ -13,6 +13,8 @@ Clones and installed versions stay in `codemap-known-answers` in the temp folder
 
 Read the numbers by kind of question, not the total: 27 of the 77 cases ask the same thing, which files use a component of cal.com, and most of them hang on `lazy(() => import(…))`. One fix there moves the total a lot.
 
+**Python** has cases of its own in `python/`, for the Rust version: `bun run known-answers --program rust/target/fast/codemap --data scripts/known-answers/python`. They ask what level 1 of [the plan](../../docs/plans/rust.md#levels-of-a-language) promises: what is in a file, tests, copied code, imports as they are written and calls by name. They were written before the first line of the extractor.
+
 ## The rules
 
 Change a rule only together with a new `last-release.json`.

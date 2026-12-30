@@ -12,7 +12,9 @@ workspace = true
 
 [dependencies]
 codemap_answers.workspace = true
+codemap_commits.workspace = true
 codemap_db.workspace = true
+codemap_edits.workspace = true
 codemap_impact.workspace = true
 codemap_index.workspace = true
 codemap_js.workspace = true
@@ -20,6 +22,7 @@ codemap_mentions.workspace = true
 codemap_modules.workspace = true
 codemap_project.workspace = true
 codemap_recipes.workspace = true
+codemap_search.workspace = true
 codemap_text.workspace = true
 indexmap.workspace = true
 regex.workspace = true

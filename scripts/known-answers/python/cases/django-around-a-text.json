@@ -1,0 +1,24 @@
+{
+  "kind": "text",
+  "question": "Which function or class is around each line in django/ with the text `NoReverseMatch(`?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--text",
+      "NoReverseMatch(",
+      "--in",
+      "django/",
+      "SELECT file_path, symbol_name AS name, line_start FROM hits"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "django/urls/base.py#reverse",
+    "django/urls/base.py#reverse",
+    "django/urls/exceptions.py#NoReverseMatch",
+    "django/urls/resolvers.py#URLResolver._reverse_with_prefix"
+  ],
+  "found": "Python's ast for the functions, git grep for the lines"
+}

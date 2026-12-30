@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::Project;
 use crate::args::split_flag;
-use crate::open::{find_index, open_index};
+use crate::open::{Said, find_index, open_index_again};
 use crate::output::{fail, json, note, print};
 
 const USAGE: &str = include_str!("help/gate.txt");
@@ -151,16 +151,22 @@ impl Request {
             self.list(&limits);
             return Ok(ExitCode::SUCCESS);
         }
-        let result = run_gates(&limits, &config, || self.open(&config, limits.need_churn()))?;
+        let said = Said::default();
+        let result = run_gates(
+            &limits,
+            &config,
+            || self.open(&config, limits.need_churn(), &said),
+            &mut warn,
+        )?;
         self.print(&result);
         let has_failed = result.status == Status::Fail;
         Ok(if has_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS })
     }
 
-    fn open(&self, config: &Config, churn: bool) -> Result<Connection, Refusal> {
+    fn open(&self, config: &Config, churn: bool, said: &Said) -> Result<Connection, Refusal> {
         let need = Need { reader: "codemap gate", churn, no_update: self.no_update };
         if config.auto_index && !self.no_update {
-            return open_index(config, &need);
+            return open_index_again(config, &need, said);
         }
         if !has_index(&config.database) {
             let mut ways = Vec::new();
@@ -179,7 +185,7 @@ impl Request {
         let Opened { db, .. } = find_index(config, &need)?;
         let freshness = Freshness::check(&db, config, need.churn, "gate results")
             .map_err(|error| Refusal(codemap_db::message(&error)))?;
-        freshness.notes().into_iter().for_each(note);
+        said.note_all(freshness.notes());
         Ok(db)
     }
 

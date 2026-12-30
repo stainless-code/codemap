@@ -2,6 +2,7 @@
 
 use codemap_project::Refusal;
 use codemap_recipes::{Catalog, Recipe, Values, parse_values};
+use codemap_search::text::Request;
 use codemap_text::js;
 
 use crate::args::refusal;
@@ -64,6 +65,15 @@ pub(super) struct Search {
     pub regex: bool,
     pub ignore_case: bool,
     pub whole_word: bool,
+}
+
+impl Search {
+    pub(super) fn request(&self) -> Option<Request> {
+        let Self { texts, in_path, regex, ignore_case, whole_word } = self.clone();
+        let request =
+            Request { texts, in_path, regex, ignore_case, whole_word, ..Request::default() };
+        (!request.texts.is_empty()).then_some(request)
+    }
 }
 
 macro_rules! named {

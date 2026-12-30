@@ -22,14 +22,17 @@ codemap_modules.workspace = true
 codemap_names.workspace = true
 codemap_project.workspace = true
 codemap_text.workspace = true
+indexmap.workspace = true
 memory-stats.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+unicode-normalization.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
 [dev-dependencies]
+dunce.workspace = true
 tempfile.workspace = true

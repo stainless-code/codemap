@@ -44,6 +44,11 @@ fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
         .then(|| [("GIT_DIR", folder.join(git_dir)), ("GIT_WORK_TREE", folder.join(work_tree))])
 }
 
+/// If not, Git has nothing to say, and starting it takes longer than this.
+fn may_have_repository(folder: &Path) -> bool {
+    env::var_os("GIT_DIR").is_some() || find_top(folder).is_some()
+}
+
 pub fn command(folder: &Path) -> Command {
     let mut git = Command::new("git");
     git.current_dir(folder).env("LC_ALL", "C").env("LANG", "C").stdin(Stdio::null());
@@ -56,6 +61,9 @@ pub fn command(folder: &Path) -> Command {
 
 /// The answer of a short question, or nothing if Git fails.
 pub fn ask(folder: &Path, args: &[&str]) -> Option<String> {
+    if !may_have_repository(folder) {
+        return None;
+    }
     let output = command(folder).args(args).output().ok()?;
     let answer = String::from_utf8_lossy(&output.stdout);
     let answer = js::trim(&answer);
@@ -118,23 +126,6 @@ pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     }
     let link = fs::read_to_string(path).ok()?;
     Some(top.join(link.strip_prefix("gitdir: ")?.trim_ascii_end()))
-}
-
-/// If Git failed because the clone lacks files of `commit`, in a sentence.
-pub fn missing_files(commit: &str, stderr: &str) -> Option<String> {
-    static MISSING: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"could not fetch [0-9a-f]+ from promisor remote|unable to read (?:tree |sha1 file of .*)?\(?[0-9a-f]{40}|failed to unpack tree object|not a tree object")
-            .expect("a valid pattern")
-    });
-    if !MISSING.is_match(stderr) {
-        return None;
-    }
-    let is_warning = |line: &&str| line.to_ascii_lowercase().starts_with("warning:");
-    let mut lines = stderr.split('\n').map(js::trim_end);
-    let reason = lines.find(|line| !line.is_empty() && !is_warning(line)).unwrap_or_default();
-    Some(format!(
-        "The files of the base commit {commit} aren't in this clone, and Git could not download them. Git says: {reason}"
-    ))
 }
 
 pub(crate) fn tracks_files_in(folder: &Path) -> bool {
@@ -206,6 +197,9 @@ fn list(
     which: &[&str],
     excluded: &[String],
 ) -> Result<Option<FxHashSet<String>>, Refusal> {
+    if !may_have_repository(root) {
+        return Ok(None);
+    }
     // The TypeScript version keeps the variables here.
     let listed = Command::new("git")
         .arg("ls-files")
