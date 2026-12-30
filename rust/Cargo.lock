@@ -179,6 +179,7 @@ name = "codemap_edits"
 version = "0.0.0"
 dependencies = [
  "codemap_answers",
+ "codemap_css",
  "codemap_js",
  "codemap_modules",
  "codemap_project",

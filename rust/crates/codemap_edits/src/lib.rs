@@ -7,7 +7,9 @@ mod apply;
 mod ask;
 mod commit;
 mod evidence;
+mod imports;
 mod line_edits;
+mod migrate;
 mod recipe;
 mod rename;
 mod replace;
@@ -20,8 +22,11 @@ pub use answer::{Answer, ChangedFile, Conflict, Mode, Place, Reason, StoppedBy, 
 pub use apply::apply_rows;
 pub use commit::commit;
 pub use evidence::evidence_hash;
+pub use imports::For;
 pub use line_edits::{Claim, Refused, claim};
-pub use recipe::{Consent, Recipe, Request, apply_recipe, preview_recipe, rename_refusal};
+pub use recipe::{
+    Consent, Recipe, Request, apply_recipe, fill_rows, preview_recipe, rename_refusal,
+};
 pub use rows::{Row, read_rows};
 pub use until_empty::apply_until_empty;
 

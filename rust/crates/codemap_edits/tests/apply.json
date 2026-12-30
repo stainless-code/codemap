@@ -37,7 +37,7 @@
   {
     "name": "several rows of one file, in any order",
     "files": {
-      "a.ts": "one\ntwo\nthree\nfour"
+      "a.ts": "one\ntwo\nthree-3\nfour"
     },
     "rows": [
       {
@@ -55,7 +55,7 @@
       {
         "file_path": "a.ts",
         "line_start": 3,
-        "before_pattern": "thre",
+        "before_pattern": "three-",
         "after_pattern": ""
       }
     ],
@@ -79,7 +79,7 @@
       }
     },
     "changed_files": {
-      "a.ts": "11111\ntwo\ne\n4"
+      "a.ts": "11111\ntwo\n3\n4"
     }
   },
   {

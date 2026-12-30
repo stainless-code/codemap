@@ -11,9 +11,13 @@ use rustc_hash::FxHashSet;
 
 use crate::answer::{Answer, Mode};
 use crate::apply::apply;
+use crate::ask::Ask;
 use crate::commit::check_is_clean;
+use crate::imports::{self, Fill, For};
+use crate::migrate::Migration;
 use crate::rename::{Project, RECIPE as RENAME, Rename, Renamed};
 use crate::rows::Row;
+use crate::target::Root;
 use crate::{Place, Problem};
 
 /// What has to be known of a recipe.
@@ -82,13 +86,17 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
             Ok(())
         }
     };
-    let is_rename = recipe.is_bundled && recipe.id == RENAME;
-    let project = LazyProject { config, modules: OnceCell::new() };
-    let (rows, skipped) = if is_rename {
-        let is_repeat = !pass.written.is_empty();
-        project.rename(db, recipe.sql, values, is_repeat)?
+    let project = LazyProject::new(config);
+    // One of the project with the same name may mean something else.
+    let known = if recipe.is_bundled { recipe.id } else { "" };
+    let (rows, skipped) = if known == RENAME {
+        project.rename(db, recipe.sql, values, !pass.written.is_empty())?
     } else {
-        (read_rows(db, recipe.sql, values)?, Vec::new())
+        let rows = read_rows(db, recipe.sql, values)?;
+        let modules = || project.modules();
+        let skipped = Migration { db, root: &config.root, modules: &modules, values };
+        let skipped = skipped.check(known, &rows)?;
+        (project.fill(db, known, rows, For::Applying)?, skipped)
     };
     let mut answer = apply(Some(db), &config.root, &rows, pass.mode, &before_write)?;
     answer.skipped_uses = skipped;
@@ -141,10 +149,38 @@ struct LazyProject<'a> {
     modules: OnceCell<Modules>,
 }
 
-impl LazyProject<'_> {
+impl<'a> LazyProject<'a> {
+    fn new(config: &'a Config) -> Self {
+        Self { config, modules: OnceCell::new() }
+    }
+
+    fn modules(&self) -> &Modules {
+        self.modules.get_or_init(|| modules_of(self.config))
+    }
+
     fn open<'p>(&'p self, db: &'p Connection) -> Project<'p> {
-        let modules = self.modules.get_or_init(|| modules_of(self.config));
-        Project { db, root: &self.config.root, modules }
+        Project { db, root: &self.config.root, modules: self.modules() }
+    }
+
+    fn fill(
+        &self,
+        db: &Connection,
+        recipe: &str,
+        rows: Vec<Row>,
+        reader: For,
+    ) -> Result<Vec<Row>, Problem> {
+        if !imports::RECIPES.contains(&recipe) {
+            return Ok(rows);
+        }
+        let ask = Ask::new(db);
+        let root = &self.config.root;
+        let real = paths::canonical(root);
+        let modules = || self.modules();
+        let fill =
+            Fill { ask: &ask, root: Root { named: root, real: &real }, modules: &modules, reader };
+        let rows = fill.rows(recipe, rows);
+        ask.finish()?;
+        Ok(rows)
     }
 
     fn rename(
@@ -170,6 +206,21 @@ impl LazyProject<'_> {
     }
 }
 
+/// Fills the rows of `unused-imports` and `migrate-import-source` with what
+/// stands in the files.
+///
+/// Whoever shows rows of a recipe that came with codemap calls this. The rows of
+/// all others stay as they are.
+pub fn fill_rows(
+    db: &Connection,
+    config: &Config,
+    recipe: &str,
+    rows: Vec<Row>,
+    reader: For,
+) -> Result<Vec<Row>, Problem> {
+    LazyProject::new(config).fill(db, recipe, rows, reader)
+}
+
 /// Why `codemap rename` would refuse, for those who only look at the rows of
 /// `rename-preview`.
 pub fn rename_refusal(
@@ -177,7 +228,7 @@ pub fn rename_refusal(
     config: &Config,
     values: &[Value],
 ) -> Result<Option<String>, Problem> {
-    LazyProject { config, modules: OnceCell::new() }.open(db).refusal(&Rename::of(values))
+    LazyProject::new(config).open(db).refusal(&Rename::of(values))
 }
 
 fn modules_of(config: &Config) -> Modules {
