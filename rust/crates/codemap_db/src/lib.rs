@@ -6,7 +6,7 @@ pub mod rows;
 mod store;
 
 use std::ffi::OsString;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
@@ -67,7 +67,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(BUSY)?;
-    if !is_readable(&db) && !has_wal(path) {
+    if !can_share(&db) && !has_wal(path) {
         // SQLite wants to write beside the file, which fails in a folder that
         // can't be written to. Without a `-wal`, the file alone is complete.
         db = Connection::open_with_flags(
@@ -80,8 +80,12 @@ pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     Ok(db)
 }
 
-fn is_readable(db: &Connection) -> bool {
-    db.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(())).is_ok()
+/// `false` if SQLite can't create the file that the readers share. Any other
+/// error, such as a lock, is for whoever reads.
+fn can_share(db: &Connection) -> bool {
+    let read = db.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()));
+    let code = read.err().and_then(|error| error.sqlite_error_code());
+    !matches!(code, Some(ErrorCode::CannotOpen | ErrorCode::ReadOnly))
 }
 
 fn has_wal(path: &Path) -> bool {
@@ -237,14 +241,11 @@ pub fn create<T, E: From<rusqlite::Error> + From<io::Error>>(
     remove(&unfinished)?;
     let result = write_new(&unfinished, write);
     if result.is_err() {
-        remove(&unfinished)?;
-        remove(&beside(&unfinished, "-wal"))?;
-        remove(&beside(&unfinished, "-shm"))?;
+        remove_index(&unfinished)?;
         return result;
     }
     // SQLite would replay the log of a deleted index into the new one.
-    remove(&beside(path, "-wal"))?;
-    remove(&beside(path, "-shm"))?;
+    remove_index(path)?;
     fs::rename(&unfinished, path)?;
     result
 }
@@ -286,10 +287,57 @@ fn prepare_new(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(CONDITIONS_OFF)
 }
 
-fn beside(path: &Path, ending: &str) -> PathBuf {
+/// Another file of the same index, such as its log.
+pub fn beside(path: &Path, ending: &str) -> PathBuf {
     let mut name = OsString::from(path);
     name.push(ending);
     name.into()
+}
+
+/// The database, its log, and what the programs share that have it open.
+pub fn files_of(database: &Path) -> [PathBuf; 3] {
+    ["", "-wal", "-shm"].map(|ending| beside(database, ending))
+}
+
+/// Deletes an index with all of its files.
+pub fn remove_index(database: &Path) -> io::Result<()> {
+    files_of(database).iter().try_for_each(|file| remove(file))
+}
+
+/// Copies an index, also while another program writes to it. The copy holds the
+/// last complete state, and what is at `to` is gone.
+///
+/// Copying the file takes no time on a disk that can clone. SQLite's own ways
+/// write every page again. While the transaction is open, the log only grows, so
+/// the copied one repairs each page that moves into the database meanwhile.
+pub fn copy_files<E: From<rusqlite::Error> + From<io::Error>>(
+    from: &Path,
+    to: &Path,
+) -> Result<(), E> {
+    remove_index(to)?;
+    // Closing it drops the locks that this process has on the index. Without
+    // them, another program could delete the log. So it stays open for longer.
+    let database = File::open(from)?;
+    let source = open_read_only(from)?;
+    source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
+    let log = beside(from, "-wal");
+    if log.exists() {
+        fs::copy(log, beside(to, "-wal"))?;
+    }
+    clone_or_copy(&database, to)?;
+    source.close().map_err(|(_, error)| error)?;
+    drop(database);
+    Ok(())
+}
+
+/// `fs::copy` would open the file again, and close it.
+fn clone_or_copy(mut from: &File, to: &Path) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    if rustix::fs::fclonefileat(from, rustix::fs::CWD, to, rustix::fs::CloneFlags::empty()).is_ok()
+    {
+        return Ok(());
+    }
+    io::copy(&mut from, &mut File::create(to)?).map(drop)
 }
 
 fn remove(path: &Path) -> io::Result<()> {
@@ -346,6 +394,74 @@ mod tests {
         let answer = meta(&open(&path).unwrap(), "answer").unwrap();
         fs::remove_dir_all(folder).unwrap();
         assert_eq!(answer.as_deref(), Some("new"));
+    }
+
+    /// Each transaction gives all rows the next number, and soon moves the log
+    /// into the database.
+    #[test]
+    fn a_copy_holds_one_state_while_another_program_writes() {
+        const COPIES: usize = 60;
+        let folder = tempfile::tempdir().unwrap();
+        let [path, copy] = ["index.db", "copy.db"].map(|name| folder.path().join(name));
+        let db = open(&path).unwrap();
+        db.execute_batch(
+            "PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 20;
+             CREATE TABLE t (n INTEGER, filler TEXT);
+             WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 400)
+             INSERT INTO t SELECT 0, printf('%400d', i) FROM c;",
+        )
+        .unwrap();
+        let is_done = std::sync::atomic::AtomicBool::new(false);
+        let mut states = std::collections::BTreeSet::new();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let writer = open(&path).unwrap();
+                writer.execute_batch("PRAGMA wal_autocheckpoint = 20;").unwrap();
+                while !is_done.load(std::sync::atomic::Ordering::Relaxed) {
+                    writer.execute("UPDATE t SET n = n + 1", []).unwrap();
+                }
+            });
+            for _ in 0..COPIES {
+                copy_files::<Box<dyn std::error::Error>>(&path, &copy).unwrap();
+                let copied = open(&copy).unwrap();
+                let read = |row: &rusqlite::Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?));
+                let (least, most, rows): (i64, i64, i64) =
+                    copied.query_row("SELECT min(n), max(n), count(*) FROM t", [], read).unwrap();
+                let check: String =
+                    copied.query_row("PRAGMA integrity_check", [], |row| row.get(0)).unwrap();
+                states.insert((least == most, rows, check));
+            }
+            is_done.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert_eq!(states.into_iter().collect::<Vec<_>>(), [(true, 400, "ok".to_owned())]);
+    }
+
+    /// Without a log, the file alone is complete, but not while somebody writes.
+    #[test]
+    fn a_locked_index_is_not_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.db");
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("CREATE TABLE t (a); BEGIN EXCLUSIVE;").unwrap();
+        let read = open_read_only(&path)
+            .and_then(|db| db.query_row("SELECT count(*) FROM t", [], |row| row.get::<_, i64>(0)));
+        assert_eq!(read.unwrap_err().sqlite_error_code(), Some(ErrorCode::DatabaseBusy));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_index_in_a_folder_without_writing_is_read() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let state = folder.path().join("state");
+        fs::create_dir(&state).unwrap();
+        let path = state.join("index.db");
+        create::<_, Box<dyn std::error::Error>>(&path, write_answer).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
+        let answer = open_read_only(&path).and_then(|db| meta(&db, "answer"));
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(answer.unwrap().as_deref(), Some("new"));
     }
 
     #[test]

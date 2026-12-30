@@ -73,6 +73,11 @@ pub(crate) fn store(db: &Connection, config: &Config) -> rusqlite::Result<()> {
     set_meta(db, CLONES_KEY, &clones_value(config))
 }
 
+/// They were chosen for another project.
+pub(crate) fn forget(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM meta WHERE key = ?", [KEY]).map(drop)
+}
+
 /// What the rows about copied code were made with.
 fn clones_value(config: &Config) -> String {
     let Clones { enabled, min_tokens, mode } = &config.clones;

@@ -49,6 +49,14 @@ All of it is one transaction, so an update that is killed leaves the index as it
 
 `open_current` looks without a lock first. If nobody has written since, that look still counts once it has the lock.
 
+## A worktree
+
+Without a complete index, a run first looks at the other worktrees of the repository. It copies the index whose commit differs in the fewest files, and then updates the copy. So the first question in a new worktree doesn't wait for a whole run. `Started from a copy of …` says so, or why the nearest one can't be copied.
+
+- **What stays behind:** baselines, coverage, the recipes used last, and the options chosen there.
+- **What isn't copied:** an index that somebody else owns, or that a link leads to. And nothing replaces an incomplete index in which somebody has saved something.
+- **`codemap_db::copy_files`** takes no time on a disk that can clone, also while another program writes. The TypeScript version starts a process for that, because closing the file would drop SQLite's locks. Here the file stays open until the end.
+
 ## The first index
 
 It is written to `index.db.new`, without the log of SQLite, and gets its name when it is complete. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
