@@ -92,13 +92,13 @@ function typescriptRows(root: string, path: string): Rows {
       .filter(([table]) => table !== "cssImportSources")
       .map(([table, value]) => [
         TABLE_OF_CSS[table] ?? table,
-        Array.isArray(value) ? value.map(asStored) : value,
+        Array.isArray(value) ? (value as object[]).map(asStored) : value,
       ]),
   );
 }
 
 /** Types of values are stored as JSON. */
-const asStored = (row: Row): Row =>
+const asStored = (row: object): Row =>
   Object.fromEntries(
     Object.entries(row).map(([key, value]) => [
       key,

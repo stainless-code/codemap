@@ -16,7 +16,7 @@ pub(crate) type Text = u32;
 
 const MAX_HOPS: u32 = 10;
 
-pub(crate) struct ExportGraph {
+pub struct ExportGraph {
     texts: FxIndexSet<String>,
     default: Text,
     star: Text,
@@ -79,7 +79,7 @@ struct Row {
 }
 
 impl ExportGraph {
-    pub(crate) fn load(db: &Connection) -> rusqlite::Result<Self> {
+    pub fn load(db: &Connection) -> rusqlite::Result<Self> {
         let mut texts = FxIndexSet::default();
         let default = add(&mut texts, "default");
         let star = add(&mut texts, "*");
