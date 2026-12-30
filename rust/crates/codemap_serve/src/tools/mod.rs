@@ -1,6 +1,8 @@
 //! What a server can be asked, in the words that agents read.
 
+mod apply;
 mod arguments;
+mod impact;
 mod query;
 
 use std::env;
@@ -8,6 +10,7 @@ use std::sync::LazyLock;
 
 pub(crate) use arguments::check;
 use codemap_text::{js, removed_message};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Failure};
@@ -99,6 +102,8 @@ pub(crate) fn answer(
     call: &Call,
 ) -> Result<Answer, Failure> {
     match tool.name() {
+        "apply" => apply::answer(server, args, call),
+        "impact" => impact::answer(server, args, call),
         "query" => query::one(server, args, call),
         "query_batch" => query::batch(server, args, call),
         "query_recipe" => query::recipe(server, args, call),
@@ -107,6 +112,15 @@ pub(crate) fn answer(
             format!("This version of codemap doesn't have the tool `{name}` yet."),
         )),
     }
+}
+
+/// For the tools that answer an agent in words, and a script with data.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Format {
+    #[default]
+    Text,
+    Json,
 }
 
 /// The arguments in the type that a tool reads. They were checked, so an error

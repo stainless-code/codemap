@@ -1,0 +1,24 @@
+Usage:
+  codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--force] [--json]
+  codemap apply --rows -|<file.json> [--dry-run] [--yes] [--json]
+
+Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to disk.
+
+Flags:
+  --rows -|<path>      JSON array of apply rows (stdin when -). Rows carrying an
+                       evidence_hash (from `query --surface`) are refused when
+                       their evidence no longer matches the index.
+  --dry-run            Phase-1 validate only.
+  --yes                Skip TTY confirmation (required for non-TTY).
+  --json               Print the result as JSON.
+  --help, -h           This help.
+
+With a recipe only:
+  --params k=v[,k=v]   Parametrised recipes.
+  --force              Bypass auto_fixable and apply.autoApplyRecipes gates.
+  --until-empty        Apply, index again and repeat until no edits are left.
+  --max-passes N       Cap for --until-empty (default 10).
+  --commit "<msg>"     git add touched files + commit after clean apply.
+                       Refuses when a touched file has uncommitted changes.
+
+Exit codes: 0 clean; 1 conflicts or error.

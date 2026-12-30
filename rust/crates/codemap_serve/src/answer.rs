@@ -17,7 +17,6 @@ pub(crate) struct Answer {
 }
 
 #[derive(Debug)]
-#[expect(dead_code, reason = "the first text comes with the formats of `query`")]
 pub(crate) enum Body {
     /// An object, a list or a plain value, written as `JSON.stringify` does
     Json(String),
@@ -48,12 +47,18 @@ pub(crate) struct Failure {
 }
 
 impl Answer {
-    pub(crate) fn from_index(json: String, Open { freshness, has_news, .. }: Open) -> Self {
-        Self { freshness: Some(freshness), has_news, ..Self::json(json) }
-    }
-
     pub(crate) fn json(json: String) -> Self {
         Self { body: Body::Json(json), notes: Notes::default(), freshness: None, has_news: false }
+    }
+
+    pub(crate) fn text(text: String) -> Self {
+        let content_type = "text/plain; charset=utf-8";
+        Self { body: Body::Text { text, content_type }, ..Self::json(String::new()) }
+    }
+
+    /// The index that it comes from.
+    pub(crate) fn with(self, Open { freshness, has_news, .. }: Open) -> Self {
+        Self { freshness: Some(freshness), has_news, ..self }
     }
 }
 

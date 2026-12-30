@@ -34,10 +34,15 @@ pub struct Catalog {
 impl Catalog {
     /// `state_dir` is the folder that has the `recipes` of the project.
     pub fn load(state_dir: &Path) -> Self {
-        let folder = state_dir.join("recipes");
+        Self::read(&state_dir.join("recipes"), |_| true)
+    }
+
+    /// Reads only those recipes of the project that somebody wants. `folder` has
+    /// them, and can be of another commit.
+    pub fn read(folder: &Path, is_wanted: impl Fn(&str) -> bool) -> Self {
         let mut catalog = Self::default();
-        for id in ids_in(&folder) {
-            match Recipe::read(&folder, &id) {
+        for id in ids_in(folder).into_iter().filter(|id| is_wanted(id)) {
+            match Recipe::read(folder, &id) {
                 Ok(recipe) => {
                     let shadows = bundled(&id).is_some();
                     catalog.own.push(Recipe { shadows, ..recipe });
@@ -72,11 +77,16 @@ impl Catalog {
     /// What happened to a recipe that somebody knows: it can't be used, or it
     /// has another name now.
     pub fn problem(&self, id: &str) -> Option<String> {
-        if let Some((_, problem)) = self.broken.iter().find(|(broken, _)| broken == id) {
-            return Some(problem.clone());
+        if let Some(problem) = self.problem_of(id) {
+            return Some(problem.to_owned());
         }
         let (old, new) = RENAMED.iter().find(|(old, _)| *old == id)?;
         Some(format!("\"{old}\" is now called \"{new}\"."))
+    }
+
+    /// Why a recipe of the project can't be used.
+    pub fn problem_of(&self, id: &str) -> Option<&str> {
+        self.broken.iter().find(|(broken, _)| broken == id).map(|(_, problem)| &**problem)
     }
 
     /// Why there is no recipe with this id. `command` is who says it.

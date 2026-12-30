@@ -36,6 +36,12 @@ pub(crate) struct Open {
     pub(crate) has_news: bool,
 }
 
+impl Open {
+    pub(crate) fn news(&self) -> Option<&Freshness> {
+        self.has_news.then_some(&self.freshness)
+    }
+}
+
 type Refusable<T> = Result<T, Failure>;
 
 #[derive(Debug)]

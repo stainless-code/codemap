@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,11 +21,18 @@ pub(crate) struct Life {
     pub(crate) label: &'static str,
     is_ending: AtomicBool,
     calls: Mutex<Vec<(u64, Stop)>>,
+    /// Who changes files of the project holds it for reading.
+    writes: RwLock<()>,
 }
 
 impl Life {
     pub(crate) fn new(label: &'static str) -> Self {
-        Self { label, is_ending: AtomicBool::new(false), calls: Mutex::default() }
+        Self {
+            label,
+            is_ending: AtomicBool::new(false),
+            calls: Mutex::default(),
+            writes: RwLock::default(),
+        }
     }
 
     pub(crate) fn is_ending(&self) -> bool {
@@ -35,6 +42,14 @@ impl Life {
     /// One call, up to its answer. It is told to stop when the server ends.
     pub(crate) fn begin(&self, stop: &Stop) -> Running<'_> {
         Running::start(self, stop.clone())
+    }
+
+    /// Runs what must not end in the middle.
+    pub(crate) fn writing<T>(&self, write: impl FnOnce() -> T) -> T {
+        let held = self.writes.read();
+        let written = write();
+        drop(held);
+        written
     }
 
     fn calls(&self) -> MutexGuard<'_, Vec<(u64, Stop)>> {
@@ -61,6 +76,7 @@ impl Life {
             stop.set();
         }
         self.wait_for_calls(LAST_CALLS);
+        let _no_writes = self.writes.write();
         // Other threads still wait for input that never comes.
         process::exit(0);
     }

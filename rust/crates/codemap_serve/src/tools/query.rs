@@ -77,7 +77,11 @@ impl Statement<'_> {
         let rows = question.rows(&open.db)?;
         if *summary == Some(true) {
             let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
-            let count = Findings::count(&rows.columns, &rows.rows, group)?.count;
+            let findings = match group {
+                Some(group) => Findings::in_groups(&rows.to_objects(), group)?,
+                None => Findings::rows(rows.rows.len()),
+            };
+            let count = findings.count;
             let json = json!({ "count": count }).to_string();
             return Ok(Found { json, has_rows_without_actions: false });
         }
@@ -117,7 +121,7 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
     let open = open(server, sql::reads_churn(&sql), call)?;
     let statement = Statement { sql: &sql, recipe: None, values: &[], options: &options };
     let found = statement.answer(server, &open).map_err(|reason| Failure::new(400, reason))?;
-    Ok(Answer::from_index(found.json, open))
+    Ok(Answer::json(found.json).with(open))
 }
 
 #[derive(Deserialize)]
@@ -171,7 +175,7 @@ pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result
             found.unwrap_or_else(|reason| json!({ "error": reason }).to_string())
         })
         .collect();
-    Ok(Answer::from_index(format!("[{}]", answers.join(",")), open))
+    Ok(Answer::json(format!("[{}]", answers.join(","))).with(open))
 }
 
 #[derive(Deserialize)]
@@ -202,7 +206,7 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
     let actions = recipe.actions_for(&params);
     let actions = (found.has_rows_without_actions && !actions.is_empty())
         .then(|| actions.into_iter().collect());
-    let mut answer = Answer::from_index(found.json, open);
+    let mut answer = Answer::json(found.json).with(open);
     answer.notes = Notes { actions, ..Notes::default() };
     if config.recipe_recency {
         remember(server, &recipe.id);
