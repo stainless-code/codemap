@@ -570,7 +570,7 @@ mod tests {
     /// `rust/tasks/tsconfig-files.ts` has asked TypeScript.
     #[test]
     fn a_tsconfig_has_the_files_that_typescript_finds() {
-        let mut lines = include_str!("../../tests/files-of-tsconfigs.jsonl").lines();
+        let mut lines = include_str!("../../tests/files-of-tsconfigs.jsonl").split_terminator('\n');
         let files: Vec<&str> = serde_json::from_str(lines.next().unwrap()).unwrap();
         let folder = Folder::new(&files);
         let root = json!({
