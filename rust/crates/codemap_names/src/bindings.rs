@@ -34,7 +34,7 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
         // The index holds all files. A name that isn't in it is one that nothing
         // declares or imports.
         let binding = match texts.known_name(row.text(2)?) {
-            Some(name) => bind(row, file, name, index)?,
+            Some(name) => Reference::read(row, file, name)?.bind(index),
             None => Binding::Unresolved,
         };
         insert.add(row.get(0)?, binding)?;
@@ -42,24 +42,58 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
     insert.finish()
 }
 
-/// `file` and `name` are those of the reference.
-fn bind<'a>(row: &Row, file: File, name: Name, index: &'a Index) -> rusqlite::Result<Binding<'a>> {
-    let space = if row.text(4)? == "type" { Space::Type } else { Space::Value };
-    let is_write: bool = row.get(7)?;
-    let link = if space == Space::Type || is_write {
-        None
-    } else {
-        index.links.at(file, row.get(5)?, row.get(6)?)
-    };
-    Ok(index.resolve(Site {
-        link,
-        hidden_from: row.get(8)?,
-        is_qualifier: row.get(9)?,
-        ..Site::new(file, name, Some(row.get(3)?), space)
-    }))
+/// A name in a file, as its row says it.
+struct Reference {
+    id: i64,
+    site: Site,
+    /// The line and the column where a link can stand: neither a type nor a name
+    /// that is written to is one.
+    link_at: Option<(u32, u32)>,
+}
+
+impl Reference {
+    fn read(row: &Row, file: File, name: Name) -> rusqlite::Result<Self> {
+        let space = if row.text(4)? == "type" { Space::Type } else { Space::Value };
+        let is_write: bool = row.get(7)?;
+        let may_be_link = space == Space::Value && !is_write;
+        Ok(Self {
+            id: row.get(0)?,
+            site: Site {
+                hidden_from: row.get(8)?,
+                is_qualifier: row.get(9)?,
+                ..Site::new(file, name, Some(row.get(3)?), space)
+            },
+            link_at: if may_be_link { Some((row.get(5)?, row.get(6)?)) } else { None },
+        })
+    }
+
+    fn bind<'a>(&self, index: &'a Index) -> Binding<'a> {
+        let link =
+            self.link_at.and_then(|(line, column)| index.links.at(self.site.file, line, column));
+        index.resolve(Site { link, ..self.site })
+    }
+}
+
+/// What the index says about a reference so far.
+struct Stored<K> {
+    symbol: Option<i64>,
+    kind: Option<K>,
+    is_external: Option<bool>,
+}
+
+impl<K: AsRef<str>> Stored<K> {
+    fn is(&self, binding: Binding) -> bool {
+        self.kind.as_ref().map(AsRef::as_ref) == Some(binding.kind())
+            && self.symbol == binding.symbol().map(|symbol| symbol.id)
+            && self.is_external == Some(binding.is_external())
+    }
 }
 
 /// Links the references in these files again, and writes only what differs.
+///
+/// A name can lead into a file that isn't loaded yet. Then only this reference
+/// is asked again, not all of its file: nearly every file has such a name, and
+/// has thousands of others.
 pub(crate) fn update(
     db: &Connection,
     index: &mut Index,
@@ -69,29 +103,52 @@ pub(crate) fn update(
     let mut references = db.prepare(&format!("{REFERENCES} AND file_path = ? ORDER BY id"))?;
     let mut write =
         db.prepare(&format!("{}{ROW}", INSERT.replace("INSERT", "INSERT OR REPLACE")))?;
-    index.until_known(
-        db,
-        texts,
-        files,
-        |index, texts, file| {
-            let mut changed = Vec::new();
-            let mut rows = references.query([texts.path(file)])?;
-            while let Some(row) = rows.next()? {
-                let binding = bind(row, file, row.name(2, texts)?, index)?;
-                let symbol = binding.symbol().map(|symbol| symbol.id);
-                let is_same = row.optional_text(11)? == Some(binding.kind())
-                    && row.get::<_, Option<i64>>(10)? == symbol
-                    && row.get::<_, Option<bool>>(12)? == Some(binding.is_external());
-                if !is_same {
-                    changed.push((row.get(0)?, symbol, binding.kind(), binding.is_external()));
-                }
+    let mut write = |id: i64, binding: Binding| {
+        let symbol = binding.symbol().map(|symbol| symbol.id);
+        write.execute((id, symbol, binding.kind(), binding.is_external())).map(drop)
+    };
+    let mut missing = files.iter().map(|path| texts.file(path)).collect();
+    index.add(db, texts, &missing)?;
+    missing.clear();
+    let mut open = Vec::new();
+    for path in files {
+        let file = texts.file(path);
+        let mut rows = references.query([path])?;
+        while let Some(row) = rows.next()? {
+            let reference = Reference::read(row, file, row.name(2, texts)?)?;
+            let stored = Stored {
+                symbol: row.get(10)?,
+                kind: row.optional_text(11)?,
+                is_external: row.get(12)?,
+            };
+            let binding = reference.bind(index);
+            let missed = index.missing();
+            if !missed.is_empty() {
+                missing.extend(missed);
+                let Stored { symbol, kind, is_external } = stored;
+                let kind = kind.map(str::to_owned);
+                open.push((reference, Stored { symbol, kind, is_external }));
+            } else if !stored.is(binding) {
+                write(reference.id, binding)?;
             }
-            Ok(changed)
-        },
-        |changed: Vec<(i64, Option<i64>, &str, bool)>| {
-            changed.into_iter().try_for_each(|row| write.execute(row).map(drop))
-        },
-    )
+        }
+    }
+    while !open.is_empty() {
+        index.add(db, texts, &std::mem::take(&mut missing))?;
+        let mut unanswered = Vec::new();
+        for (reference, stored) in open {
+            let binding = reference.bind(index);
+            let missed = index.missing();
+            if !missed.is_empty() {
+                missing.extend(missed);
+                unanswered.push((reference, stored));
+            } else if !stored.is(binding) {
+                write(reference.id, binding)?;
+            }
+        }
+        open = unanswered;
+    }
+    Ok(())
 }
 
 struct Insert<'a> {
