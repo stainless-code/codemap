@@ -12,6 +12,7 @@ mod server;
 mod settings;
 mod stop;
 mod tools;
+mod watch;
 
 pub use helper::settings_from_server;
 pub use http::{HttpOptions, check_host, run as run_http};
@@ -20,6 +21,7 @@ pub use mcp::run as run_mcp;
 pub use server::Project;
 pub use settings::Place;
 pub use tools::read_batch;
+pub use watch::{WatchOptions, run as run_watch};
 
 /// Logs go to stderr, because stdout belongs to the protocol. Nobody may read
 /// them, which is no failure.
