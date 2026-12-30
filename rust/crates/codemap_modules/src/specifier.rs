@@ -87,7 +87,7 @@ pub(crate) fn is_package(specifier: &str) -> bool {
 }
 
 /// `@scope/name` of `@scope/name/part`.
-pub(crate) fn package_name(specifier: &str) -> &str {
+pub fn package_name(specifier: &str) -> &str {
     let parts = if specifier.starts_with('@') { 2 } else { 1 };
     specifier.match_indices('/').nth(parts - 1).map_or(specifier, |(end, _)| &specifier[..end])
 }

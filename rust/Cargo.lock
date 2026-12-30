@@ -126,8 +126,11 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "codemap"
 version = "0.0.0"
 dependencies = [
+ "codemap_agents",
  "codemap_answers",
  "codemap_db",
+ "codemap_edits",
+ "codemap_impact",
  "codemap_index",
  "codemap_project",
  "codemap_query",
@@ -140,6 +143,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_agents"
+version = "0.0.0"
+dependencies = [
+ "codemap_project",
+ "codemap_text",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_answers"
 version = "0.0.0"
 dependencies = [
@@ -148,6 +164,18 @@ dependencies = [
  "regex",
  "serde_json",
  "unicode-width",
+]
+
+[[package]]
+name = "codemap_clones"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_js",
+ "codemap_text",
+ "rustc-hash",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -173,6 +201,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_edits"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_js",
+ "codemap_modules",
+ "codemap_project",
+ "codemap_text",
+ "dunce",
+ "indexmap",
+ "regex",
+ "rusqlite",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_glob"
 version = "0.0.0"
 dependencies = [
@@ -181,9 +228,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_impact"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_modules",
+ "codemap_names",
+ "codemap_project",
+ "codemap_text",
+ "indexmap",
+ "regex",
+ "rusqlite",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "codemap_index"
 version = "0.0.0"
 dependencies = [
+ "codemap_clones",
  "codemap_css",
  "codemap_db",
  "codemap_js",
@@ -197,7 +263,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
 ]
 
@@ -305,6 +370,7 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
+ "sha2",
  "unicode-normalization",
 ]
 

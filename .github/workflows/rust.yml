@@ -6,11 +6,14 @@ on:
   push:
     branches:
       - main
+      - feat/any-codebase
     paths: &paths
       - rust/**
       - src/*-cases.test.ts
       - src/css-parser.ts
       - src/markers.ts
+      - npm/**
+      - release/contract.json
       - .github/workflows/rust.yml
   pull_request:
     branches:
@@ -49,7 +52,7 @@ jobs:
 
       # Only `main` saves a cache: those of pull requests would push it out of the 10 GB.
       - name: Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
           save-if: ${{ github.ref_name == 'main' }}
@@ -68,24 +71,82 @@ jobs:
         run: git diff --exit-code
 
   platforms:
-    name: Test on ${{ matrix.runner }}
-    if: github.event_name != 'pull_request'
+    name: Test ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, macos-latest, windows-latest]
+        # Linux x64 with glibc is the job above.
+        include:
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            launcher: true
+          - target: x86_64-apple-darwin
+            runner: macos-26-intel
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            launcher: true
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
+      - name: Keep LF line endings on Windows
+        working-directory: .
+        run: git config --global core.autocrlf false
+
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
+          key: ${{ matrix.target }}
           save-if: ${{ github.ref_name == 'main' }}
 
-      - run: cargo test --workspace --locked
+      - name: C compiler for musl
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+
+      - run: rustup target add "$TARGET"
+      - run: cargo test --workspace --locked --no-fail-fast --target "$TARGET"
+
+      - name: Setup
+        if: matrix.launcher
+        uses: ./.github/actions/setup
+
+      - name: Test how npm starts it
+        if: matrix.launcher
+        working-directory: .
+        run: bun test npm
+
+  # A cache is never replaced, only joined by the next one. GitHub deletes the
+  # oldest when all of them take 10 GB, also those of other workflows.
+  tidy-caches:
+    name: Delete caches that a newer one replaces
+    needs: [check, platforms]
+    if: ${{ !cancelled() && github.ref_name == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Keep the newest one of each job
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --ref refs/heads/main --key v0-rust- --limit 100 --sort created_at --order desc --json id,key \
+            --jq 'map(. + {job: (.key | sub("(-[0-9a-f]{8})+$"; ""))}) | group_by(.job)[] | .[1:][].id' |
+            while read -r id; do gh cache delete "$id"; done
