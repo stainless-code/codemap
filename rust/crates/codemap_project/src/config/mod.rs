@@ -162,7 +162,7 @@ pub enum Rule {
 }
 
 /// A question whose rows are counted against a limit.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Gate {
     #[serde(deserialize_with = "trimmed")]
     pub name: String,

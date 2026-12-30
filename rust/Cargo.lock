@@ -128,6 +128,8 @@ version = "0.0.0"
 dependencies = [
  "codemap_agents",
  "codemap_answers",
+ "codemap_changes",
+ "codemap_commits",
  "codemap_db",
  "codemap_impact",
  "codemap_index",
@@ -163,6 +165,27 @@ dependencies = [
  "regex",
  "serde_json",
  "unicode-width",
+]
+
+[[package]]
+name = "codemap_changes"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_commits",
+ "codemap_db",
+ "codemap_impact",
+ "codemap_index",
+ "codemap_js",
+ "codemap_modules",
+ "codemap_project",
+ "codemap_recipes",
+ "codemap_text",
+ "indexmap",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

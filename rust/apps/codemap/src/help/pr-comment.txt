@@ -1,0 +1,28 @@
+Usage: codemap pr-comment <report>... [--json]
+
+Write one Markdown comment for a pull request from one or more reports. It
+always fits in a GitHub comment.
+
+A report is a file with the output of one of these commands:
+  codemap changes --json
+  codemap gate --json
+  codemap gate --format sarif
+  codemap query --recipe <id> --format sarif
+
+Args:
+  <report>    Path of the file, or - for stdin. The comment has the reports in
+              this order. Next to other reports, one of a project without gates
+              is left out.
+
+Flags:
+  --json      Print {"markdown", "is_empty"}. is_empty is true when the reports
+              say nothing about the change, for example when it touches only
+              documentation and every gate passes.
+  --help, -h  Show this help.
+
+Examples:
+  codemap changes --base origin/main --json > changes.json
+  codemap gate --base origin/main --json > gates.json
+  codemap pr-comment gates.json changes.json | gh pr comment <number> -F -
+
+  codemap query -r deprecated-symbols --format sarif | codemap pr-comment -

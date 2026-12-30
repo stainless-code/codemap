@@ -10,6 +10,8 @@ This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
   codemap impact <target> [--json]
+  codemap changes [--base <ref>] [--limit <N>] [--json]
+  codemap pr-comment <report>... [--json]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
   codemap rule
@@ -158,5 +160,13 @@ mod tests {
         ] {
             assert_eq!(whole_number(text), number, "{text}");
         }
+    }
+}
+
+/// `--base=main` is one argument, `--base main` are two.
+pub(crate) fn split_flag(arg: &str) -> (&str, Option<&str>) {
+    match arg.split_once('=') {
+        Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
+        _ => (arg, None),
     }
 }

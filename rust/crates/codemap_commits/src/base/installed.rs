@@ -10,8 +10,8 @@ use codemap_modules::Moved;
 use codemap_project::{Refusal, paths};
 use codemap_text::js;
 use rustc_hash::FxHashMap;
-use sha2::{Digest, Sha256};
 
+use super::cache::short_hash;
 use crate::commit::{Commit, FileKind};
 
 const MODULES: &str = "node_modules";
@@ -102,8 +102,7 @@ pub(super) fn stamp(places: &[String], installed: &[Installed]) -> String {
             serde_json::json!([place, packages])
         })
         .collect();
-    let hash = Sha256::digest(serde_json::json!([places, levels]).to_string());
-    hash.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    short_hash(&serde_json::json!([places, levels]).to_string())
 }
 
 /// What a resolver finds behind the links counts as a part of the commit.

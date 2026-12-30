@@ -31,6 +31,8 @@ codemap_db::rebuild(&mut db, |db| {
 
 `is_library` and `resolve` answer for a single import at any time.
 
+**The index of another commit** has its files in a folder of its own, whose `node_modules` are links into the project. `Modules::of_commit` takes each `Moved { from, to }` and maps the paths back.
+
 `Modules` remembers what it read from the disk. **Each run needs a new one,** also in a process that keeps running. `root` can be any path to the project, and every path in the index is relative to its real path. The connection needs `foreign_keys` off, as in `codemap_db::rebuild`.
 
 ## The fingerprint
@@ -62,7 +64,6 @@ Seven hashes with `:` between them. The next run compares them with its own.
 ## Not here yet
 
 - **Updates.** `resolve` and `is_library` work for single files. `refreshUnchangedModuleEdges`, `import-places.ts` and `canTypeLinksChange` are missing. `link` expects empty tables.
-- **`gate --base`.** It indexes an extracted commit whose `node_modules` are links into the project, and maps the paths back (`remapPrefixes`).
 
 ## Known differences
 

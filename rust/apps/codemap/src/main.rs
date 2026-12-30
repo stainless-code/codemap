@@ -1,10 +1,12 @@
 mod agents;
 mod aliases;
 mod args;
+mod changes;
 mod impact;
 mod index;
 mod open;
 mod output;
+mod pr_comment;
 mod query;
 mod recipes;
 mod schema;
@@ -59,6 +61,8 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(VERSION),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
+        Some("changes") => return Ok(changes::run(&project)),
+        Some("pr-comment") => return Ok(pr_comment::run(&project)),
         Some("query") => return Ok(query::run(&project)),
         Some("impact") => return Ok(impact::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
@@ -83,10 +87,21 @@ struct Project<'a> {
     root: PathBuf,
 }
 
+struct Location {
+    root: PathBuf,
+    state_dir: PathBuf,
+    config_file: Option<PathBuf>,
+}
+
 impl Project<'_> {
-    /// Reads the config. The state folder is created with it, because every
-    /// command writes to it.
+    /// Reads the config.
     fn config(&self, overrides: &Overrides) -> Result<Config, Refusal> {
+        let Location { root, state_dir, config_file } = self.location()?;
+        Config::load(&root, &state_dir, config_file.as_deref(), overrides, &mut |line| note(line))
+    }
+
+    /// The state folder is created with it, because every command writes to it.
+    fn location(&self) -> Result<Location, Refusal> {
         let root = paths::canonical(&self.root);
         if !root.exists() {
             let root = root.display();
@@ -98,9 +113,9 @@ impl Project<'_> {
         }
         let state_dir = paths::canonical(&state::folder(&root, self.args.state_dir.as_deref()));
         state::prepare(&state_dir)?;
-        let file =
+        let config_file =
             self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
-        Config::load(&root, &state_dir, file.as_deref(), overrides, &mut |line| note(line))
+        Ok(Location { root, state_dir, config_file })
     }
 
     /// Where the recipes of the project are, also if there is no config yet.

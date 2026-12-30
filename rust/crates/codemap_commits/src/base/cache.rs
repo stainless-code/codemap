@@ -1,5 +1,6 @@
 //! The folder that keeps the indexes of other commits, one folder for each.
 
+use std::fmt::Write;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -30,9 +31,15 @@ fn start_of_names() -> String {
 
 /// `identity` holds all that decides what the index of one commit looks like.
 pub(super) fn entry(state_dir: &Path, sha: &str, identity: &str) -> PathBuf {
-    let hash = Sha256::digest(identity);
-    let hash: String = hash.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
-    folder(state_dir).join(format!("{}{sha}-{hash}", start_of_names()))
+    folder(state_dir).join(format!("{}{sha}-{}", start_of_names(), short_hash(identity)))
+}
+
+pub(super) fn short_hash(text: &str) -> String {
+    let mut short = String::new();
+    for byte in Sha256::digest(text).iter().take(8) {
+        write!(short, "{byte:02x}").expect("a text takes everything");
+    }
+    short
 }
 
 /// A folder that nobody else writes to. It is deleted unless it is kept.

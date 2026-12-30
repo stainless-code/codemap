@@ -253,7 +253,6 @@ fn join_respelled(
 ) -> Vec<ChangedFile> {
     let moved = moved_paths(&files);
     let known = |paths: &mut dyn Iterator<Item = &String>| paths.cloned().collect();
-    #[expect(clippy::iter_over_hash_type, reason = "goes into a set again")]
     let (moved_from, moved_to): (FxHashSet<String>, FxHashSet<String>) =
         (known(&mut moved.keys()), known(&mut moved.values()));
     let gone = by_fold(at_commit, on_disk, &moved_from);
