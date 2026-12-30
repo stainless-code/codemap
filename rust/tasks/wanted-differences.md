@@ -101,10 +101,6 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 - http-server — managed watch session > starts one watcher on the first tool call, not on /health, and keeps it: It counts the watchers of the TypeScript code. The Rust server watches from its start, and `/health` starts nothing. `a_server_says_what_its_watcher_does` in `apps/codemap/tests/watch.rs` checks that an index follows its files while nobody asks. No test counts the watchers.
 - http-server — while the watcher gets ready > answers the first lookup from the watcher's first look, and checks for every later one: It counts how often the TypeScript code looks at the files. The Rust server looks for every question, also for the first. `a_question_goes_by_the_settings_of_now` and `watch.rs` in `apps/codemap/tests` check the right answer after an edit.
 
-### src/application/server-start.test.ts
-
-- a call that waits too long > answers HTTP 503 with Retry-After, and the tool list at once: It sets the patience of the TypeScript code to 50 ms, but the Rust program always waits 20 s. `answers_at_once_and_a_question_waits_for_the_first_index` in `apps/codemap/tests/servers.rs` checks the list of tools, and in `codemap_serve` `a_call_that_waited_too_long_hears_how_far_the_index_is` the words and `says_when_to_ask_again` the header.
-
 ### src/application/text-search-servers.test.ts
 
 - startMcp > stops the work of a cancelled call: It looks for a process with the name of the TypeScript search. `a_cancelled_call_ends_and_gets_no_answer` in `apps/codemap/tests/servers.rs` and `a_search_ends_when_nobody_waits_for_it` in `codemap_search` check the same.

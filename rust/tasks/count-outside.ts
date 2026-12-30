@@ -54,8 +54,9 @@ async function run(file: string): Promise<Result> {
     process.execPath,
     [
       "test",
+      // One test waits three times for the 20 s of a server.
       "--timeout",
-      "60000",
+      "200000",
       ...preloads.flatMap((preload) => ["--preload", preload]),
       `./${file}`,
     ],
