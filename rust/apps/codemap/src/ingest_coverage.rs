@@ -2,13 +2,17 @@
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use codemap_coverage::{Request, Summary, ingest};
-use codemap_project::Refusal;
 use codemap_project::config::Overrides;
+use codemap_project::{Refusal, TypedPaths};
 
 use crate::Project;
 use crate::output::{fail, print};
+
+/// For another program that writes the index.
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
 
 const USAGE: &str = r#"Usage: codemap ingest-coverage <path> [--runtime] [--json]
 
@@ -109,12 +113,13 @@ fn read(args: &[String]) -> Result<Asked<'_>, Refusal> {
 
 fn answer(project: &Project, path: &str, is_runtime: bool) -> Result<Summary, Refusal> {
     let config = project.config(&Overrides::default())?;
-    let path: &Path = &project.to_open(path);
+    let path: &Path = &TypedPaths::new(&project.root).to_open(path);
     if !config.database.exists() {
         return Err(codemap_coverage::no_index(&config.root));
     }
-    let mut db = codemap_db::open(&config.database)
-        .map_err(|error| Refusal(codemap_answers::errors::message(&error)))?;
+    let sql = |error| Refusal(codemap_db::message(&error));
+    let mut db = codemap_db::open(&config.database).map_err(sql)?;
+    db.busy_timeout(LONGEST_WAIT).map_err(sql)?;
     ingest(&mut db, &config.root, &Request { path, is_runtime, is_confined: false })
 }
 

@@ -187,7 +187,7 @@ fn add_errors(rows: &mut Rows, path: Cell, parsed: &Parsed) -> Option<String> {
     errors.first().map(|error| format!("syntax error: {}", error.message))
 }
 
-fn read_text(path: &Path) -> io::Result<(String, Metadata)> {
+pub(crate) fn read_text(path: &Path) -> io::Result<(String, Metadata)> {
     let mut file = File::open(path)?;
     let found = file.metadata()?;
     if found.is_dir() {
@@ -210,7 +210,7 @@ fn read_text(path: &Path) -> io::Result<(String, Metadata)> {
     clippy::suboptimal_flops,
     reason = "as in Node"
 )]
-fn modified(found: &Metadata) -> i64 {
+pub(crate) fn modified(found: &Metadata) -> i64 {
     let Ok(modified) = found.modified() else { return 0 };
     let (seconds, nanoseconds) = match modified.duration_since(UNIX_EPOCH) {
         Ok(after) => (after.as_secs() as f64, after.subsec_nanos()),

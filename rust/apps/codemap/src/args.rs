@@ -9,6 +9,9 @@ This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
   codemap ingest-coverage <path> [--runtime] [--json]
+  codemap agents install | status | uninstall
+  codemap skill [<topic> | --full]
+  codemap rule
   codemap version
 
 Options:
@@ -33,7 +36,7 @@ Options:
 const FOR_HELP: &str = "Run codemap --help for usage.";
 
 /// The options that every command takes, and the rest.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Args {
     pub(crate) root: Option<String>,
     pub(crate) config: Option<String>,

@@ -126,11 +126,14 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "codemap"
 version = "0.0.0"
 dependencies = [
+ "codemap_agents",
  "codemap_answers",
  "codemap_coverage",
  "codemap_db",
  "codemap_index",
  "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
  "codemap_text",
  "dunce",
  "serde",
@@ -139,16 +142,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "codemap_answers"
+name = "codemap_agents"
 version = "0.0.0"
 dependencies = [
- "codemap_db",
  "codemap_project",
  "codemap_text",
  "regex",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "codemap_answers"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_text",
+ "regex",
+ "serde_json",
  "unicode-width",
 ]
 
@@ -168,7 +181,6 @@ dependencies = [
 name = "codemap_coverage"
 version = "0.0.0"
 dependencies = [
- "codemap_answers",
  "codemap_db",
  "codemap_project",
  "codemap_text",
@@ -290,7 +302,37 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+ "tempfile",
  "unicode-normalization",
+]
+
+[[package]]
+name = "codemap_query"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_db",
+ "codemap_project",
+ "codemap_recipes",
+ "codemap_text",
+ "regex",
+ "rustc-hash",
+ "serde_json",
+]
+
+[[package]]
+name = "codemap_recipes"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_db",
+ "codemap_project",
+ "codemap_text",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

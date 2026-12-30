@@ -11,6 +11,7 @@ repository = "https://github.com/stainless-code/codemap"
 publish = false
 
 [workspace.dependencies]
+codemap_agents = { path = "crates/codemap_agents" }
 codemap_answers = { path = "crates/codemap_answers" }
 codemap_clones = { path = "crates/codemap_clones" }
 codemap_coverage = { path = "crates/codemap_coverage" }
@@ -22,6 +23,8 @@ codemap_js = { path = "crates/codemap_js" }
 codemap_modules = { path = "crates/codemap_modules" }
 codemap_names = { path = "crates/codemap_names" }
 codemap_project = { path = "crates/codemap_project" }
+codemap_query = { path = "crates/codemap_query" }
+codemap_recipes = { path = "crates/codemap_recipes" }
 codemap_text = { path = "crates/codemap_text" }
 
 cssparser = "0.37"

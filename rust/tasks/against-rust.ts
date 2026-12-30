@@ -8,6 +8,12 @@ const program = resolve(
     resolve(import.meta.dirname, "../target/fast/codemap"),
 );
 
+mock.module("../../src/version", () => ({
+  CODEMAP_VERSION: childProcess
+    .execFileSync(program, ["version"], { encoding: "utf8" })
+    .trim(),
+}));
+
 type Command = readonly string[];
 
 function toRust(command: Command): string[] {

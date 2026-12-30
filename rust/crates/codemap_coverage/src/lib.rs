@@ -10,12 +10,13 @@ mod v8;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use codemap_answers::{Unusable, errors};
 use codemap_db::rusqlite::Connection;
 use codemap_project::Refusal;
 use serde::Serialize;
 
 use sources::Source;
+
+const OUTDATED: &str = "The index is from an older build. Run `codemap --full`.";
 
 pub struct Request<'a> {
     /// A report, or a folder with one. It counts from the project if it isn't
@@ -72,9 +73,9 @@ impl Format {
 /// Replaces the coverage of each file in the report. `root` is the project, with
 /// all links followed.
 pub fn ingest(db: &mut Connection, root: &Path, request: &Request) -> Result<Summary, Refusal> {
-    let sql = |error| Refusal(errors::message(&error));
+    let sql = |error| Refusal(codemap_db::message(&error));
     if codemap_db::is_outdated(db).map_err(sql)? {
-        return Err(Unusable::Old.into());
+        return Err(Refusal(OUTDATED.to_owned()));
     }
     if !db.table_exists(None, "symbols").map_err(sql)? {
         return Err(no_index(root));
