@@ -99,7 +99,8 @@ async function run(file: string): Promise<Result> {
   const failed = [...said.matchAll(/^\(fail\) (.+?)(?: \[[\d.]+ms\])?$/gm)];
   return {
     file,
-    failed: failed.map(([, test]) => test!),
+    // Some versions of Bun print them again at the end.
+    failed: [...new Set(failed.map(([, test]) => test!))],
     asked: marked("1"),
     shared: marked("2"),
     silent: marked("0"),
