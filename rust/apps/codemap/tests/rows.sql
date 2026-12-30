@@ -46,7 +46,7 @@ UNION ALL SELECT 'type_heritage', json_array("id", "child_file_path", "child_nam
 UNION ALL SELECT 'type_members', json_array("id", "file_path", "symbol_name", "name", "type", "is_optional", "is_readonly", "doc_comment", "line_start") FROM "type_members"
 -- Without the times, and without what depends on the place. `codemap_modules`
 -- has cases of its own for the last two.
-UNION ALL SELECT 'meta', json_array("key", CASE "key" WHEN 'index_settings' THEN json_remove("value", '$.loadedAt') ELSE "value" END)
-  FROM "meta" WHERE "key" NOT IN (
-    'indexed_at', 'files_listed_at', 'project_root', 'index_fingerprint', 'import_folders')
+UNION ALL SELECT 'meta', json_array("key", "value") FROM "meta" WHERE "key" NOT IN (
+  'indexed_at', 'files_listed_at', 'index_settings', 'project_root', 'index_fingerprint', 'import_folders')
+UNION ALL SELECT 'meta', json_array("key", json_remove("value", '$.loadedAt')) FROM "meta" WHERE "key" = 'index_settings'
 ORDER BY 1, 2
