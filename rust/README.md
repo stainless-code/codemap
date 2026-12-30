@@ -14,6 +14,8 @@ crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelt
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
 crates/codemap_project  root, config, Git, and which files count
+crates/codemap_query    `query`: asks a question, and what is done with its rows
+crates/codemap_recipes  the recipes of codemap and of a project, with their parameters
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
 tasks/compare.ts        compares two indexes row by row
 tasks/extract           prints what single files hold, for the comparison

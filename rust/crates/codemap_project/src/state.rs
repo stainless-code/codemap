@@ -28,6 +28,19 @@ pub fn folder(root: &Path, given: Option<&str>) -> PathBuf {
     paths::resolve(root, given.unwrap_or(".codemap"))
 }
 
+/// Whether codemap writes this file of the project by itself. `path` counts from
+/// `root`.
+pub fn is_written_by_codemap(root: &Path, folder: &Path, path: &str) -> bool {
+    let names =
+        IGNORED.split_terminator('\n').filter(|line| !line.starts_with('#')).chain([".gitignore"]);
+    let folder = paths::in_project(root, &folder.to_string_lossy());
+    let path = format!("/{path}");
+    names.into_iter().any(|name| {
+        let own = if folder.is_empty() { format!("/{name}") } else { format!("/{folder}/{name}") };
+        path.starts_with(&own) || path.contains(&format!("/.codemap/{name}"))
+    })
+}
+
 /// Creates the folder, with a `.gitignore` for all that isn't written by hand.
 pub fn prepare(folder: &Path) -> Result<(), Refusal> {
     let file = folder.join(".gitignore");

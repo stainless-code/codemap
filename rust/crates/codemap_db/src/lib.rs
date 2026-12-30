@@ -21,6 +21,10 @@ pub use store::FileStore;
 const TABLES: &str = include_str!("schema/tables.sql");
 const INDEXES: &str = include_str!("schema/indexes.sql");
 const LINK_INDEXES: &str = include_str!("schema/link_indexes.sql");
+/// Tables that exist for one query only, and only if it reads them.
+pub const HITS: &str = include_str!("schema/query/hits.sql");
+pub const FILE_MENTIONS: &str = include_str!("schema/query/file_mentions.sql");
+pub const MODULE_OBJECT_USES: &str = include_str!("schema/query/module_object_uses.sql");
 pub const SCHEMA_VERSION: &str = include_str!("schema/version.txt");
 
 const SETTINGS: &str = "
