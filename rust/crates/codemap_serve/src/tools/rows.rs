@@ -15,7 +15,7 @@ use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::query::open;
+use super::query::{joined, open};
 use super::read;
 use crate::answer::{Answer, Failure, Notes};
 use crate::index::to_write;
@@ -173,7 +173,7 @@ pub(super) fn decision_surface(
         Server::remember_run(&call.config, &recipe.id);
     }
     let answer = Answer::json(js::stringify(&document)).with(open);
-    let warning = (!messages.is_empty()).then(|| messages.join(" "));
+    let warning = joined(&messages);
     Ok(Answer { notes: Notes { warning, ..Notes::default() }, ..answer })
 }
 
