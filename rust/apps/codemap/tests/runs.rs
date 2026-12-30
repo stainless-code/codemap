@@ -38,7 +38,7 @@ fn text(output: &Output) -> String {
 /// The start of all class names, with how many there are.
 fn classes(root: &Path) -> String {
     let sql = "SELECT DISTINCT substr(name, 1, 3) AS start, count(*) OVER () AS n FROM css_classes";
-    text(&codemap(root, &["query", "--json", sql]).output().unwrap())
+    text(&codemap(root, &["query", "--json", "--no-auto-index", sql]).output().unwrap())
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn of_two_runs_at_once_one_writes_the_index() {
 fn a_query_says_when_there_is_no_usable_index() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
-    let ask = || text(&codemap(root, &["query", "SELECT 1"]).output().unwrap());
+    let ask = || text(&codemap(root, &["query", "--no-auto-index", "SELECT 1"]).output().unwrap());
     assert_eq!(ask(), "There is no index. Run `codemap --full`.\n");
 
     fs::write(root.join(".codemap/index.db"), "not a database, but long enough".repeat(100))

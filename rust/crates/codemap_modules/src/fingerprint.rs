@@ -1,5 +1,6 @@
 use std::fmt;
 use std::path::Path;
+use std::str::FromStr;
 
 use codemap_text::js;
 use serde_json::{Value, json};
@@ -51,13 +52,15 @@ pub struct ChurnSettings<'a> {
 /// its own consequence if it changes, from new rules to a new index.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fingerprint {
-    settings: String,
+    /// Which files count, and how they are read.
+    pub settings: String,
     /// The settings, and what decides where imports lead.
-    extraction: String,
-    boundaries: String,
-    rules: String,
-    entry_files: String,
-    installed: String,
+    pub extraction: String,
+    pub boundaries: String,
+    pub rules: String,
+    pub entry_files: String,
+    /// The packages from npm, where the imports of them lead.
+    pub installed: String,
     /// Empty if the churn couldn't be read, so that the next run tries again.
     pub churn: String,
 }
@@ -67,7 +70,7 @@ impl Fingerprint {
     pub fn new(settings: &Settings, inputs: &ResolverInputs, commit: &str) -> Self {
         let Settings { boundaries, rules, entry_files, churn, .. } = settings;
         let hash_of = |value: Value| hash(&js::stringify(&value));
-        let own = hash_of(settings.of_files());
+        let own = settings.hash();
         let ChurnSettings { half_life_days, since, lines, file } = churn;
         Self {
             extraction: hash_of(json!([own, inputs.fingerprint])),
@@ -85,6 +88,25 @@ impl Fingerprint {
                 commit
             ])),
         }
+    }
+}
+
+impl Settings<'_> {
+    /// [`Fingerprint::settings`], without a look at the disk.
+    pub fn hash(&self) -> String {
+        hash(&js::stringify(&self.of_files()))
+    }
+}
+
+impl FromStr for Fingerprint {
+    /// Another version wrote it.
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, ()> {
+        let parts: Vec<String> = text.split(':').map(str::to_owned).collect();
+        let [settings, extraction, boundaries, rules, entry_files, installed, churn] =
+            parts.try_into().map_err(|_| ())?;
+        Ok(Self { settings, extraction, boundaries, rules, entry_files, installed, churn })
     }
 }
 

@@ -89,7 +89,7 @@ impl Churn {
             None => history::read(&self.root, self.since.as_deref(), config.churn.lines, &indexed),
         };
         let is_read = matches!(outcome, Outcome::Read(_));
-        let mut skipped = |reason: &str| report(Line::Note(format!("[churn] skipped: {reason}")));
+        let mut skipped = |reason: &str| report(Line::Detail(format!("[churn] skipped: {reason}")));
         match outcome {
             Outcome::NoRepository => skipped("not a git repository"),
             Outcome::Unavailable(detail) => skipped(&format!("git unavailable ({detail})")),
@@ -99,7 +99,7 @@ impl Churn {
                         "[churn] churn.since \"{since}\" was not found, so no Git history is counted from it."
                     )));
                 }
-                report(Line::Note(format!("[churn] skipped: git log failed ({reason})")));
+                report(Line::Detail(format!("[churn] skipped: git log failed ({reason})")));
             }
             Outcome::Read(_) if indexed.is_empty() => {}
             Outcome::Read(history) => {
@@ -114,7 +114,7 @@ impl Churn {
                 insert(db, &rows, "git")?;
                 if !rows.is_empty() {
                     let count = rows.len();
-                    report(Line::Note(format!(
+                    report(Line::Detail(format!(
                         "[churn] file_churn populated: {count} files ({count} total)"
                     )));
                 }
@@ -137,7 +137,7 @@ fn store_file(
         set_meta(db, "churn_indexed_commit", &commit)?;
         set_meta(db, "churn_config_fingerprint", "json|")?;
     }
-    report(Line::Note(format!(
+    report(Line::Detail(format!(
         "[churn] file_churn loaded from config churn.file: {} files",
         rows.len()
     )));

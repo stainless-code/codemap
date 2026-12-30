@@ -133,6 +133,14 @@ fn plain_name(token: &str) -> String {
     inner.unwrap_or(token).to_lowercase()
 }
 
+/// Whether the answer may depend on `file_churn`, or on `meta`, which says what
+/// that is made of.
+pub(super) fn reads_churn(sql: &str) -> bool {
+    static CHURN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)churn|\bmeta\b").expect("a valid pattern"));
+    CHURN.is_match(sql)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

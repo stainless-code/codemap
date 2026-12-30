@@ -85,17 +85,7 @@ pub fn run_full(
     let mut lock = Lock::acquire(&config.state_dir, report)?;
     let started = Instant::now();
     let mut phases = Phases::start(measures)?;
-    if let Some(folder) = config.database.parent() {
-        fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
-    }
-    let listed_at = now();
-    let is_first = !config.database.exists() && env::var_os(LOG_THE_FIRST_INDEX).is_none();
-    let coverage = if is_first {
-        let run = Run::prepare(config, listed_at, &mut phases, report)?;
-        codemap_db::create(&config.database, |db| run.write(db, &mut lock, &mut phases, report))?
-    } else {
-        rebuild(config, listed_at, &mut lock, &mut phases, report)?
-    };
+    let Indexed { coverage, .. } = write_new(config, &mut lock, &mut phases, report)?;
     report_coverage(&coverage, report);
     phases.finish(report);
 
@@ -116,6 +106,33 @@ pub fn run_full(
     Ok(())
 }
 
+/// What a run has done.
+pub(crate) struct Indexed {
+    /// Files that were read.
+    pub(crate) files: usize,
+    pub(crate) coverage: Coverage,
+}
+
+/// Reads all files. Whoever calls this holds the lock.
+pub(crate) fn write_new(
+    config: &Config,
+    lock: &mut Lock,
+    phases: &mut Phases,
+    report: &mut dyn FnMut(Line),
+) -> Result<Indexed, Problem> {
+    if let Some(folder) = config.database.parent() {
+        fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
+    }
+    let listed_at = now();
+    let is_first = !config.database.exists() && env::var_os(LOG_THE_FIRST_INDEX).is_none();
+    if is_first {
+        let run = Run::prepare(config, listed_at, phases, report)?;
+        codemap_db::create(&config.database, |db| run.write(db, lock, phases, report))
+    } else {
+        rebuild(config, listed_at, lock, phases, report)
+    }
+}
+
 /// Replaces an index that others may be reading.
 fn rebuild(
     config: &Config,
@@ -123,13 +140,13 @@ fn rebuild(
     lock: &mut Lock,
     phases: &mut Phases,
     report: &mut dyn FnMut(Line),
-) -> Result<Coverage, Problem> {
+) -> Result<Indexed, Problem> {
     let mut db = codemap_db::open(&config.database)?;
     db.busy_timeout(Duration::from_secs(1))?;
     let is_outdated = codemap_db::is_outdated(&db)?;
     let config = settings::with_stored(&db, config);
     if is_outdated {
-        report(Line::Note("  Index schema changed, rebuilding...".to_owned()));
+        report(Line::Detail("  Index schema changed, rebuilding...".to_owned()));
         if !codemap_db::erase(&mut db)? {
             return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
         }
@@ -141,7 +158,7 @@ fn rebuild(
 fn collect(config: &Config, report: &mut dyn FnMut(Line)) -> Result<ProjectFiles, Refusal> {
     let files = find_files(config)?;
     if files.paths.is_empty() && files.bundled == 0 && config.include != DEFAULT_INCLUDE {
-        report(Line::Note(no_match_message(&config.include)));
+        report(Line::Detail(no_match_message(&config.include)));
     }
     if files.bundled > 0 {
         report(Line::Result(format!(
@@ -178,7 +195,7 @@ impl<'a> Run<'a> {
         phases.enter(Phase::Other);
         let churn = Churn::start(config, Arc::new(paths.iter().cloned().collect()))?;
         // Before the files: what changes from here on is seen by the next run.
-        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, &commit);
+        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, None, &commit);
         let started = Instant::now();
         Ok(Self { config, commit, listed_at, started, paths, churn, inputs, fingerprint })
     }
@@ -190,7 +207,7 @@ impl<'a> Run<'a> {
         lock: &mut Lock,
         phases: &mut Phases,
         report: &mut dyn FnMut(Line),
-    ) -> Result<Coverage, Problem> {
+    ) -> Result<Indexed, Problem> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
         let files = self.store_files(db, lock, phases, report)?;
@@ -221,7 +238,7 @@ impl<'a> Run<'a> {
         codemap_db::create_link_indexes(db)?;
         phases.enter(Phase::Other);
         if self.config.clones.enabled {
-            report(Line::Note(
+            report(Line::Detail(
                 "[clones] this version can't look for copied code yet, so the clone tables stay empty."
                     .to_owned(),
             ));
@@ -241,7 +258,7 @@ impl<'a> Run<'a> {
         }
         set_meta(db, "index_fingerprint", &fingerprint.to_string())?;
         phases.enter(Phase::Commit);
-        Ok(coverage)
+        Ok(Indexed { files: files.files, coverage })
     }
 
     fn store_files(

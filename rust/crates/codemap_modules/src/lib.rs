@@ -35,6 +35,7 @@ use rusqlite::Connection;
 pub use coverage::Coverage;
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
+pub use import_folders::ImportFolders;
 pub use inputs::{Project, ResolverInputs};
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
@@ -104,10 +105,15 @@ impl Modules {
         listed_at: i64,
     ) -> rusqlite::Result<Coverage> {
         let coverage = Coverage::of(db, &self.resolver, &self.libraries)?;
-        let folders = import_folders::import_folders(db, &self.resolver, listed_at)?;
+        let files = db
+            .prepare("SELECT path FROM files ORDER BY rowid")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        let mut folders = ImportFolders::default();
+        folders.follow(db, &self.resolver, &files, &[], listed_at)?;
+        folders.store(db)?;
         let list = |paths: &[String]| serde_json::Value::from(paths).to_string();
         set_meta(db, "resolution_coverage", &coverage.json())?;
-        set_meta(db, "import_folders", &folders)?;
         set_meta(db, "tsconfig_files", &list(&inputs.tsconfig_files))?;
         set_meta(db, "tracked_manifests", &list(&inputs.tracked_manifests))?;
         Ok(coverage)
