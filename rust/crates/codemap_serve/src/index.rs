@@ -1,0 +1,213 @@
+//! The index of a server: made while the server already answers, and opened
+//! for each call.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use codemap_commits::Base;
+use codemap_db::rusqlite::{self, Connection};
+use codemap_index::{
+    AutoIndexed, Freshness, Need, Opened, Problem, Running, open_current, open_if_current,
+};
+use codemap_project::Config;
+use serde_json::Value;
+
+use crate::answer::Failure;
+use crate::helper::{Done, Helper, Work};
+use crate::log;
+use crate::server::Call;
+
+/// Clients of MCP often give up after 60 s.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+/// For another program that writes the index.
+const WRITE_PATIENCE: Duration = Duration::from_secs(5);
+
+/// The hidden commands that a server starts. The second one takes a commit.
+pub const INDEX: &str = "index-for-server";
+pub const BASE_INDEX: &str = "base-index-for-server";
+
+/// The index for one answer.
+pub(crate) struct Open {
+    pub(crate) db: Connection,
+    pub(crate) freshness: Freshness,
+    /// Whether the freshness says more than that all is well.
+    pub(crate) has_news: bool,
+}
+
+impl Open {
+    pub(crate) fn news(&self) -> Option<&Freshness> {
+        self.has_news.then_some(&self.freshness)
+    }
+}
+
+type Refusable<T> = Result<T, Failure>;
+
+#[derive(Debug)]
+pub(crate) struct Index {
+    run: Helper,
+    /// For the index of another commit
+    base_run: Helper,
+}
+
+impl Index {
+    pub(crate) const fn new() -> Self {
+        Self { run: Helper::new(), base_run: Helper::new() }
+    }
+
+    /// The index for an answer, up to date unless the config forbids that.
+    pub(crate) fn open(
+        &'static self,
+        config: &Config,
+        need: &Need,
+        call: &Call,
+    ) -> Refusable<Open> {
+        let mut auto_indexed = None;
+        let mut need = *need;
+        loop {
+            if let Some(newer) = newer_version(config) {
+                return Err(newer);
+            }
+            let opened = if config.auto_index && !need.no_update {
+                let db = open_if_current(config, &need).map_err(|problem| failure_of(&problem))?;
+                db.map(|db| Opened { db, freshness: None })
+            } else {
+                Some(
+                    open_current(config, &need, &mut |_| {})
+                        .map_err(|problem| failure_of(&problem))?,
+                )
+            };
+            if let Some(Opened { mut db, freshness }) = opened {
+                let broken = |error: rusqlite::Error| failure_of(&error.into());
+                call.stop.ends_queries_of(&mut db).map_err(broken)?;
+                let has_news = freshness.is_some() || auto_indexed.is_some();
+                let freshness = match freshness {
+                    Some(freshness) => freshness,
+                    None => Freshness::read(&db, config).map_err(broken)?,
+                };
+                let freshness = Freshness { auto_indexed, ..freshness };
+                return Ok(Open { db, freshness, has_news });
+            }
+            let started = Instant::now();
+            let work = Work { command: &[INDEX], config };
+            let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
+            // A run that was going on may have read a file before its last edit,
+            // or work with other settings.
+            need.no_update = is_own;
+            auto_indexed = read_report(&said)
+                .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
+        }
+    }
+
+    /// The index as it is, for what doesn't depend on the files. Makes one only
+    /// if there is none that can be read.
+    pub(crate) fn open_any(
+        &'static self,
+        config: &Config,
+        reader: &str,
+        call: &Call,
+    ) -> Refusable<Open> {
+        if let Some(newer) = newer_version(config) {
+            return Err(newer);
+        }
+        let need = Need { reader, churn: false, no_update: true };
+        match open_current(config, &need, &mut |_| {}) {
+            Ok(Opened { db, freshness }) => {
+                let freshness = freshness.map_or_else(|| Freshness::read(&db, config), Ok);
+                let freshness = freshness.map_err(|error| failure_of(&error.into()))?;
+                Ok(Open { db, freshness, has_news: false })
+            }
+            Err(Problem::Refusal(_)) if config.auto_index => {
+                self.open(config, &Need { no_update: false, ..need }, call)
+            }
+            Err(problem) => Err(failure_of(&problem)),
+        }
+    }
+
+    /// Brings the index up to date before somebody asks.
+    pub(crate) fn prepare(&'static self, config: &Config) {
+        if !config.auto_index || newer_version(config).is_some() {
+            return;
+        }
+        let started = self.run.begin(Work { command: &[INDEX], config });
+        if let Err(Failure { message, .. }) = started {
+            log(format!("codemap: {message}"));
+        }
+    }
+
+    /// Makes the index of another commit, unless it is there.
+    pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
+        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config };
+        let not_yet = || {
+            "The index of the base commit is being built. Repeat the same call in a few seconds."
+                .to_owned()
+        };
+        while !base.is_there() {
+            if self.base_run.run(work, call, not_yet)?.is_own {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Ends the runs that are going on, for good.
+    pub(crate) fn stop(&self, state_dir: &Path) {
+        if let Some(run) = self.run.stop() {
+            Running::forget(state_dir, run);
+        }
+        self.base_run.stop();
+    }
+}
+
+/// A run says on stdout what it did, or nothing if there was nothing to do.
+fn read_report(report: &str) -> Option<AutoIndexed> {
+    let report: Value = serde_json::from_str(report).ok()?;
+    let mode = ["full", "incremental"].into_iter().find(|mode| report["mode"] == *mode)?;
+    let files = usize::try_from(report["files"].as_u64()?).ok()?;
+    Some(AutoIndexed { mode, files, elapsed_ms: report["elapsed_ms"].as_u64()? })
+}
+
+fn failure_of(problem: &Problem) -> Failure {
+    let status = if matches!(problem, Problem::Refusal(_)) { 400 } else { 500 };
+    Failure::new(status, problem.to_string())
+}
+
+fn not_yet(config: &Config) -> String {
+    let progress = Running::find(&config.state_dir).and_then(|run| {
+        let (done, total) = run.files?;
+        Some(format!(": {done} of {total} files after {} s", run.seconds))
+    });
+    format!(
+        "The index is being built{}. Repeat the same call in a few seconds.",
+        progress.unwrap_or_default()
+    )
+}
+
+/// For the tables that aren't made from the files.
+pub(crate) fn to_write(config: &Config) -> Refusable<Connection> {
+    if let Some(newer) = newer_version(config) {
+        return Err(newer);
+    }
+    let open = || {
+        let db = codemap_db::open(&config.database)?;
+        db.busy_timeout(WRITE_PATIENCE)?;
+        Ok(db)
+    };
+    open().map_err(|error: rusqlite::Error| failure_of(&error.into()))
+}
+
+/// Two servers of different versions would take turns in writing the index
+/// anew. So the older one stays away from it.
+fn newer_version(config: &Config) -> Option<Failure> {
+    let db = codemap_db::open_read_only(&config.database).ok()?;
+    let version: u32 = codemap_db::meta(&db, "schema_version").ok()??.parse().ok()?;
+    let own: u32 = codemap_db::SCHEMA_VERSION.trim_ascii().parse().expect("a number");
+    (version > own).then(|| {
+        Failure::new(400, format!(
+            "A newer version of codemap wrote the index (schema {version}, this server knows {own}). Restart this server with the newer version. To go back to this one, run `codemap --full` with it."
+        ))
+    })
+}
+
+fn millis(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}

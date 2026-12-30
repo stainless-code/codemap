@@ -1,0 +1,2600 @@
+[
+  {
+    "name": "one row, dry run",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "dry_run": true,
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "dry-run",
+      "applied": false,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 0
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "several rows of one file, in any order",
+    "files": {
+      "a.ts": "one\ntwo\nthree-3\nfour"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 4,
+        "before_pattern": "four",
+        "after_pattern": "4"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "one",
+        "after_pattern": "11111"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 3,
+        "before_pattern": "three-",
+        "after_pattern": ""
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 3
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 3,
+        "rows_applied": 3,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "11111\ntwo\n3\n4"
+    }
+  },
+  {
+    "name": "files are sorted by UTF-16 units",
+    "files": {
+      "z.ts": "const foo = 1;\n",
+      "a.ts": "const foo = 1;\n",
+      "B.ts": "const foo = 1;\n",
+      "👍.ts": "const foo = 1;\n",
+      "～.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "z.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "B.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "👍.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "～.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "B.ts",
+          "rows_applied": 1
+        },
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        },
+        {
+          "file_path": "z.ts",
+          "rows_applied": 1
+        },
+        {
+          "file_path": "👍.ts",
+          "rows_applied": 1
+        },
+        {
+          "file_path": "～.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 5,
+        "files_modified": 5,
+        "rows": 5,
+        "rows_applied": 5,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "z.ts": "const x = 1;\n",
+      "a.ts": "const x = 1;\n",
+      "B.ts": "const x = 1;\n",
+      "👍.ts": "const x = 1;\n",
+      "～.ts": "const x = 1;\n"
+    }
+  },
+  {
+    "name": "part of a word",
+    "files": {
+      "a.ts": "const foobar = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const bazbar = 1;\n"
+    }
+  },
+  {
+    "name": "a file that isn't there",
+    "files": {},
+    "rows": [
+      {
+        "file_path": "gone.ts",
+        "line_start": 3,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "no/such/folder.ts",
+        "line_start": 3,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "gone.ts",
+          "line_start": 3,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file missing"
+        },
+        {
+          "file_path": "no/such/folder.ts",
+          "line_start": 3,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file missing"
+        }
+      ],
+      "summary": {
+        "files": 2,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 2,
+        "files_with_conflicts": 2
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a folder is no file",
+    "files": {
+      "a.ts/b.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": ".",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "a.ts/",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file missing"
+        },
+        {
+          "file_path": "",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file missing"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file missing"
+        }
+      ],
+      "summary": {
+        "files": 2,
+        "files_modified": 0,
+        "rows": 3,
+        "rows_applied": 0,
+        "conflicts": 3,
+        "files_with_conflicts": 2
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a line after the end",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 3,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 2,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 3,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "line out of range"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 2,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "line content drifted"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 2,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "all problems are listed, and nothing is written",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n",
+      "b.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "b.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 2,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "gone.ts",
+        "line_start": 1,
+        "before_pattern": "a",
+        "after_pattern": "b"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 2,
+          "before_pattern": "foo",
+          "actual_at_line": "const bar = 2;",
+          "reason": "line content drifted"
+        },
+        {
+          "file_path": "gone.ts",
+          "line_start": 1,
+          "before_pattern": "a",
+          "actual_at_line": "",
+          "reason": "file missing"
+        }
+      ],
+      "summary": {
+        "files": 3,
+        "files_modified": 0,
+        "rows": 4,
+        "rows_applied": 0,
+        "conflicts": 2,
+        "files_with_conflicts": 2
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "rows without the fields of an edit don't count",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {},
+      {
+        "file_path": "a.ts"
+      },
+      {
+        "file_path": "",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 0,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1.5,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": "1",
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": null
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const bar = 1;\n"
+    }
+  },
+  {
+    "name": "no rows",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [],
+      "summary": {
+        "files": 0,
+        "files_modified": 0,
+        "rows": 0,
+        "rows_applied": 0,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "Windows line ends stay",
+    "files": {
+      "a.ts": "const foo = 1;\r\nlet foo;\r\n\r\nfoo"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 2,
+        "before_pattern": "foo;",
+        "after_pattern": ""
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 4,
+        "before_pattern": "foo",
+        "after_pattern": "end"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 3
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 3,
+        "rows_applied": 3,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const bar = 1;\r\nlet \r\n\r\nend"
+    }
+  },
+  {
+    "name": "the carriage return is no part of the line",
+    "files": {
+      "a.ts": "foo\r\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo\r",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo\r",
+          "actual_at_line": "foo",
+          "reason": "line content drifted"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a lone carriage return is no line end",
+    "files": {
+      "a.ts": "foo\rfoo\r"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo\r",
+        "after_pattern": "bar",
+        "column_start": 4
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 2,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 2,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "line out of range"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a lone carriage return is part of the line",
+    "files": {
+      "a.ts": "foo\rfoo\r"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo\r",
+        "after_pattern": "bar",
+        "column_start": 4
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "foo\rbar"
+    }
+  },
+  {
+    "name": "a byte order mark stays and counts as a column",
+    "files": {
+      "a.ts": "﻿const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar",
+        "column_start": 7
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "﻿const bar = 1;\n"
+    }
+  },
+  {
+    "name": "a dollar sign is only a dollar sign",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "$&$1$$"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const $&$1$$ = 1;\n"
+    }
+  },
+  {
+    "name": "columns count UTF-16 units",
+    "files": {
+      "a.ts": "'👍é' + foo + foo\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar",
+        "column_start": 14
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "é",
+        "after_pattern": "e",
+        "column_start": 3
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 2
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 2,
+        "rows_applied": 2,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "'👍e' + foo + bar\n"
+    }
+  },
+  {
+    "name": "a column in the middle of a character",
+    "files": {
+      "a.ts": "👍foo\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar",
+        "column_start": 1
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "👍foo",
+          "reason": "line content drifted"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "bytes that are no text",
+    "files": {
+      "a.ts": [102, 111, 111, 255]
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file is not valid UTF-8"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "paths that lead out",
+    "files": {
+      "a.ts": "const foo = 1;\n",
+      "../outside/x.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "../outside/x.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "sub/../../outside/x.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "/etc/hosts",
+        "line_start": 1,
+        "before_pattern": "a",
+        "after_pattern": "b"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "../outside/x.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        },
+        {
+          "file_path": "sub/../../outside/x.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        },
+        {
+          "file_path": "/etc/hosts",
+          "line_start": 1,
+          "before_pattern": "a",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        }
+      ],
+      "summary": {
+        "files": 4,
+        "files_modified": 0,
+        "rows": 4,
+        "rows_applied": 0,
+        "conflicts": 3,
+        "files_with_conflicts": 3
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a link to a folder outside",
+    "files": {
+      "../outside/x.ts": "const foo = 1;\n"
+    },
+    "links": {
+      "linked": "../outside"
+    },
+    "rows": [
+      {
+        "file_path": "linked/x.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "linked/new.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "linked/x.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        },
+        {
+          "file_path": "linked/new.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        }
+      ],
+      "summary": {
+        "files": 2,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 2,
+        "files_with_conflicts": 2
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a link to a file",
+    "files": {
+      "real.ts": "const foo = 1;\n",
+      "../outside/x.ts": "const foo = 1;\n"
+    },
+    "links": {
+      "own.ts": "real.ts",
+      "other.ts": "../outside/x.ts",
+      "broken.ts": "nowhere.ts"
+    },
+    "rows": [
+      {
+        "file_path": "own.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "other.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "broken.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "own.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path is a symlink"
+        },
+        {
+          "file_path": "other.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        },
+        {
+          "file_path": "broken.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        }
+      ],
+      "summary": {
+        "files": 3,
+        "files_modified": 0,
+        "rows": 3,
+        "rows_applied": 0,
+        "conflicts": 3,
+        "files_with_conflicts": 3
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a link to a folder of the project",
+    "files": {
+      "real/a.ts": "const foo = 1;\n"
+    },
+    "links": {
+      "linked": "real"
+    },
+    "rows": [
+      {
+        "file_path": "linked/a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "real/a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "real/a.ts": "const bar = 1;\n"
+    }
+  },
+  {
+    "name": "the same file under two names",
+    "files": {
+      "real/a.ts": "foo foo\n"
+    },
+    "links": {
+      "linked": "real"
+    },
+    "rows": [
+      {
+        "file_path": "linked/a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "./real/a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "y"
+      },
+      {
+        "file_path": "real//b/../a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "z"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "real/a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "foo foo",
+          "reason": "duplicate edit on same line"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 3,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a link that leaves and comes back",
+    "files": {
+      "src/a.ts": "const foo = 1;\n"
+    },
+    "links": {
+      "../outside/back": "../project/src",
+      "away": "../outside"
+    },
+    "rows": [
+      {
+        "file_path": "away/back/a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "away/back/a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path escapes project root"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "files of Git",
+    "files": {
+      ".git/hooks/x": "const foo = 1;\n",
+      "sub/.GIT/config": "const foo = 1;\n",
+      ".github/x.yml": "const foo = 1;\n"
+    },
+    "links": {
+      "hooks": ".git/hooks"
+    },
+    "rows": [
+      {
+        "file_path": ".git/hooks/x",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "sub/.GIT/config",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "hooks/x",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "a/.git/../../.github/x.yml",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": ".github/x.yml",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": ".git/hooks/x",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path targets Git metadata"
+        },
+        {
+          "file_path": "sub/.GIT/config",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path targets Git metadata"
+        },
+        {
+          "file_path": "hooks/x",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path targets Git metadata"
+        },
+        {
+          "file_path": "a/.git/../../.github/x.yml",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "path targets Git metadata"
+        }
+      ],
+      "summary": {
+        "files": 5,
+        "files_modified": 0,
+        "rows": 5,
+        "rows_applied": 0,
+        "conflicts": 4,
+        "files_with_conflicts": 4
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "the same place twice",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "bar"
+      },
+      {
+        "file_path": "./a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "const foo = 1;",
+          "reason": "duplicate edit on same line",
+          "signal_id": "sig_0123456789abcdef0123456789abcdef"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "nothing is deleted without a pattern",
+    "files": {
+      "a.ts": "// FIXME(team): x\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "FIXME(team): ",
+        "after_pattern": ""
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "// x\n"
+    }
+  },
+  {
+    "name": "two rows for two places on one line",
+    "files": {
+      "a.ts": "foo(foo);\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "longer"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 2
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 2,
+        "rows_applied": 2,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "longer(x);\n"
+    }
+  },
+  {
+    "name": "rows with a column choose first",
+    "files": {
+      "a.ts": "foo(foo);\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "rest"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "first",
+        "column_start": 0
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 2
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 2,
+        "rows_applied": 2,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "first(rest);\n"
+    }
+  },
+  {
+    "name": "a column that doesn't fit any more",
+    "files": {
+      "a.ts": "bar(); foo();\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "column_start": 0
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "bar(); foo();",
+          "reason": "line content drifted"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "columns that are none",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "column_start": -1
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "column_start": 1.5
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "column_start": "6"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "column_start": true
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "column_start": []
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid column_start"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid column_start"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid column_start"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid column_start"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid column_start"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 5,
+        "rows_applied": 0,
+        "conflicts": 5,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "null is no column, and 6.0 is one",
+    "files": {
+      "a.ts": "const foo = foo;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "column_start": null
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "y",
+        "column_start": 6
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 2
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 2,
+        "rows_applied": 2,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const y = x;\n"
+    }
+  },
+  {
+    "name": "edits that overlap",
+    "files": {
+      "a.ts": "foobar\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foob",
+        "after_pattern": "x",
+        "column_start": 0
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "bar",
+        "after_pattern": "y",
+        "column_start": 3
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "bar",
+          "actual_at_line": "foobar",
+          "reason": "duplicate edit on same line"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "only the first of several on a line",
+    "files": {
+      "a.ts": "foo foo foo\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "x foo foo\n"
+    }
+  },
+  {
+    "name": "if_hash",
+    "files": {
+      "a.ts": "const foo = 1;\n",
+      "b.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "if_hash": "03931DDF1633A856C1A995EBBD2F0791D669BF7130CEDB447B003A7FD0110B12"
+      },
+      {
+        "file_path": "b.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "if_hash": "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "b.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file content changed since rows were computed"
+        }
+      ],
+      "summary": {
+        "files": 2,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "an if_hash that is none",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "if_hash": "abc"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "if_hash": 4
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "if_hash": null
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "if_hash": ""
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid if_hash"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid if_hash"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid if_hash"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid if_hash"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 4,
+        "rows_applied": 0,
+        "conflicts": 4,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "if_hash goes before the index",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "older"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "if_hash": "03931ddf1633a856c1a995ebbd2f0791d669bf7130cedb447b003a7fd0110b12"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const x = 1;\n"
+    }
+  },
+  {
+    "name": "a file that changed since the index",
+    "files": {
+      "a.ts": "const foo = 1;\n",
+      "b.ts": "const foo = 1;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "older",
+      "b.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      },
+      {
+        "file_path": "b.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file content changed since rows were computed"
+        }
+      ],
+      "summary": {
+        "files": 2,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a file behind a link that changed since the index",
+    "files": {
+      "real/a.ts": "const foo = 1;\n"
+    },
+    "links": {
+      "linked": "real"
+    },
+    "indexed_texts": {
+      "real/a.ts": "older"
+    },
+    "rows": [
+      {
+        "file_path": "linked/a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "real/a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "file content changed since rows were computed"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a file that isn't in the index",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "indexed_texts": {},
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const x = 1;\n"
+    }
+  },
+  {
+    "name": "evidence that still holds",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "09459365d5651506fb6b983a793c775898424a82a0d2685cb43f8d04664b3bdd"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const baz = 1;\nconst bar = 2;\n"
+    }
+  },
+  {
+    "name": "evidence leaves out if_hash and places",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "09459365d5651506fb6b983a793c775898424a82a0d2685cb43f8d04664b3bdd",
+        "if_hash": "e7da0f4fcd0e56974831d317464291f228350343a783d54091d1b15c9156ee76",
+        "id": 7,
+        "line_end": 4,
+        "to_column_x": 9,
+        "seen_at": 3,
+        "col_no": 1
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const baz = 1;\nconst bar = 2;\n"
+    }
+  },
+  {
+    "name": "evidence counts other columns and files",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n",
+      "b.ts": "const foo = 1;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n",
+      "b.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "target_path": "b.ts",
+        "path": "",
+        "b": {
+          "z": 1.5,
+          "a": [null, "x\n"]
+        },
+        "é": true,
+        "line_count": 4,
+        "parent_id": "p",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "830a45605c1a504ffc4d80998708778e31d7990e4918747d0a079064b008400a"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const baz = 1;\nconst bar = 2;\n"
+    }
+  },
+  {
+    "name": "evidence that changed",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "956f5151f7d9b93f928e2ab1213d362da4be4061763bdbabd8dc0378fb419a67"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 2,
+        "before_pattern": "bar",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "evidence stale",
+          "signal_id": "sig_0123456789abcdef0123456789abcdef"
+        }
+      ],
+      "hint": "codemap apply: 1 row(s) are anchored to evidence that changed. Re-run the recipe (or `codemap query --surface`) against the current index and apply the fresh rows.",
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "evidence without an index",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "09459365d5651506fb6b983a793c775898424a82a0d2685cb43f8d04664b3bdd"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "evidence unverifiable",
+          "signal_id": "sig_0123456789abcdef0123456789abcdef"
+        }
+      ],
+      "hint": "codemap apply: 1 row(s) carry an evidence_hash this run cannot check — no index is available, or a cited path is not an indexed file. Build or refresh the index with `codemap`; if a cited path is spelled differently from the index (e.g. `./src/a.ts` for `src/a.ts`), fix the recipe to emit indexed project-relative paths. Then re-run the recipe and apply the fresh rows.",
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "evidence about a file under another name",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "./a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "22b676427ab0bb93c0609020a5c5d28ec4909b5d5e97374e511bff74c607ad0d"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "evidence unverifiable",
+          "signal_id": "sig_0123456789abcdef0123456789abcdef"
+        }
+      ],
+      "hint": "codemap apply: 1 row(s) carry an evidence_hash this run cannot check — no index is available, or a cited path is not an indexed file. Build or refresh the index with `codemap`; if a cited path is spelled differently from the index (e.g. `./src/a.ts` for `src/a.ts`), fix the recipe to emit indexed project-relative paths. Then re-run the recipe and apply the fresh rows.",
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "evidence that is no hash",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "evidence_hash": "abc"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "evidence_hash": 4
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "evidence_hash": null
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid evidence_hash"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid evidence_hash"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "invalid evidence_hash"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 3,
+        "rows_applied": 0,
+        "conflicts": 3,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a row of a surface",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "row": {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "after_pattern": "baz"
+        },
+        "evidence_hash": "09459365d5651506fb6b983a793c775898424a82a0d2685cb43f8d04664b3bdd",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "row_key": "x",
+        "files": []
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const baz = 1;\nconst bar = 2;\n"
+    }
+  },
+  {
+    "name": "a column that is called row",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "row": {
+          "file_path": "b.ts"
+        },
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "b3f11a803bc7d72c3d6b442c64e92b669a114d018ad194df1b5886acc1c94273"
+      },
+      {
+        "row": {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "after_pattern": "baz"
+        }
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": true,
+      "files": [
+        {
+          "file_path": "a.ts",
+          "rows_applied": 1
+        }
+      ],
+      "conflicts": [],
+      "summary": {
+        "files": 1,
+        "files_modified": 1,
+        "rows": 1,
+        "rows_applied": 1,
+        "conflicts": 0,
+        "files_with_conflicts": 0
+      }
+    },
+    "changed_files": {
+      "a.ts": "const baz = 1;\nconst bar = 2;\n"
+    }
+  },
+  {
+    "name": "a line that changed goes before the evidence",
+    "files": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\nconst bar = 2;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 2,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "a233e05b5ae43fb63bd27ec8a260e9ec1fba66ddc05e640a0448da2264bb58bd"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 2,
+          "before_pattern": "foo",
+          "actual_at_line": "const bar = 2;",
+          "reason": "line content drifted",
+          "signal_id": "sig_0123456789abcdef0123456789abcdef"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 1,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a refused row takes no place on its line",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "indexed_texts": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "baz",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef",
+        "evidence_hash": "956f5151f7d9b93f928e2ab1213d362da4be4061763bdbabd8dc0378fb419a67"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 1,
+        "before_pattern": "foo",
+        "after_pattern": "x"
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 1,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "evidence stale",
+          "signal_id": "sig_0123456789abcdef0123456789abcdef"
+        }
+      ],
+      "hint": "codemap apply: 1 row(s) are anchored to evidence that changed. Re-run the recipe (or `codemap query --surface`) against the current index and apply the fresh rows.",
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 1,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  },
+  {
+    "name": "a signal is named in its conflict",
+    "files": {
+      "a.ts": "const foo = 1;\n"
+    },
+    "rows": [
+      {
+        "file_path": "a.ts",
+        "line_start": 9,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "signal_id": "sig_0123456789abcdef0123456789abcdef"
+      },
+      {
+        "file_path": "a.ts",
+        "line_start": 9,
+        "before_pattern": "foo",
+        "after_pattern": "x",
+        "signal_id": 4
+      }
+    ],
+    "answer": {
+      "mode": "apply",
+      "applied": false,
+      "files": [],
+      "conflicts": [
+        {
+          "file_path": "a.ts",
+          "line_start": 9,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "line out of range",
+          "signal_id": "sig_0123456789abcdef0123456789abcdef"
+        },
+        {
+          "file_path": "a.ts",
+          "line_start": 9,
+          "before_pattern": "foo",
+          "actual_at_line": "",
+          "reason": "line out of range"
+        }
+      ],
+      "summary": {
+        "files": 1,
+        "files_modified": 0,
+        "rows": 2,
+        "rows_applied": 0,
+        "conflicts": 2,
+        "files_with_conflicts": 1
+      }
+    },
+    "changed_files": {}
+  }
+]

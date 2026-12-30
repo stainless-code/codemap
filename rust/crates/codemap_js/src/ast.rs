@@ -4,14 +4,15 @@
 use codemap_text::js;
 use oxc::allocator::{Address, UnstableAddress};
 use oxc::ast::ast::{
-    Argument, ArrowFunctionBody, ArrowFunctionExpression, BinaryOperator, BindingIdentifier,
-    BindingPattern, CallExpression, ChainElement, Expression, FormalParameter, FormalParameterRest,
+    Argument, ArrowFunctionBody, ArrowFunctionExpression, BindingIdentifier, BindingPattern,
+    CallExpression, ChainElement, Expression, FormalParameter, FormalParameterRest,
     FormalParameters, Function, FunctionType, MemberExpression, PropertyKey, RegExpLiteral,
     TSThisParameter, TSType, TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration,
 };
 use oxc::span::{GetSpan, Span};
 
 use crate::context::Context;
+use crate::source;
 
 /// A function that is a value: `function () {}` or `() => {}`.
 #[derive(Clone, Copy)]
@@ -141,11 +142,10 @@ pub(crate) fn pattern_span(parameter: &FormalParameter<'_>) -> Span {
     }
 }
 
-/// The value without the types and parentheses around it.
+/// The value without the types around it.
 pub(crate) fn unwrap_types<'a>(mut node: &'a Expression<'a>) -> &'a Expression<'a> {
     loop {
         node = match node {
-            Expression::ParenthesizedExpression(inner) => &inner.expression,
             Expression::TSAsExpression(inner) => &inner.expression,
             Expression::TSSatisfiesExpression(inner) => &inner.expression,
             Expression::TSNonNullExpression(inner) => &inner.expression,
@@ -167,7 +167,6 @@ pub(crate) fn unwrap_chain<'a>(mut node: &'a Expression<'a>) -> Unwrapped<'a> {
     loop {
         node = match node {
             Expression::TSNonNullExpression(inner) => &inner.expression,
-            Expression::ParenthesizedExpression(inner) => &inner.expression,
             Expression::ChainExpression(chain) => match &chain.expression {
                 ChainElement::CallExpression(call) => return Unwrapped::Call(call),
                 ChainElement::TSNonNullExpression(inner) => &inner.expression,
@@ -274,17 +273,7 @@ impl<'a> Context<'a> {
 
     /// The text of a string, a template without holes, or a sum of both.
     pub(crate) fn string_text(&self, node: &'a Expression<'a>) -> Option<&'a str> {
-        match node {
-            Expression::StringLiteral(literal) => Some(self.string(literal.value)),
-            Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                template.quasis.first()?.value.cooked.map(|text| self.string(text))
-            }
-            Expression::BinaryExpression(sum) if sum.operator == BinaryOperator::Addition => {
-                let left = self.string_text(&sum.left)?;
-                Some(self.arena.alloc_concat_strs_array([left, self.string_text(&sum.right)?]))
-            }
-            _ => None,
-        }
+        source::string_text(self.arena, node)
     }
 
     /// A key that names the property, also as `'a b'` or `7`.

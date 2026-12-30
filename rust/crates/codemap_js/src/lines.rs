@@ -1,15 +1,16 @@
 use codemap_text::count;
+use memchr::memchr_iter;
 use oxc::span::Span;
 
 /// A place as the index has it: lines from 1, columns from 0 in UTF-16 units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Position {
+pub struct Position {
     pub line: u32,
     pub column: u32,
 }
 
 /// Where lines start, and what JavaScript counts. oxc counts bytes.
-pub(crate) struct Lines {
+pub struct Lines {
     starts: Vec<u32>,
     wide: Vec<WideChar>,
     end: u32,
@@ -23,9 +24,9 @@ struct WideChar {
 }
 
 impl Lines {
-    pub(crate) fn of(source: &str) -> Self {
+    pub fn of(source: &str) -> Self {
         let mut starts = vec![0];
-        starts.extend(source.match_indices('\n').map(|(at, _)| count(at + 1)));
+        starts.extend(memchr_iter(b'\n', source.as_bytes()).map(|at| count(at + 1)));
         let mut wide = Vec::new();
         if !source.is_ascii() {
             let mut surplus = 0;
@@ -47,11 +48,11 @@ impl Lines {
         self.starts.iter().zip(ends).map(|(&start, end)| (start as usize, end as usize))
     }
 
-    pub(crate) fn line(&self, offset: u32) -> u32 {
+    pub fn line(&self, offset: u32) -> u32 {
         count(self.starts.partition_point(|&start| start <= offset))
     }
 
-    pub(crate) fn position(&self, offset: u32) -> Position {
+    pub fn position(&self, offset: u32) -> Position {
         let line = self.line(offset);
         Position { line, column: self.column(line, offset) }
     }
@@ -77,6 +78,12 @@ impl Lines {
             is_end
         });
         end.map_or(rest, |(at, _)| &rest[..at])
+    }
+
+    /// The byte at a place. A column after the end of the line leads further.
+    pub fn offset(&self, source: &str, line: u32, column: u32) -> Option<u32> {
+        let start = *self.starts.get((line as usize).checked_sub(1)?)?;
+        Some(start + count(self.before(source, line, column).len()))
     }
 
     fn utf16(&self, offset: u32) -> u32 {

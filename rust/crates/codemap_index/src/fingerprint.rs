@@ -3,13 +3,14 @@
 
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
-    Boundary, ChurnSettings, Fingerprint, Project, ResolverInputs, Rule, Settings, Tsconfig,
+    Boundary, ChurnSettings, Fingerprint, Modules, Project, ResolverInputs, Rule, Settings,
+    Tsconfig,
 };
 use codemap_project::Config;
 use codemap_project::config;
 use rustc_hash::FxHashSet;
 
-pub(crate) fn tsconfig(config: &Config) -> Tsconfig {
+pub fn tsconfig(config: &Config) -> Tsconfig {
     match &config.tsconfig {
         config::Tsconfig::Nearest => Tsconfig::Nearest,
         config::Tsconfig::One(path) => Tsconfig::File(path.clone()),
@@ -17,11 +18,42 @@ pub(crate) fn tsconfig(config: &Config) -> Tsconfig {
     }
 }
 
+/// Two indexes of `commit` with the same text here hold the same rows, as far as
+/// the settings decide it.
+pub fn settings_of(config: &Config, commit: &str) -> String {
+    let nothing = ResolverInputs {
+        fingerprint: String::new(),
+        installed: String::new(),
+        tsconfig_files: Vec::new(),
+        tracked_manifests: Vec::new(),
+    };
+    let clones = serde_json::to_string(&config.clones).expect("plain values");
+    format!(
+        "{}{clones}",
+        with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
+    )
+}
+
+/// To ask where an import leads, by the settings of the project.
+pub fn modules(config: &Config) -> Modules {
+    Modules::new(&config.root, tsconfig(config))
+}
+
+/// `manifests` are those of the project if somebody has already looked.
 pub(crate) fn read(
     config: &Config,
     known_to_git: &FxHashSet<String>,
+    manifests: Option<Vec<String>>,
     commit: &str,
 ) -> (ResolverInputs, Fingerprint) {
+    with_settings(config, |settings| {
+        let inputs = ResolverInputs::read(&settings.project, known_to_git, manifests);
+        let fingerprint = Fingerprint::new(settings, &inputs, commit);
+        (inputs, fingerprint)
+    })
+}
+
+fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     let project = Project {
         root: &config.root,
         tsconfig: &tsconfig(config),
@@ -30,7 +62,7 @@ pub(crate) fn read(
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
-    let settings = Settings {
+    read(&Settings {
         schema_version: SCHEMA_VERSION,
         project,
         include: &config.include,
@@ -44,10 +76,7 @@ pub(crate) fn read(
             lines: config.churn.lines,
             file: config.churn.file.as_deref(),
         },
-    };
-    let inputs = ResolverInputs::read(&project, known_to_git);
-    let fingerprint = Fingerprint::new(&settings, &inputs, commit);
-    (inputs, fingerprint)
+    })
 }
 
 fn boundary(boundary: &config::Boundary) -> Boundary<'_> {

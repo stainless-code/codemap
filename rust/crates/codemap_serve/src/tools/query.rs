@@ -1,0 +1,373 @@
+//! `query`, `query_batch` and `query_recipe`
+
+use codemap_answers::sql;
+use codemap_index::Need;
+use codemap_project::Config;
+use codemap_query::{
+    Findings, GroupBy, Notices, Question, Shape, compare_with_baseline, files_changed_since,
+    format, group_rows,
+};
+use codemap_recipes::{Action, Recipe, Resolved, Values};
+use codemap_text::js;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::read;
+use crate::answer::{Answer, Failure, JSON, Notes, PLAIN};
+use crate::index::Open;
+use crate::log;
+use crate::server::{Call, Server};
+
+/// How the rows of a query are shown.
+#[derive(Clone, Deserialize)]
+pub(super) struct Options {
+    summary: Option<bool>,
+    changed_since: Option<String>,
+    group_by: Option<GroupBy>,
+    format: Option<Format>,
+    badge_style: Option<BadgeStyle>,
+    baseline: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Format {
+    Json,
+    Sarif,
+    Annotations,
+    Mermaid,
+    Diff,
+    DiffJson,
+    Codeclimate,
+    Badge,
+}
+
+impl Format {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            Self::Sarif => "sarif",
+            Self::Annotations => "annotations",
+            Self::Mermaid => "mermaid",
+            Self::Diff => "diff",
+            Self::DiffJson => "diff-json",
+            Self::Codeclimate => "codeclimate",
+            Self::Badge => "badge",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum BadgeStyle {
+    Markdown,
+    Json,
+}
+
+impl Options {
+    /// Of another program, which wants rows and nothing around them.
+    fn foreign_format(&self) -> Option<Format> {
+        self.format.filter(|format| *format != Format::Json)
+    }
+
+    fn check(&self) -> Result<(), Failure> {
+        let refuse = |reason: String| Err(Failure::new(400, format!("codemap: {reason}")));
+        let format = self.foreign_format();
+        if self.badge_style == Some(BadgeStyle::Json) && format != Some(Format::Badge) {
+            return refuse("badge_style is only valid with format=badge.".to_owned());
+        }
+        let group_by = self.group_by.map(|_| "group_by".to_owned());
+        let format_named = format.map(|format| format!("format={}", format.name()));
+        if self.baseline.is_some() {
+            let others: Vec<String> =
+                format_named.clone().into_iter().chain(group_by.clone()).collect();
+            if !others.is_empty() {
+                return refuse(format!(
+                    "baseline cannot be combined with {} (different output shapes).",
+                    others.join(", ")
+                ));
+            }
+        }
+        if let Some(format) = format_named {
+            let summary = (self.summary == Some(true)).then(|| "summary".to_owned());
+            let others: Vec<String> = summary.into_iter().chain(group_by).collect();
+            if !others.is_empty() {
+                return refuse(format!(
+                    "{format} cannot be combined with {} (different output shapes — formatted outputs only support flat row lists).",
+                    others.join(", ")
+                ));
+            }
+        }
+        not_yet(&[("format", matches!(format, Some(Format::Diff | Format::DiffJson)))])
+    }
+}
+
+fn not_yet(arguments: &[(&str, bool)]) -> Result<(), Failure> {
+    let asked = arguments.iter().find(|(_, is_asked)| *is_asked);
+    asked.map_or(Ok(()), |(name, _)| {
+        let message = format!("This version of codemap doesn't have this `{name}` yet.");
+        Err(Failure::new(501, message))
+    })
+}
+
+/// SQL of an agent, or of a recipe with its values.
+struct Statement<'a> {
+    sql: &'a str,
+    recipe: Option<&'a Recipe>,
+    values: &'a Resolved,
+    actions: Vec<Action>,
+    options: &'a Options,
+}
+
+/// The answer to one statement, and what to say about it.
+struct Found {
+    text: String,
+    content_type: Option<&'static str>,
+    actions: Option<Value>,
+    messages: Vec<String>,
+}
+
+impl Found {
+    fn json(json: String) -> Self {
+        Self { text: json, content_type: None, actions: None, messages: Vec::new() }
+    }
+}
+
+impl<'a> Statement<'a> {
+    /// Without a recipe.
+    fn of_sql(sql: &'a str, options: &'a Options) -> Self {
+        const NONE: &Resolved = &Resolved(Vec::new());
+        Self { sql, recipe: None, values: NONE, actions: Vec::new(), options }
+    }
+
+    fn answer(&self, config: &Config, open: &Open) -> Result<Found, String> {
+        let changed_files = self
+            .options
+            .changed_since
+            .as_deref()
+            .map(|since| files_changed_since(since, config))
+            .transpose()?;
+        let question = Question {
+            sql: self.sql,
+            recipe: self.recipe,
+            values: &self.values.0,
+            changed_files: changed_files.as_ref(),
+        };
+        let Notices { messages, not_measured } = question.notices(&open.db, config, &[])?;
+        let found = self.show(config, open, &question, not_measured.is_none())?;
+        Ok(Found { messages, ..found })
+    }
+
+    fn show(
+        &self,
+        config: &Config,
+        open: &Open,
+        question: &Question,
+        is_measured: bool,
+    ) -> Result<Found, String> {
+        let Options { summary, group_by, baseline, .. } = self.options;
+        let is_summary = *summary == Some(true);
+        let shape = Shape { actions: &self.actions, is_measured, is_summary };
+        let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
+        let rows = question.rows(&open.db, config)?;
+        if let Some(name) = baseline {
+            let rows = rows.to_objects();
+            let (baseline, difference) = compare_with_baseline(&open.db, name, &rows, self.recipe)?;
+            let answer = shape.comparison(&baseline, difference, rows.len());
+            return Ok(Found::json(js::stringify(&answer)));
+        }
+        if let Some(format) = self.options.foreign_format() {
+            return self.format(format, &rows.to_objects(), is_measured);
+        }
+        if let Some(by) = *group_by {
+            let groups = group_rows(rows.to_objects(), by, &config.root, group)?;
+            return Ok(Found::json(js::stringify(&shape.groups(by, groups))));
+        }
+        if is_summary {
+            let count = match group {
+                Some(group) => Findings::in_groups(&rows.to_objects(), group)?.count,
+                None => rows.rows.len(),
+            };
+            let count = is_measured.then_some(count);
+            return Ok(Found::json(json!({ "count": count }).to_string()));
+        }
+        let has_own = rows.columns.iter().any(|column| column == "actions");
+        let has_use = !self.actions.is_empty() && !rows.rows.is_empty() && !has_own;
+        let actions = has_use.then(|| self.actions.iter().cloned().collect());
+        Ok(Found { actions, ..Found::json(rows.to_json()) })
+    }
+
+    fn format(
+        &self,
+        format: Format,
+        rows: &[codemap_answers::Row],
+        is_measured: bool,
+    ) -> Result<Found, String> {
+        format::unusable_rows(format.name(), rows, false).iter().for_each(log);
+        let recipe = self.recipe;
+        let (text, content_type) = match format {
+            Format::Sarif => (format::sarif(rows, recipe), "application/sarif+json"),
+            Format::Annotations => (format::annotations(rows), PLAIN),
+            Format::Codeclimate => (format::codeclimate(rows, recipe), JSON),
+            Format::Mermaid => (format::mermaid(rows, recipe)?, PLAIN),
+            Format::Badge => {
+                let group = recipe.and_then(|recipe| recipe.group.as_ref());
+                let count = is_measured.then_some(Findings::count(rows, group)?.count);
+                if self.options.badge_style == Some(BadgeStyle::Json) {
+                    (format::badge_json(count), JSON)
+                } else {
+                    (format::badge(count), PLAIN)
+                }
+            }
+            Format::Json | Format::Diff | Format::DiffJson => {
+                unreachable!("the options were checked")
+            }
+        };
+        Ok(Found { content_type: Some(content_type), ..Found::json(text) })
+    }
+}
+
+pub(super) fn open(
+    server: &'static Server,
+    reads_churn: bool,
+    call: &Call,
+) -> Result<Open, Failure> {
+    let need = Need { reader: "This query", churn: reads_churn, no_update: false };
+    server.index.open(&call.config, &need, call)
+}
+
+fn send(found: Found, open: Open) -> Answer {
+    let Found { text, content_type, actions, messages } = found;
+    let answer = match content_type {
+        Some(content_type) => Answer::text(text, content_type),
+        None => Answer::json(text),
+    };
+    let warning = (!messages.is_empty()).then(|| messages.join(" "));
+    Answer { notes: Notes { warning, actions, ..Notes::default() }, ..answer.with(open) }
+}
+
+fn failure(reason: String) -> Failure {
+    let status = if reason.contains("no baseline named") { 404 } else { 400 };
+    Failure::new(status, reason)
+}
+
+#[derive(Deserialize)]
+struct One {
+    sql: String,
+    texts: Option<Vec<String>>,
+    #[serde(default)]
+    regex: bool,
+    #[serde(default)]
+    ignore_case: bool,
+    #[serde(default)]
+    whole_word: bool,
+    r#in: Option<String>,
+    #[serde(flatten)]
+    options: Options,
+}
+
+pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+    let One { sql, texts, regex, ignore_case, whole_word, r#in, options } = read(args)?;
+    if texts.is_none() && (regex || ignore_case || whole_word || r#in.is_some()) {
+        let reason = "regex, ignore_case, whole_word and in are for `texts`.";
+        return Err(Failure::new(400, reason));
+    }
+    options.check()?;
+    not_yet(&[("texts", texts.is_some())])?;
+    let open = open(server, sql::reads_churn(&sql), call)?;
+    let found = Statement::of_sql(&sql, &options).answer(&call.config, &open).map_err(failure)?;
+    Ok(send(found, open))
+}
+
+#[derive(Deserialize)]
+struct Batch {
+    statements: Vec<Item>,
+    #[serde(flatten)]
+    options: Options,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Item {
+    Sql(String),
+    WithOptions {
+        sql: String,
+        #[serde(flatten)]
+        options: Options,
+    },
+}
+
+impl Item {
+    /// What the item doesn't say comes from the batch.
+    fn with(self, batch: &Options) -> (String, Options) {
+        match self {
+            Self::Sql(sql) => (sql, batch.clone()),
+            Self::WithOptions { sql, options } => {
+                let options = Options {
+                    summary: options.summary.or(batch.summary),
+                    changed_since: options.changed_since.or_else(|| batch.changed_since.clone()),
+                    group_by: options.group_by.or(batch.group_by),
+                    ..options
+                };
+                (sql, options)
+            }
+        }
+    }
+}
+
+/// A statement that fails doesn't stop the others.
+pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+    let Batch { statements, options: batch } = read(args)?;
+    let statements: Vec<(String, Options)> =
+        statements.into_iter().map(|item| item.with(&batch)).collect();
+    let open = open(server, statements.iter().any(|(sql, _)| sql::reads_churn(sql)), call)?;
+    let mut messages: Vec<String> = Vec::new();
+    let mut answers = Vec::new();
+    for (sql, options) in &statements {
+        match Statement::of_sql(sql, options).answer(&call.config, &open) {
+            Ok(found) => {
+                answers.push(found.text);
+                for message in found.messages {
+                    if !messages.contains(&message) {
+                        messages.push(message);
+                    }
+                }
+            }
+            Err(reason) => answers.push(json!({ "error": reason }).to_string()),
+        }
+    }
+    let found = Found::json(format!("[{}]", answers.join(",")));
+    Ok(send(Found { messages, ..found }, open))
+}
+
+#[derive(Deserialize)]
+struct OfRecipe {
+    recipe: String,
+    #[serde(default)]
+    params: Values,
+    position: Option<bool>,
+    base: Option<String>,
+    #[serde(flatten)]
+    options: Options,
+}
+
+pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+    let OfRecipe { recipe: id, params, position, base, options } = read(args)?;
+    let catalog = server.catalog();
+    let recipe =
+        catalog.find(&id).ok_or_else(|| Failure::new(404, catalog.unknown(&id, "codemap")))?;
+    options.check()?;
+    not_yet(&[("position", position == Some(true)), ("base", base.is_some())])?;
+    let values = recipe.resolve(&params, Some(&call.config.root)).map_err(failure)?;
+    let open = open(server, sql::reads_churn(&recipe.sql), call)?;
+    let statement = Statement {
+        sql: &recipe.sql,
+        recipe: Some(&recipe),
+        values: &values,
+        actions: recipe.actions_for(&params),
+        options: &options,
+    };
+    let found = statement.answer(&call.config, &open).map_err(failure)?;
+    Server::remember_run(&call.config, &recipe.id);
+    Ok(send(found, open))
+}

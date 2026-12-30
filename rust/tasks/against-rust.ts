@@ -2,11 +2,19 @@ import { mock } from "bun:test";
 import * as childProcess from "node:child_process";
 import { resolve } from "node:path";
 
+import { useServersOf } from "./servers-in-rust";
+
 const ENTRY = resolve(import.meta.dirname, "../../src/index.ts");
 const program = resolve(
   process.env["CODEMAP_PROGRAM"] ??
     resolve(import.meta.dirname, "../target/fast/codemap"),
 );
+
+const CODEMAP_VERSION = childProcess
+  .execFileSync(program, ["version"], { encoding: "utf8" })
+  .trim();
+mock.module("../../src/version", () => ({ CODEMAP_VERSION }));
+useServersOf(program, CODEMAP_VERSION);
 
 type Command = readonly string[];
 

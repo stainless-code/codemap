@@ -1,0 +1,126 @@
+# codemap_js
+
+What TypeScript and JavaScript files declare, use, call, import and export, and what the scripts in Vue, Svelte, Astro and MDX files import. It ports `parser.ts`, `parse-script.ts`, `script-parts.ts` and `src/extractors/`, all but the tokens for copied code.
+
+```rust
+let arena = Allocator::new();
+let rows = codemap_js::extract(&arena, &source, "src/shop.ts");
+let rows = codemap_js::extract_script_parts(&arena, &source, "src/Shop.vue"); // None for other files
+```
+
+`path` is the one in the index: its ending says how to read the file, and it shows whether the file is a test.
+
+## What it gives
+
+The rows of the TypeScript version, in the same order. What isn't obvious:
+
+- **They borrow their text** from the source and the arena, so both have to live as long as the rows. An arena can be used again after `reset()`.
+- **References between rows are indexes:** `import_index` into `imports`, `caller_symbol_index` into `symbols`, `parent_index` into `test_suites`, scopes by their `local_id`.
+- **`None` stands for a column that the TypeScript version leaves out.** `name_line` is only there if it isn't `line_start`, and a call that stands for a created function has no `scope_local_id`.
+- **`value_type` and `receiver_type`** are values. `to_json()` gives the text of the column.
+- **TODO notes and suppressions** come from `codemap_text`.
+
+It never ends the process: the stack is made large enough before a file is read. A panic of oxc unwinds, so the caller can go on with the next file. It has no time limit; `codemap_index` has one.
+
+## How it works
+
+`walk.rs` is the one walk over the tree. It visits the nodes in the order of the ESTree visitor of npm's `oxc-parser` and asks each extractor in the order of `EXTRACTORS_IN_CALL_ORDER`, because ids come from the order of the rows. Where oxc's own tree has another shape or order than ESTree, the reason stands there. `ast.rs` answers what ESTree would say about a node.
+
+| File                                                    | Rows                                                       |
+| ------------------------------------------------------- | ---------------------------------------------------------- |
+| `symbols.rs`, `members.rs`, `modules.rs`, `patterns.rs` | symbols, type members, parameters                          |
+| `references.rs`, `unindexed.rs`                         | references                                                 |
+| `calls.rs`, `value_types.rs`, `value_type.rs`           | calls, and what their receivers are                        |
+| `scopes.rs`, `this_class.rs`                            | scopes, and which class `this` is                          |
+| `module_record.rs`, `requires.rs`, `dynamic_imports.rs` | imports and exports                                        |
+| `body_hash.rs`                                          | the hash of a function: oxc writes ESTree, but in our text |
+| `parse.rs`, `depth.rs`                                  | parsing like the npm package, and the stack for it         |
+| `script_parts/`, `imports_walk.rs`                      | the scripts in other files                                 |
+
+Raise `oxc` only together with `oxc-parser` in `package.json`.
+
+## Checks
+
+```bash
+cargo test -p codemap_js                                        # tests/cases, the same as src/js-cases.test.ts
+just fast && bun tasks/compare-files.ts <project>               # every file of a project
+bun tasks/shake-files.ts <project> <list> <out> <seed> <count>  # breaks files at random
+bun tasks/compare-files.ts <out> <out>/list
+target/release/extract <project> --time < <list>                # how long it takes
+```
+
+**A new case** is a line in `tests/cases/*.jsonl` with only `path` and `source`. `just cases` fills in the rows. `syntax.jsonl` and `scripts.jsonl` are also what `shake-files.ts` puts into files.
+
+oxc reads nothing of a file with a fatal error, so most broken files prove little. `shake-files.ts` takes back eleven of twelve fatal changes.
+
+## Differences that stay
+
+- **A JSX name with an escape,** `<\u{61}b />`: npm's `oxc-parser` writes JSON that can't be read, and the whole file has no rows. Here it has them.
+- **Half of a surrogate pair in JSON:** in `e["\ud800"]` or `enum E { "\ud800" = 1 }`, the key is U+FFFD here, as in the columns without JSON. The TypeScript version writes `\ud800` into `taken_members`, `members`, `value_type` and `callee_name`.
+- **How deep is too deep.** Both answer `nested too deeply to parse`. The TypeScript version does as soon as the stack of a thread is full, this one above 1 GiB of stack, which is about half a million open tokens. Text counts too, because nothing can tell it from code before parsing: a single string with that many punctuation marks isn't read either.
+- **Whether a regular expression is valid** is decided by oxc, not by the engine that runs codemap. Bun accepts `/\é/u`, the standard doesn't: here the `value` of such a constant is `null`.
+
+## Bugs in the TypeScript version
+
+Copied, so that both give the same rows. To be fixed there first.
+
+1. **An optional parameter with a decorator stands at its decorator.** The row says line 3, column 4, where `@Query` is, and the reference to `page` too.
+
+   ```ts
+   class Shop {
+     find(
+       @Query("page")
+       page?: string,
+     ) {}
+   }
+   ```
+
+2. **Functions with different objects have the same `body_hash`,** and so do components with different elements, because `value` and `name` are left out everywhere and not only in literals and identifiers.
+
+   ```tsx
+   function a() {
+     return { x: 1 };
+   }
+   function b() {
+     return { x: save(all) }; // the same hash
+   }
+   ```
+
+3. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`.
+
+4. **Signatures and return types lose parts of a type without a sign.** `x: "a" | string` becomes `string`, `x: A | (() => void)` becomes `A`, and `Promise<"x">` becomes `Promise`. `(A | B)[]` becomes `A | B[]`. The `type_text` of a parameter is right.
+
+5. **The type of a rest parameter is missing:** `...names: string[]` has no `type_text` and the signature `...names`.
+
+6. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
+
+7. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
+
+8. **`for (const x of xs)` gives two symbols `x`** in the same scope, with the signatures `x` and `const x`.
+
+9. **`[1] as const` is a reference to a value named `const`.**
+
+10. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
+
+11. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
+
+12. **The decorators of an abstract method have no references.** The visitor of npm's `oxc-parser` doesn't go there.
+
+13. **MDX: an empty frontmatter reaches to the next `---`,** and imports in between are lost.
+
+    ```mdx
+    ---
+    ---
+
+    import a from "a";
+
+    ---
+    ```
+
+14. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
+
+15. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
+
+16. **The type arguments of a base with a dot are missing:** `extends B.C<D>` has no `type_args`, `extends F<G>` has.
+
+17. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.

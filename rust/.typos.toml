@@ -1,7 +1,14 @@
 [files]
-extend-exclude = ["crates/*/tests/cases/", "Cargo.lock"]
+extend-exclude = [
+  "crates/*/tests/cases/",
+  "crates/*/tests/*.json",
+  "apps/*/tests/commands/",
+  "Cargo.lock",
+]
 
 [default.extend-words]
+# A function of SQLite
+IIF = "IIF"
 # An option of `tasklist`
 FO = "FO"
 # A name of Jest.

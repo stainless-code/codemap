@@ -37,6 +37,10 @@ pub(super) struct Options {
     pub(super) declaration_dir: Option<Value>,
     verbatim_module_syntax: Option<Value>,
     imports_not_used_as_values: Option<Value>,
+    pub(super) jsx: Option<Value>,
+    pub(super) jsx_factory: Option<Value>,
+    pub(super) jsx_fragment_factory: Option<Value>,
+    pub(super) react_namespace: Option<Value>,
 }
 
 impl TsconfigFile {
@@ -137,6 +141,10 @@ impl Options {
             declaration_dir: option("declarationDir"),
             verbatim_module_syntax: option("verbatimModuleSyntax"),
             imports_not_used_as_values: option("importsNotUsedAsValues"),
+            jsx: option("jsx"),
+            jsx_factory: option("jsxFactory"),
+            jsx_fragment_factory: option("jsxFragmentFactory"),
+            react_namespace: option("reactNamespace"),
         }
     }
 
@@ -165,6 +173,10 @@ impl Options {
             imports_not_used_as_values: self
                 .imports_not_used_as_values
                 .or(base.imports_not_used_as_values),
+            jsx: self.jsx.or(base.jsx),
+            jsx_factory: self.jsx_factory.or(base.jsx_factory),
+            jsx_fragment_factory: self.jsx_fragment_factory.or(base.jsx_fragment_factory),
+            react_namespace: self.react_namespace.or(base.react_namespace),
         }
     }
 

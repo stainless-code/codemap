@@ -5,7 +5,7 @@ import { PLATFORMS } from "./platforms";
 
 const RUST = join(import.meta.dirname, "../rust");
 const OWN = join(import.meta.dirname, "licences");
-const LICENCE_FILE = /^(licen[cs]e|copying|notice|unlicense)/i;
+const LICENCE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense)/i;
 
 interface Crate {
   id: string;

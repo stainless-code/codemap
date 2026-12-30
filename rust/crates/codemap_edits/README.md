@@ -1,0 +1,62 @@
+# codemap_edits
+
+`apply` and `rename`: the only part of codemap that writes into files of other people. Port of `apply-*.ts`, `rename-*.ts`, `edit-rows.ts`, `migrate-check.ts`, `stale-import-rows.ts` and `line-edits.ts`.
+
+```rust
+let request = Request { config, recipe, values: &values, mode: Mode::Apply, consent, is_forced, commits };
+let answer = apply_recipe(&index.db, &request)?;               // rows of a recipe
+let answer = apply_rows(Some(&index.db), root, &read_rows(json)?, mode)?; // rows that someone brings
+let answer = apply_until_empty(&request, 10, &mut |changed| /* an index that knows them */)?;
+commit(root, message, &answer)?;                               // `--commit`
+```
+
+`fill_rows` and `rename_refusal` are for whoever only shows the rows of these recipes, and only if the recipe came with codemap.
+
+`Answer` is data (`serde`), the same JSON as `codemap apply --json`. `Problem` says why there is none.
+
+## Before a file is written
+
+1. **The path** is below the project, also after all links are followed, and doesn't belong to Git (`target.rs`).
+2. **The file** is the one of the index, or of `if_hash`. Its line has the old text, at the column if there is one (`apply.rs`).
+3. **No two edits** change the same text (`line_edits.rs`).
+4. **All or nothing:** one row that doesn't fit, and no file is written.
+
+Then `replace.rs` writes each new text beside its file, waits until the disk has it, looks at all files once more, and renames. The folders follow, once each. If one changed in the meantime, or can't be replaced, the files before it are changed back.
+
+- **Line ends, a byte order mark, permissions and, as far as the system allows it, the owner** stay.
+- **A run that is killed** leaves no half file. Between two renames, some files have the new text and others the old one, and `*.codemap-apply-*.tmp` can be left behind.
+- **On Windows,** a file that somebody reads can't be replaced. It is tried again for a second.
+
+- **A power cut** leaves the old or the new text, on every disk that can say when it has written something. A rename in 425 files of cal.com takes about 0.2 s longer for it on an Apple SSD. macOS empties the cache of the disk only once, because once for each file took 2 s.
+
+Not kept: hard links, extended attributes and ACLs of a changed file.
+
+## Rename
+
+- **`rename-preview.sql`** finds the places. This crate decides whether they may be changed.
+- **`rename/check.rs`** refuses names that aren't valid, class members and other symbols of which codemap can't see all uses.
+- **`rename/collisions.rs`** refuses a new name that already means something at one of the places.
+- **`rename/skipped.rs`** and **`uses.rs`** list places that may mean the symbol and that no row changes, such as `(await import("./lib")).fn()`. They follow module objects through the tree of the file.
+
+## Differences
+
+- **All files or none.** If somebody saves a file while `apply` runs, the TypeScript version writes the other files and exits with 1. Here nothing is written. Only `--until-empty` keeps what earlier passes wrote, and says so.
+- **A file that can't be written** changes nothing either. The TypeScript version keeps the files before it.
+- **A later pass of `--until-empty` that is refused** always names the files that are written already, not only with `--commit`.
+- **`codemap rename a b --define-in "x,y.ts"`** works. The TypeScript version passes it on as `define_in=x,y.ts` and cuts it at the comma.
+- **The question before writing** lists the files without `(0 rows)`, which was always 0.
+- **`var f = () => { { let a } }`**: a block inside of a function that a `var` holds counts as a block. The TypeScript version took such a name for one of the whole function, so `--define-in` didn't tell two of them apart.
+- **`unused-imports` leaves a file with a syntax error alone.** After `import { a } from "x"; a(;`, the index may not see the use of `a`. The TypeScript version takes the import away.
+- **`import { "a-b" as c } from "x"`** can lose an unused `c`. The TypeScript version leaves such a line alone.
+- **`uses it as a JSX tag`** names the first place by path and line. The TypeScript version names any.
+- **A named pipe** counts as a missing file. The TypeScript version waits for it forever.
+
+## Checks
+
+```bash
+cargo test -p codemap_edits     # tests/apply.json, the same as src/apply-cases.test.ts
+bun tasks/renames.ts <project> <own folder> <seed> <count>   # random renames with both versions
+just outside src/cli/cmd-apply.test.ts src/cli/cmd-rename.test.ts src/cli/cmd-rename-report.test.ts
+```
+
+**A new case** is an entry in `tests/apply.json` with `name`, `files` and `rows`. `just cases` fills in the rest.

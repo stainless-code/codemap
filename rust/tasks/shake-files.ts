@@ -4,7 +4,8 @@ import { dirname, extname, join } from "node:path";
 
 import { parseSync } from "oxc-parser";
 
-import { PART_SNIPPETS, SNIPPETS } from "./snippets";
+import { createRandom, pick } from "./random";
+import type { Random } from "./random";
 
 const USAGE = `usage: bun rust/tasks/shake-files.ts <folder> <list> <out> <first seed> <count>
 
@@ -17,6 +18,21 @@ if (count === undefined) {
   console.error(USAGE);
   process.exit(2);
 }
+/** Syntax that real projects rarely have. */
+function sourcesOf(cases: string): string[] {
+  const file = join(
+    import.meta.dir,
+    `../crates/codemap_js/tests/cases/${cases}.jsonl`,
+  );
+  const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+  return [
+    ...new Set(
+      lines.map((line) => (JSON.parse(line) as { source: string }).source),
+    ),
+  ];
+}
+const SNIPPETS = sourcesOf("syntax");
+const PART_SNIPPETS = sourcesOf("scripts");
 const LARGEST = 40_000;
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".cjs", ".d.ts"];
 const WITH_PARTS = [".vue", ".svelte", ".astro", ".mdx"];
@@ -69,22 +85,6 @@ const WIDE = [
   "\uD83D",
   "ª",
 ];
-
-/** The same numbers for the same seed. */
-function createRandom(seed: number): (below: number) => number {
-  let state = seed * 2_654_435_761 + 1;
-  return (below) => {
-    state = (state + 0x6d_2b_79_f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) % below;
-  };
-}
-
-type Random = ReturnType<typeof createRandom>;
-
-const pick = <T>(random: Random, items: readonly T[]): T =>
-  items[random(items.length)]!;
 
 const TOKEN = /[\w$]+|"[^"\n]*"|'[^'\n]*'|[^\s\w$]/g;
 

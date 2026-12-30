@@ -2,9 +2,8 @@ use codemap_text::js;
 use rusqlite::types::ValueRef;
 
 /// The key in `object[key]()`, for a row `c` of `calls`: a text, a constant or
-/// a member of an enum. The same as `KNOWN_KEY_SQL` in
-/// `src/application/calls-through-keys.ts`, where questions use it too.
-pub(super) const KNOWN_KEY: &str = r#"
+/// a member of an enum. Questions use it too.
+pub const KNOWN_KEY: &str = r#"
     CASE WHEN substr(c.callee_name, instr(c.callee_name, '[') + 1, length(c.callee_name) - instr(c.callee_name, '[') - 1) GLOB '"*'
     THEN json_extract(substr(c.callee_name, instr(c.callee_name, '[') + 1, length(c.callee_name) - instr(c.callee_name, '[') - 1), '$')
     ELSE (

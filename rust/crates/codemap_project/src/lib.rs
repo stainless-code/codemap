@@ -4,17 +4,32 @@ mod bundled;
 pub mod config;
 mod files;
 pub mod git;
+pub mod jsonc;
 pub mod paths;
 mod root;
 mod spelling;
 pub mod state;
+mod tree;
+mod typed;
 
 use std::fmt;
 
+pub use bundled::is_bundled_text;
 pub use config::Config;
-pub use files::{Files, find_files, no_match_message};
+pub use files::{
+    Files, Included, IncludedInAnyCase, find_files, find_files_of_commit, no_match_message,
+    pick_files,
+};
 pub use root::{ProjectRoot, choose_root};
 pub use spelling::{DiskSpelling, fold};
+pub use tree::GitTree;
+pub use typed::TypedPaths;
+
+/// A release sets the version of its packages when it builds.
+pub const VERSION: &str = match option_env!("CODEMAP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// A sentence for the person who runs codemap.
 #[derive(Debug)]

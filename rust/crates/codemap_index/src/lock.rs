@@ -2,6 +2,8 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use codemap_project::{Refusal, state};
 use codemap_text::js;
@@ -9,10 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Line, now};
 
+const LOCK: &str = "index.lock";
 /// After this time a run counts as gone, even if another program has its number.
 const MAX_AGE: i64 = 4 * 60 * 60 * 1000;
 /// A lock is written right after it is created, so an empty one is left over.
 const MAX_AGE_UNREADABLE: i64 = 5000;
+/// How long an answer waits for another run.
+const MAX_WAIT: Duration = Duration::from_secs(30);
 
 /// Only one run at a time writes to an index. The TypeScript version reads and
 /// writes the same file.
@@ -36,15 +41,81 @@ struct Progress {
     total: usize,
 }
 
+/// The run that a program is doing right now.
+#[derive(Debug)]
+pub struct Running {
+    pub seconds: i64,
+    /// How many of the files are read, once they are counted
+    pub files: Option<(usize, usize)>,
+}
+
+impl Running {
+    pub fn find(state_dir: &Path) -> Option<Self> {
+        let content = Content::read(&state_dir.join(LOCK)).filter(|content| !content.is_stale())?;
+        let started = js::milliseconds(&content.started_at)?;
+        let files = content.files.map(|Progress { done, total }| (done, total));
+        Some(Self { seconds: (now() - started + 500) / 1000, files })
+    }
+
+    /// Deletes the lock of a run that was stopped from outside.
+    pub fn forget(state_dir: &Path, pid: u32) {
+        let lock = state_dir.join(LOCK);
+        if Content::read(&lock).is_some_and(|content| content.pid == pid) {
+            // The next run removes what is left.
+            drop(fs::remove_file(lock));
+        }
+    }
+}
+
+enum Failure {
+    /// Another run has it.
+    Held {
+        by: String,
+    },
+    NotWritable(Refusal),
+}
+
 impl Lock {
+    /// For an answer, which rather waits than fails.
+    pub(crate) fn wait(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
+        let ends_at = Instant::now() + MAX_WAIT;
+        let mut pause = Duration::from_millis(20);
+        loop {
+            match Self::try_acquire(state_dir, report) {
+                Ok(lock) => return Ok(lock),
+                Err(Failure::NotWritable(refusal)) => return Err(refusal),
+                Err(Failure::Held { .. }) => {}
+            }
+            let left = ends_at.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Refusal(format!(
+                    "Timed out waiting for the index lock after {} ms. Retry after the other index run finishes.",
+                    MAX_WAIT.as_millis()
+                )));
+            }
+            thread::sleep(pause.min(left));
+            pause = (pause * 2).min(Duration::from_millis(250));
+        }
+    }
+
     pub fn acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
-        let path = state_dir.join("index.lock");
+        Self::try_acquire(state_dir, report).map_err(|failure| match failure {
+            Failure::NotWritable(refusal) => refusal,
+            Failure::Held { by } => Refusal(format!(
+                "Index already running (lock held by pid {by}). Wait for it to finish or run `codemap unlock` if the process died."
+            )),
+        })
+    }
+
+    fn try_acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Failure> {
+        let path = state_dir.join(LOCK);
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
-        fs::create_dir_all(state_dir).map_err(|error| state::cannot_write(state_dir, &error))?;
+        let not_writable = |error| Failure::NotWritable(state::cannot_write(state_dir, &error));
+        fs::create_dir_all(state_dir).map_err(not_writable)?;
         let mut lock = Self { path, content };
         let Err(error) = lock.create() else { return Ok(lock) };
         if error.kind() != ErrorKind::AlreadyExists {
-            return Err(state::cannot_write(state_dir, &error));
+            return Err(not_writable(error));
         }
         let holder = lock.read();
         let pid = holder.as_ref().map_or_else(|| "unknown".to_owned(), |held| held.pid.to_string());
@@ -57,9 +128,7 @@ impl Lock {
         }
         // Not ours, so it must not be deleted when this one is dropped.
         lock.content.pid = 0;
-        Err(Refusal(format!(
-            "Index already running (lock held by pid {pid}). Wait for it to finish or run `codemap unlock` if the process died."
-        )))
+        Err(Failure::Held { by: pid })
     }
 
     /// Others show it while they wait.
@@ -86,7 +155,7 @@ impl Lock {
     }
 
     fn read(&self) -> Option<Content> {
-        serde_json::from_slice(&fs::read(&self.path).ok()?).ok()
+        Content::read(&self.path)
     }
 
     fn is_left_over(&self) -> bool {
@@ -109,14 +178,19 @@ impl Drop for Lock {
 }
 
 impl Content {
+    fn read(path: &Path) -> Option<Self> {
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
+    }
+
     fn is_stale(&self) -> bool {
         // As texts, times in this form have the order of the times.
         !is_alive(self.pid) || self.started_at < js::iso_time(now() - MAX_AGE)
     }
 }
 
+/// Whether a program with this number is running.
 #[cfg(unix)]
-fn is_alive(pid: u32) -> bool {
+pub fn is_alive(pid: u32) -> bool {
     use rustix::io::Errno;
     use rustix::process::{Pid, test_kill_process};
     let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
@@ -124,8 +198,9 @@ fn is_alive(pid: u32) -> bool {
     pid.is_some_and(|pid| test_kill_process(pid) != Err(Errno::SRCH))
 }
 
+/// Whether a program with this number is running.
 #[cfg(not(unix))]
-fn is_alive(pid: u32) -> bool {
+pub fn is_alive(pid: u32) -> bool {
     let filter = format!("PID eq {pid}");
     let listed =
         process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();

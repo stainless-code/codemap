@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - feat/any-codebase
     paths: &paths
       - rust/**
       - src/*-cases.test.ts
@@ -23,7 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-${{ github.event.pull_request.number || github.sha }}
+  # On `main` every commit is tested; elsewhere only the newest.
+  group: rust-${{ github.event.pull_request.number || (github.ref_name == 'main' && github.sha) || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -118,7 +120,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
 
       - run: rustup target add "$TARGET"
-      - run: cargo test --workspace --locked --target "$TARGET"
+      - run: cargo test --workspace --locked --no-fail-fast --target "$TARGET"
 
       - name: Setup
         if: matrix.launcher

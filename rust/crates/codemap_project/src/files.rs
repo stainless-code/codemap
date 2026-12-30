@@ -8,7 +8,7 @@ use codemap_glob::Globs;
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
-use crate::config::{Config, DEFAULT_INCLUDE};
+use crate::config::{Config, DEFAULT_INCLUDE, FileSettings, UserConfig};
 use crate::{DiskSpelling, Refusal, bundled, fold, git, paths};
 
 #[derive(Debug)]
@@ -48,6 +48,41 @@ pub fn find_files(config: &Config) -> Result<Files, Refusal> {
     Ok(Files { bundled: found - paths.len(), paths, known_to_git: listed.unwrap_or_default() })
 }
 
+/// The files of a commit that was written into a folder of its own, where Git
+/// knows nothing. All its files are tracked ones.
+pub fn find_files_of_commit(config: &Config) -> Files {
+    let mut paths = find_on_disk(config, &config.exclude_tracked_dir_names);
+    paths.sort_unstable_by(|a, b| js::compare(a, b));
+    paths.dedup();
+    let found = paths.len();
+    if config.skip_bundled_files {
+        paths = without_bundled(&config.root, paths);
+    }
+    Files { bundled: found - paths.len(), paths, known_to_git: FxHashSet::default() }
+}
+
+/// Which of these files an index reads, by their names alone. `true` in the
+/// place of each that it may read.
+pub fn pick_files(user: &UserConfig, files: &[&str]) -> Vec<bool> {
+    let FileSettings { include, exclude_dir_names, skip_bundled_files } =
+        user.file_settings(|folder| {
+            let folder = paths::in_folder(folder);
+            files.iter().any(|path| path.starts_with(&folder))
+        });
+    let globs = globs(&include, "", &exclude_dir_names);
+    // A disk that ignores case finds the folder of a pattern in any spelling.
+    let folded: Vec<String> = include.iter().map(|pattern| fold(pattern)).collect();
+    let globs_folded = self::globs(&folded, "", &exclude_dir_names);
+    files
+        .iter()
+        .map(|path| {
+            (globs.takes(path) || globs_folded.takes(&fold(path)))
+                && !paths::is_excluded(path, &exclude_dir_names)
+                && !(skip_bundled_files && bundled::has_bundled_name(path))
+        })
+        .collect()
+}
+
 pub fn no_match_message(patterns: &[String]) -> String {
     let start = if patterns.is_empty() {
         r#"The "include" setting is empty"#.to_owned()
@@ -59,12 +94,80 @@ pub fn no_match_message(patterns: &[String]) -> String {
     )
 }
 
-fn globs(config: &Config, excluded: &[String]) -> Globs {
-    let below: Vec<String> = excluded.iter().map(|name| format!("**/{name}/**")).collect();
-    let root = format!("{}/", paths::with_slashes(&config.root.to_string_lossy()));
-    let is_default = config.include == DEFAULT_INCLUDE;
-    let patterns: Vec<String> = config
-        .include
+/// For patterns that don't come from the config.
+pub(crate) fn globs_of(patterns: &[&str], excluded: &[String]) -> Globs {
+    let patterns: Vec<String> = patterns.iter().map(|&pattern| pattern.to_owned()).collect();
+    Globs::new(&patterns, &below(excluded))
+}
+
+fn below(folders: &[String]) -> Vec<String> {
+    folders.iter().map(|name| format!("**/{name}/**")).collect()
+}
+
+/// Which single files count, without a walk through the project.
+#[derive(Debug)]
+pub struct Included<'a> {
+    config: &'a Config,
+    globs: Globs,
+    link_free: paths::LinkFree,
+}
+
+impl<'a> Included<'a> {
+    pub fn new(config: &'a Config) -> Self {
+        let root = config.root.to_string_lossy();
+        let globs = globs(&config.include, &root, &config.exclude_tracked_dir_names);
+        Self { config, globs, link_free: paths::LinkFree::default() }
+    }
+
+    /// Whether the settings ask for a file with this name. Folders such as
+    /// `build` don't count here, because Git may track files in them.
+    pub fn takes(&self, path: &str) -> bool {
+        self.globs.takes(path)
+    }
+
+    /// Whether it can be read: it is a file, no link leads to it, and no tool
+    /// wrote it.
+    pub fn is_readable(&mut self, path: &str) -> bool {
+        self.link_free.is_file(&self.config.root, path) && !self.is_bundled(path)
+    }
+
+    /// Whether anything is there, and no link leads to it.
+    pub fn is_there(&mut self, path: &str) -> bool {
+        self.link_free.metadata(&self.config.root, path).is_some()
+    }
+
+    pub fn is_bundled(&self, path: &str) -> bool {
+        self.config.skip_bundled_files && bundled::is_bundled(&self.config.root, path)
+    }
+}
+
+/// For names that may be spelled in another way. It rather takes too many.
+#[derive(Debug)]
+pub struct IncludedInAnyCase(Option<Globs>);
+
+impl IncludedInAnyCase {
+    pub fn new(config: &Config) -> Self {
+        // A letter in brackets already stands for something else.
+        let is_plain = |pattern: &String| !pattern.contains(['[', '\\', '!']);
+        let patterns: Vec<String> =
+            config.include.iter().filter(|pattern| !pattern.starts_with('!')).cloned().collect();
+        Self(patterns.iter().all(is_plain).then(|| {
+            let patterns: Vec<String> = patterns.iter().map(|one| in_any_case(one)).collect();
+            Globs::new(&patterns, &[])
+        }))
+    }
+
+    pub fn takes(&self, path: &str) -> bool {
+        self.0.as_ref().is_none_or(|globs| globs.takes(path))
+    }
+}
+
+/// `root` is where full paths in the patterns count from.
+fn globs(include: &[String], root: &str, excluded: &[String]) -> Globs {
+    let below = below(excluded);
+    let root = format!("{}/", paths::with_slashes(root));
+    let is_default = include == DEFAULT_INCLUDE;
+    let patterns: Vec<String> = include
         .iter()
         .map(|pattern| match pattern {
             pattern if is_default => in_any_case(pattern),
@@ -98,7 +201,8 @@ fn in_any_case(pattern: &str) -> String {
 }
 
 fn find_on_disk(config: &Config, excluded: &[String]) -> Vec<String> {
-    let mut paths = globs(config, excluded).find(&config.root);
+    let mut paths =
+        globs(&config.include, &config.root.to_string_lossy(), excluded).find(&config.root);
     if is_shared_folder_linked(&config.root, &paths) {
         return Vec::new();
     }
@@ -149,7 +253,7 @@ fn tracked_exceptions(config: &Config, listed: &FxHashSet<String>) -> Vec<String
             *path = spelling.spell(path);
         }
     }
-    let globs = globs(config, always_excluded);
+    let globs = globs(&config.include, &config.root.to_string_lossy(), always_excluded);
     let mut link_free = paths::LinkFree::default();
     paths.retain(|path| globs.takes(path) && link_free.is_file(&config.root, path));
     paths

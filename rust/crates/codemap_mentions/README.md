@@ -1,0 +1,27 @@
+# codemap_mentions
+
+Finds the texts that name a file which no import leads to: a path in a config,
+a command in a script, a pattern that loads a whole folder. They are the rows of
+the table `file_mentions`, for queries such as the recipe `unreached-files`.
+
+```rust
+let mentions = find_mentions(&db, &config, unlinked)?; // paths of the view unlinked_files
+```
+
+It reads every file that Git doesn't ignore, also those outside the index, all
+at the same time on as many cores as there are.
+
+| Module     | What it finds                                                                                |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| `scan`     | what looks like the name of a file, in any text                                              |
+| `patterns` | `import.meta.glob`, `require.context`, a path with a variable, `node scripts/*.js`           |
+| `names`    | which file a name means: from the folder of the text, the project, or the build of a package |
+| `comments` | whether a place is a comment, which loads nothing                                            |
+
+## Different from TypeScript
+
+- `folders["pages"]` in a pattern leads to the field `pages`, and
+  `folders[pages]` to none, because nobody knows the value. TypeScript has it the
+  other way round.
+- A file that is nested very deeply is read to its end, so the patterns behind
+  such a place are found too.

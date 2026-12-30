@@ -28,6 +28,36 @@ pub fn extract(source: &str, path: &str) -> Stylesheet {
     sheet
 }
 
+/// The name in an `@import`, for those who change it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ImportPlace<'a> {
+    /// The line of the statement, as in the index.
+    pub line: u32,
+    /// As in the index.
+    pub name: String,
+    /// The bytes of the name in the text, without quotes.
+    pub start: usize,
+    /// As it stands there.
+    pub written: &'a str,
+    /// `url(a.css)` has none, and then some characters need a `\\`.
+    pub is_quoted: bool,
+}
+
+pub fn import_places(source: &str) -> Vec<ImportPlace<'_>> {
+    let lines = LineStarts::of(source);
+    let clean = scan::blank_comments_strings_and_urls(source);
+    let names = scan::import_names(source, &clean).into_iter();
+    names
+        .map(|ImportName { statement, start, escaped, is_quoted }| ImportPlace {
+            line: lines.line_at(statement),
+            name: js::trim(&scan::unescape(escaped)).to_owned(),
+            start,
+            written: escaped,
+            is_quoted,
+        })
+        .collect()
+}
+
 /// The parser drops some imports, for example those after another rule.
 fn add_missed_imports(
     source: &str,
@@ -44,7 +74,7 @@ fn add_missed_imports(
         }
         _ => false,
     };
-    for ImportName { statement, escaped } in scan::import_names(source, clean) {
+    for ImportName { statement, escaped, .. } in scan::import_names(source, clean) {
         let line = lines.line_at(statement);
         let name = scan::unescape(escaped);
         let by_name = is_known(line, &name);

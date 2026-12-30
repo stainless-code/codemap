@@ -292,7 +292,6 @@ impl StructSerializer for Fields<'_> {
             }
             Node::Unary { is_void, is_zero } => {
                 self.text.begin_field(key);
-                self.text.is_zero = false;
                 let text = self.text.plain_text(value);
                 self.node = match key {
                     "operator" => Node::Unary { is_void: text == "\"void\"", is_zero },

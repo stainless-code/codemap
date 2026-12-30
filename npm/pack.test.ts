@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -78,11 +79,12 @@ describe.skipIf(process.platform === "win32")("a release", () => {
       const top = new Set(names.map((name) => name.split("/")[0]!));
       expect([...top].toSorted()).toEqual(members);
     }
-    const checked = Bun.spawnSync(
-      ["shasum", "-a", "256", "-c", contract.checksums],
-      { cwd: archives },
-    );
-    expect(checked.exitCode).toBe(0);
+    const sums = expected.map(({ file }) => {
+      const bytes = readFileSync(join(archives, file));
+      return `${createHash("sha256").update(bytes).digest("hex")}  ${file}`;
+    });
+    const written = readFileSync(join(archives, contract.checksums), "utf8");
+    expect(written.trim().split("\n").toSorted()).toEqual(sums.toSorted());
   });
 
   test("the formula names each archive with its checksum", () => {

@@ -38,7 +38,7 @@ fn text(output: &Output) -> String {
 /// The start of all class names, with how many there are.
 fn classes(root: &Path) -> String {
     let sql = "SELECT DISTINCT substr(name, 1, 3) AS start, count(*) OVER () AS n FROM css_classes";
-    text(&codemap(root, &["query", "--json", sql]).output().unwrap())
+    text(&codemap(root, &["query", "--no-auto-index", "--json", sql]).output().unwrap())
 }
 
 #[test]
@@ -142,12 +142,27 @@ fn of_two_runs_at_once_one_writes_the_index() {
 fn a_query_says_when_there_is_no_usable_index() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
-    let ask = || text(&codemap(root, &["query", "SELECT 1"]).output().unwrap());
+    let ask = || text(&codemap(root, &["query", "--no-auto-index", "SELECT 1"]).output().unwrap());
     assert_eq!(ask(), "There is no index. Run `codemap --full`.\n");
 
     fs::write(root.join(".codemap/index.db"), "not a database, but long enough".repeat(100))
         .unwrap();
     assert!(ask().contains("file is not a database"), "{}", ask());
+}
+
+#[test]
+fn a_query_without_an_index_makes_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join("a.css"), ".a {}").unwrap();
+    let ask = || codemap(root, &["query", "--json", "SELECT path FROM files"]).output().unwrap();
+
+    let (first, second) = (ask(), ask());
+
+    let notes = String::from_utf8(first.stderr).unwrap();
+    assert!(notes.starts_with("Auto-indexed (full) 1 file(s) in "), "{notes}");
+    assert_eq!(first.stdout, b"[{\"path\":\"a.css\"}]\n");
+    assert_eq!(second.stdout, first.stdout);
 }
 
 #[test]

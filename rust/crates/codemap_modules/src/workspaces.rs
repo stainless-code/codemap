@@ -10,7 +10,8 @@ use serde_json::Value;
 use crate::json;
 use crate::paths::{folder_of, text};
 
-pub(crate) fn workspace_folders(root: &Path) -> Vec<String> {
+/// Below `root`, in the order of the patterns.
+pub fn workspace_folders(root: &Path) -> Vec<String> {
     let mut folders = Vec::new();
     let mut excluded = FxHashSet::default();
     for pattern in manifest_patterns(root).into_iter().chain(pnpm_patterns(root)) {

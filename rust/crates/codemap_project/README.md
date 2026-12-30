@@ -1,12 +1,13 @@
 # codemap_project
 
-A project: its root, its state folder, its config, what Git says about it, and which files count. Port of `project-root.ts`, `state-dir.ts`, `config.ts`, `config-schema.ts`, `config-text.ts`, `git-tree.ts` (`listGitFiles`), `tracked-exceptions.ts`, `bundled-files.ts` and `collectFiles`.
+A project: its root, its state folder, its config, what Git says about it, and which files count. Port of `project-root.ts`, `state-dir.ts`, `config.ts`, `config-schema.ts`, `config-text.ts`, `git-tree.ts`, `tracked-exceptions.ts`, `bundled-files.ts` and `collectFiles`.
+
+Plain values in a `config.ts` or `config.js` are read from the text. Anything else is run with Node, or with Bun if that fails.
 
 Both versions read `tests/configs.json` (`src/config-cases.test.ts`).
 
 ## Not here yet
 
-- **A config that has to be run.** Plain values in a `config.ts` or `config.js` are read from the text, everything else gets a message.
 - **`tsconfigPath` that isn't readable as a tsconfig.** The file has to exist and must not be a folder. Reading it is the work of `codemap_modules`.
 - **The version pin** of a project (`version-pin.ts`).
 

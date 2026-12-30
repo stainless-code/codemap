@@ -1,0 +1,151 @@
+//! Files that no import leads to, and the texts that name them: a path in a
+//! config, a command in a script, a pattern that loads a whole folder.
+
+mod comments;
+mod names;
+mod patterns;
+mod scan;
+
+use codemap_project::config::DEFAULT_EXCLUDE;
+use codemap_project::{Config, Refusal, paths};
+use codemap_search::files;
+use rayon::prelude::*;
+use rusqlite::Connection;
+use rustc_hash::FxHashSet;
+
+use comments::Comments;
+use names::Names;
+
+/// A larger file was written by a tool.
+const BIGGEST: u64 = 1_000_000;
+
+/// One text that names one file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mention {
+    /// A file of the view `unlinked_files`.
+    pub path: String,
+    pub named_in: String,
+    pub line: u32,
+    /// In a comment or in documentation, which loads nothing.
+    pub is_note: bool,
+}
+
+/// A name in a text, with the files that it can mean.
+pub(crate) struct Place {
+    /// The byte where it starts.
+    at: usize,
+    paths: Vec<String>,
+}
+
+/// Reads all files of the project, also those that aren't in the index.
+/// `unlinked` are the files that are looked for.
+pub fn find_mentions(
+    db: &Connection,
+    config: &Config,
+    unlinked: Vec<String>,
+) -> Result<Vec<Mention>, Problem> {
+    let names = Names::read(db, unlinked)?;
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
+    let found: Vec<Vec<Mention>> = text_files(config)?
+        .par_iter()
+        .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
+        .map_init(Vec::new, |bytes, path| {
+            files::read(&config.root, path, BIGGEST, bytes).ok()?;
+            Some(mentions_in(&String::from_utf8_lossy(bytes), path, &names))
+        })
+        .flatten()
+        .collect();
+    let mut mentions: Vec<Mention> = found.into_iter().flatten().collect();
+    mentions.extend(names.imports_of_folders(db)?);
+    Ok(mentions)
+}
+
+/// Also those in folders that only this project excludes.
+fn text_files(config: &Config) -> Result<Vec<String>, Refusal> {
+    let mut config = config.clone();
+    config.exclude_dir_names.retain(|name| DEFAULT_EXCLUDE.contains(&&**name));
+    files::list(&config, None)
+}
+
+fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
+    let mut places = scan::names(text, named_in, names);
+    if names::is_script(named_in) {
+        places.extend(scan::names_with_variable(text, named_in, names));
+        places.extend(patterns::uses(text, named_in, names));
+    } else if patterns::has_commands(named_in) {
+        places.extend(patterns::uses_in_config(text, named_in, names));
+    }
+    if places.is_empty() {
+        return Vec::new();
+    }
+    places.sort_by_key(|place| place.at);
+    let mut comments = Comments::new(named_in, text);
+    let mut lines = LineCounter { text, line: 1, start: 0 };
+    let mut listed = FxHashSet::default();
+    let (mut notes, mut uses) = (FxHashSet::default(), FxHashSet::default());
+    let mut mentions = Vec::new();
+    for Place { at, paths } in places {
+        let is_note = comments.has(at);
+        let seen = if is_note { &mut notes } else { &mut uses };
+        if !seen.insert(paths.clone()) {
+            continue;
+        }
+        let line = lines.at(at);
+        for path in paths {
+            if path != named_in && listed.insert((line, is_note, path.clone())) {
+                mentions.push(Mention { path, named_in: named_in.to_owned(), line, is_note });
+            }
+        }
+    }
+    mentions
+}
+
+/// A source map or a list of known problems names every file.
+fn is_record_of_a_tool(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((_, "map" | "snap" | "tsbuildinfo")) => true,
+        Some((name, "json")) => name.contains("baseline") || name.contains("suppressions"),
+        _ => false,
+    }
+}
+
+/// Asked for places in their order.
+struct LineCounter<'a> {
+    text: &'a str,
+    line: u32,
+    start: usize,
+}
+
+impl LineCounter<'_> {
+    fn at(&mut self, at: usize) -> u32 {
+        while let Some(next) = self.text[self.start..].find('\n').map(|next| self.start + next)
+            && next < at
+        {
+            self.start = next + 1;
+            self.line += 1;
+        }
+        self.line
+    }
+}
+
+#[derive(Debug)]
+pub enum Problem {
+    Index(rusqlite::Error),
+    Project(Refusal),
+}
+
+impl From<rusqlite::Error> for Problem {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Index(error)
+    }
+}
+
+impl From<Refusal> for Problem {
+    fn from(refusal: Refusal) -> Self {
+        Self::Project(refusal)
+    }
+}
