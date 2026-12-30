@@ -19,6 +19,7 @@ pub use index::{BASE_INDEX, INDEX};
 pub use mcp::run as run_mcp;
 pub use server::Project;
 pub use settings::Place;
+pub use tools::read_batch;
 
 /// Logs go to stderr, because stdout belongs to the protocol. Nobody may read
 /// them, which is no failure.

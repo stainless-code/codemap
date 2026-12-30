@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 
 pub(crate) use arguments::check;
 use codemap_text::{js, removed_message};
+pub use query::read_batch;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
