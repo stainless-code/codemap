@@ -1,19 +1,128 @@
-# Wanted differences
+# Tests that fail and may
 
-Tests of the TypeScript version that fail against this one, and should. Whoever counts the open tests of `just outside` can leave these out. Everything else that fails is still to be done.
+Tests of the TypeScript version that fail with the Rust program, although nothing is left to do for them. `bun rust/tasks/count-outside.ts` leaves them out, so its number says what is really open. It also names entries that pass by now. Those have to go.
 
-A test belongs here only if somebody has decided that the other answer is better. The README of the crate says why, with an example.
+An entry is the full name of the test, a colon and the reason. Nobody adds one alone: that another answer is better is decided first, and stands in the README of the crate with an example.
 
-## src/cli/cmd-affected-package-fallback.test.ts
+## The other answer is better
 
-- codemap affected with an `exports` map > answers from a partial index that must not change: `affected` without an index makes none. It reads the imports of all files into memory, so there is no partial index to answer from.
+**`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
-## src/cli/cmd-affected-summary.test.ts
+### src/application/http-server.test.ts
 
-- affected --with-summary on a scoped index > reports how much of the repo it covers: `affected` without an index makes none. It reads the imports of all files into memory, so the summary says `full`.
-- affected --with-summary on a scoped index > doesn't trust a frozen index that stops at the cap: `affected` without an index makes none. It refuses with `--no-auto-index`, as expected, but says that there is no index, not that `codemap --full` completes it.
+- http-server — POST /tool/{other tools} > affected on an unindexed repo answers from a scoped index: `affected` on a server makes a whole index, so the summary says `full`.
+- http-server — POST /tool/{other tools} > affected summary header carries an anchor count, not every anchor path: `affected` on a server makes a whole index, so the summary says `full`.
+- http-server — POST /tool/{other tools} > affected selects a declared testReads test over HTTP: `affected` on a server makes a whole index, so the summary says `full`.
+- http-server — POST /tool/{other tools} > affected headers stay small after many scoped calls accumulate anchors: `affected` on a server makes a whole index, so no list of files grows that a header would have to cut.
 
-## src/application/index-guard.test.ts
+### src/application/index-guard.test.ts
 
+- MCP transports > extends the partial index for MCP affected when automatic indexing is on: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected from a scoped index on an unindexed repo: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
+- MCP transports > answers two concurrent MCP affected calls with the same rows and partial coverage: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected from a covering partial index when automatic indexing is off: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected for a deleted file that is still imported: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
+- MCP transports > selects a declared testReads test over MCP affected: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
+- MCP transports > answers MCP affected from changed_since on an unindexed repo: `affected` on a server makes a whole index, so the summary says `full`, and there is no partial index.
 - CLI transports > refuses `codemap show` on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
-- CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` without an index makes none. It reads the imports of all files into memory, so the refusal says that there is no index, not that it is partial.
+- CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` makes no index, so the refusal says that there is no index, not that it is partial.
+
+### src/application/text-search-servers.test.ts
+
+- startMcp > runs at most two searches at a time: A search needs no program of its own, so there may be more than two at a time.
+- startHttp > runs at most two searches at a time: A search needs no program of its own, so there may be more than two at a time.
+
+### src/cli/cmd-affected-package-fallback.test.ts
+
+- codemap affected with an `exports` map > answers from a partial index that must not change: `affected` makes no index, so there is no partial index to answer from.
+
+### src/cli/cmd-affected-summary.test.ts
+
+- affected --with-summary on a scoped index > reports how much of the repo it covers: `affected` makes no index, so the summary says `full`.
+- affected --with-summary on a scoped index > doesn't trust a frozen index that stops at the cap: `affected` makes no index. With `--no-auto-index` it refuses, as expected, but says that there is no index, not that `codemap --full` completes it.
+
+### src/cli/cmd-affected.test.ts
+
+- codemap affected — unindexed repo (scoped indexing) > answers from a scoped index and reports partial coverage: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — --no-auto-index > refuses a partial index that does not cover the plan, without extending it: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — unindexed repo (scoped indexing) > runs affected from a scoped index: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — unindexed repo (scoped indexing) > finds a test that loads the file with importActual, requireActual or in a mock: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — deleted file still imported > finds the importer test after deletion with no index yet: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — own-package name imports > stays scoped and agrees with the full run, also on a second call: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — testReads > selects it without any index, and for an unindexed changed file: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — partial index coverage > extends the partial index for a second anchor: `affected` makes no index, so it reports none, or full coverage.
+- codemap affected — partial index coverage > refuses a second anchor the partial index does not cover: `affected` makes no index, so it reports none, or full coverage.
+
+### src/cli/cmd-cli-parity-e2e.test.ts
+
+- CLI parity e2e — partial index guard > file refuses a partial index with automatic indexing off: The test makes its partial index with `affected`, which makes none here. So the refusal says that there is no index.
+
+### src/cli/cmd-css-crash.test.ts
+
+- a stylesheet that stops the CSS parser (bun source) > is reported while the rest of one batch is indexed: `minify.css` stops the CSS parser of the TypeScript version, but not this one, so the file is indexed. `nesting.css` is reported, as expected.
+- a stylesheet that stops the CSS parser (bun source) > is reported while the rest of several batches is indexed: `minify.css` stops the CSS parser of the TypeScript version, but not this one, so the file is indexed. `nesting.css` is reported, as expected.
+- a stylesheet that stops the CSS parser (bun source) > is reported by a --files run: `minify.css` stops the CSS parser of the TypeScript version, but not this one, so the file is indexed. `nesting.css` is reported, as expected.
+- a stylesheet that stops the CSS parser (bun source) > does not stop a running server: `minify.css` stops the CSS parser of the TypeScript version, but not this one, so the file is indexed. `nesting.css` is reported, as expected.
+
+### src/cli/cmd-fresh-lookups.test.ts
+
+- lookups after files changed > say what to do when codemap can't write to its folder: The index is up to date, so it answers although nobody can write to the folder. If the index is out of date, it says what the test expects.
+
+### src/cli/cmd-index-files.test.ts
+
+- codemap --files > says that a file named like a folder can't be read: It says `not a directory` instead of `ENOTDIR`.
+
+### src/cli/cmd-index-performance.test.ts
+
+- CLI --performance report of a full rebuild > assigns the whole run to phases, each with its peak memory: The test wants every phase to need more than 20 MB. Here one needs 13 MB.
+
+### src/cli/cmd-search.test.ts
+
+- a regular expression that takes too long for a file is stopped there and says so: The expression doesn't take too long here. The answer is there in a few milliseconds.
+- a regular expression that takes too long for three files is an error: The expression doesn't take too long here. The answer is there in a few milliseconds.
+
+### src/cli/version-pin.test.ts
+
+- codemap version pin > network errors show the cause and proxy guidance with the cache path: `curl` or `wget` loads the archive and knows the proxy by itself, so there is nothing to explain about it.
+- codemap version pin > timeouts get the proxy guidance too: `curl` or `wget` loads the archive and knows the proxy by itself, so there is nothing to explain about it.
+
+### src/worker-pool.dist.test.ts
+
+- a file that is nested too deeply > is named, and bun indexes the other 1: Code with 20,000 open brackets is read here, not given up.
+- a file that is nested too deeply > is named, and bun indexes the other 50: Code with 20,000 open brackets is read here, not given up.
+
+## Looks into the TypeScript process
+
+These can't reach the Rust program. Each entry names the Rust test for the same behaviour.
+
+### src/application/http-server.test.ts
+
+- http-server — managed watch session > starts one watcher on the first tool call, not on /health, and keeps it: It counts the watchers of the TypeScript code. The Rust server watches from its start, and `/health` starts nothing. `a_server_says_what_its_watcher_does` in `apps/codemap/tests/watch.rs` checks that an index follows its files while nobody asks. No test counts the watchers.
+- http-server — while the watcher gets ready > answers the first lookup from the watcher's first look, and checks for every later one: It counts how often the TypeScript code looks at the files. The Rust server looks for every question, also for the first. `a_question_goes_by_the_settings_of_now` and `watch.rs` in `apps/codemap/tests` check the right answer after an edit.
+
+### src/application/server-start.test.ts
+
+- a call that waits too long > answers HTTP 503 with Retry-After, and the tool list at once: It sets the patience of the TypeScript code to 50 ms, but the Rust program always waits 20 s. `answers_at_once_and_a_question_waits_for_the_first_index` in `apps/codemap/tests/servers.rs` checks the list of tools, and in `codemap_serve` `a_call_that_waited_too_long_hears_how_far_the_index_is` the words and `says_when_to_ask_again` the header.
+
+### src/application/text-search-servers.test.ts
+
+- startMcp > stops the work of a cancelled call: It looks for a process with the name of the TypeScript search. `a_cancelled_call_ends_and_gets_no_answer` in `apps/codemap/tests/servers.rs` and `a_search_ends_when_nobody_waits_for_it` in `codemap_search` check the same.
+- startMcp > stops at once and leaves no search behind: It looks for a process with the name of the TypeScript search. Here a search is a thread and ends with the server. `a_client_that_leaves_frees_its_query` in `apps/codemap/tests/servers.rs` checks that a server with a long query ends at once.
+- startHttp > stops the work of a cancelled call: It looks for a process with the name of the TypeScript search. `a_cancelled_call_ends_and_gets_no_answer` in `apps/codemap/tests/servers.rs` and `a_search_ends_when_nobody_waits_for_it` in `codemap_search` check the same.
+- startHttp > stops at once and leaves no search behind: It looks for a process with the name of the TypeScript search. Here a search is a thread and ends with the server. `a_client_that_leaves_frees_its_query` in `apps/codemap/tests/servers.rs` checks that a server with a long query ends at once.
+
+### src/cli/cmd-css-crash.test.ts
+
+- a stylesheet that stops the CSS parser (bun source) > child process > is stopped at the time limit, and the rest is indexed: It looks for the process that the TypeScript version starts for stylesheets. Here a thread reads them. `a_file_that_crashes_or_hangs_does_not_stop_the_others` in `codemap_index` checks the same.
+- a stylesheet that stops the CSS parser (bun source) > child process > ends with codemap on SIGTERM, even inside the parser: It looks for the process that the TypeScript version starts for stylesheets. Here a thread reads them. `a_file_that_crashes_or_hangs_does_not_stop_the_others` in `codemap_index` checks the same.
+- a stylesheet that stops the CSS parser (bun source) > child process > ends after the current file when codemap is killed: It looks for the process that the TypeScript version starts for stylesheets. Here a thread reads them. `a_file_that_crashes_or_hangs_does_not_stop_the_others` in `codemap_index` checks the same.
+
+### src/cli/cmd-sqlite-contention.test.ts
+
+- incremental indexing and JSON queries share a WAL database: It waits for a line that Node prints for `NODE_DEBUG`, and only then lets go of the index. `a_run_waits_while_another_program_writes_for_a_moment` in `apps/codemap/tests/runs.rs` checks the same.
+
+## Right with the release
+
+### src/cli/version-pin.test.ts
+
+- codemap version pin > no pin and same-version pin run this version: The program says `0.0.0` until the release gives it a number.
