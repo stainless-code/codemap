@@ -1,16 +1,17 @@
-//! `impact`, `trace` and `explore`: what hangs together with what
+//! `affected`, `impact`, `trace` and `explore`: what hangs together with what
 
 use codemap_impact::{
-    Directions, ExploreQuestion, ImpactQuestion, PathVia, Problem, TraceQuestion, Via, explore,
-    find_impact, trace,
+    AffectedProject, AffectedQuestion, Directions, ExploreQuestion, ImpactQuestion, PathVia,
+    Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore, find_impact, trace,
 };
 use codemap_index::Need;
 use codemap_project::paths;
+use codemap_query::files_changed_since;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{Format, read, whole_number};
-use crate::answer::{Answer, Failure, PLAIN, to_json};
+use crate::answer::{Answer, Failure, Notes, PLAIN, to_json};
 use crate::index::Open;
 use crate::server::{Call, Server};
 
@@ -129,4 +130,55 @@ pub(super) fn answer_explore(
     };
     let found = explore(&open.db, &server.project.config, &question).map_err(failure)?;
     Ok(Answer::json(to_json(&found)).with(open))
+}
+
+#[derive(Deserialize)]
+struct AffectedArgs {
+    paths: Option<Vec<String>>,
+    changed_since: Option<String>,
+    test_glob: Option<String>,
+    #[serde(default, deserialize_with = "whole_number")]
+    max_depth: Option<u32>,
+    #[serde(default)]
+    test_glob_only: bool,
+}
+
+pub(super) fn answer_affected(
+    server: &'static Server,
+    args: Value,
+    call: &Call,
+) -> Result<Answer, Failure> {
+    let AffectedArgs { paths, changed_since, test_glob, max_depth, test_glob_only } = read(args)?;
+    let config = &server.project.config;
+    let written = match paths {
+        Some(paths) => paths,
+        None => files_changed_since(changed_since.as_deref().unwrap_or("HEAD"), config)
+            .map_err(|reason| {
+                Failure::new(400, reason.replace("--changed-since", "changed_since"))
+            })?
+            .into_iter()
+            .collect(),
+    };
+    let changed = changed_paths(&config.root, written);
+    let open = if changed.is_empty() {
+        server.index.open_any(config, "affected", call)?
+    } else {
+        open(server, "codemap affected", call)?
+    };
+    let project = AffectedProject {
+        root: &config.root,
+        modules: &codemap_index::modules(config),
+        test_reads: &config.test_reads,
+    };
+    let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: test_glob_only };
+    let question = AffectedQuestion { changed: &changed, filter, max_depth };
+    let found = affected(&open.db, &project, &question).map_err(failure)?;
+    let notes = Notes {
+        actions: (!found.actions.is_empty()).then(|| json!(found.actions)),
+        affected_summary: Some(json!(found.summary)),
+        intro: Some(found.answer),
+        graph_warning: found.warning,
+        warning: found.general_warning,
+    };
+    Ok(Answer { notes, ..Answer::json(to_json(&found.matches)).with(open) })
 }

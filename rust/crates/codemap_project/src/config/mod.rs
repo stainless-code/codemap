@@ -77,6 +77,7 @@ pub struct Config {
     pub boundaries: Vec<Boundary>,
     pub rules: Vec<Rule>,
     pub entry_files: Vec<String>,
+    pub test_reads: Vec<TestReads>,
     /// Whether a question brings the index up to date first.
     pub auto_index: bool,
     /// Whether the index remembers when a recipe ran last.
@@ -127,6 +128,14 @@ pub struct Churn {
     pub since: Option<String>,
     pub lines: bool,
     pub file: Option<PathBuf>,
+}
+
+/// A test that reads files instead of importing them.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TestReads {
+    pub test: String,
+    /// Patterns for `GLOB` in SQLite.
+    pub globs: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -187,6 +196,7 @@ struct UserConfig {
     boundaries: Vec<Boundary>,
     rules: Vec<Rule>,
     entry_files: Vec<String>,
+    test_reads: Vec<TestReads>,
     auto_index: Option<bool>,
     recipe_recency: Option<bool>,
     apply: UserApply,
@@ -289,6 +299,7 @@ impl Config {
             boundaries: user.boundaries,
             rules: user.rules,
             entry_files: user.entry_files,
+            test_reads: user.test_reads,
             auto_index: user.auto_index != Some(false),
             recipe_recency: user.recipe_recency != Some(false),
             auto_apply_recipes: user.apply.auto_apply_recipes,

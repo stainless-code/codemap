@@ -17,6 +17,10 @@ impl OwnPackage {
         self.0.name().unwrap_or_default()
     }
 
+    pub(crate) fn manifest(&self) -> &Manifest {
+        &self.0
+    }
+
     /// Below the project, or `.` for the project itself.
     pub fn folder(&self) -> &str {
         &self.0.folder
@@ -63,9 +67,21 @@ impl Modules {
         resolved: Option<&str>,
         is_project_file: impl Fn(&str) -> bool,
     ) -> Option<OwnPackage> {
+        self.packages_meant_by(file, specifier, resolved, is_project_file)?.pop()
+    }
+
+    /// Also those that it is a build of, the outermost at the end.
+    pub(crate) fn packages_meant_by(
+        &self,
+        file: &str,
+        specifier: &str,
+        resolved: Option<&str>,
+        is_project_file: impl Fn(&str) -> bool,
+    ) -> Option<Vec<OwnPackage>> {
         let name = package_name(specifier);
         let Some(resolved) = resolved else {
-            return self.packages_around(folder_of(file)).next().filter(|home| home.name() == name);
+            let home = self.packages_around(folder_of(file)).next();
+            return home.filter(|home| home.name() == name).map(|home| vec![home]);
         };
         // A build can hold a manifest with the name of its package. It isn't
         // part of the project, or the package names it as an entry.
@@ -75,8 +91,9 @@ impl Modules {
                     || is_project_file(&join(package.folder(), "package.json")))
         });
         let holder = holders.next()?;
-        let outer = holders.filter(|package| package.has_entry_in(holder.folder())).last();
-        Some(outer.unwrap_or(holder))
+        let outer: Vec<_> =
+            holders.filter(|package| package.has_entry_in(holder.folder())).collect();
+        Some(std::iter::once(holder).chain(outer).collect())
     }
 }
 

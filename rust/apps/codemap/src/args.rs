@@ -14,6 +14,7 @@ This is the next version of codemap. It has these commands so far:
   codemap impact <target> [--json]
   codemap trace --from <symbol> --to <symbol>
   codemap explore <name>...
+  codemap affected [<path>...]
   codemap search <text>... [--regex] [-i] [-w] [--in PATH] [--json]
   codemap ingest-coverage <path> [--runtime] [--json]
   codemap agents install | status | uninstall

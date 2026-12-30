@@ -105,6 +105,7 @@ pub(crate) fn answer(
     call: &Call,
 ) -> Result<Answer, Failure> {
     match tool.name() {
+        "affected" => graph::answer_affected(server, args, call),
         "apply" => apply::answer(server, args, call),
         "decision_surface" => rows::decision_surface(server, args, call),
         "drop_baseline" => rows::drop(server, args, call),

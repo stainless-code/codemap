@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use codemap_modules::paths::name_of;
+use codemap_modules::{is_built_in, package_name};
 use regex::Regex;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
@@ -31,78 +32,6 @@ const MADE_UP: [&str; 9] = [
     "~icons",
 ];
 
-/// `module.builtinModules` of Node.
-const BUILT_IN: &[&str] = &[
-    "_http_agent",
-    "_http_client",
-    "_http_common",
-    "_http_incoming",
-    "_http_outgoing",
-    "_http_server",
-    "_stream_duplex",
-    "_stream_passthrough",
-    "_stream_readable",
-    "_stream_transform",
-    "_stream_wrap",
-    "_stream_writable",
-    "_tls_common",
-    "_tls_wrap",
-    "assert",
-    "assert/strict",
-    "async_hooks",
-    "buffer",
-    "child_process",
-    "cluster",
-    "console",
-    "constants",
-    "crypto",
-    "dgram",
-    "diagnostics_channel",
-    "dns",
-    "dns/promises",
-    "domain",
-    "events",
-    "fs",
-    "fs/promises",
-    "http",
-    "http2",
-    "https",
-    "inspector",
-    "inspector/promises",
-    "module",
-    "net",
-    "os",
-    "path",
-    "path/posix",
-    "path/win32",
-    "perf_hooks",
-    "process",
-    "punycode",
-    "querystring",
-    "readline",
-    "readline/promises",
-    "repl",
-    "stream",
-    "stream/consumers",
-    "stream/promises",
-    "stream/web",
-    "string_decoder",
-    "sys",
-    "timers",
-    "timers/promises",
-    "tls",
-    "trace_events",
-    "tty",
-    "url",
-    "util",
-    "util/types",
-    "v8",
-    "vm",
-    "wasi",
-    "worker_threads",
-    "zlib",
-];
-
 const SCRIPT_PARTS: [&str; 4] = ["astro", "mdx", "svelte", "vue"];
 
 /// Tells whether an import that leads nowhere may mean a file of the project,
@@ -121,7 +50,7 @@ impl<'db> UnfollowedImports<'db> {
     }
 
     pub(crate) fn has(&mut self, specifier: &str) -> rusqlite::Result<bool> {
-        if is_made_up(specifier) || BUILT_IN.contains(&specifier) {
+        if is_made_up(specifier) || is_built_in(specifier) {
             return Ok(false);
         }
         if !PACKAGE_NAME.is_match(specifier) {
@@ -131,7 +60,7 @@ impl<'db> UnfollowedImports<'db> {
             Some(packages) => packages,
             packages => packages.insert(declared_packages(self.db)?),
         };
-        if packages.contains(package_of(specifier)) {
+        if packages.contains(package_name(specifier)) {
             return Ok(false);
         }
         let paths = match &mut self.paths {
@@ -170,11 +99,6 @@ pub(crate) fn is_named_like_file(specifier: &str, file: &str) -> bool {
 fn is_made_up(specifier: &str) -> bool {
     let start = specifier.split('/').next().unwrap_or(specifier);
     MADE_UP.contains(&start) || specifier.contains(':')
-}
-
-fn package_of(specifier: &str) -> &str {
-    let parts = if specifier.starts_with('@') { 2 } else { 1 };
-    specifier.match_indices('/').nth(parts - 1).map_or(specifier, |(end, _)| &specifier[..end])
 }
 
 /// `ui/button` for `@/ui/button.tsx` and `~app/ui/button?raw`.
