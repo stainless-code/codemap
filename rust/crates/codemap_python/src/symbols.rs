@@ -7,6 +7,7 @@ use ruff_python_ast::{
 };
 use ruff_text_size::{Ranged, TextRange};
 
+use crate::bound::Bound;
 use crate::facts::{self, Base, Function, Param, Symbol};
 use crate::walk::{AroundKind, Walk};
 use crate::{copied, docs};
@@ -50,16 +51,33 @@ impl<'a> Walk<'a> {
 
         let scope_kind = if is_method { "method" } else { "function" };
         self.push(AroundKind::Function, scope_kind, name, Some(symbol), (line_start, line_end));
-        self.here().is_async = function.is_async;
-        self.here().suite = suite;
-        for decorator in &function.decorator_list {
-            self.visit_decorator(decorator);
+        let is_static =
+            function.decorator_list.iter().any(|one| self.parts_of(one).0 == "staticmethod");
+        let around = self.here();
+        around.is_async = function.is_async;
+        around.suite = suite;
+        around.bound = Bound::of_function(
+            &function.parameters,
+            function.type_params.as_deref(),
+            &function.body,
+        );
+        if is_method && !is_static {
+            let first = function.parameters.iter().next().filter(|first| !first.is_variadic());
+            around.receiver = first.map(|first| &*first.name().id);
         }
-        self.visit_parameters(&function.parameters);
-        if let Some(returns) = &function.returns {
-            self.visit_annotation(returns);
-        }
+        self.outside(|walk| {
+            for decorator in &function.decorator_list {
+                walk.decorator(decorator);
+            }
+            walk.visit_parameters(&function.parameters);
+            if let Some(returns) = &function.returns {
+                walk.visit_annotation(returns);
+            }
+        });
+        // A function in a default is over, so nothing is outside any more.
+        let was_outside = std::mem::replace(&mut self.is_outside, false);
         self.visit_body(&function.body);
+        self.is_outside = was_outside;
         let around = self.pop();
         let facts = self.facts.symbols[symbol].function.as_mut().expect("it was just added");
         facts.is_generator = around.is_generator;
@@ -88,12 +106,18 @@ impl<'a> Walk<'a> {
 
         self.push(AroundKind::Class, "class", name, Some(symbol), range);
         self.here().suite = suite;
-        for decorator in &class.decorator_list {
-            self.visit_decorator(decorator);
+        self.here().bound = Bound::of(&class.body);
+        if let Some(params) = &class.type_params {
+            self.here().bound.take_type_params(params);
         }
-        if let Some(arguments) = &class.arguments {
-            self.visit_arguments(arguments);
-        }
+        self.outside(|walk| {
+            for decorator in &class.decorator_list {
+                walk.decorator(decorator);
+            }
+            if let Some(arguments) = &class.arguments {
+                walk.visit_arguments(arguments);
+            }
+        });
         self.visit_body(&class.body);
         self.pop();
     }
@@ -231,6 +255,7 @@ impl<'a> Walk<'a> {
             name_end: 0,
             scope: around.scope,
             class_scope: (around.kind == AroundKind::Class).then_some(around.scope),
+            is_public: false,
             function: None,
         }
     }

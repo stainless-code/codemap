@@ -84,7 +84,8 @@ read_exports(id, reader) AS MATERIALIZED (
   WHERE reader != 'whole object' OR is_type_only = 0
 ),
 unresolved_specifiers AS MATERIALIZED (
-  SELECT i.file_path, i.source, s.imported_name
+  SELECT i.file_path, i.source, s.imported_name,
+    i.file_path IN (SELECT path FROM other_language_files) AS is_other_language
   FROM imports i
   JOIN import_specifiers s ON s.import_id = i.id
   WHERE i.resolved_path IS NULL
@@ -168,7 +169,8 @@ ranked AS (
 ),
 -- Cut the list before the costly evidence of each row.
 listed AS MATERIALIZED (
-  SELECT r.*
+  SELECT r.*,
+    r.file_path IN (SELECT path FROM other_language_files) AS is_other_language
   FROM ranked r
   CROSS JOIN params p
   WHERE p.include_known_uses = 1 OR r.known_use = 0
@@ -196,7 +198,7 @@ SELECT
     WHEN EXISTS (
       SELECT 1
       FROM unresolved_specifiers
-      WHERE imported_name = u.name
+      WHERE imported_name = u.name AND is_other_language = u.is_other_language
     )
     THEN 'unresolved_import_blind_spot'
     ELSE 'no_direct_import'
@@ -258,7 +260,7 @@ SELECT
     WHEN EXISTS (
       SELECT 1
       FROM unresolved_specifiers
-      WHERE imported_name = u.name
+      WHERE imported_name = u.name AND is_other_language = u.is_other_language
     )
     THEN COALESCE(
       (
@@ -273,7 +275,7 @@ SELECT
             (
               SELECT COUNT(*)
               FROM unresolved_specifiers
-              WHERE imported_name = u.name
+              WHERE imported_name = u.name AND is_other_language = u.is_other_language
             ) AS hop_total,
             COALESCE(
               (
@@ -292,7 +294,7 @@ SELECT
                 FROM (
                   SELECT file_path, source, imported_name AS specifier
                   FROM unresolved_specifiers
-                  WHERE imported_name = u.name
+                  WHERE imported_name = u.name AND is_other_language = u.is_other_language
                   ORDER BY file_path, source, specifier
                   LIMIT 3
                 )

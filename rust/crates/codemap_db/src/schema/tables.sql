@@ -555,17 +555,18 @@ CREATE TABLE IF NOT EXISTS files (
       SELECT file_path, line_number, source, is_type_only, resolved_path IS NOT NULL
       FROM imports
       WHERE (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
-        AND file_path NOT IN (SELECT path FROM structure_only_files)
+        AND file_path NOT IN (SELECT path FROM other_language_files)
       UNION ALL
       SELECT file_path, line_start, re_export_source, 0, NULL
       FROM exports
       WHERE is_re_export = 1 AND re_export_resolved_path IS NULL
+        AND file_path NOT IN (SELECT path FROM other_language_files)
       UNION ALL
       SELECT file_path, line_start, source_text, 0, resolved_path IS NOT NULL
       FROM dynamic_imports
       WHERE source_kind = 'literal'
         AND (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
-        AND file_path NOT IN (SELECT path FROM structure_only_files)
+        AND file_path NOT IN (SELECT path FROM other_language_files)
     ),
     named AS (
       SELECT *, substr(source, 1, instr(source || '/', '/') - 1) AS first_part
@@ -776,11 +777,16 @@ built_in(path) AS (
       OR '/' || f.path GLOB '*.e2e.*'
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 
+    -- What they import comes from no package.json.
+    CREATE VIEW IF NOT EXISTS other_language_files AS
+    SELECT path, language FROM files WHERE language IN ('python','go','rust');
+    -- Every question asks for them, and most projects have none.
+    CREATE INDEX IF NOT EXISTS idx_files_other_language ON files(language, path)
+    WHERE language IN ('python','go','rust');
+
     -- Nobody follows their imports and names yet, so what they use is unknown.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
-    SELECT path FROM files WHERE language = 'python';
-    -- Every question asks for them, and most projects have none.
-    CREATE INDEX IF NOT EXISTS idx_files_structure_only ON files(language, path) WHERE language = 'python';
+    SELECT path FROM other_language_files WHERE language <> 'python';
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue');

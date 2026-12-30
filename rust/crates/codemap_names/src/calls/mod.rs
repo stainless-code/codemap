@@ -5,6 +5,7 @@ mod keys;
 
 pub use keys::KNOWN_KEY;
 mod libraries;
+mod python;
 mod receivers;
 mod value_types;
 
@@ -14,6 +15,7 @@ use rusqlite::{Connection, Row, Statement};
 use rustc_hash::FxHashSet;
 
 use self::libraries::{Libraries, TestGlobals};
+use self::python::PythonCall;
 use self::receivers::{MemberCall, Receivers, Target};
 use crate::index::{Binding, Form, Index, Kind, Need, Site, Space, Symbol};
 use crate::sql::{Chosen, Columns};
@@ -195,6 +197,9 @@ impl<'a> Resolver<'a> {
         let file = row.file(1, texts)?;
         let callee = row.text(2)?;
         let scope = row.get(7)?;
+        if self.index.python.has(file) {
+            return self.python(&PythonCall { file, scope, callee, own_class: row.get(5)? });
+        }
         let is_method_call: bool = row.get(4)?;
         if !is_method_call {
             // The parser writes a name without its object only here.

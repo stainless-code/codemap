@@ -24,6 +24,7 @@ mod own_source;
 mod packages;
 pub mod paths;
 mod pattern;
+mod python;
 mod re_export_chains;
 mod resolver;
 mod specifier;
@@ -33,21 +34,25 @@ mod version_range;
 mod workspaces;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use codemap_db::set_meta;
 use codemap_text::js;
 use rusqlite::Connection;
 
-pub use coverage::{Coverage, ResolutionCoverage, most_frequent};
+pub use coverage::{BY_LANGUAGE, Coverage, ResolutionCoverage, most_frequent};
 pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
 pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
-pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
+pub use inputs::{
+    Project, ResolverInputs, find_python_manifests, is_read_by_name, tsconfigs_behind,
+};
 pub use moved::Moved;
 pub use own_package::OwnPackage;
 pub use packages::imported_name;
+pub use python::{PackageOfModule, PythonModules, Target};
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use specifier::{is_built_in, package_name};
@@ -78,6 +83,13 @@ impl Modules {
         }
     }
 
+    /// Also follows the imports of files in Python.
+    #[must_use]
+    pub fn with_python(mut self, python: Option<Arc<PythonModules>>) -> Self {
+        self.resolver.python = python;
+        self
+    }
+
     /// The file that an import in `file` leads to. Both are relative to the project.
     pub fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
         self.resolver.resolve(file, specifier, kind)
@@ -85,7 +97,10 @@ impl Modules {
 
     /// Whether an import that leads to no file belongs to a library.
     pub fn is_library(&self, file: &str, specifier: &str) -> bool {
-        self.libraries.has(&self.resolver, file, specifier)
+        match self.resolver.python_target(file, specifier) {
+            Some(target) => matches!(target, Target::Package | Target::StandardLibrary),
+            None => self.libraries.has(&self.resolver, file, specifier),
+        }
     }
 
     /// Whether `paths` of a tsconfig lead an import into the project, also if no
@@ -144,7 +159,7 @@ impl Modules {
         inputs: &ResolverInputs,
         listed_at: i64,
     ) -> rusqlite::Result<Coverage> {
-        let coverage = Coverage::of(db, &self.resolver, &self.libraries)?;
+        let coverage = Coverage::count(db, &self.resolver, &self.libraries)?;
         let files = db
             .prepare("SELECT path FROM files ORDER BY rowid")?
             .query_map([], |row| row.get(0))?
@@ -152,7 +167,6 @@ impl Modules {
         let mut folders = ImportFolders::default();
         folders.follow(db, &self.resolver, &files, &[], listed_at)?;
         folders.store(db)?;
-        coverage.store(db)?;
         store_inputs(db, inputs)?;
         Ok(coverage)
     }

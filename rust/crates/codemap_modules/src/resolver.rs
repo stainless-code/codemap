@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use oxc_resolver::{
     ResolveError, ResolveOptions, Resolver as Oxc, TsconfigDiscovery, TsconfigOptions,
@@ -16,6 +17,7 @@ use crate::moved::{Moved, follow};
 use crate::own_packages::OwnPackages;
 use crate::own_source::OwnSources;
 use crate::paths::{extension, inside, join, resolve, text};
+use crate::python::{PythonModules, Target, is_python};
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, is_relative, package_name, without_query,
 };
@@ -40,6 +42,7 @@ pub(crate) struct Resolver {
     engines: Memo<Options, Rc<Engine>>,
     /// What those without a tsconfig know of the disk.
     without_tsconfig: Oxc,
+    pub(crate) python: Option<Arc<PythonModules>>,
 }
 
 /// oxc-resolver, which keeps its answers for one set of options.
@@ -101,6 +104,7 @@ impl Resolver {
             spelling: DiskSpelling::of(root),
             engines: Memo::default(),
             without_tsconfig: Oxc::default(),
+            python: None,
         }
     }
 
@@ -136,8 +140,21 @@ impl Resolver {
         folders.ancestors().skip(1).any(|folder| folder.join("node_modules").join(name).exists())
     }
 
+    pub(crate) fn follows_python(&self, file: &str) -> bool {
+        self.python.is_some() && is_python(file)
+    }
+
+    /// Nothing for a file that isn't Python.
+    pub(crate) fn python_target(&self, file: &str, module: &str) -> Option<Target> {
+        let python = self.python.as_ref().filter(|_| is_python(file))?;
+        Some(python.find(file, module))
+    }
+
     /// Both paths are relative to the project.
     pub(crate) fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
+        if let Some(target) = self.python_target(file, specifier) {
+            return if let Target::File(path) = target { Some(path) } else { None };
+        }
         let source = without_query(specifier);
         let path = self.root.join(file);
         let query = Query {

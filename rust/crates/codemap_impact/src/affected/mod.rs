@@ -6,7 +6,7 @@ mod walk;
 
 use std::path::Path;
 
-use codemap_db::unfollowed::Unfollowed;
+use codemap_db::unfollowed::FileCounts;
 use codemap_modules::{Modules, PackageDependents};
 use codemap_project::config::TestReads;
 use codemap_project::{DiskSpelling, paths};
@@ -252,7 +252,7 @@ fn answer(
         return Ok(nothing_affected(root, test_reads, indexed_files));
     }
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
-    let unfollowed = Unfollowed::among(db, changed.iter().map(String::as_str))?;
+    let unfollowed = FileCounts::unfollowed_among(db, changed.iter().map(String::as_str))?;
     let gone = find_gone_files(db, root, modules, changed)?;
     let mut tests = Tests::default();
     tests.add_importing(db, changed, &filter, max_depth, 0)?;
@@ -275,8 +275,11 @@ fn answer(
     let matches = tests.in_order();
     let is_all_unfollowed =
         unfollowed.as_ref().is_some_and(|unfollowed| unfollowed.files() == changed.len());
-    let coverage =
-        if matches.is_empty() && !is_all_unfollowed { ResolutionCoverage::read(db)? } else { None };
+    let coverage = if matches.is_empty() && !is_all_unfollowed {
+        ResolutionCoverage::read(db, &changed[0])?
+    } else {
+        None
+    };
 
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
     open_ends.extend(unfollowed.as_ref().map(|files| {
@@ -474,7 +477,7 @@ struct Description<'a> {
     filter: TestFilter<'a>,
     cut_at: Option<u32>,
     /// If the change is only about them.
-    unfollowed: Option<Unfollowed>,
+    unfollowed: Option<FileCounts>,
 }
 
 impl std::fmt::Display for Description<'_> {

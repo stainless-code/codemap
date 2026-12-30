@@ -4,7 +4,7 @@ use ruff_python_ast::{Decorator, Expr, Stmt, StmtClassDef, StmtFunctionDef};
 use ruff_text_size::Ranged;
 
 use crate::facts::Suite;
-use crate::walk::{AroundKind, Walk};
+use crate::walk::{AroundKind, FileKind, Walk};
 
 /// What the file says about its tests.
 #[derive(Clone, Copy, Debug, Default)]
@@ -90,7 +90,7 @@ impl<'a> Walk<'a> {
 
     /// Whether the name of the file, or what it imports, speaks for tests.
     fn can_have_tests(&self) -> bool {
-        self.is_test_file || self.tests.has_pytest || self.tests.is_unittest
+        self.file == FileKind::Test || self.tests.has_pytest || self.tests.is_unittest
     }
 
     fn add_suite(

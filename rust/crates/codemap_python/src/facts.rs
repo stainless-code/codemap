@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use codemap_text::{Lines, Position, js};
-use ruff_text_size::TextRange;
+use ruff_text_size::{TextRange, TextSize};
 
 #[derive(Debug, Default)]
 pub(crate) struct Facts<'a> {
@@ -20,6 +20,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) runtime_markers: Vec<RuntimeMarker<'a>>,
     pub(crate) imports: Vec<Import<'a>>,
     pub(crate) names: Vec<ImportedName<'a>>,
+    pub(crate) exports: Vec<Export<'a>>,
+    pub(crate) references: Vec<Reference<'a>>,
     pub(crate) dynamic_imports: Vec<DynamicImport<'a>>,
     pub(crate) suites: Vec<Suite<'a>>,
     pub(crate) metrics: Metrics,
@@ -50,6 +52,8 @@ pub(crate) struct Symbol<'a> {
     pub(crate) scope: u32,
     /// For a class and what is in it: the scope of its body.
     pub(crate) class_scope: Option<u32>,
+    /// Others may use it: a name of the module without `_`, or one in `__all__`.
+    pub(crate) is_public: bool,
     pub(crate) function: Option<Function<'a>>,
 }
 
@@ -112,12 +116,16 @@ pub(crate) struct Call<'a> {
     /// `Client.send`
     pub(crate) caller_path: String,
     pub(crate) callee: String,
+    /// The class of `self`, if that is what the call begins with.
+    pub(crate) own_class: Option<u32>,
     pub(crate) at: Position,
     pub(crate) end: u32,
     /// Unknown with `*args` or `**kwargs`.
     pub(crate) args: Option<usize>,
     pub(crate) is_method: bool,
-    pub(crate) scope: u32,
+    /// Where the search for the first name begins. Nothing if it is a variable of
+    /// the function: nobody knows what it holds.
+    pub(crate) scope: Option<u32>,
     pub(crate) caller_name: &'a str,
 }
 
@@ -157,8 +165,9 @@ pub(crate) struct RuntimeMarker<'a> {
 
 #[derive(Debug)]
 pub(crate) struct Import<'a> {
-    /// As it is written: `..models`
-    pub(crate) source: &'a str,
+    /// As it is written, `..models`, or with the module that a name turned out to
+    /// be: `..models.user` for `from ..models import user`.
+    pub(crate) source: Cow<'a, str>,
     /// JSON
     pub(crate) names: String,
     /// Below `if TYPE_CHECKING:`
@@ -176,8 +185,37 @@ pub(crate) struct ImportedName<'a> {
     pub(crate) local: &'a str,
     pub(crate) at: Position,
     pub(crate) end: u32,
+    /// Where `local` stands in the text.
+    pub(crate) start: TextSize,
     /// `named`, or `namespace` for a module and for `*`.
     pub(crate) kind: &'static str,
+}
+
+/// A name that others can take from the module.
+#[derive(Debug)]
+pub(crate) struct Export<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) kind: &'static str,
+    pub(crate) at: Position,
+    pub(crate) end: u32,
+    /// Of an import.
+    pub(crate) source: Option<Cow<'a, str>>,
+    /// Its name there. Nothing for a whole module.
+    pub(crate) imported: Option<&'a str>,
+    pub(crate) is_type_only: bool,
+}
+
+/// Where a name stands that leads out of the function. The variables of a
+/// function are its own business.
+#[derive(Debug)]
+pub(crate) struct Reference<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) at: Position,
+    pub(crate) end: u32,
+    /// `value`, `type` in an annotation, or `member` behind a dot.
+    pub(crate) kind: &'static str,
+    pub(crate) scope: u32,
+    pub(crate) is_write: bool,
 }
 
 #[derive(Debug)]

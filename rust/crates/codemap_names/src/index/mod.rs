@@ -2,6 +2,7 @@ mod exports;
 mod globals;
 mod imports;
 mod links;
+mod python;
 mod resolve;
 mod scopes;
 mod symbols;
@@ -16,6 +17,7 @@ pub(crate) use self::exports::{Exports, Modules};
 use self::globals::Globals;
 pub(crate) use self::imports::Imports;
 pub(crate) use self::links::Links;
+pub(crate) use self::python::{Python, Thing};
 pub(crate) use self::resolve::{Binding, Need, Site, Space};
 pub(crate) use self::scopes::{Group, Scopes, is_global_augmentation, is_quoted_module};
 pub(crate) use self::symbols::{Form, Kind, Symbol, Symbols};
@@ -34,6 +36,7 @@ pub(crate) struct Index {
     pub(crate) imports: Imports,
     pub(crate) exports: Exports,
     pub(crate) links: Links,
+    pub(crate) python: Python,
     globals: Globals,
     loaded: Rc<Loaded>,
 }
@@ -79,6 +82,7 @@ impl Index {
             imports: Imports::new(&loaded),
             exports: Exports::new(&loaded),
             links: Links::new(&loaded),
+            python: Python::new(texts, &loaded),
             globals: Globals::new(texts),
             loaded,
         }
@@ -89,7 +93,8 @@ impl Index {
         self.scopes.read(db, texts, files)?;
         self.imports.read(db, texts, files)?;
         self.exports.read(db, texts, files)?;
-        self.links.read(db, texts, files)
+        self.links.read(db, texts, files)?;
+        self.python.read(db, texts, files)
     }
 
     /// Files that were asked for since the last time and aren't loaded.

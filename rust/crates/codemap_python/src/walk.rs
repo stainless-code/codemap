@@ -5,15 +5,18 @@ use std::borrow::Cow;
 use codemap_text::{Lines, Position};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{
-    Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, MatchCase, Pattern,
-    Stmt, StmtIf, StmtTry,
+    Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda, MatchCase,
+    Pattern, Stmt, StmtIf, StmtTry,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use rustc_hash::FxHashSet;
 
+use crate::bound::Bound;
 use crate::complexity::Complexity;
 use crate::docs::docstring;
 use crate::facts::{Facts, RuntimeMarker, Scope, Try};
+use crate::imports::Modules;
+use crate::names::is_literal;
 use crate::tests::{Tests, is_test_file};
 
 /// The module, a class or a function around the walk.
@@ -32,6 +35,11 @@ pub(crate) struct Around<'a> {
     pub(crate) constants: FxHashSet<&'a str>,
     /// The class with tests that this is.
     pub(crate) suite: Option<usize>,
+    pub(crate) bound: Bound<'a>,
+    /// Of the lambdas and comprehensions that are open.
+    pub(crate) inner: Vec<Bound<'a>>,
+    /// The parameter of a method that holds its object: `self`, or `cls`.
+    pub(crate) receiver: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,28 +49,64 @@ pub(crate) enum AroundKind {
     Function,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FileKind {
+    /// The `__init__.py` of a package.
+    Package,
+    Test,
+    Other,
+}
+
+impl FileKind {
+    fn of(path: &str) -> Self {
+        if path.rsplit('/').next().is_some_and(|name| name.starts_with("__init__.")) {
+            Self::Package
+        } else if is_test_file(path) {
+            Self::Test
+        } else {
+            Self::Other
+        }
+    }
+}
+
 pub(crate) struct Walk<'a> {
     pub(crate) source: &'a str,
     pub(crate) lines: &'a Lines,
     pub(crate) facts: Facts<'a>,
     /// The innermost last. The module is always there.
-    around: Vec<Around<'a>>,
+    pub(crate) around: Vec<Around<'a>>,
     /// Below `if TYPE_CHECKING:`
     pub(crate) is_type_checking: bool,
+    /// In a decorator, a default or an annotation of the innermost function, which
+    /// belong to the scope around it.
+    pub(crate) is_outside: bool,
+    pub(crate) is_annotation: bool,
+    /// Modules that `import a.b` binds on the way, and that the code uses.
+    pub(crate) parents: FxHashSet<&'a str>,
+    pub(crate) modules: &'a dyn Modules,
     pub(crate) tests: Tests,
-    pub(crate) is_test_file: bool,
+    pub(crate) file: FileKind,
 }
 
 impl<'a> Walk<'a> {
-    pub(crate) fn new(source: &'a str, path: &str, lines: &'a Lines) -> Self {
+    pub(crate) fn new(
+        source: &'a str,
+        path: &str,
+        lines: &'a Lines,
+        modules: &'a dyn Modules,
+    ) -> Self {
         let mut walk = Self {
             source,
             lines,
             facts: Facts::default(),
             around: Vec::new(),
             is_type_checking: false,
+            is_outside: false,
+            is_annotation: false,
+            parents: FxHashSet::default(),
+            modules,
             tests: Tests::default(),
-            is_test_file: is_test_file(path),
+            file: FileKind::of(path),
         };
         walk.push(AroundKind::Module, "module", "", None, (1, lines.count()));
         walk
@@ -71,7 +115,9 @@ impl<'a> Walk<'a> {
     pub(crate) fn module(&mut self, body: &'a [Stmt]) {
         self.tests = Tests::of(body);
         self.docstring_of(body);
+        self.here().bound = Bound::of(body);
         self.visit_body(body);
+        self.add_exports(body, self.file == FileKind::Package);
     }
 
     pub(crate) fn finish(self) -> Facts<'a> {
@@ -106,6 +152,9 @@ impl<'a> Walk<'a> {
             tries: 0,
             constants: FxHashSet::default(),
             suite: None,
+            bound: Bound::default(),
+            inner: Vec::new(),
+            receiver: None,
         });
     }
 
@@ -286,10 +335,17 @@ impl<'a> Walk<'a> {
 
     /// `[f(x) for x in xs]` is a loop too: `f` runs once in each round.
     fn comprehension(&mut self, generators: &'a [Comprehension], each: &[&'a Expr]) {
-        for generator in generators {
+        let bound = Bound::of_targets(generators.iter().map(|one| &one.target));
+        for (at, generator) in generators.iter().enumerate() {
             self.here().complexity.branches += 1 + codemap_text::count(generator.ifs.len());
+            // Only the first one is read before the names behind `for` are there.
+            if at == 1 {
+                self.here().inner.push(bound.clone());
+            }
             self.visit_expr(&generator.iter);
-            self.visit_expr(&generator.target);
+        }
+        if generators.len() < 2 {
+            self.here().inner.push(bound);
         }
         self.in_loop(|walk| {
             generators.iter().flat_map(|one| &one.ifs).for_each(|test| walk.visit_expr(test));
@@ -297,6 +353,23 @@ impl<'a> Walk<'a> {
                 walk.visit_expr(one);
             }
         });
+        self.here().inner.pop();
+    }
+
+    fn lambda(&mut self, lambda: &'a ExprLambda) {
+        for parameter in lambda.parameters.iter().flat_map(|all| &**all) {
+            parameter.default().into_iter().for_each(|value| self.visit_expr(value));
+        }
+        self.here().inner.push(Bound::of_lambda(lambda.parameters.as_deref()));
+        self.visit_expr(&lambda.body);
+        self.here().inner.pop();
+    }
+
+    /// What belongs to the scope around the function that was just entered.
+    pub(crate) fn outside(&mut self, read: impl FnOnce(&mut Self)) {
+        let before = std::mem::replace(&mut self.is_outside, true);
+        read(self);
+        self.is_outside = before;
     }
 
     fn only_logs(&self, body: &[Stmt]) -> bool {
@@ -348,11 +421,19 @@ impl<'a> Visitor<'a> for Walk<'a> {
         }
     }
 
+    fn visit_annotation(&mut self, annotation: &'a Expr) {
+        let was_annotation = std::mem::replace(&mut self.is_annotation, true);
+        self.visit_expr(annotation);
+        self.is_annotation = was_annotation;
+    }
+
     fn visit_expr(&mut self, expression: &'a Expr) {
         match expression {
             Expr::Call(call) => {
                 self.call(call);
+                let was_annotation = std::mem::replace(&mut self.is_annotation, false);
                 walk_expr(self, expression);
+                self.is_annotation = was_annotation;
             }
             Expr::Await(waiting) => {
                 self.waits_for(waiting);
@@ -360,7 +441,11 @@ impl<'a> Visitor<'a> for Walk<'a> {
             }
             Expr::Subscript(subscript) => {
                 self.mark_environment(subscript);
-                walk_expr(self, expression);
+                let was_annotation = self.is_annotation;
+                self.visit_expr(&subscript.value);
+                self.is_annotation &= !is_literal(&subscript.value);
+                self.visit_expr(&subscript.slice);
+                self.is_annotation = was_annotation;
             }
             Expr::Yield(_) | Expr::YieldFrom(_) => {
                 self.here().is_generator = true;
@@ -368,7 +453,16 @@ impl<'a> Visitor<'a> for Walk<'a> {
             }
             Expr::If(ternary) => self.ternary(ternary),
             Expr::BoolOp(logic) => self.logic(logic, false),
-            Expr::Lambda(_) => self.nested(|walk| walk_expr(walk, expression)),
+            Expr::Lambda(lambda) => self.nested(|walk| walk.lambda(lambda)),
+            Expr::Name(name) => self.name(name),
+            Expr::Attribute(attribute) => {
+                if !self.attribute(attribute) {
+                    self.visit_expr(&attribute.value);
+                }
+            }
+            Expr::StringLiteral(text) if self.is_annotation => {
+                text.value.iter().for_each(|part| self.quoted_annotation(part));
+            }
             Expr::ListComp(list) => self.comprehension(&list.generators, &[&list.elt]),
             Expr::SetComp(set) => self.comprehension(&set.generators, &[&set.elt]),
             Expr::Generator(all) => self.comprehension(&all.generators, &[&all.elt]),

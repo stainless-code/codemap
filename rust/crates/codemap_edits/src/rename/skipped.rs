@@ -313,7 +313,7 @@ impl Search<'_, '_> {
         let sql = format!(
             "WITH loads(file, source, path) AS ({sql})
              SELECT * FROM loads WHERE file NOT IN {}",
-            unfollowed::PATHS
+            unfollowed::OTHER_LANGUAGES
         );
         self.ask.list(&sql, values, |row| {
             Ok(Load { file: row.get(0)?, source: row.get(1)?, path: row.get(2)? })
@@ -435,7 +435,7 @@ pub(crate) fn broken_files(ask: &Ask, sources: &Sources, name: &str) -> Vec<Stri
     let sql = format!(
         "SELECT DISTINCT file_path FROM parse_errors
          WHERE file_path NOT IN {} ORDER BY file_path",
-        unfollowed::PATHS
+        unfollowed::OTHER_LANGUAGES
     );
     let mut files = ask.texts(&sql, []);
     files.retain(|file| sources.text(file).is_none_or(|text| has_name(&text, name)));

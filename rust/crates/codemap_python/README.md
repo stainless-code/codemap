@@ -1,14 +1,14 @@
 # codemap_python
 
-Reads Python files: what they declare, call and import. This is level 1 of [the plan](../../../docs/plans/rust.md#levels-of-a-language), the structure. Where an import leads and what a name means is level 2, and nothing here guesses at it.
+Reads Python files: what they declare, call and import, and which name belongs to which scope. This is the part of [level 2](../../../docs/plans/rust.md#levels-of-a-language) that one file can answer. Which file an import leads to is in [`codemap_modules`](../codemap_modules/src/python/mod.rs), what a name means across files in [`codemap_names`](../codemap_names/src/index/python.rs).
 
 ```rust
 if is_python(path, first_line) {
-    let Extracted { failure, clone_tokens, markers } = extract(source, path, &mut rows, wants_clone_tokens);
+    let Extracted { failure, clone_tokens, markers } = extract(source, path, &mut rows, wants_clone_tokens, &modules);
 }
 ```
 
-It writes its rows into `codemap_db::rows::Rows` itself. Only `codemap_index` calls it, through [`languages.rs`](../codemap_index/src/languages.rs).
+`modules` answers the one question about the rest of the project that decides what a row says: whether `from package import name` brings a module. It writes its rows into `codemap_db::rows::Rows` itself. Only `codemap_index` calls it, through [`languages.rs`](../codemap_index/src/languages.rs).
 
 **A preview.** Python files are only read with `"python": true` in the config. The setting isn't documented until version 1, so a project without it keeps its index as it is.
 
@@ -17,28 +17,32 @@ It writes its rows into `codemap_db::rows::Rows` itself. Only `codemap_index` ca
 ## What a row means in Python
 
 - **Symbols:** `function`, `class`, `method`, `getter` (`@property`, `@cached_property`), `setter`, `property` for a name that a class assigns, `const` and `var` for one of the module (`const` if it is in capitals or `Final`), and `type`. The names in a function are its own business. A symbol starts at its first decorator.
-- **`is_exported` is always 0, and `exports` is empty.** Python has no such word, and what others use is a question of level 2.
-- **Calls** have the name as it is written, `self.client.send`. `callee_symbol_id` and `callee_resolution_kind` are empty: nobody knows what is called.
-- **Imports** have the source as it is written, `..models`, and never a target. Those below `if TYPE_CHECKING:` are `is_type_only`. `importlib.import_module("a")` is in `dynamic_imports`.
+- **`is_exported`** is a name of the module without `_` in front, or one in `__all__`.
+- **`exports`** has every name that a module offers, because Python lets others import all of them. `kind` is `internal` if nobody is meant to: a name with `_`, or one that the module only imports for its own use. An `__init__.py` passes on what it imports from its own package.
+- **Imports** have the source as it is written, `..models`, and one row for each file that they load. So `from . import a, b` has two rows if both are modules, `.a` with the name `* as a` and `.b`, like `import * as a from "./a"`. `import a.b` has the name `a.b`, and a second row for `a` if the code uses something else of it. Those below `if TYPE_CHECKING:` are `is_type_only`. `importlib.import_module("a")` is in `dynamic_imports`.
+- **References** follow the scopes of Python: a class body isn't seen from its methods, a comprehension has its own names, `global` and `nonlocal` count. Uses of variables of a function are left out.
+- **Calls** have the name as it is written, `self.client.send`. A call that begins at a variable of a function has no `scope_local_id`, because nobody knows what the variable holds. So a parameter `load` never counts as the function `load` that the file imports. A decorator is a call by the function that it decorates.
 - **Bases** of a class are in `type_heritage`, `unresolved` or `qualified-unresolved` like those of JavaScript that lead nowhere.
 - **Tests:** functions and classes of pytest, and classes of unittest, which are those with a base that ends in `TestCase`. `@skip` counts as skipped, `@skipIf` and `@skipUnless…` as conditional.
 - **Notes** such as `TODO:` count in comments and docstrings, not in other strings.
 - **Complexity** follows the rules for JavaScript. `elif`, `except`, each `for` and `if` of a comprehension, each `case` but `case _`, and each `and` and `or` are one more way. Cognitive complexity counts `elif` and `else` once, however deep they are. A function in another one counts for itself.
 - **Copied code:** names, words and values are tokens. Brackets, commas and line ends are in the list, but don't count towards `minTokens`. Docstrings are left out. Two functions have the same `body_hash` if only names, values, annotations and docstrings differ.
 
-## What an answer says about Python
+## Where an import leads
 
-An answer never pretends to know more than the structure. The view `structure_only_files` has the files whose imports and names nobody follows, and `codemap_db::unfollowed` the words for them. Everything that is said about TypeScript and JavaScript stays as it is without the Python files, also if both use the same names.
+Codemap runs no Python and reads no environment. It looks where Python would look:
 
-|                                              | Recipes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Commands                                                                                                                                                  |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Answers rightly:** the structure is enough | `large-functions`, `functions-by-cognitive-complexity`, `files-largest`, `files-by-duplicated-tokens`, `clones`, `copies-of-file`, `duplicates`, `churn-complexity`, `symbols-by-crap-score`, `files-by-coverage`, `find-text`, `find-by-param-type`, `find-call-sites`, `find-decorator-usage`, `find-await-in-loop`, `find-console-calls`, `find-swallowed-errors`, `find-skipped-tests`, `tests-by-file`, `env-var-audit`                                                                                                                                                                                                                    | `search`, `show`, `watch`, `verify`, `query --base`, `query --print-plan`                                                                                 |
-| **Answers, and says what it can't know**     | `index-summary`, `find-import-sites`, `find-dynamic-imports`, `type-ancestors`, `type-descendants`, `deprecated-symbols` list Python rows. `circular-imports`, `fan-in`, `fan-out`, `unreached-files`, `unused-imports`, `unimported-exports`, `exported-functions-without-callers`, `exports-by-coverage`, `find-export-sites`, `find-references`, `find-symbol-references`, `importers-of-file`, `find-barrel-files`, `public-api`, `call-path`, `package-usage`, `package-mismatches`, `rule-violations`, `rename-preview`, `migrate-deprecated`, `migrate-import-source` leave Python out. So does SQL of one's own that reads their tables | `impact` and `explore` for a Python symbol (callers and callees by their names, one step), `affected`, `gate`, `changes`, `file`, the end of an index run |
-| **Refuses for a Python target**              | none, but with a Python file as `target`, `file_path`, `entry` or `module` the notice says that codemap can't answer, and a gate counts it as not measured                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `impact` for a file, `trace`, `rename`, `apply rename-preview`, `apply migrate-deprecated`                                                                |
+1. A relative import counts from its own package.
+2. A full name: first the folder where the importing file would be started, which is the one above its outermost package, then the folders that the manifests name, `src/`, and the root. Manifests are `pyproject.toml` (setuptools, Hatch, Poetry, PDM, uv, pytest), `setup.cfg`, `setup.py`, `pytest.ini` and `tox.ini`.
+3. In each folder a package goes before a module, and a module before a folder without an `__init__.py`. Folders of one name in several places are one package.
+4. The standard library goes before a folder without code, and before an own module of the same name unless Python starts beside it. Nothing hides what is built into Python, such as `sys`.
+5. A name that the project doesn't have is a package that is installed. A relative one, or one below a package of the project, is missing.
 
-`find-jsx-usages`, `migrate-jsx-prop` and `visibility-tags` are about things that Python doesn't have.
+These rules were tried out with Python 3.13. What a program changes when it runs, such as `sys.path`, isn't followed.
 
-A new recipe needs nothing for this if it reads the links from the usual tables: `codemap_query` looks at the tables and columns in its SQL. One that takes `resolved_path IS NULL` as a sign has to leave out `structure_only_files`.
+## What isn't for Python
+
+`package-usage` and `package-mismatches` are about packages of npm, `migrate-deprecated`, `migrate-import-source` and `rename-preview` edit files, and so do `rename` and `apply`. They leave Python out and say so. `find-jsx-usages`, `migrate-jsx-prop` and `visibility-tags` are about things that Python doesn't have.
 
 ## The parser
 

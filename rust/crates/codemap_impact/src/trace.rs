@@ -144,7 +144,8 @@ fn answer(
     } else {
         Some("No indexed symbol definitions matched hop names; path rows are still valid.")
     };
-    let coverage = if has_path { None } else { ResolutionCoverage::read(db)? };
+    let start: Option<String> = if has_path { None } else { file_of(db, question.from)? };
+    let coverage = start.map(|file| ResolutionCoverage::read(db, &file)).transpose()?.flatten();
     Ok(Trace {
         via,
         snippets,
@@ -161,6 +162,11 @@ fn answer(
 
 /// No way leads through a language whose calls lead nowhere yet, and "no path"
 /// would be a claim.
+fn file_of(db: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    let sql = "SELECT file_path FROM symbols WHERE name = ? ORDER BY file_path";
+    Ok(rows(db, sql, [name], |row| row.get(0))?.into_iter().next())
+}
+
 fn refuse_unfollowed(db: &Connection, names: &[&str]) -> Result<(), Problem> {
     for name in names {
         let Some(target) = find_unfollowed(db, name, None)? else { continue };

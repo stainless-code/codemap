@@ -1,3 +1,13 @@
+/// Files that say where the packages of a project in Python are, or that somebody
+/// starts from their own folder.
+const PYTHON_MANIFESTS: [&str; 6] =
+    ["pyproject.toml", "setup.py", "setup.cfg", "pytest.ini", "tox.ini", "manage.py"];
+
+/// Whether a file has one of the names that decide where imports in Python lead.
+pub fn is_python_manifest(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|name| PYTHON_MANIFESTS.contains(&name))
+}
+
 /// Whether the first line of a file starts it with Python: `#!/usr/bin/env
 /// python3`, `#!/usr/bin/python -u`.
 pub fn runs_python(first_line: &str) -> bool {

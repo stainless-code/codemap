@@ -99,13 +99,15 @@ pub fn unfollowed_aliases(
 
 const UNRESOLVED: &str = "
     SELECT file_path, source, is_type_only FROM imports
-    WHERE resolved_path IS NULL AND file_path NOT IN (SELECT path FROM structure_only_files)
+    WHERE resolved_path IS NULL AND file_path NOT IN (SELECT path FROM other_language_files)
     UNION ALL
     SELECT file_path, re_export_source, 0 FROM exports
     WHERE re_export_source IS NOT NULL AND re_export_resolved_path IS NULL
+      AND file_path NOT IN (SELECT path FROM other_language_files)
     UNION ALL
     SELECT file_path, source_text, 0 FROM dynamic_imports
-    WHERE source_kind = 'literal' AND source_text IS NOT NULL AND resolved_path IS NULL";
+    WHERE source_kind = 'literal' AND source_text IS NOT NULL AND resolved_path IS NULL
+      AND file_path NOT IN (SELECT path FROM other_language_files)";
 
 fn declared_packages(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     let packages = rows(db, "SELECT DISTINCT package FROM declared_packages", [], |row| row.get(0));

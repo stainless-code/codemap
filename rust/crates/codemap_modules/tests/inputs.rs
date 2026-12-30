@@ -45,6 +45,7 @@ impl Files {
             tsconfig,
             exclude_dir_names: &excluded,
             exclude_tracked_dir_names: &excluded[..1],
+            python: false,
         };
         ResolverInputs::read(&project, &FxHashSet::default(), None).fingerprint
     }

@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
-use crate::index::{Group, Index, Kind, Modules, Symbol};
+use crate::index::{Group, Index, Kind, Modules, Symbol, Thing};
 use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
@@ -28,6 +28,8 @@ struct Clause {
     base: Name,
     /// `A` and `[B, C]` of `A.B.C`.
     qualified: Option<(Name, Vec<Name>)>,
+    /// `A.B` of it. In Python, `import A.B` makes a module known by that name.
+    longer_roots: Vec<Name>,
     /// What the index says so far.
     stored: (Option<File>, Option<i64>, String),
 }
@@ -143,6 +145,9 @@ fn load_clauses(
     let mut rows = statement.query(chosen.params())?;
     let mut clauses = Vec::new();
     while let Some(row) = rows.next()? {
+        let text = row.optional_text(5)?.unwrap_or_default();
+        let longer_roots = text.match_indices('.').skip(1).map(|(end, _)| texts.name(&text[..end]));
+        let longer_roots = longer_roots.collect();
         let qualified = row.optional_text(5)?.map(|text| {
             let mut names = text.split('.').map(|name| texts.name(name));
             let root = names.next().expect("`split` returns at least one part");
@@ -154,6 +159,7 @@ fn load_clauses(
             space: if row.get(3)? { Space::Value } else { Space::Type },
             base: row.name(4, texts)?,
             qualified,
+            longer_roots,
             stored: (row.optional_file(6, texts)?, row.get(7)?, row.get(8)?),
         };
         clauses.push((row.get(0)?, clause));
@@ -174,9 +180,49 @@ struct Resolver<'a> {
 
 impl Resolver<'_> {
     fn base_of(&self, clause: &Clause) -> Base {
+        if self.index.python.has(clause.file) {
+            return self.python(clause);
+        }
         match &clause.qualified {
             Some((root, members)) => self.qualified(clause, *root, members),
             None => self.simple(clause),
+        }
+    }
+
+    /// `class A(b.C)`: a class of the module `b`, or one in the class `b`.
+    fn python(&self, clause: &Clause) -> Base {
+        let &Clause { file, scope, base, .. } = clause;
+        let not_found = |provider| match clause.qualified {
+            Some(_) => Base::unresolved_qualified(provider),
+            None => provider.map_or_else(Base::unresolved, |file| Base::imported(file, None)),
+        };
+        let (first, rest) = match &clause.qualified {
+            Some((root, members)) => (*root, members.as_slice()),
+            None => (base, [].as_slice()),
+        };
+        let longer = clause.longer_roots.iter().enumerate().rev().find_map(|(place, &root)| {
+            Some((self.index.python_thing(file, root, scope)?, &rest[place + 1..]))
+        });
+        let (mut found, rest) = longer.map_or_else(
+            || (self.index.python_thing(file, first, scope), rest),
+            |(thing, rest)| (Some(thing), rest),
+        );
+        for &name in rest {
+            found = match found {
+                Some(Thing::Module(module)) => {
+                    let Some(next) = self.index.offered(module, name) else {
+                        return not_found(Some(module));
+                    };
+                    Some(next)
+                }
+                _ => return not_found(None),
+            };
+        }
+        match found {
+            Some(Thing::Symbol(symbol)) if symbol.file == file => Base::same_file(file, symbol.id),
+            Some(Thing::Symbol(symbol)) => Base::imported(symbol.file, Some(symbol.id)),
+            Some(Thing::Module(module)) => not_found(Some(module)),
+            Some(Thing::Outside(..) | Thing::Missing) | None => not_found(None),
         }
     }
 

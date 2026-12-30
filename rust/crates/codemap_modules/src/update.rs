@@ -10,7 +10,7 @@ use crate::loading_links::{Link, brought_names};
 use crate::paths::{folder_of, name_of};
 use crate::resolver::ImportKind;
 use crate::specifier::is_in_node_modules;
-use crate::{Modules, ResolverInputs, barrels, imports, packages, store_inputs};
+use crate::{Modules, ResolverInputs, barrels, imports, packages, python, store_inputs};
 
 /// What has happened around the files that weren't read again.
 pub struct Moves<'a> {
@@ -164,6 +164,8 @@ impl Modules {
         let places: FxHashSet<&str> =
             moves.added.iter().chain(moves.removed).map(|path| folder_of(path)).collect();
         let looks_at_folders = !places.is_empty() || moves.import_folders.have_changed();
+        let have_modules_moved =
+            moves.added.iter().chain(moves.removed).any(|path| python::is_python(path));
         let finder = Finder::new(&self.resolver);
         let can_move = |import: &Import| {
             let Import { file, source, target, .. } = import;
@@ -176,6 +178,11 @@ impl Modules {
             if moves.are_packages_installed
                 && target.as_ref().is_none_or(|target| is_in_node_modules(target))
             {
+                return true;
+            }
+            // Which file has a name in Python depends on many folders, and asking
+            // them all again is quick.
+            if have_modules_moved && self.resolver.follows_python(file) {
                 return true;
             }
             if !looks_at_folders {
@@ -267,9 +274,7 @@ impl Modules {
         if let Some(coverage) = stored {
             return Ok(coverage);
         }
-        let coverage = Coverage::of(db, &self.resolver, &self.libraries)?;
-        coverage.store(db)?;
-        Ok(coverage)
+        Coverage::count(db, &self.resolver, &self.libraries)
     }
 }
 

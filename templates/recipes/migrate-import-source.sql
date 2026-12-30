@@ -13,7 +13,7 @@ import_rows AS (
   FROM imports i
   CROSS JOIN params p
   WHERE i.source = p.old_source
-    AND i.file_path NOT IN (SELECT path FROM structure_only_files)
+    AND i.file_path NOT IN (SELECT path FROM other_language_files)
     AND (COALESCE(p.in_file, '') = '' OR instr(i.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 ),
 -- One row per `export … from` statement. An `export` of an imported name has no

@@ -64,14 +64,14 @@ pub struct PackageDependents<'a> {
 
 const IMPORTS: &str = "
     SELECT file_path, source, resolved_path, 0, is_type_only FROM imports
-    WHERE file_path NOT IN (SELECT path FROM structure_only_files)
+    WHERE file_path NOT IN (SELECT path FROM other_language_files)
     UNION ALL
     SELECT file_path, re_export_source, re_export_resolved_path, 1, 0
     FROM exports WHERE re_export_source IS NOT NULL
     UNION ALL
     SELECT file_path, source_text, resolved_path, 0, 0
     FROM dynamic_imports WHERE source_kind = 'literal' AND source_text IS NOT NULL
-      AND file_path NOT IN (SELECT path FROM structure_only_files)";
+      AND file_path NOT IN (SELECT path FROM other_language_files)";
 
 impl<'a> PackageDependents<'a> {
     pub fn read(modules: &'a Modules, db: &Connection) -> rusqlite::Result<Self> {

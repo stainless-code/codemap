@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use codemap_db::unfollowed::{Unfollowed, language_of};
+use codemap_db::unfollowed::{FileCounts, language_of};
 use codemap_project::Config;
 use codemap_text::cut_end;
 use indexmap::{IndexMap, IndexSet};
@@ -323,7 +323,9 @@ fn without_unfollowed(
 ) -> rusqlite::Result<(Vec<SymbolMatch>, Option<String>)> {
     let paths = definitions.iter().map(|found| &*found.file_path);
     let paths: IndexSet<&str> = paths.collect();
-    let Some(files) = Unfollowed::among(db, paths)? else { return Ok((definitions, None)) };
+    let Some(files) = FileCounts::unfollowed_among(db, paths)? else {
+        return Ok((definitions, None));
+    };
     let mut followed = Vec::new();
     let mut left_out = None;
     for found in definitions {

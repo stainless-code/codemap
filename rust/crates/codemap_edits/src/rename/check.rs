@@ -104,7 +104,7 @@ pub(crate) fn is_member(kind: &str) -> bool {
 /// Why nothing is changed for a symbol of `file`.
 pub(crate) fn cant_follow(symbol: &str, file: &str, language: &str) -> String {
     format!(
-        "\"{symbol}\" is in {file}. codemap doesn't follow names in {language} files yet, so it can't find every use of it. `codemap search -w \"{symbol}\"` lists the places with the name."
+        "\"{symbol}\" is in {file}. codemap doesn't edit {language} files yet. `codemap search -w \"{symbol}\"` lists the places with the name."
     )
 }
 
@@ -220,7 +220,7 @@ impl<'a> Check<'a, '_> {
                AND s.name_line = COALESCE(?, s.name_line)
                AND (? OR (s.file_path NOT LIKE '%test.%' AND s.file_path NOT LIKE '%spec.%'))
              ORDER BY s.file_path, s.name_line",
-            unfollowed::PATHS
+            unfollowed::OTHER_LANGUAGES
         );
         let Rename { old_name, define_in, has_tests, .. } = self.rename;
         self.ask.list(&sql, params![old_name, define_in, kind, line, has_tests], |row| {

@@ -1,43 +1,117 @@
-//! Imports as they are written. Where they lead needs the rules of level 2.
+//! Imports, one row for each module that a statement names. `from .a import b`
+//! has two if `b` is a module of its own: `.a` and `.a.b`.
 
+use std::borrow::Cow;
+
+use codemap_text::Position;
 use ruff_python_ast::{Alias, StmtImport, StmtImportFrom};
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::facts::{Import, ImportedName};
 use crate::walk::Walk;
+
+/// What the project knows about the modules that a file names.
+pub trait Modules {
+    /// Whether `from package import name` brings a module, not something that is
+    /// in one.
+    fn brings_module(&self, package: &str, name: &str) -> bool;
+}
+
+/// For a file without a project: nothing is known.
+pub struct NoModules;
+
+impl Modules for NoModules {
+    fn brings_module(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
+/// Where a name stands in an import.
+#[derive(Clone, Copy)]
+struct Place {
+    start: TextSize,
+    at: Position,
+    end: u32,
+}
 
 impl<'a> Walk<'a> {
     /// `import a.b as c, d`: two modules, so two rows.
     pub(crate) fn import(&mut self, import: &StmtImport) {
         for alias in &import.names {
             let source = self.text(alias.name.range());
-            // `import a.b` makes the name `a` known.
-            let local = alias
-                .asname
-                .as_ref()
-                .map_or_else(|| first_part(source), |name| self.text(name.range()));
-            self.push_import(source, &[format!("* as {local}")], import.range());
-            self.push_name(alias, "*", local, "namespace");
+            // `import a.b` makes the name `a` known. What it says about the module
+            // `a.b` is only found by the whole name.
+            let local = alias.asname.as_ref().map_or(source, |name| self.text(name.range()));
+            self.push_import(source.into(), &[format!("* as {local}")], import.range());
+            self.push_name(
+                "*",
+                local,
+                self.place(alias.name.range()),
+                self.place_of(alias),
+                "namespace",
+            );
         }
     }
 
     /// `from ..models import User as U`
-    pub(crate) fn import_from(&mut self, import: &StmtImportFrom) {
+    pub(crate) fn import_from(&mut self, import: &'a StmtImportFrom) {
         let source = self.source_of(import);
-        let names: Vec<_> = import.names.iter().map(|alias| self.names_of(alias)).collect();
-        let shown: Vec<String> = names
-            .iter()
-            .map(|&(name, local)| match name {
-                "*" => "*".to_owned(),
-                name if name == local => name.to_owned(),
-                name => format!("{name} as {local}"),
-            })
-            .collect();
-        self.push_import(source, &shown, import.range());
-        for (alias, (name, local)) in import.names.iter().zip(names) {
-            let kind = if name == "*" { "namespace" } else { "named" };
-            self.push_name(alias, name, local, kind);
+        let is_module = |alias: &&'a Alias| self.modules.brings_module(source, &alias.name.id);
+        let (modules, names): (Vec<_>, Vec<_>) = import.names.iter().partition(is_module);
+        if !names.is_empty() {
+            let shown: Vec<String> = names
+                .iter()
+                .map(|alias| match self.names_of(alias) {
+                    ("*", _) => "*".to_owned(),
+                    (name, local) if name == local => name.to_owned(),
+                    (name, local) => format!("{name} as {local}"),
+                })
+                .collect();
+            self.push_import(source.into(), &shown, import.range());
+            for alias in names {
+                let (name, local) = self.names_of(alias);
+                let kind = if name == "*" { "namespace" } else { "named" };
+                self.push_name(
+                    name,
+                    local,
+                    self.place(alias.name.range()),
+                    self.place_of(alias),
+                    kind,
+                );
+            }
         }
+        for alias in modules {
+            let (name, local) = self.names_of(alias);
+            let module = join(source, name);
+            self.push_import(module.into(), &[format!("* as {local}")], import.range());
+            self.push_name(
+                "*",
+                local,
+                self.place(alias.name.range()),
+                self.place_of(alias),
+                "namespace",
+            );
+        }
+    }
+
+    /// `import a.b` also makes `a` known, and the code uses something of it.
+    pub(crate) fn import_parent(&mut self, module: &'a str, parent: &'a str) {
+        if !self.parents.insert(parent) {
+            return;
+        }
+        let is_child = |name: &&ImportedName| name.local == module && name.name == "*";
+        let Some(child) = self.facts.names.iter().find(is_child) else { return };
+        let (at, start) = (child.name_at, child.start);
+        let Import { line_start, line_end, is_type_only, .. } = self.facts.imports[child.import];
+        let place = Place { start, at, end: at.column + codemap_text::js::utf16_len(parent) };
+        self.facts.imports.push(Import {
+            source: parent.into(),
+            names: serde_json::json!([format!("* as {parent}")]).to_string(),
+            is_type_only,
+            line_start,
+            line_end,
+        });
+        self.push_name("*", parent, place, place, "namespace");
     }
 
     fn names_of(&self, alias: &Alias) -> (&'a str, &'a str) {
@@ -61,7 +135,7 @@ impl<'a> Walk<'a> {
         text.get(start_at..end).unwrap_or_default()
     }
 
-    fn push_import(&mut self, source: &'a str, names: &[String], range: TextRange) {
+    fn push_import(&mut self, source: Cow<'a, str>, names: &[String], range: TextRange) {
         let import = Import {
             source,
             names: serde_json::Value::from(names).to_string(),
@@ -72,24 +146,40 @@ impl<'a> Walk<'a> {
         self.facts.imports.push(import);
     }
 
-    fn push_name(&mut self, alias: &Alias, name: &'a str, local: &'a str, kind: &'static str) {
-        let (name_at, name_end) = self.columns(alias.name.range());
-        let (at, end) =
-            alias.asname.as_ref().map_or((name_at, name_end), |local| self.columns(local.range()));
+    fn place(&self, range: TextRange) -> Place {
+        let (at, end) = self.columns(range);
+        Place { start: range.start(), at, end }
+    }
+
+    /// Of the name that the file uses.
+    fn place_of(&self, alias: &Alias) -> Place {
+        self.place(alias.asname.as_ref().unwrap_or(&alias.name).range())
+    }
+
+    fn push_name(
+        &mut self,
+        name: &'a str,
+        local: &'a str,
+        written: Place,
+        used: Place,
+        kind: &'static str,
+    ) {
         let import = self.facts.imports.len() - 1;
         self.facts.names.push(ImportedName {
             import,
             name,
-            name_at,
-            name_end,
+            name_at: written.at,
+            name_end: written.end,
             local,
-            at,
-            end,
+            at: used.at,
+            end: used.end,
+            start: used.start,
             kind,
         });
     }
 }
 
-fn first_part(module: &str) -> &str {
-    module.split('.').next().unwrap_or(module)
+/// `..a` and `b` are `..a.b`, and `..` and `b` are `..b`.
+fn join(package: &str, name: &str) -> String {
+    if package.ends_with('.') { format!("{package}{name}") } else { format!("{package}.{name}") }
 }

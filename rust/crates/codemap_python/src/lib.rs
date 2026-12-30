@@ -1,5 +1,6 @@
 //! Reads Python files: what they declare, call and import. See `README.md`.
 
+mod bound;
 mod calls;
 mod complexity;
 mod copied;
@@ -7,6 +8,8 @@ mod depth;
 mod docs;
 mod facts;
 mod imports;
+mod names;
+mod offers;
 mod outline;
 mod rows;
 mod symbols;
@@ -20,6 +23,8 @@ use ruff_python_ast::token::{Token, TokenKind};
 use ruff_text_size::{Ranged, TextRange};
 
 use facts::{Facts, ParseError};
+pub use imports::{Modules, NoModules};
+pub use offers::names_of_module;
 pub use outline::{Declared, outline};
 use walk::Walk;
 
@@ -53,9 +58,15 @@ pub struct Extracted {
 }
 
 /// Reads a file, and adds the rows of all tables but `files` and `markers`.
-pub fn extract(source: &str, path: &str, rows: &mut Rows, wants_clone_tokens: bool) -> Extracted {
+pub fn extract(
+    source: &str,
+    path: &str,
+    rows: &mut Rows,
+    wants_clone_tokens: bool,
+    modules: &dyn Modules,
+) -> Extracted {
     let place = rows.text(path);
-    depth::with_stack(source, || read(source, path, rows, place, wants_clone_tokens))
+    depth::with_stack(source, || read(source, path, rows, place, wants_clone_tokens, modules))
         .unwrap_or_else(|| {
             let message = "nested too deeply to parse".to_owned();
             let error = ParseError { line: 1, column: 0, message };
@@ -71,11 +82,12 @@ fn read(
     rows: &mut Rows,
     place: Cell,
     wants_clone_tokens: bool,
+    modules: &dyn Modules,
 ) -> Extracted {
     let parsed = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
     let tokens: &[Token] = parsed.tokens();
     let lines = Lines::of(source);
-    let mut walk = Walk::new(source, path, &lines);
+    let mut walk = Walk::new(source, path, &lines, modules);
     walk.module(parsed.suite());
     let mut facts = walk.finish();
     let errors = parsed.errors().iter().take(MOST_ERRORS).map(|error| {
@@ -109,11 +121,17 @@ fn read(
 }
 
 /// Adds only the rows about its imports and its tests. `place` is the path of the file.
-pub fn add_imports_and_tests(source: &str, path: &str, rows: &mut Rows, place: Cell) {
+pub fn add_imports_and_tests(
+    source: &str,
+    path: &str,
+    rows: &mut Rows,
+    place: Cell,
+    modules: &dyn Modules,
+) {
     depth::with_stack(source, || {
         let parsed = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
         let lines = Lines::of(source);
-        let mut walk = Walk::new(source, path, &lines);
+        let mut walk = Walk::new(source, path, &lines, modules);
         walk.module(parsed.suite());
         rows::add_imports_and_tests(rows, place, &walk.finish());
     });

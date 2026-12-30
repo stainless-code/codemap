@@ -2,13 +2,13 @@
 
 use codemap_answers::sql;
 use codemap_db::rusqlite::{self, Connection};
-use codemap_db::unfollowed::{Unfollowed, language_of};
+use codemap_db::unfollowed::{FileCounts, language_of, other_language};
 
 use super::{Missing, has_rows};
 use crate::Question;
 
 /// They have no rows about such a file, or only empty ones.
-const TABLES: [&str; 12] = [
+const TABLES: [&str; 11] = [
     "bindings",
     "call_sources",
     "dependencies",
@@ -16,7 +16,6 @@ const TABLES: [&str; 12] = [
     "import_only_uses",
     "module_cycles",
     "module_object_uses",
-    "package_imports",
     "re_export_chains",
     "references",
     "type_heritage",
@@ -34,6 +33,9 @@ const COLUMNS: [&str; 9] = [
     "re_export_resolved_path",
 ];
 
+/// So a recipe leaves out what isn't a script.
+const SCRIPTS_ONLY: &str = "NOT IN (SELECT path FROM other_language_files)";
+
 /// Parameters with a file that the question is about.
 const FILES: [&str; 5] = ["target", "file_path", "define_in", "entry", "module"];
 const PREFIXES: [&str; 3] = ["path_prefix", "in_file", "in"];
@@ -42,12 +44,18 @@ const CODE: &str = "SELECT 1 FROM files WHERE language IN
     ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'vue', 'svelte', 'astro', 'mdx')";
 
 pub(super) fn find(question: &Question, db: &Connection) -> rusqlite::Result<Option<Missing>> {
-    let needs_names = TABLES.iter().any(|table| sql::reads(question.sql, table))
-        || sql::tokens(question.sql).iter().any(|token| {
+    let tokens = sql::tokens(question.sql);
+    let names = |wanted: &[&str]| {
+        tokens.iter().any(|token| {
             let name = token.rsplit('.').next().unwrap_or(token);
-            COLUMNS.iter().any(|column| name.eq_ignore_ascii_case(column))
-        });
-    if !needs_names {
+            wanted.iter().any(|one| name.eq_ignore_ascii_case(one))
+        })
+    };
+    let reads = |tables: &[&str]| tables.iter().any(|table| sql::reads(question.sql, table));
+    if question.sql.contains(SCRIPTS_ONLY) || reads(&["package_imports"]) {
+        return about_scripts(question, db);
+    }
+    if !reads(&TABLES) && !names(&COLUMNS) {
         return Ok(None);
     }
     for file in FILES.map(|param| question.text(param)) {
@@ -60,9 +68,7 @@ pub(super) fn find(question: &Question, db: &Connection) -> rusqlite::Result<Opt
             }));
         }
     }
-    let prefix =
-        PREFIXES.map(|param| question.text(param)).into_iter().find(|text| !text.is_empty());
-    let Some(files) = Unfollowed::below(db, prefix.unwrap_or_default())? else { return Ok(None) };
+    let Some(files) = FileCounts::unfollowed_below(db, prefix(question))? else { return Ok(None) };
     let its = if files.files() == 1 { "its" } else { "their" };
     Ok(Some(Missing {
         message: format!(
@@ -70,4 +76,30 @@ pub(super) fn find(question: &Question, db: &Connection) -> rusqlite::Result<Opt
         ),
         is_blind: !has_rows(db, CODE)?,
     }))
+}
+
+/// A recipe about packages of npm, or one that edits files.
+fn about_scripts(question: &Question, db: &Connection) -> rusqlite::Result<Option<Missing>> {
+    for file in FILES.map(|param| question.text(param)) {
+        if let Some(language) = other_language(db, file)? {
+            return Ok(Some(Missing {
+                message: format!(
+                    "Codemap can't answer this for {file}: this question is only for JavaScript and TypeScript, not for {language}."
+                ),
+                is_blind: true,
+            }));
+        }
+    }
+    let Some(files) = FileCounts::others_below(db, prefix(question))? else { return Ok(None) };
+    Ok(Some(Missing {
+        message: format!(
+            "This answer is only about JavaScript and TypeScript, and leaves out {files}."
+        ),
+        is_blind: !has_rows(db, CODE)?,
+    }))
+}
+
+fn prefix<'a>(question: &'a Question) -> &'a str {
+    let given = PREFIXES.map(|param| question.text(param)).into_iter();
+    given.into_iter().find(|text| !text.is_empty()).unwrap_or_default()
 }
