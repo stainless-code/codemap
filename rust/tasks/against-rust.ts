@@ -1,7 +1,7 @@
 import * as sqlite from "bun:sqlite";
 import { mock } from "bun:test";
 import * as childProcess from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { noteEachTest, noteStart } from "./note-start";
@@ -24,11 +24,14 @@ noteEachTest();
 
 type Command = readonly string[];
 
+/** A version manager can have two names for one Bun. */
+const isBun = (path: string): boolean =>
+  existsSync(path) && realpathSync(path) === realpathSync(process.execPath);
+
 /** Another program, such as `sandbox-exec`, may stand before codemap. */
 function toRust(command: Command): string[] {
   const at = command.indexOf(ENTRY) - 1;
-  const isCodemap = at >= 0 && command[at] === process.execPath;
-  if (!isCodemap) return [...command];
+  if (at < 0 || !isBun(command[at]!)) return [...command];
   noteStart();
   return command.toSpliced(at, 2, program);
 }

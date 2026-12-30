@@ -126,9 +126,14 @@ function readList(): Map<string, Map<string, string>> {
 /** An entry is the name of the test, a colon and the reason. */
 const isAbout = (entry: string, test: string) => entry.startsWith(`${test}: `);
 
+/** These hold what the TypeScript version answers. Rust has its own half of them. */
+const SHARED_CASES = /-cases\.test\.ts$/;
+
 const all = positionals.length
   ? positionals
-  : [...new Bun.Glob("src/**/*.test.ts").scanSync(TOP)].sort();
+  : [...new Bun.Glob("src/**/*.test.ts").scanSync(TOP)]
+      .filter((file) => !SHARED_CASES.test(file))
+      .sort();
 const left = [...all];
 const results: Result[] = [];
 const work = async () => {
