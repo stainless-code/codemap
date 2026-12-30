@@ -224,9 +224,9 @@ Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the
 
 The same files give other rows than with 0.18.1. The README of each crate has the examples, under "Different on purpose". These lines go into the changelog too:
 
-**Names and calls**
+**Names and calls.** In six real projects, 4,415 uses lead to another declaration than before, and TypeScript's own checker finds the same one.
 
-- **A name in a block leads to its own declaration.** With `const save` in an `if` and a function `save` outside, all uses in the function went to one of the two. Braces, a `switch` and `for (let …;;)` are now a `block` in `scopes`, and a `var` belongs to its function. In six real projects, 9,100 uses lead to another declaration.
+- **A name in a block leads to its own declaration.** With `const save` in an `if` and a function `save` outside, all uses in the function went to one of the two. Braces, a `switch` and `for (let …;;)` are now a `block` in `scopes`, and a `var` belongs to its function.
 - **The variable of `for (const item of items)` is one symbol,** not two, so its uses are certain.
 - **`import name = require("…")` is an import.** `import console = require("./a")` counted as the global `console`.
 - **What hides `import * as api` isn't the module.** With a parameter `api: Shop`, `api.load()` leads to the method of `Shop`.
