@@ -1,0 +1,47 @@
+{
+  "files": {
+    "node_modules/prettier/package.json": "{\n  \"name\": \"prettier\",\n  \"version\": \"1.0.0\",\n  \"bin\": \"p.js\"\n}\n",
+    "node_modules/one/package.json": "{\n  \"name\": \"one\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/two/package.json": "{\n  \"name\": \"two\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"scripts\": {\n    \"fmt\": \"prettier .\"\n  },\n  \"dependencies\": {\n    \"one\": \"1.0.0\",\n    \"prettier\": \"1.0.0\"\n  }\n}\n",
+    "apps/a/package.json": "{\n  \"dependencies\": {\n    \"two\": \"1.0.0\"\n  }\n}\n",
+    "apps/a/a.ts": "import \"three\";\nimport \"four\";\n"
+  },
+  "libraries": [
+    ["apps/a/a.ts","three"],
+    ["apps/a/a.ts","four"]
+  ],
+  "rows": {
+    "files": [
+      ["apps/a/a.ts","ts",0],
+      ["apps/a/package.json","json",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"apps/a/a.ts","three","import",0,null],
+      [2,"apps/a/a.ts","four","import",0,null]
+    ],
+    "import_specifiers": [
+      ["apps/a/a.ts",1,"","","side-effect",0],
+      ["apps/a/a.ts",2,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["apps/a/package.json",null,1,"package",null,null],
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["apps/a/package.json","two","dependencies","1.0.0","two",null,"[]","[]"],
+      ["package.json","one","dependencies","1.0.0","one",null,"[]","[]"],
+      ["package.json","prettier","dependencies","1.0.0","prettier",null,"[\"prettier\"]","[]"]
+    ],
+    "package_mentions": [
+      ["package.json","prettier",3,"prettier",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

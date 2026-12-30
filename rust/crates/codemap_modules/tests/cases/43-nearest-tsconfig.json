@@ -1,0 +1,41 @@
+{
+  "files": {
+    "app/tsconfig.json": "{\"extends\":\"@repo/cfg/a.json\",\"compilerOptions\":{\"paths\":{\"@/*\":[\"./src/*\"]}}}",
+    "app/src/page.ts": "import \"./util\";\nimport { util } from \"@/util\";\nexport const x = util;\n",
+    "app/src/util.ts": "export const util = 1;\n",
+    ".gitignore": ".codemap/\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/src/page.ts","ts",0],
+      ["app/src/util.ts","ts",0],
+      ["app/tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["app/src/page.ts","x","const",0],
+      ["app/src/util.ts","util","const",0]
+    ],
+    "imports": [
+      [1,"app/src/page.ts","./util","import",0,"app/src/util.ts"],
+      [2,"app/src/page.ts","@/util","import",0,"app/src/util.ts"]
+    ],
+    "import_specifiers": [
+      ["app/src/page.ts",1,"","","side-effect",0],
+      ["app/src/page.ts",2,"util","util","named",0]
+    ],
+    "exports": [
+      [1,"app/src/page.ts","x",0,0,null,null,null],
+      [2,"app/src/util.ts","util",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["app/src/page.ts","app/src/util.ts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

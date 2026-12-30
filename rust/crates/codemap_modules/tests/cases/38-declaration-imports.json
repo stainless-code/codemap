@@ -1,0 +1,42 @@
+{
+  "files": {
+    "node_modules/csstype/package.json": "{ \"name\": \"csstype\", \"main\": \"\", \"types\": \"index.d.ts\" }",
+    "node_modules/csstype/index.d.ts": "export interface X { a: string }\n",
+    "package.json": "{ \"dependencies\": { \"csstype\": \"1\" } }",
+    "use.ts": "import type { X } from \"csstype\";\nexport type Y = X;\n"
+  },
+  "libraries": [
+    ["use.ts","csstype"]
+  ],
+  "rows": {
+    "files": [
+      ["package.json","json",0],
+      ["use.ts","ts",0]
+    ],
+    "symbols": [
+      ["use.ts","Y","type",0]
+    ],
+    "imports": [
+      [1,"use.ts","csstype","import",1,null]
+    ],
+    "import_specifiers": [
+      ["use.ts",1,"X","X","named",1]
+    ],
+    "exports": [
+      [1,"use.ts","Y",0,1,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","csstype","dependencies","1","csstype",null,"[]","[]"]
+    ],
+    "package_mentions": [
+      ["use.ts","csstype",1,"csstype",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

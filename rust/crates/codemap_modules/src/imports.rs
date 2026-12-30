@@ -1,0 +1,100 @@
+//! Fills `resolved_path` of all imports, and with it `dependencies`.
+
+use rusqlite::{Connection, params};
+use rustc_hash::FxHashMap;
+
+use crate::resolver::{ImportKind, Resolver};
+
+/// One place that names a module.
+struct Import {
+    source: Source,
+    id: i64,
+    file: String,
+    specifier: String,
+    kind: ImportKind,
+}
+
+/// In the order in which the edges of a file are written: each pair of files has
+/// only one, and the first wins.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Source {
+    Import,
+    /// Unlike an import, it leads only to files of the index.
+    ReExport,
+    Dynamic,
+    /// `import("./a").A` loads nothing.
+    Type,
+}
+
+const IMPORTS: &str = "
+    SELECT 'import', id, file_path, source, kind FROM imports
+    UNION ALL
+    SELECT 're-export', id, file_path, re_export_source, 'import' FROM exports
+    WHERE is_re_export = 1 AND re_export_source <> ''
+    UNION ALL
+    SELECT source_kind, id, file_path, source_text, 'import' FROM dynamic_imports
+    WHERE source_kind IN ('literal', 'type') AND source_text <> ''";
+
+pub(crate) fn resolve_imports(db: &Connection, resolver: &Resolver) -> rusqlite::Result<()> {
+    let places: FxHashMap<String, usize> = db
+        .prepare("SELECT path FROM files ORDER BY rowid")?
+        .query_map([], |row| row.get(0))?
+        .enumerate()
+        .map(|(place, path)| Ok((path?, place)))
+        .collect::<rusqlite::Result<_>>()?;
+    let mut imports = read_imports(db)?;
+    // oxc-resolver remembers a tsconfig in the form in which it first met it, so
+    // the order is part of the result.
+    imports.sort_by_cached_key(|import| {
+        (places.get(&import.file).copied(), import.source.min(Source::Dynamic), import.id)
+    });
+
+    let mut update_import = db.prepare("UPDATE imports SET resolved_path = ? WHERE id = ?")?;
+    let mut update_export =
+        db.prepare("UPDATE exports SET re_export_resolved_path = ? WHERE id = ?")?;
+    let mut update_dynamic =
+        db.prepare("UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?")?;
+    let mut insert_edge = db.prepare(
+        "INSERT OR IGNORE INTO dependencies (from_path, to_path, kind) VALUES (?, ?, ?)",
+    )?;
+    for Import { source, id, file, specifier, kind } in imports {
+        let Some(target) = resolver.resolve(&file, &specifier, kind) else {
+            continue;
+        };
+        let is_indexed = places.contains_key(&target);
+        let (update, edge) = match source {
+            Source::ReExport if !is_indexed => continue,
+            Source::Import => (&mut update_import, Some("static")),
+            Source::ReExport => (&mut update_export, (target != file).then_some("static")),
+            Source::Dynamic => (&mut update_dynamic, (target != file).then_some("dynamic")),
+            Source::Type => (&mut update_dynamic, None),
+        };
+        update.execute(params![target, id])?;
+        if let Some(kind) = edge.filter(|_| is_indexed) {
+            insert_edge.execute([&file, &target, kind])?;
+        }
+    }
+    Ok(())
+}
+
+fn read_imports(db: &Connection) -> rusqlite::Result<Vec<Import>> {
+    db.prepare(IMPORTS)?
+        .query_map([], |row| {
+            Ok(Import {
+                source: match row.get_ref(0)?.as_str()? {
+                    "import" => Source::Import,
+                    "re-export" => Source::ReExport,
+                    "type" => Source::Type,
+                    _ => Source::Dynamic,
+                },
+                id: row.get(1)?,
+                file: row.get(2)?,
+                specifier: row.get(3)?,
+                kind: match row.get_ref(4)?.as_str()? {
+                    "require" => ImportKind::Require,
+                    _ => ImportKind::Import,
+                },
+            })
+        })?
+        .collect()
+}

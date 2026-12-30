@@ -1,0 +1,35 @@
+{
+  "files": {
+    "app/package.json": "{\n  \"dependencies\": {\n    \"@own/ui\": \"workspace:*\",\n    \"react\": \"19\"\n  }\n}\n",
+    "node_modules/react/package.json": "{\n  \"name\": \"react\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{}\n",
+    "packages/ui/package.json": "{\n  \"name\": \"@own/ui\",\n  \"peerDependencies\": {\n    \"react\": \"19\"\n  }\n}\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/package.json","json",0],
+      ["package.json","json",0],
+      ["packages/ui/package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["app/package.json",null,1,"package",null,null],
+      ["package.json",null,1,"package",null,null],
+      ["packages/ui/package.json","@own/ui",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["app/package.json","@own/ui","dependencies","workspace:*","@own/ui",null,null,"[\"react\"]"],
+      ["app/package.json","react","dependencies","19","react",null,"[]","[]"],
+      ["packages/ui/package.json","react","peerDependencies","19","react",null,"[]","[]"]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

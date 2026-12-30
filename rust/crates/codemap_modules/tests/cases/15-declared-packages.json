@@ -1,0 +1,42 @@
+{
+  "files": {
+    "node_modules/typescript/package.json": "{\n  \"name\": \"typescript\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"tsserver\": \"s.js\",\n    \"tsc\": \"t.js\"\n  }\n}\n",
+    "node_modules/@scope/cli/package.json": "{\n  \"name\": \"@scope/cli\",\n  \"version\": \"1.0.0\",\n  \"bin\": \"./cli.js\"\n}\n",
+    "node_modules/react/package.json": "{\n  \"name\": \"react\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"dependencies\": {\n    \"react\": \"npm:preact@10\",\n    \"@scope/cli\": \"catalog:\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"^5\",\n    \"@types/babel__core\": \"7\",\n    \"eslint-plugin-react\": \"7\",\n    \"@typescript-eslint/eslint-plugin\": \"8\"\n  },\n  \"optionalDependencies\": {\n    \"fsevents\": \"2\"\n  }\n}\n",
+    "apps/web/node_modules/typescript/package.json": "{\n  \"name\": \"typescript\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"tsc4\": \"t.js\"\n  }\n}\n",
+    "apps/web/package.json": "{\n  \"dependencies\": {\n    \"typescript\": \"workspace:*\"\n  },\n  \"peerDependencies\": {\n    \"typescript\": \">=4\",\n    \"react\": \"*\"\n  }\n}\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["apps/web/package.json","json",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["apps/web/package.json",null,1,"package",null,null],
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["apps/web/package.json","react","peerDependencies","*","react",null,"[]","[]"],
+      ["apps/web/package.json","typescript","dependencies","workspace:*","typescript",null,"[\"tsc4\"]","[]"],
+      ["apps/web/package.json","typescript","peerDependencies",">=4","typescript",null,"[\"tsc4\"]","[]"],
+      ["package.json","@scope/cli","dependencies","catalog:","@scope/cli",null,"[\"cli\"]","[]"],
+      ["package.json","@types/babel__core","devDependencies","7","@babel/core",null,null,null],
+      ["package.json","@typescript-eslint/eslint-plugin","devDependencies","8","@typescript-eslint/eslint-plugin","eslint:@typescript-eslint",null,null],
+      ["package.json","eslint-plugin-react","devDependencies","7","eslint-plugin-react","eslint:react",null,null],
+      ["package.json","fsevents","optionalDependencies","2","fsevents",null,null,null],
+      ["package.json","react","dependencies","npm:preact@10","react",null,"[]","[]"],
+      ["package.json","typescript","devDependencies","^5","typescript",null,"[\"tsc\",\"tsserver\"]","[]"]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

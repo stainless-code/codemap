@@ -1,0 +1,55 @@
+{
+  "files": {
+    ".gitignore": ".codemap/\n",
+    "apps/web/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./src/*\"]}}}",
+    "apps/web/src/page.ts": "import { util } from \"@/util\";\nexport const x = util;\n",
+    "apps/web/src/util.ts": "export const util = 1;\n",
+    "apps/api/lib/util.ts": "export const util = 1;\n",
+    "apps/api/lib/server.ts": "import { util } from \"@/util\";\nexport const x = util;\n",
+    "apps/api/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./lib/*\"]}}}",
+    "tsconfig.all.json": "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./apps/web/src/*\"]}}}"
+  },
+  "tsconfigPath": null,
+  "libraries": [
+    ["apps/api/lib/server.ts","@/util"],
+    ["apps/web/src/page.ts","@/util"]
+  ],
+  "rows": {
+    "files": [
+      ["apps/api/lib/server.ts","ts",0],
+      ["apps/api/lib/util.ts","ts",0],
+      ["apps/api/tsconfig.json","json",0],
+      ["apps/web/src/page.ts","ts",0],
+      ["apps/web/src/util.ts","ts",0],
+      ["apps/web/tsconfig.json","json",0],
+      ["tsconfig.all.json","json",0]
+    ],
+    "symbols": [
+      ["apps/api/lib/server.ts","x","const",0],
+      ["apps/api/lib/util.ts","util","const",0],
+      ["apps/web/src/page.ts","x","const",0],
+      ["apps/web/src/util.ts","util","const",0]
+    ],
+    "imports": [
+      [1,"apps/api/lib/server.ts","@/util","import",0,null],
+      [2,"apps/web/src/page.ts","@/util","import",0,null]
+    ],
+    "import_specifiers": [
+      ["apps/api/lib/server.ts",1,"util","util","named",0],
+      ["apps/web/src/page.ts",2,"util","util","named",0]
+    ],
+    "exports": [
+      [1,"apps/api/lib/server.ts","x",0,0,null,null,null],
+      [2,"apps/api/lib/util.ts","util",0,0,null,null,null],
+      [3,"apps/web/src/page.ts","x",0,0,null,null,null],
+      [4,"apps/web/src/util.ts","util",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "files": {
+    "tsconfig.json": "﻿/* é */ { // base\n \"extends\": [\"./base\", \"./tsconfig.none.json\"],\n \"compilerOptions\": { \"paths\": {\n \"x*y\": [\"./src/first/*\"], \"x*yy\": [\"./src/second/*\"], \"@/*\": [\"./gone/*\", \"${configDir}/src/*\"], \"@/a*\": [\"./src/first/*\"], \"exact\": [\"./src/a\"], \"exa*\": [\"./src/b\"], \"10\": [\"./src/a\"], \"2\": [\"./src/b\"], \"*/\": [] }, }, }",
+    "base.json": "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"only-base\": [\"src/a\"]}}}",
+    "src/a.ts": "export const a = 1;",
+    "src/b.ts": "export const b = 1;",
+    "src/first/o.ts": "",
+    "src/first/oy.ts": "",
+    "src/second/o.ts": "",
+    "src/first/b.ts": "",
+    "test/a.ts": "import \"xoy\";\nimport \"xoyy\";\nimport \"@/a\";\nimport \"@/ab\";\nimport \"@/b\";\nimport \"exact\";\nimport \"exam\";\nimport \"only-base\";\nimport \"src/first/o\";\nimport \"10\";\nimport \"2\";\nimport \"*/\";",
+    "lib/tsconfig.json": "{\"extends\": \"../base.json\", \"compilerOptions\": {\"paths\": {}}}",
+    "lib/a.ts": "import \"only-base\";\nimport \"src/b\";",
+    "loop/tsconfig.json": "{\"extends\": \"./other.json\"}",
+    "loop/other.json": "{\"extends\": \"./tsconfig.json\", \"compilerOptions\": {\"paths\": {\"l\": [\"./l.ts\"]}}}",
+    "loop/l.ts": "import \"l\";"
+  },
+  "libraries": [
+    ["lib/a.ts","only-base"],
+    ["lib/a.ts","src/b"],
+    ["test/a.ts","only-base"],
+    ["test/a.ts","src/first/o"]
+  ],
+  "rows": {
+    "files": [
+      ["base.json","json",0],
+      ["lib/a.ts","ts",0],
+      ["lib/tsconfig.json","json",0],
+      ["loop/l.ts","ts",0],
+      ["loop/other.json","json",0],
+      ["loop/tsconfig.json","json",0],
+      ["src/a.ts","ts",0],
+      ["src/b.ts","ts",0],
+      ["src/first/b.ts","ts",0],
+      ["src/first/o.ts","ts",0],
+      ["src/first/oy.ts","ts",0],
+      ["src/second/o.ts","ts",0],
+      ["test/a.ts","ts",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["src/a.ts","a","const",0],
+      ["src/b.ts","b","const",0]
+    ],
+    "imports": [
+      [1,"lib/a.ts","only-base","import",0,null],
+      [2,"lib/a.ts","src/b","import",0,"src/b.ts"],
+      [3,"loop/l.ts","l","import",0,"loop/l.ts"],
+      [4,"test/a.ts","xoy","import",0,"src/first/o.ts"],
+      [5,"test/a.ts","xoyy","import",0,"src/first/oy.ts"],
+      [6,"test/a.ts","@/a","import",0,null],
+      [7,"test/a.ts","@/ab","import",0,"src/first/b.ts"],
+      [8,"test/a.ts","@/b","import",0,"src/b.ts"],
+      [9,"test/a.ts","exact","import",0,"src/a.ts"],
+      [10,"test/a.ts","exam","import",0,"src/b.ts"],
+      [11,"test/a.ts","only-base","import",0,null],
+      [12,"test/a.ts","src/first/o","import",0,"src/first/o.ts"],
+      [13,"test/a.ts","10","import",0,"src/a.ts"],
+      [14,"test/a.ts","2","import",0,"src/b.ts"],
+      [15,"test/a.ts","*/","import",0,null]
+    ],
+    "import_specifiers": [
+      ["lib/a.ts",1,"","","side-effect",0],
+      ["lib/a.ts",2,"","","side-effect",0],
+      ["loop/l.ts",3,"","","side-effect",0],
+      ["test/a.ts",4,"","","side-effect",0],
+      ["test/a.ts",5,"","","side-effect",0],
+      ["test/a.ts",6,"","","side-effect",0],
+      ["test/a.ts",7,"","","side-effect",0],
+      ["test/a.ts",8,"","","side-effect",0],
+      ["test/a.ts",9,"","","side-effect",0],
+      ["test/a.ts",10,"","","side-effect",0],
+      ["test/a.ts",11,"","","side-effect",0],
+      ["test/a.ts",12,"","","side-effect",0],
+      ["test/a.ts",13,"","","side-effect",0],
+      ["test/a.ts",14,"","","side-effect",0],
+      ["test/a.ts",15,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"src/a.ts","a",0,0,null,null,null],
+      [2,"src/b.ts","b",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["lib/a.ts","src/b.ts","static"],
+      ["loop/l.ts","loop/l.ts","static"],
+      ["test/a.ts","src/a.ts","static"],
+      ["test/a.ts","src/b.ts","static"],
+      ["test/a.ts","src/first/b.ts","static"],
+      ["test/a.ts","src/first/o.ts","static"],
+      ["test/a.ts","src/first/oy.ts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

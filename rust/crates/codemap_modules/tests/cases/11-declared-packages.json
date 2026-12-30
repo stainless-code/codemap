@@ -1,0 +1,31 @@
+{
+  "files": {
+    "node_modules/maybe/package.json": "{\n  \"name\": \"maybe\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/react/package.json": "{\n  \"name\": \"react\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/waku/package.json": "{\n  \"peerDependencies\": {\n    \"react\": \"19\",\n    \"maybe\": \"1\",\n    \"other\": \"1\"\n  },\n  \"peerDependenciesMeta\": {\n    \"maybe\": {\n      \"optional\": true\n    }\n  }\n}\n",
+    "package.json": "{\n  \"dependencies\": {\n    \"maybe\": \"1.0.0\",\n    \"react\": \"1.0.0\",\n    \"waku\": \"1.0.0\"\n  }\n}\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [],
+    "import_specifiers": [],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","maybe","dependencies","1.0.0","maybe",null,"[]","[]"],
+      ["package.json","react","dependencies","1.0.0","react",null,"[]","[]"],
+      ["package.json","waku","dependencies","1.0.0","waku",null,"[]","[\"react\"]"]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

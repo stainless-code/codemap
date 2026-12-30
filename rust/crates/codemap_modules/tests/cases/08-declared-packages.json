@@ -1,0 +1,45 @@
+{
+  "files": {
+    "app/package.json": "{\n  \"devDependencies\": {\n    \"bun-types\": \"1.0.0\"\n  }\n}\n",
+    "app/a.ts": "import { SQL } from \"bun\";\n",
+    "b.ts": "import { SQL } from \"bun\";\n",
+    "package.json": "{}\n"
+  },
+  "libraries": [
+    ["app/a.ts","bun"],
+    ["b.ts","bun"]
+  ],
+  "rows": {
+    "files": [
+      ["app/a.ts","ts",0],
+      ["app/package.json","json",0],
+      ["b.ts","ts",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"app/a.ts","bun","import",0,null],
+      [2,"b.ts","bun","import",0,null]
+    ],
+    "import_specifiers": [
+      ["app/a.ts",1,"SQL","SQL","named",0],
+      ["b.ts",2,"SQL","SQL","named",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["app/package.json",null,1,"package",null,null],
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["app/package.json","bun-types","devDependencies","1.0.0","bun",null,null,null]
+    ],
+    "package_mentions": [
+      ["app/a.ts","bun-types",1,"bun",0],
+      ["b.ts","bun-types",1,"bun",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

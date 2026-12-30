@@ -1,0 +1,65 @@
+{
+  "files": {
+    "tsconfig.json": "{\"compilerOptions\": {\"paths\": {\"@/*\": [\"./wrong/*\"]}}}",
+    "config/tsconfig.all.json": "{\"references\": [{\"path\": \"./tsconfig.other.json\"}], \"compilerOptions\": {\"baseUrl\": \"..\", \"customConditions\": [\"source\"], \"paths\": {\"@/*\": [\"src/*\"]}}}",
+    "config/tsconfig.other.json": "{\"compilerOptions\": {\"paths\": {\"~/*\": [\"../src/*\"]}}}",
+    "only.d.ts": "export type Only = 1;",
+    "src/only.ts": "import \"#only\";",
+    "src/a.ts": "import \"@/b\";\nimport \"~/b\";\nimport \"src/b\";\nimport \"p\";",
+    "src/b.ts": "",
+    "wrong/b.ts": "",
+    "package.json": "{\"name\": \"p\", \"exports\": {\"source\": \"./src/b.ts\", \"default\": \"./wrong/b.ts\"}, \"imports\": {\"#only\": {\"source\": \"./only.js\"}}}"
+  },
+  "tsconfigPath": "config/tsconfig.all.json",
+  "libraries": [
+    ["src/a.ts","~/b"],
+    ["src/a.ts","src/b"]
+  ],
+  "rows": {
+    "files": [
+      ["config/tsconfig.all.json","json",0],
+      ["config/tsconfig.other.json","json",0],
+      ["only.d.ts","ts",0],
+      ["package.json","json",0],
+      ["src/a.ts","ts",0],
+      ["src/b.ts","ts",0],
+      ["src/only.ts","ts",0],
+      ["tsconfig.json","json",0],
+      ["wrong/b.ts","ts",0]
+    ],
+    "symbols": [
+      ["only.d.ts","Only","type",0]
+    ],
+    "imports": [
+      [1,"src/a.ts","@/b","import",0,"src/b.ts"],
+      [2,"src/a.ts","~/b","import",0,null],
+      [3,"src/a.ts","src/b","import",0,"src/b.ts"],
+      [4,"src/a.ts","p","import",0,"src/b.ts"],
+      [5,"src/only.ts","#only","import",0,"only.d.ts"]
+    ],
+    "import_specifiers": [
+      ["src/a.ts",1,"","","side-effect",0],
+      ["src/a.ts",2,"","","side-effect",0],
+      ["src/a.ts",3,"","","side-effect",0],
+      ["src/a.ts",4,"","","side-effect",0],
+      ["src/only.ts",5,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"only.d.ts","Only",0,1,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["src/a.ts","src/b.ts","static"],
+      ["src/only.ts","only.d.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json","p",0,"export",".","src/b.ts"],
+      ["package.json","p",0,"export",".","wrong/b.ts"],
+      ["package.json","p",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

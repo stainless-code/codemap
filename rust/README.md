@@ -3,12 +3,14 @@
 The next version of codemap, built beside the TypeScript version in `../src`. Users don't get it yet. Why, and in which order: [the plan](../docs/plans/rust.md).
 
 ```text
-apps/codemap          the program
-crates/codemap_css    stylesheets
-crates/codemap_db     the index: schema, opening it, replacing it
-crates/codemap_text   what JavaScript does its own way, TODO notes, suppressions
-tasks/compare.ts      compares two indexes row by row
-tasks/extract         prints what single files hold, for the comparison
+apps/codemap            the program
+crates/codemap_css      stylesheets
+crates/codemap_db       the index: schema, opening it, replacing it
+crates/codemap_modules  where imports lead, packages, cycles, re-exports
+crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
+tasks/compare.ts        compares two indexes row by row
+tasks/extract           prints what single files hold, for the comparison
+tasks/modules           fills the part of codemap_modules in an index again
 ```
 
 ## Work on it

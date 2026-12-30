@@ -1,0 +1,46 @@
+{
+  "files": {
+    "app/test/page.test.ts": "import { util } from \"@/util\";\nexport const x = util;\n",
+    "app/tsconfig.json": "{\"include\":[\"src\"],\"compilerOptions\":{\"paths\":{\"@/*\":[\"./src/*\"]}}}",
+    "app/src/util.ts": "export const util = 1;\n",
+    "app/src/plain.js": "import { util } from \"@/util\";\nexport const x = util;\n",
+    ".gitignore": ".codemap/\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/src/plain.js","js",0],
+      ["app/src/util.ts","ts",0],
+      ["app/test/page.test.ts","ts",0],
+      ["app/tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["app/src/plain.js","x","const",0],
+      ["app/src/util.ts","util","const",0],
+      ["app/test/page.test.ts","x","const",0]
+    ],
+    "imports": [
+      [1,"app/src/plain.js","@/util","import",0,"app/src/util.ts"],
+      [2,"app/test/page.test.ts","@/util","import",0,"app/src/util.ts"]
+    ],
+    "import_specifiers": [
+      ["app/src/plain.js",1,"util","util","named",0],
+      ["app/test/page.test.ts",2,"util","util","named",0]
+    ],
+    "exports": [
+      [1,"app/src/plain.js","x",0,0,null,null,null],
+      [2,"app/src/util.ts","util",0,0,null,null,null],
+      [3,"app/test/page.test.ts","x",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["app/src/plain.js","app/src/util.ts","static"],
+      ["app/test/page.test.ts","app/src/util.ts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

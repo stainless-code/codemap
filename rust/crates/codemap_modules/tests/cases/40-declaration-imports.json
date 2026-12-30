@@ -1,0 +1,42 @@
+{
+  "files": {
+    "test/util.test.ts": "import type { Y } from \"../src/util\";\n",
+    "rules.d.ts": "export interface X { a: string }\n",
+    "src/util.ts": "import type { X } from \"../rules\";\nexport type Y = X;\n"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["rules.d.ts","ts",0],
+      ["src/util.ts","ts",0],
+      ["test/util.test.ts","ts",0]
+    ],
+    "symbols": [
+      ["rules.d.ts","X","interface",0],
+      ["rules.d.ts","a","property",1],
+      ["src/util.ts","Y","type",0]
+    ],
+    "imports": [
+      [1,"src/util.ts","../rules","import",1,"rules.d.ts"],
+      [2,"test/util.test.ts","../src/util","import",1,"src/util.ts"]
+    ],
+    "import_specifiers": [
+      ["src/util.ts",1,"X","X","named",1],
+      ["test/util.test.ts",2,"Y","Y","named",1]
+    ],
+    "exports": [
+      [1,"rules.d.ts","X",0,1,null,null,null],
+      [2,"src/util.ts","Y",0,1,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["src/util.ts","rules.d.ts","static"],
+      ["test/util.test.ts","src/util.ts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

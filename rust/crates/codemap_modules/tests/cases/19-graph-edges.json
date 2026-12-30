@@ -1,0 +1,43 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"graph-edges-fixture\",\"exports\":{\"./sub\":{\"import\":\"./lib/import.mjs\",\"require\":\"./lib/require.cjs\"}}}",
+    "lib/mixed.ts": "import * as NS from \"graph-edges-fixture/sub\";\nNS.target();",
+    "lib/import.mjs": "export function target() {}",
+    "lib/require.cjs": "exports.target = function target() {};"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["lib/import.mjs","mjs",0],
+      ["lib/mixed.ts","ts",0],
+      ["lib/require.cjs","cjs",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [
+      ["lib/import.mjs","target","function",0],
+      ["lib/require.cjs","target","method",1]
+    ],
+    "imports": [
+      [1,"lib/mixed.ts","graph-edges-fixture/sub","import",0,"lib/import.mjs"]
+    ],
+    "import_specifiers": [
+      ["lib/mixed.ts",1,"*","NS","namespace",0]
+    ],
+    "exports": [
+      [1,"lib/import.mjs","target",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["lib/mixed.ts","lib/import.mjs","static"]
+    ],
+    "package_entries": [
+      ["package.json","graph-edges-fixture",0,"export","./sub","lib/import.mjs"],
+      ["package.json","graph-edges-fixture",0,"export","./sub","lib/require.cjs"],
+      ["package.json","graph-edges-fixture",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

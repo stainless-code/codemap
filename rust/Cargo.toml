@@ -13,20 +13,28 @@ publish = false
 [workspace.dependencies]
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
+codemap_modules = { path = "crates/codemap_modules" }
 codemap_text = { path = "crates/codemap_text" }
 
 cssparser = "0.37"
+fast-glob = "1"
+indexmap = "2"
 # The version that lightningcss 1.33.0 on npm is built from. Raise both together.
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = [
   "serde",
   "visitor",
 ] }
+# The version that oxc-resolver 11.24.2 on npm is built from. Raise both together.
+oxc_resolver = "=11.24.2"
 regex = "1"
+# Reads the patterns of the TypeScript version as they are.
+regress = "0.12"
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustc-hash = "2"
 ryu-js = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+unicode-normalization = "0.1"
 
 [workspace.lints.rust]
 absolute_paths_not_starting_with_crate = "warn"

@@ -1,0 +1,41 @@
+{
+  "files": {
+    "node_modules/@tools/other/package.json": "{\n  \"name\": \"@tools/other\",\n  \"version\": \"1.0.0\"\n}\n",
+    "node_modules/other/package.json": "{\n  \"name\": \"other\",\n  \"version\": \"1.0.0\"\n}\n",
+    "package.json": "{\n  \"scripts\": {\n    \"build\": \"tsc && scoped\"\n  },\n  \"dependencies\": {\n    \"typescript\": \"1.0.0\",\n    \"@tools/scoped\": \"1.0.0\"\n  }\n}\n",
+    "a.ts": "import \"extra\";\n",
+    "apps/web/package.json": "{\n  \"scripts\": {\n    \"build\": \"nested\"\n  },\n  \"dependencies\": {\n    \"nested-cli\": \"1.0.0\"\n  }\n}\n"
+  },
+  "libraries": [
+    ["a.ts","extra"]
+  ],
+  "rows": {
+    "files": [
+      ["a.ts","ts",0],
+      ["apps/web/package.json","json",0],
+      ["package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"a.ts","extra","import",0,null]
+    ],
+    "import_specifiers": [
+      ["a.ts",1,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["apps/web/package.json",null,1,"package",null,null],
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["apps/web/package.json","nested-cli","dependencies","1.0.0","nested-cli",null,null,null],
+      ["package.json","@tools/scoped","dependencies","1.0.0","@tools/scoped",null,null,null],
+      ["package.json","typescript","dependencies","1.0.0","typescript",null,null,null]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}
