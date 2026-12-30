@@ -86,7 +86,7 @@ impl<'a> Context<'a> {
             TSTypeName::QualifiedName(qualified) => {
                 let mut text = String::new();
                 if write_type_name(name, &mut text) {
-                    Some(qualified_base(self.keep(&text), qualified.right.name.as_str()))
+                    Some(self.qualified_base(&text, qualified.right.name.as_str(), given))
                 } else {
                     Some(Base::unknown(qualified.right.name.as_str()))
                 }
@@ -109,6 +109,20 @@ impl<'a> Context<'a> {
         })
     }
 
+    fn qualified_base(
+        &self,
+        path: &str,
+        last: &'a str,
+        given: Option<&'a TSTypeParameterInstantiation<'a>>,
+    ) -> Base<'a> {
+        Base {
+            simple_name: last,
+            qualified_name: Some(self.keep(path)),
+            type_args: self.type_arguments_text(given),
+            is_expression: false,
+        }
+    }
+
     fn expression_base(
         &self,
         expression: &'a Expression<'a>,
@@ -119,7 +133,7 @@ impl<'a> Context<'a> {
             _ => expression.as_member_expression().and_then(dotted_name).and_then(|(last, ..)| {
                 let mut text = String::new();
                 write_member_path(expression, &mut text)
-                    .then(|| qualified_base(self.keep(&text), last))
+                    .then(|| self.qualified_base(&text, last, given))
             }),
         };
         known.unwrap_or_else(|| {
@@ -157,10 +171,6 @@ impl<'a> Base<'a> {
             is_expression: true,
         }
     }
-}
-
-const fn qualified_base<'a>(path: &'a str, last: &'a str) -> Base<'a> {
-    Base { simple_name: last, qualified_name: Some(path), type_args: None, is_expression: false }
 }
 
 /// `React.Component`

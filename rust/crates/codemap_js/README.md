@@ -73,6 +73,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A parameter stands at its name, not at its decorator.** There, `@Query() page?: string` stands at `@`, and its reference too, also when the name is on another line.
 - **A method without parameters has its type parameters.** There, `get<T>(): T` has no symbol `T`, and the `T` behind it leads nowhere, or to another `T` outside.
 - **`await promise` waits for a variable.** There, the name `promise` is taken for the step `"promise"` in a path, so `(await promise).open()` finds no method.
+- **A base with a dot has its type arguments:** `extends React.Component<Props>`. There, `type_args` is empty for it, and filled for `extends Component<Props>`.
 
 ## Bugs in the TypeScript version
 
@@ -100,7 +101,5 @@ Copied, so that both give the same rows. To be fixed there first.
 1. **Vue and Svelte: `<script /><script src="./b">`** puts the import one column too far to the right.
 
 1. **Vue and Svelte: the name of an element is used as a pattern,** so `</fooXbar>` closes `<foo.bar>`.
-
-1. **The type arguments of a base with a dot are missing:** `extends B.C<D>` has no `type_args`, `extends F<G>` has.
 
 1. **Of several components in one statement only the last one counts,** and it gets the hooks of all: `const A = () => <a />, B = () => <b />` has no component `A`.

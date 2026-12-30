@@ -185,6 +185,15 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A base with a dot has its type arguments",
+    columns: {
+      "type_heritage.type_args": (before, after, { base_qualified_name }) =>
+        before === null &&
+        after !== null &&
+        String(base_qualified_name).includes("."),
+    },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
