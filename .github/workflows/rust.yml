@@ -89,4 +89,4 @@ jobs:
           workspaces: rust
           save-if: ${{ github.ref_name == 'main' }}
 
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast

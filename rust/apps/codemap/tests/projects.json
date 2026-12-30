@@ -998,7 +998,7 @@
           "invalid.md": {
             "hex": "544f444f3a20ff20e282206120c3280a"
           },
-          "nul.json": {
+          "zero-byte.json": {
             "hex": "7b007d0a"
           },
           "wide.md": "👍é TODO: wide\n",
@@ -1095,10 +1095,6 @@
         },
         {
           "table": "file_churn",
-          "row": "[\"nul.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
-        },
-        {
-          "table": "file_churn",
           "row": "[\"one.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
         },
         {
@@ -1112,6 +1108,10 @@
         {
           "table": "file_churn",
           "row": "[\"wide.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"zero-byte.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
         },
         {
           "table": "files",
@@ -1139,10 +1139,6 @@
         },
         {
           "table": "files",
-          "row": "[\"nul.json\",\"aca93dc9d656c87c21f8544bd6d1145b9b66ab2589ac1763aa484c5c4e5e6559\",4,2,\"json\",0,0]"
-        },
-        {
-          "table": "files",
           "row": "[\"one.md\",\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\",1,1,\"md\",0,0]"
         },
         {
@@ -1156,6 +1152,10 @@
         {
           "table": "files",
           "row": "[\"wide.md\",\"b89b4725c07ddb90876bd8244851d16179cd2406d11485dddbb6e72d2040d2ef\",18,2,\"md\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"zero-byte.json\",\"aca93dc9d656c87c21f8544bd6d1145b9b66ab2589ac1763aa484c5c4e5e6559\",4,2,\"json\",0,0]"
         },
         {
           "table": "imports",
@@ -1191,7 +1191,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"churn_indexed_commit\",\"f792d2956c84e5e3c069a1f5275302b3f9ac1a66\"]"
+          "row": "[\"churn_indexed_commit\",\"e873c4e5ceedefd0eb63a8992515153720994d44\"]"
         },
         {
           "table": "meta",
@@ -1223,7 +1223,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"last_indexed_commit\",\"f792d2956c84e5e3c069a1f5275302b3f9ac1a66\"]"
+          "row": "[\"last_indexed_commit\",\"e873c4e5ceedefd0eb63a8992515153720994d44\"]"
         },
         {
           "table": "meta",
