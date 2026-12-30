@@ -1,0 +1,76 @@
+use codemap_changes::gate::{Format, Limits, run_gates};
+use codemap_index::{Freshness, Need, has_index};
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::{Opened, read};
+use crate::answer::{Answer, Failure, PLAIN, SARIF, to_json};
+use crate::index::Open;
+use crate::log;
+use crate::server::{Call, Server};
+
+#[derive(Deserialize)]
+struct Args {
+    base: Option<String>,
+    #[serde(default)]
+    format: Wanted,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Wanted {
+    #[default]
+    Json,
+    Sarif,
+    Annotations,
+    Markdown,
+}
+
+pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+    let Args { base, format } = read(args)?;
+    let config = &call.config;
+    let limits = match &base {
+        None => Limits::of_project(config),
+        Some(name) => {
+            let location = server.settings.place.location();
+            let limits = Limits::of_base(location, name, &mut |line| log(line))?;
+            limits.check_loaded(config, name)?;
+            limits
+        }
+    };
+    if let Some(base) = limits.base_index(config) {
+        server.index.prepare_base(&base, call)?;
+    }
+    let mut opened = Opened::default();
+    let found = run_gates(&limits, config, || opened.take(open(server, limits.need_churn(), call)));
+    let result = opened.found(found)?;
+    // The result says everything else, so there is nothing to add if all is well.
+    opened.freshness.take_if(|(_, has_news)| !*has_news);
+    Ok(opened.describe(match format {
+        Wanted::Json => Answer::json(to_json(&result)),
+        Wanted::Sarif => Answer::text(result.to_format(Format::Sarif), SARIF),
+        Wanted::Annotations => Answer::text(result.to_format(Format::Annotations), PLAIN),
+        Wanted::Markdown => Answer::text(result.to_format(Format::Markdown), PLAIN),
+    }))
+}
+
+fn open(server: &'static Server, churn: bool, call: &Call) -> Result<Open, Failure> {
+    let config = &call.config;
+    if !config.auto_index && !has_index(&config.database) {
+        let database = config.database.display();
+        return Err(Failure::new(
+            400,
+            format!(
+                "codemap gate: no index at {database}; run `codemap --full` or set `autoIndex: true` in config."
+            ),
+        ));
+    }
+    let need = Need { reader: "codemap gate", churn, no_update: false };
+    let mut open = server.index.open(config, &need, call)?;
+    if !config.auto_index {
+        open.freshness = Freshness::check(&open.db, config, churn, "gate results")
+            .map_err(|error| Failure::of_index(&error))?;
+    }
+    open.has_news = open.freshness.auto_indexed.is_some() || open.freshness.warning.is_some();
+    Ok(open)
+}

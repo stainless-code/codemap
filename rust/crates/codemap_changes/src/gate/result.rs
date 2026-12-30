@@ -30,6 +30,16 @@ pub enum Status {
     Fail,
 }
 
+impl Status {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Warn => "warn",
+            Self::Fail => "fail",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum GateOutcome {
@@ -98,20 +108,15 @@ impl GateOutcome {
 
 impl CountedGate {
     pub fn describe_count(&self) -> String {
-        describe_count(self.count, self.counted.as_deref(), self.max)
+        let Self { count, counted, max, .. } = self;
+        let found = counted.clone().unwrap_or_else(|| format!("{count} found"));
+        format!("{found}, your limit is {max}")
     }
 
     /// What isn't in the count.
     pub fn notes(&self) -> Vec<String> {
         let grown = self.grown_cycles.iter().map(|cycle| cycle.describe(str::to_owned));
         grown.chain(self.warnings.iter().cloned()).collect()
-    }
-}
-
-fn describe_count(count: u64, counted: Option<&str>, max: u64) -> String {
-    match counted {
-        Some(counted) => format!("{counted}, your limit is {max}"),
-        None => format!("{count} found, your limit is {max}"),
     }
 }
 

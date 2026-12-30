@@ -127,7 +127,7 @@ impl Answer<'_> {
         if !matches!(run.format, Format::Text | Format::Json) {
             return self.print_objects(self.objects(&db)?);
         }
-        let rows = self.question.rows(&db).and_then(|rows| {
+        let rows = self.question.rows(&db, self.config).and_then(|rows| {
             // Counting findings can fail as the query can.
             let findings = if run.summary { Some(self.count(&rows)?) } else { None };
             Ok((rows, findings))
@@ -146,7 +146,7 @@ impl Answer<'_> {
     }
 
     fn objects(&self, db: &Connection) -> Result<Vec<Row>, String> {
-        self.question.rows(db).map(|rows| rows.to_objects())
+        self.question.rows(db, self.config).map(|rows| rows.to_objects())
     }
 
     fn explain(&self, reason: &str) -> String {

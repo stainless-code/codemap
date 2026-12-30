@@ -4,6 +4,7 @@ mod apply;
 mod arguments;
 mod changes;
 mod coverage;
+mod gate;
 mod graph;
 mod query;
 mod rows;
@@ -13,11 +14,15 @@ use std::env;
 use std::sync::LazyLock;
 
 pub(crate) use arguments::check;
+use codemap_db::rusqlite::Connection;
+use codemap_index::Freshness;
+use codemap_project::Refusal;
 use codemap_text::{js, removed_message};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Failure};
+use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
 
@@ -121,6 +126,7 @@ pub(crate) fn answer(
         "decision_surface" => rows::decision_surface(server, args, call),
         "drop_baseline" => rows::drop(server, args, call),
         "explore" => graph::answer_explore(server, args, call),
+        "gate" => gate::answer(server, args, call),
         "impact" => graph::answer_impact(server, args, call),
         "ingest_coverage" => coverage::answer(server, args, call),
         "list_baselines" => rows::list(server, call),
@@ -144,6 +150,43 @@ enum Format {
     #[default]
     Text,
     Json,
+}
+
+/// What an answer says about its index, for functions that open it themselves.
+#[derive(Default)]
+struct Opened {
+    freshness: Option<(Freshness, bool)>,
+    failure: Option<Failure>,
+}
+
+impl Opened {
+    fn take(&mut self, opened: Result<Open, Failure>) -> Result<Connection, Refusal> {
+        match opened {
+            Ok(Open { db, freshness, has_news }) => {
+                self.freshness = Some((freshness, has_news));
+                Ok(db)
+            }
+            Err(failure) => {
+                let refusal = Refusal(failure.message.clone());
+                self.failure = Some(failure);
+                Err(refusal)
+            }
+        }
+    }
+
+    /// The failure to open the index is why nothing was found.
+    fn found<T>(&mut self, found: Result<T, impl Into<Failure>>) -> Result<T, Failure> {
+        found.map_err(|problem| self.failure.take().unwrap_or_else(|| problem.into()))
+    }
+
+    fn describe(self, answer: Answer) -> Answer {
+        match self.freshness {
+            Some((freshness, has_news)) => {
+                Answer { freshness: Some(freshness), has_news, ..answer }
+            }
+            None => answer,
+        }
+    }
 }
 
 /// JavaScript counts further than this, but no answer has that many steps.

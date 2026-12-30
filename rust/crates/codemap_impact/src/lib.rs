@@ -36,11 +36,13 @@ pub use affected::{
     AffectedSummary, AffectedTest, ReachedFile, TestFilter, affected, changed_paths, has_test_name,
     nothing_affected, walk_with_packages,
 };
+pub use aliases::unfollowed_aliases;
 pub use answer::{
     Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
 };
 pub use class_members::{ClassMembers, Member, Replaced};
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
+pub use left_out::left_out_note;
 pub use module_objects::{
     ModuleObjectUse, ModuleObjectUses, NamedUse, Use, all_module_object_uses,
     find_module_object_uses,

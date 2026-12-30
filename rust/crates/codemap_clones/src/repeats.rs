@@ -3,7 +3,11 @@
 
 use std::ops::Range;
 
+use rayon::prelude::*;
+use rustc_hash::FxHashSet;
+
 use crate::code::Code;
+use crate::hashes::{Hashes, Rolling};
 use crate::suffixes::{common_prefixes, suffix_array};
 
 /// What is repeated more often is boilerplate, such as generated code and long
@@ -19,15 +23,15 @@ pub(crate) struct Repeat {
     pub(crate) last_token: u32,
 }
 
-pub(crate) fn repeats(code: &Code, min_tokens: u32) -> Vec<Repeat> {
-    let candidates = Candidates::of(code, min_tokens);
+pub(crate) fn repeats(code: &Code, tokens: Vec<u32>, min_tokens: u32) -> Vec<Repeat> {
+    let candidates = Candidates::of(code, tokens, min_tokens);
     let text = &candidates.text;
     let order = suffix_array(text, candidates.numbers);
     let common = common_prefixes(text, &order);
     let mut code_before = Vec::with_capacity(text.len() + 1);
     code_before.push(0);
     for &token in text {
-        let is_code = token < code.numbers() && !code.is_marker(token);
+        let is_code = token < code.texts() && !code.is_marker(token);
         code_before.push(code_before[code_before.len() - 1] + u32::from(is_code));
     }
 
@@ -40,7 +44,7 @@ pub(crate) fn repeats(code: &Code, min_tokens: u32) -> Vec<Repeat> {
         let first = places[0] as usize;
         let run = first..first + tokens as usize;
         let length = code_before[run.end] - code_before[run.start];
-        if length < min_tokens || !candidates.differ_before(code, places) {
+        if length < min_tokens || !candidates.differ_before(places) {
             return;
         }
         let is_code = |token: &u32| !code.is_marker(*token);
@@ -85,134 +89,132 @@ fn for_each_shared_start(common: &[u32], mut visit: impl FnMut(u32, Range<usize>
 
 /// The parts of the code that may be repeated, usually a small share of it.
 ///
-/// A repeat with enough tokens starts with a window: the shortest run from its
-/// first token on that has just enough of them. So only windows that are there
-/// twice matter. They are told apart by a hash. When two different ones have the
-/// same, some more code is kept, which changes nothing.
+/// A repeat with enough tokens has a window in it: the shortest run from one
+/// token on that has just enough of them. So only windows that are there twice
+/// matter. They are told apart by a hash. When two different ones have the same,
+/// some more code is kept, which changes nothing.
 struct Candidates {
-    /// Between two parts is a number that is nowhere else.
+    /// Before each part is a number that is nowhere else.
     text: Vec<u32>,
     /// Where each token of `text` is in the code.
     origin: Vec<u32>,
+    texts: u32,
+    /// What is in the code before each part. Nothing at the start of a file.
+    before: Vec<Option<u32>>,
     numbers: usize,
 }
 
 impl Candidates {
-    fn of(code: &Code, min_tokens: u32) -> Self {
-        let mut once = Hashes::with_room_for(code.tokens.len());
-        let mut twice = Hashes::with_room_for(code.tokens.len());
-        for_each_window(code, min_tokens, |_, _, hash| {
-            if once.add(hash) {
-                twice.add(hash);
-            }
-        });
+    fn of(code: &Code, tokens: Vec<u32>, min_tokens: u32) -> Self {
+        let once = Hashes::with_room_for(tokens.len());
+        let repeated: Vec<u64> = code
+            .files
+            .par_iter()
+            .flat_map_iter(|file| {
+                let of_file = &tokens[file.start as usize..file.end as usize];
+                Windows::new(code, of_file, min_tokens).map(|(_, hash)| hash)
+            })
+            .filter(|&hash| once.add(hash))
+            .collect();
         drop(once);
-        let (mut text, mut origin) = (Vec::new(), Vec::new());
-        let mut next_number = code.numbers();
-        let (mut last_file, mut kept_to) = (0, 0);
-        for_each_window(code, min_tokens, |file, window, hash| {
-            if !twice.contains(hash) {
-                return;
-            }
-            if file != last_file || window.start > kept_to {
-                text.push(next_number);
+        let repeated: FxHashSet<u64> = repeated.into_iter().collect();
+        let parts: Vec<Vec<Range<usize>>> = code
+            .files
+            .par_iter()
+            .map(|file| {
+                let of_file = &tokens[file.start as usize..file.end as usize];
+                let mut parts: Vec<Range<usize>> = Vec::new();
+                for (window, hash) in Windows::new(code, of_file, min_tokens) {
+                    if !repeated.contains(&hash) {
+                        continue;
+                    }
+                    match parts.last_mut().filter(|part| window.start <= part.end) {
+                        Some(part) => part.end = window.end,
+                        None => parts.push(window),
+                    }
+                }
+                parts
+            })
+            .collect();
+
+        let texts = code.texts();
+        let (mut text, mut origin, mut before) = (Vec::new(), Vec::new(), Vec::new());
+        for (file, parts) in code.files.iter().zip(parts) {
+            for part in parts {
+                text.push(texts + codemap_text::count(before.len()));
                 origin.push(u32::MAX);
-                next_number += 1;
-                last_file = file;
+                let part = part.start + file.start as usize..part.end + file.start as usize;
+                before.push((part.start > file.start as usize).then(|| tokens[part.start - 1]));
+                text.extend(&tokens[part.clone()]);
+                origin.extend(part.map(codemap_text::count));
             }
-            let new = kept_to.max(window.start)..window.end;
-            if !new.is_empty() {
-                text.extend(&code.tokens[new.clone()]);
-                origin.extend(new.clone().map(codemap_text::count));
-                kept_to = new.end;
-            }
-        });
-        Self { text, origin, numbers: next_number as usize }
+        }
+        // What follows needs room too.
+        drop(tokens);
+        let numbers = texts as usize + before.len();
+        Self { text, origin, texts, before, numbers }
     }
 
     /// Otherwise each copy could start one token earlier.
-    fn differ_before(&self, code: &Code, places: &[u32]) -> bool {
+    fn differ_before(&self, places: &[u32]) -> bool {
         let mut before = places.iter().map(|&place| {
-            let origin = self.origin[place as usize];
-            let is_first = code.files[code.file_at(origin)].start == origin;
-            (!is_first).then(|| code.tokens[origin as usize - 1])
+            let token = self.text[place as usize - 1];
+            token.checked_sub(self.texts).map_or(Some(token), |part| self.before[part as usize])
         });
         let first = before.next().flatten();
         first.is_none() || before.any(|token| token != first)
     }
 }
 
-/// Calls `visit` with the file, each of its windows and a hash of that. The window
-/// that it gets goes on to the next token that stands in the code.
-fn for_each_window(code: &Code, min_tokens: u32, mut visit: impl FnMut(usize, Range<usize>, u64)) {
-    const BASE: u64 = 0x9e37_79b9_7f4a_7c15;
-    let inverse = inverse(BASE);
-    let value = |token: u32| (u64::from(token) + 1).wrapping_mul(0xd6e8_feb8_6659_fd93);
-    for file in 0..code.files.len() {
-        let tokens = code.tokens_of(file);
-        let (mut end, mut found, mut hash, mut weight) = (tokens.start, 0, 0_u64, 1_u64);
-        for start in tokens.clone() {
-            while found < min_tokens && end < tokens.end {
-                let token = code.tokens[end];
-                hash = hash.wrapping_mul(BASE).wrapping_add(value(token));
-                weight = weight.wrapping_mul(BASE);
-                found += u32::from(!code.is_marker(token));
-                end += 1;
-            }
-            if found < min_tokens {
-                break;
-            }
-            let after = &code.tokens[end..tokens.end];
-            let markers = after.iter().take_while(|&&token| code.is_marker(token)).count();
-            visit(file, start..end + markers, hash);
-            let token = code.tokens[start];
-            weight = weight.wrapping_mul(inverse);
-            hash = hash.wrapping_sub(value(token).wrapping_mul(weight));
-            found -= u32::from(!code.is_marker(token));
+/// All windows of a file, with a hash. They start and end with a token that
+/// stands in the code. The range goes on to the markers around them.
+struct Windows<'a> {
+    code: &'a Code,
+    tokens: &'a [u32],
+    min_tokens: u32,
+    /// After the last window.
+    before: usize,
+    start: usize,
+    end: usize,
+    found: u32,
+    hash: Rolling,
+}
+
+impl<'a> Windows<'a> {
+    fn new(code: &'a Code, tokens: &'a [u32], min_tokens: u32) -> Self {
+        let hash = Rolling::default();
+        let mut windows =
+            Self { code, tokens, min_tokens, before: 0, start: 0, end: 0, found: 0, hash };
+        windows.start = windows.markers_at(0);
+        windows.end = windows.start;
+        windows
+    }
+
+    fn markers_at(&self, place: usize) -> usize {
+        self.tokens[place..].iter().take_while(|&&token| self.code.is_marker(token)).count()
+    }
+}
+
+impl Iterator for Windows<'_> {
+    type Item = (Range<usize>, u64);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.found < self.min_tokens {
+            let token = *self.tokens.get(self.end)?;
+            self.hash.push(token);
+            self.found += u32::from(!self.code.is_marker(token));
+            self.end += 1;
         }
-    }
-}
-
-/// What takes back a multiplication by an odd number.
-fn inverse(odd: u64) -> u64 {
-    // Each round doubles the number of right bits. The first three are always right.
-    (0..5)
-        .fold(odd, |inverse, _| inverse.wrapping_mul(2_u64.wrapping_sub(odd.wrapping_mul(inverse))))
-}
-
-/// A set of hashes that may also know a few that nobody added. That has to be
-/// rare: each of them keeps a whole window. So a hash has several bits, all in one
-/// word.
-///
-/// Putze, Sanders and Singler, 2007: "Cache-, Hash- and Space-Efficient Bloom Filters".
-struct Hashes {
-    words: Vec<u64>,
-    shift: u32,
-}
-
-impl Hashes {
-    fn with_room_for(count: usize) -> Self {
-        let words = (count / 2).next_power_of_two().max(2);
-        Self { words: vec![0; words], shift: 64 - words.trailing_zeros() }
-    }
-
-    #[expect(clippy::cast_possible_truncation, reason = "`shift` leaves as many bits as needed")]
-    fn place(&self, hash: u64) -> (usize, u64) {
-        let mixed = (hash ^ hash >> 32).wrapping_mul(0xff51_afd7_ed55_8ccd);
-        let bits = (0..5).fold(0, |bits, index| bits | 1 << (mixed >> (6 * index) & 63));
-        ((mixed >> self.shift) as usize, bits)
-    }
-
-    fn contains(&self, hash: u64) -> bool {
-        let (word, bits) = self.place(hash);
-        self.words[word] & bits == bits
-    }
-
-    /// Whether it was there already.
-    fn add(&mut self, hash: u64) -> bool {
-        let was_there = self.contains(hash);
-        let (word, bits) = self.place(hash);
-        self.words[word] |= bits;
-        was_there
+        let window = self.before..self.end + self.markers_at(self.end);
+        let hash = self.hash.value();
+        self.before = self.start + 1;
+        let next = self.before + self.markers_at(self.before);
+        for &token in &self.tokens[self.start..next.min(self.end)] {
+            self.hash.pop(token);
+        }
+        self.start = next;
+        self.end = self.end.max(next);
+        self.found -= 1;
+        Some((window, hash))
     }
 }

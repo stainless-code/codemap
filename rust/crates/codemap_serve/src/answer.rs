@@ -8,6 +8,7 @@ use crate::index::Open;
 
 pub(crate) const JSON: &str = "application/json; charset=utf-8";
 pub(crate) const PLAIN: &str = "text/plain; charset=utf-8";
+pub(crate) const SARIF: &str = "application/sarif+json";
 
 /// What a tool found.
 #[derive(Debug)]

@@ -42,7 +42,7 @@ pub const DEFAULT_INCLUDE: [&str; 22] = [
     "!**/secrets.toml",
 ];
 
-const DEFAULT_EXCLUDE: [&str; 13] = [
+pub const DEFAULT_EXCLUDE: [&str; 13] = [
     "node_modules",
     ".git",
     "audit-cache",
@@ -211,6 +211,16 @@ pub enum GateLevel {
     Note,
 }
 
+impl GateLevel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Note => "note",
+        }
+    }
+}
+
 fn trimmed<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
     String::deserialize(value).map(|text| js::trim(&text).to_owned())
 }
@@ -332,6 +342,7 @@ impl Config {
         overrides: &Overrides,
         warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
+        let state_dir = &paths::canonical(state_dir);
         let settings = user.clone();
         let is_custom = user.exclude_dir_names.is_some();
         let exclude = user.exclude_dir_names.unwrap_or_else(|| owned(&DEFAULT_EXCLUDE));

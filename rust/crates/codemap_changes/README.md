@@ -4,7 +4,7 @@ What a change does, for whoever reviews or continues it. Both sides are asked: t
 
 - **`changes`**: declarations that were added, changed or removed, with their uses, sizes and nearest tests; what nobody uses any more; exports, packages, import cycles and settings. Port of `change-*.ts` and `lost-uses.ts`.
 - **`pr_comment`**: one Markdown comment from the JSON or SARIF of other commands. Port of `pr-comment-engine.ts`.
-- **`gate`**: the data of `codemap gate --json`. The command isn't here yet.
+- **`gate`**: questions whose rows are counted against a limit. `Limits` says which count: those of the project, or of the commit where the change starts. `run_gates` asks them. Port of `gate-*.ts` and `starter-gates.ts`.
 
 ```rust
 let base = changes::find_base(root, "origin/main")?;
@@ -12,6 +12,14 @@ let settings = SettingsOfChange::read(location, &base.commit, None, &mut warn)?;
 let question = Question { config: &config, base, settings, limit: Some(DEFAULT_LIMIT) };
 let facts = changes::find_facts(question, open, &mut warn)?;
 ```
+
+```rust
+let limits = Limits::of_base(location, "origin/main", &mut warn)?;
+let config = limits.config(location, &overrides, &mut warn)?;
+let result = run_gates(&limits, &config, open)?;
+```
+
+A server that has loaded its settings calls `limits.check_loaded(&config, name)` in place of `limits.config`: its index has to be built with the settings of the base.
 
 `open` opens the index of the project, and only runs if anything has changed. The facts are data. `changes::render` makes Markdown of them.
 

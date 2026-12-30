@@ -21,7 +21,7 @@ const MAX_AGE_UNFINISHED: Duration = Duration::from_mins(10);
 const LAYOUT: &str = "5";
 const UNFINISHED: &str = ".tmp.";
 
-pub(super) fn folder(state_dir: &Path) -> PathBuf {
+pub(crate) fn folder(state_dir: &Path) -> PathBuf {
     state_dir.join(FOLDER)
 }
 

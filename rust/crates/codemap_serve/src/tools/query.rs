@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::read;
-use crate::answer::{Answer, Failure, JSON, Notes, PLAIN};
+use crate::answer::{Answer, Failure, JSON, Notes, PLAIN, SARIF};
 use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
@@ -169,7 +169,7 @@ impl<'a> Statement<'a> {
         let is_summary = *summary == Some(true);
         let shape = Shape { actions: &self.actions, is_measured, is_summary };
         let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
-        let rows = question.rows(&open.db)?;
+        let rows = question.rows(&open.db, config)?;
         if let Some(name) = baseline {
             let rows = rows.to_objects();
             let (baseline, difference) = compare_with_baseline(&open.db, name, &rows, self.recipe)?;
@@ -206,7 +206,7 @@ impl<'a> Statement<'a> {
         format::unusable_rows(format.name(), rows, false).iter().for_each(log);
         let recipe = self.recipe;
         let (text, content_type) = match format {
-            Format::Sarif => (format::sarif(rows, recipe), "application/sarif+json"),
+            Format::Sarif => (format::sarif(rows, recipe), SARIF),
             Format::Annotations => (format::annotations(rows), PLAIN),
             Format::Codeclimate => (format::codeclimate(rows, recipe), JSON),
             Format::Mermaid => (format::mermaid(rows, recipe)?, PLAIN),

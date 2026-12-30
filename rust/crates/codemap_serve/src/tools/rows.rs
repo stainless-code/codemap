@@ -81,7 +81,7 @@ pub(super) fn save(server: &'static Server, args: Value, call: &Call) -> Result<
     if let Some(reason) = notices.not_measured {
         return Err(refuse(format!("codemap: baseline \"{name}\" not saved. {reason}")));
     }
-    let rows = question.rows(&open.db).map_err(refuse)?.to_objects();
+    let rows = question.rows(&open.db, config).map_err(refuse)?.to_objects();
     let commit = git::head(&config.root);
     let baseline = Baseline {
         name,
@@ -154,7 +154,7 @@ pub(super) fn decision_surface(
     let open = open(server, sql::reads_churn(&sql), call)?;
     let question =
         Question { sql: &sql, recipe, values: &values.0, changed_files: changed_files.as_ref() };
-    let rows = question.rows(&open.db).map_err(refuse)?.to_objects();
+    let rows = question.rows(&open.db, config).map_err(refuse)?.to_objects();
     let params = recipe.map_or_default(|recipe| params_as_text(recipe.params(), &values));
     let asked = Asked { recipe: recipe.map(|recipe| &*recipe.id), sql: &sql, params: &params };
     let document =

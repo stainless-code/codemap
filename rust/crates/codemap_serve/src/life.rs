@@ -12,6 +12,7 @@ use crate::stop::Stop;
 
 /// How long a call may take to notice that it has to stop.
 const LAST_CALLS: Duration = Duration::from_secs(1);
+#[cfg(unix)]
 const PARENT_LOOK: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]

@@ -18,11 +18,6 @@ pub fn tsconfig(config: &Config) -> Tsconfig {
     }
 }
 
-/// To ask where an import leads, by the settings of the project.
-pub fn modules(config: &Config) -> Modules {
-    Modules::new(&config.root, tsconfig(config))
-}
-
 /// Two indexes of `commit` with the same text here hold the same rows, as far as
 /// the settings decide it.
 pub fn settings_of(config: &Config, commit: &str) -> String {
@@ -37,6 +32,11 @@ pub fn settings_of(config: &Config, commit: &str) -> String {
         "{}{clones}",
         with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
     )
+}
+
+/// To ask where an import leads, by the settings of the project.
+pub fn modules(config: &Config) -> Modules {
+    Modules::new(&config.root, tsconfig(config))
 }
 
 /// `manifests` are those of the project if somebody has already looked.

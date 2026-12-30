@@ -6,6 +6,7 @@
 
 mod code;
 mod groups;
+mod hashes;
 mod repeats;
 mod suffixes;
 
@@ -49,9 +50,9 @@ pub fn find_copies(db: &Connection, min_tokens: u64) -> rusqlite::Result<Found> 
          WHERE content_hash NOT IN (SELECT content_hash FROM files)",
         [],
     )?;
-    let code = Code::load(db)?;
+    let (code, tokens) = Code::load(db)?;
     let min_tokens = u32::try_from(min_tokens).unwrap_or(u32::MAX);
-    let groups = groups(&code, min_tokens);
+    let groups = groups(&code, tokens, min_tokens);
     let instances = instances(db, &code, &groups)?;
     db.execute_batch("DELETE FROM clone_instances; DELETE FROM clone_groups;")?;
     Insert::new(db, "clone_groups", "id, mode, token_length, instance_count")?.rows(

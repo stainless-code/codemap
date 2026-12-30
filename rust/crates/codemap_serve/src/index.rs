@@ -93,6 +93,7 @@ impl Index {
             // A run that was going on may have read a file before its last edit,
             // or work with other settings.
             need.no_update = is_own;
+            let said = said.map_err(|reason| Failure::new(500, reason))?;
             auto_indexed = read_report(&said)
                 .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
         }
@@ -134,7 +135,8 @@ impl Index {
         }
     }
 
-    /// Makes the index of another commit, unless it is there.
+    /// Makes the index of another commit, unless it is there. If that is not
+    /// possible, whoever opens it gets the reason.
     pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
         let work = Work { command: &[BASE_INDEX, base.commit], config: base.config };
         let not_yet = || {
@@ -142,7 +144,8 @@ impl Index {
                 .to_owned()
         };
         while !base.is_there() {
-            if self.base_run.run(work, call, not_yet)?.is_own {
+            let Done { is_own, .. } = self.base_run.run(work, call, not_yet)?;
+            if is_own {
                 break;
             }
         }

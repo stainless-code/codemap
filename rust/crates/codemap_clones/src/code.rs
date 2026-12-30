@@ -1,101 +1,109 @@
-use std::ops::Range;
-
 use codemap_db::rusqlite::{self, Connection};
 use codemap_text::{count, js};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use crate::MODE;
 
-/// The tokens of all files, one after the other, with a number for each text.
+/// So many tokens are read at once, because their texts take much more memory
+/// than their numbers.
+const AT_ONCE: u32 = 2_000_000;
+
+/// The end of a node.
+const END: &str = "/";
+
+/// The files of a project, and the tokens in them. Each text has a number.
 pub(crate) struct Code {
-    pub(crate) tokens: Vec<u32>,
     /// In the order of `sort()` in JavaScript.
     pub(crate) files: Vec<File>,
-    texts: Texts,
+    numbers: FxHashMap<Box<str>, u32>,
+    is_marker: Vec<bool>,
 }
 
 pub(crate) struct File {
     pub(crate) path: String,
     content_hash: String,
-    /// The place of its first token.
+    /// The place of its first token among those of all files.
     pub(crate) start: u32,
+    pub(crate) end: u32,
 }
 
-#[derive(Default)]
-struct Texts {
-    numbers: FxHashMap<Box<str>, u32>,
-    is_marker: Vec<bool>,
-}
+impl Code {
+    /// Gives the tokens of all files too, one file after the other. They take the
+    /// most memory by far, so nobody should keep them for long.
+    pub(crate) fn load(db: &Connection) -> rusqlite::Result<(Self, Vec<u32>)> {
+        let mut files: Vec<File> = db
+            .prepare(
+                "SELECT path, content_hash, token_count
+                 FROM files JOIN clone_token_streams USING (content_hash) WHERE mode = ?",
+            )?
+            .query_map([MODE], |row| {
+                Ok(File {
+                    path: row.get(0)?,
+                    content_hash: row.get(1)?,
+                    start: 0,
+                    end: row.get(2)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        files.sort_by(|a, b| js::compare(&a.path, &b.path));
+        let mut all = 0;
+        for file in &mut files {
+            file.start = all;
+            all += file.end;
+            file.end = all;
+        }
 
-/// The end of a node.
-const END: &str = "/";
+        let mut code = Self { files, numbers: FxHashMap::default(), is_marker: Vec::new() };
+        let mut tokens = Vec::with_capacity(all as usize);
+        let mut stored = db.prepare(
+            "SELECT tokens FROM clone_token_streams WHERE content_hash = ? AND mode = ?",
+        )?;
+        let mut next = 0;
+        while next < code.files.len() {
+            let limit = code.files[next].start.saturating_add(AT_ONCE);
+            let first = next;
+            next = code.files.partition_point(|file| file.start < limit);
+            let lists: Vec<String> = code.files[first..next]
+                .iter()
+                .map(|file| stored.query_row([&file.content_hash, MODE], |row| row.get(0)))
+                .collect::<Result<_, _>>()?;
+            let read: Vec<OfFile> = lists.par_iter().map(|list| OfFile::read(list)).collect();
+            for file in read {
+                let numbers: Vec<u32> =
+                    file.texts.into_iter().map(|text| code.number(text)).collect();
+                tokens.extend(file.tokens.into_iter().map(|token| numbers[token as usize]));
+            }
+        }
+        Ok((code, tokens))
+    }
 
-impl Texts {
     fn number(&mut self, text: &str) -> u32 {
         if let Some(&number) = self.numbers.get(text) {
             return number;
         }
-        let number = count(self.numbers.len());
+        let number = self.texts();
         self.numbers.insert(text.into(), number);
         self.is_marker.push(text == END || text == "hole" || text.starts_with("f:"));
         number
     }
-}
-
-impl Code {
-    pub(crate) fn load(db: &Connection) -> rusqlite::Result<Self> {
-        let mut files: Vec<File> = db
-            .prepare(
-                "SELECT path, content_hash FROM files
-                 WHERE content_hash IN (SELECT content_hash FROM clone_token_streams WHERE mode = ?)",
-            )?
-            .query_map([MODE], |row| {
-                Ok(File { path: row.get(0)?, content_hash: row.get(1)?, start: 0 })
-            })?
-            .collect::<Result<_, _>>()?;
-        files.sort_by(|a, b| js::compare(&a.path, &b.path));
-        let count_all = "SELECT coalesce(sum(token_count), 0) FROM files
-             JOIN clone_token_streams USING (content_hash) WHERE mode = ?";
-        let mut tokens = Vec::with_capacity(
-            db.query_row(count_all, [MODE], |row| row.get::<_, u32>(0))? as usize,
-        );
-        let mut texts = Texts::default();
-        let mut stored = db.prepare(
-            "SELECT tokens FROM clone_token_streams WHERE content_hash = ? AND mode = ?",
-        )?;
-        for file in &mut files {
-            file.start = count(tokens.len());
-            stored.query_row([&file.content_hash, MODE], |row| {
-                // No token has a quote in it, see `codemap_js`.
-                let quoted = row.get_ref(0)?.as_str()?.split('"').skip(1).step_by(2);
-                tokens.extend(quoted.map(|text| texts.number(text)));
-                Ok(())
-            })?;
-        }
-        Ok(Self { tokens, files, texts })
-    }
 
     /// How many texts there are.
-    pub(crate) fn numbers(&self) -> u32 {
-        count(self.texts.is_marker.len())
+    pub(crate) fn texts(&self) -> u32 {
+        count(self.is_marker.len())
     }
 
     /// Whether a token only says where a part of the code starts or ends.
     pub(crate) fn is_marker(&self, token: u32) -> bool {
-        self.texts.is_marker[token as usize]
+        self.is_marker[token as usize]
     }
 
     pub(crate) fn is_end(&self, token: u32) -> bool {
-        self.texts.numbers.get(END) == Some(&token)
+        self.numbers.get(END) == Some(&token)
     }
 
     pub(crate) fn file_at(&self, token: u32) -> usize {
-        self.files.partition_point(|file| file.start <= token) - 1
-    }
-
-    pub(crate) fn tokens_of(&self, file: usize) -> Range<usize> {
-        let end = self.files.get(file + 1).map_or(self.tokens.len(), |next| next.start as usize);
-        self.files[file].start as usize..end
+        self.files.partition_point(|file| file.end <= token)
     }
 
     /// The line of each token.
@@ -107,5 +115,27 @@ impl Code {
             let lines = row.get_ref(0)?.as_str()?.trim_matches(['[', ']']);
             Ok(lines.split(',').map(|line| line.parse().unwrap_or(0)).collect())
         })
+    }
+}
+
+/// The tokens of one file, by the place of their text in `texts`.
+struct OfFile<'a> {
+    texts: Vec<&'a str>,
+    tokens: Vec<u32>,
+}
+
+impl<'a> OfFile<'a> {
+    fn read(list: &'a str) -> Self {
+        let mut numbers: FxHashMap<&str, u32> = FxHashMap::default();
+        let mut texts = Vec::new();
+        // No token has a quote in it, see `codemap_js`.
+        let tokens = list.split('"').skip(1).step_by(2).map(|text| {
+            *numbers.entry(text).or_insert_with(|| {
+                texts.push(text);
+                count(texts.len() - 1)
+            })
+        });
+        let tokens = tokens.collect();
+        Self { texts, tokens }
     }
 }
