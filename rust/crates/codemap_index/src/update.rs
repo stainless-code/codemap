@@ -94,8 +94,7 @@ pub(crate) fn write_changes(
     let count = plan.snapshot.changes.count();
     // A copy is never in memory yet.
     let is_copy = matches!(plan.scope, Scope::Commit(_));
-    let _read_ahead =
-        ReadAhead::start(&config.database, if is_copy { usize::MAX } else { count });
+    let _read_ahead = ReadAhead::start(&config.database, if is_copy { usize::MAX } else { count });
     codemap_db::update(&mut db, count, |db| write(db, config, plan, session))
 }
 

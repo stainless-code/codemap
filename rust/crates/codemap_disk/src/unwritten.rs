@@ -178,7 +178,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::{exists, is_dir, is_file, own_kind, read_to_string};
+    use crate::{exists, is_dir, is_file, read_to_string};
 
     fn with_files<T>(look: impl FnOnce(&Path) -> T) -> T {
         let folder = tempfile::tempdir().unwrap();
@@ -233,7 +233,7 @@ mod tests {
             fs::create_dir(root.join("lib")).unwrap();
             let link = root.join("node_modules/lib");
             std::os::unix::fs::symlink(root.join("lib"), &link).unwrap();
-            assert_eq!(own_kind(&link).unwrap(), Kind::Link);
+            assert_eq!(crate::own_kind(&link).unwrap(), Kind::Link);
             assert!(is_file(&link.join("deep/a.ts")) && !exists(&link.join("a.ts")));
             assert_eq!(unwritten_path(&link.join("deep/a.ts")), Some(root.join("lib/deep/a.ts")));
         });

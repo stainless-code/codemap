@@ -62,6 +62,8 @@ fn follow(target: &CommitToIndex, start: Start, session: &mut Session) -> Result
         // Nobody reads it yet, and nobody misses it if the computer stops now. So
         // it needs no log, which would write every page twice.
         db.execute_batch("PRAGMA synchronous = OFF; PRAGMA journal_mode = OFF;")?;
+        // As much as SQLite can take. `ReadAhead` brings it into memory.
+        db.execute_batch("PRAGMA mmap_size = 2147418112;")?;
         let Some(plan) = plan(&db, target, differing.as_deref(), before)? else {
             return Ok(false);
         };
