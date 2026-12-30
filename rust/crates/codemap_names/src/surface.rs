@@ -29,7 +29,7 @@ pub(crate) struct FileChange {
     pub(crate) names: Names,
     /// Exports that come from somewhere else now, are new, or are gone.
     pub(crate) moved: FxHashSet<String>,
-    /// Exports that weren't there before.
+    /// Exports that weren't there before, or that led to no declaration.
     pub(crate) new: FxHashSet<String>,
     /// Types that a call can go through, also in a file that doesn't name them.
     pub(crate) are_types_changed: bool,
@@ -591,7 +591,15 @@ impl Replacement {
             |local: &String| self.changed_at_top.contains(local) || self.namespaces.contains(local);
         let changed = published().filter(|(_, local)| is_changed(local)).map(|(name, _)| name);
         let names: FxHashSet<String> = moved.iter().chain(changed).cloned().collect();
-        let new = names.iter().filter(|name| !old.exports.contains_key(*name)).cloned().collect();
+        // Nobody has come through an export without a declaration, so nothing says
+        // who would.
+        let led_nowhere = |name: &String| {
+            old.published.get(name).is_some_and(|local| {
+                !self.before.surface.groups.contains_key(local) && !old.imports.contains_key(local)
+            })
+        };
+        let is_new = |name: &&String| !old.exports.contains_key(*name) || led_nowhere(name);
+        let new = names.iter().filter(is_new).cloned().collect();
 
         let Surface { mentioned, exported, .. } = &self.before.surface;
         let is_type_changed = |local: &String| {

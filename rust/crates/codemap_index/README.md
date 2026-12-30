@@ -97,6 +97,8 @@ Whatever begins an index works on a draft beside it: a whole run, the first ques
 
 The draft is `index.db.codemap-new`. A whole run writes it without the log of SQLite. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
 
+**A whole run begins in a new millisecond** (`after_now`). The first one makes `.codemap`, which changes the folder of the project. In the same tick of the clock that would count as a change after the run began, and the next question would run an update for nothing.
+
 ## Files that a parser can't take
 
 A thread has 128 MB of stack, and only what it uses takes memory. A stylesheet with more than 4,000 open brackets isn't parsed at all, because nothing can catch a stack that is too small. A panic is caught. A file that takes too long keeps its thread, and a new thread takes its place. In all three cases the file is stored as text, with the message of the TypeScript version in `parse_errors`. The words of a panic are in `errors.log`.

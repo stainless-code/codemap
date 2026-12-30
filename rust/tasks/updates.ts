@@ -28,7 +28,8 @@ import {
 const USAGE = `usage: bun rust/tasks/updates.ts <folder | small> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time.`;
+step takes little time. KEEP=<folder> keeps the state before and after a step
+that went wrong.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
@@ -39,6 +40,14 @@ const PROGRAM = resolve(
 );
 const next = seededRandom(Number(seedText));
 const pick = <T>(items: readonly T[]): T => items[next(items.length)]!;
+
+/** For another look: the project and its index before and after the last step. */
+const KEEP = process.env["KEEP"];
+function keepAs(name: string): void {
+  const to = join(KEEP!, name);
+  rmSync(to, { recursive: true, force: true });
+  cpSync(folder, to, { recursive: true, verbatimSymlinks: true });
+}
 
 const folder = mkdtempSync(join(tmpdir(), "codemap-updates-"));
 const root = join(folder, "project");
@@ -393,6 +402,8 @@ let updates = 0;
 const history: string[] = [];
 try {
   while (performance.now() < end) {
+    if (KEEP) keepAs("before");
+    history.push(`-- step ${steps + 1}`);
     for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
       const name = pick(Object.keys(STEPS));
       history.push(`${name}: ${STEPS[name]!()}`);
@@ -412,7 +423,7 @@ try {
     steps++;
     if (wrong.length === 0) continue;
     console.log(`seed ${seedText}, step ${steps}: ${wrong.join(", ")} differ`);
-    for (const line of history.slice(-6)) console.log(`  ${line}`);
+    for (const line of history.slice(-9)) console.log(`  ${line}`);
     for (const table of wrong) {
       const [a, b] = [new Set(ours[table]), new Set(wanted[table])];
       const extra = ours[table]!.filter((row) => !b.has(row)).slice(0, 3);
@@ -421,9 +432,7 @@ try {
       for (const row of extra) console.log(`    + ${row.slice(0, 600)}`);
       for (const row of missing) console.log(`    - ${row.slice(0, 600)}`);
     }
-    if (process.env["KEEP"]) {
-      cpSync(folder, process.env["KEEP"], { recursive: true });
-    }
+    if (KEEP) keepAs("after");
     process.exitCode = 1;
     break;
   }
