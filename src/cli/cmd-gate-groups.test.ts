@@ -55,21 +55,32 @@ const checkCases = (recipe: string, cases: Case[]) =>
     );
   });
 
-describe("circular-imports counts a cycle once", () => {
-  checkCases("circular-imports", [
+type CycleCase = [
+  name: string,
+  change: Change,
+  introduced: string,
+  files: string[],
+  grown: object[],
+];
+
+const withLazy = (name: string, imported: string, lazy: string) =>
+  `${moduleOf(name, imported)}export const load = () => import("./${lazy}");\n`;
+
+describe("circular-imports counts new cycles, and shows old ones with more files", () => {
+  it.each<CycleCase>([
     [
       "a new cycle, also when it moves the numbers of the old ones",
       { before: cycleOf("x", "y"), after: cycleOf("a", "b", "c") },
       "1 cycle, 3 rows",
       ["src/a.ts", "src/b.ts", "src/c.ts"],
-      "2 cycles, 5 rows",
+      [],
     ],
     [
-      "two more files in an old cycle",
+      "not two more files in an old cycle",
       { before: cycleOf("a", "b"), after: cycleOf("a", "b", "c", "d") },
-      "1 cycle, 2 rows",
-      ["src/c.ts", "src/d.ts"],
-      "1 cycle, 4 rows",
+      "0 cycles, 0 rows",
+      [],
+      [{ files_before: 2, files: 4, joined: ["src/c.ts", "src/d.ts"] }],
     ],
     [
       "not when a cycle splits in two",
@@ -79,17 +90,37 @@ describe("circular-imports counts a cycle once", () => {
       },
       "0 cycles, 0 rows",
       [],
-      "2 cycles, 4 rows",
+      [],
     ],
     [
-      "not when two old cycles become one",
+      "not one part of a split cycle that gets a new file",
+      {
+        before: cycleOf("a", "b", "c", "d"),
+        after: { ...cycleOf("a", "b", "e"), ...cycleOf("c", "d") },
+      },
+      "0 cycles, 0 rows",
+      [],
+      [{ files_before: 4, files: 3, joined: ["src/e.ts"] }],
+    ],
+    [
+      "two old cycles that become one",
       {
         before: { ...cycleOf("a", "b"), ...cycleOf("c", "d") },
         after: cycleOf("a", "b", "c", "d"),
       },
-      "0 cycles, 0 rows",
-      [],
       "1 cycle, 4 rows",
+      ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"],
+      [],
+    ],
+    [
+      "a cycle that a file of an old one makes with a new file",
+      {
+        before: cycleOf("a", "b", "c"),
+        after: { ...cycleOf("a", "d"), ...cycleOf("b", "c") },
+      },
+      "1 cycle, 2 rows",
+      ["src/a.ts", "src/d.ts"],
+      [],
     ],
     [
       "not when a file leaves it",
@@ -100,17 +131,17 @@ describe("circular-imports counts a cycle once", () => {
       },
       "0 cycles, 0 rows",
       [],
-      "1 cycle, 2 rows",
+      [],
     ],
     [
       "not when its files move",
       { before: cycleOf("a", "b"), moved: { src: "lib" } },
       "0 cycles, 0 rows",
       [],
-      "1 cycle, 2 rows",
+      [],
     ],
     [
-      "a new file in a cycle that moves",
+      "not a new file in a cycle that moves",
       {
         before: cycleOf("a", "b"),
         moved: { src: "lib" },
@@ -119,11 +150,48 @@ describe("circular-imports counts a cycle once", () => {
           "lib/c.ts": moduleOf("c", "a"),
         },
       },
-      "1 cycle, 1 row",
-      ["lib/c.ts"],
-      "1 cycle, 3 rows",
+      "0 cycles, 0 rows",
+      [],
+      [{ files_before: 2, files: 3, joined: ["lib/c.ts"] }],
     ],
-  ]);
+    [
+      "not a file that joins through an import()",
+      {
+        before: cycleOf("a", "b"),
+        after: {
+          "src/a.ts": withLazy("a", "b", "c"),
+          "src/c.ts": moduleOf("c", "a"),
+        },
+      },
+      "0 cycles, 0 rows",
+      [],
+      [{ files_before: 2, files: 3, joined: ["src/c.ts"] }],
+    ],
+    [
+      "not when an import() in an old cycle becomes an import",
+      {
+        before: {
+          ...cycleOf("a", "b"),
+          "src/a.ts": withLazy("a", "b", "c"),
+          "src/c.ts": moduleOf("c", "a"),
+        },
+        after: { "src/a.ts": moduleOf("a", "b", "c") },
+      },
+      "0 cycles, 0 rows",
+      [],
+      [],
+    ],
+  ])("%s", (_, change, introduced, files, grown) => {
+    const gate = introducedGate(
+      newRoot(),
+      { recipe: "circular-imports" },
+      change,
+    );
+    expect(gate.counted).toBe(introduced);
+    expect(gate.count).toBe(Number.parseInt(introduced));
+    expect(gate.rows.map(({ file_path }) => file_path).sort()).toEqual(files);
+    expect(gate.grown_cycles ?? []).toEqual(grown);
+  });
 });
 
 const service = (name: string, statement: string) =>
@@ -228,6 +296,48 @@ it("says the same number in every format, and in codemap changes", () => {
     runCli(root, "changes", "--json", "--base", "main~1"),
   );
   expect(changes.import_cycles).toHaveLength(2);
+});
+
+it("names an old cycle with more files in every format and in codemap changes, and passes", () => {
+  const root = newRoot();
+  commitChange(root, [cyclesGate({ scope: "introduced" })], {
+    before: cycleOf("a", "b"),
+    after: cycleOf("a", "b", "c", "d", "e", "f"),
+  });
+  const words =
+    "4 files joined an old import cycle (2 files before, 6 now): src/c.ts, src/d.ts, src/e.ts +1";
+  const gate = (...args: string[]) =>
+    runCli(root, "gate", "--base", "main~1", ...args);
+
+  expect(gate()).toBe(
+    `Gates: pass\npass  Cycles (error)  0 cycles, 0 rows, your limit is 0\n  ${words}`,
+  );
+  expect(gate("--format", "annotations")).toBe(
+    `::notice::Gate "Cycles": ${words}`,
+  );
+  const reports = makeDir("codemap-gate-report-");
+  for (const args of [["--json"], ["--format", "sarif"]]) {
+    const report = join(reports, "gate.json");
+    writeFileSync(report, gate(...args));
+    const comment = JSON.parse(runCli(root, "pr-comment", "--json", report));
+    expect(comment.markdown).toContain(`- \`Gate "Cycles": ${words}\``);
+    expect(comment.is_empty).toBe(false);
+  }
+
+  const changes = ["changes", "--base", "main~1"];
+  expect(JSON.parse(runCli(root, ...changes, "--json"))).toMatchObject({
+    import_cycles: [],
+    grown_cycles: [
+      {
+        files_before: 2,
+        files: 6,
+        joined: ["src/c.ts", "src/d.ts", "src/e.ts", "src/f.ts"],
+      },
+    ],
+  });
+  expect(runCli(root, ...changes)).toContain(
+    "- 4 files joined an old import cycle (2 files before, 6 now): `src/c.ts`, `src/d.ts`, `src/e.ts` +1",
+  );
 });
 
 it("counts the groups that have a row in a changed file", () => {

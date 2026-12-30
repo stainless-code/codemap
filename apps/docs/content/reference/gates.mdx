@@ -121,14 +121,24 @@ With `introduced`, a cycle or group counts once, however many of its rows are ne
 | What the change does | Counts | Rows listed |
 | --- | ---: | --- |
 | A new cycle, or the first copy of a function | 1 | all of the new one |
-| More files in an old cycle, or more copies in an old group | 1 | the new ones |
+| Two old cycles become one | 1 | all of the new one |
+| More copies in an old group | 1 | the new ones |
+| More files in an old cycle | 0 | none, but the answer names the files |
 | A cycle splits in two | 0 | none |
 | A file leaves a cycle, or a copy is removed | 0 | none |
 | All copies of a function change in the same way | 0 | none |
 | Git sees the files as renamed | 0 | none |
-| Two old cycles become one, without another file | 0 | none |
 
-- Type-only imports make no cycle.
+- **An old cycle with more files** doesn't fail the gate, because the author of the change can seldom break up the old one. The answer shows it:
+
+  ```text
+  pass  New import cycles (error)  0 cycles, 0 rows, your limit is 0
+    1 file joined an old import cycle (2 files before, 3 now): src/c.ts
+  ```
+
+- **A cycle is new** when no two of its files were in one cycle together at the base, or when they come from two or more old cycles.
+- **What the gate doesn't see:** a new way inside an old cycle, such as a new file and a file of that cycle that import each other.
+- Imports that bring only types make no cycle.
 - With `all`, a cycle that splits in two counts as two.
 - The first copy of a function gives two rows, the copy and the original.
 - A recipe of your own can [group its rows](/reference/own-recipes#several-rows-for-one-finding) too.
@@ -226,7 +236,7 @@ In your own SQL, a table after `LEFT JOIN` may be empty. `exported-functions-wit
 }
 ```
 
-- **JSON:** `message` is there when the config has one, and `counted` when several rows are one finding. `warnings` has the messages, and `actions` says what the recipe suggests for its rows. Without any gate, `status` is `pass` too, and `generalWarning` says why.
+- **JSON:** `message` is there when the config has one, and `counted` when several rows are one finding. `grown_cycles` has the old import cycles with more files, as `{files_before, files, joined}`. `warnings` has the messages, and `actions` says what the recipe suggests for its rows. Without any gate, `status` is `pass` too, and `generalWarning` says why.
 - **`changes`** is there with `--base`. Each entry of `gates` has `name` and `change` (`added`, `removed` or `changed`), the changed `settings` as `{setting, from, to}`, and `after_merge` with the count or an `error`. `settings` names the other settings that differ. `sql`, `message` and `recipe_file`, the project recipe behind the gate, come without `from` and `to`. When a config can't be read without running it, `changes` is `{unread}` with the reason.
 - **SARIF 2.1.0** has the findings of each failed gate, with its level, its count and its limit. What the pull request does to the gates is in `toolConfigurationNotifications`, and a gate that can't run in `toolExecutionNotifications`.
 - **Annotations** are the lines that GitHub shows in a pull request.

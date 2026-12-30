@@ -32,7 +32,7 @@ An arrow means "imports". `-lazy->` is an `import()`, `-type->` a type-only impo
 - **`kind`** is `static` when static imports alone form a cycle: these files load each other. It is `lazy` when each cycle through the file needs an `import()`, which runs later. A file with both is listed once, as `static`.
 - **`cycle_id`** and **`cycle_size`**: files with the same id reach each other by such imports, directly or through others. A large group holds many cycles. `cycle_size` also counts files that are listed with a stronger, smaller group.
 
-A gate, `--summary` and `--group-by` count cycles, not files.
+A gate, `--summary` and `--group-by` count cycles, not files. A gate with the scope `introduced` counts only new cycles: it names a file that joins an old one, but doesn't count it.
 
 `static` rows come first, then `lazy`, large groups before small ones.
 
@@ -43,7 +43,12 @@ codemap query --recipe circular-imports --params include_type_only=true
 
 ## Type-only imports
 
-`import type`, `export type … from`, and imports and re-exports where every name has the keyword `type` don't count, because TypeScript removes them. The exception is `import { type A }` with `verbatimModuleSyntax`: it still loads the file, but isn't counted here. With `include_type_only=true` the files that are in a cycle only because of them are listed too, with `kind` = `type`. An import without the keyword `type` counts, even if it only brings types.
+Imports and re-exports that bring only types don't count, because TypeScript removes them. With `include_type_only=true` the files that are in a cycle only because of them are listed too, with `kind` = `type`.
+
+- **With the keyword `type`:** `import type`, `export type … from`, and `{ type A }` when every name has it. The last one still loads the file with `verbatimModuleSyntax`, but isn't counted here.
+- **Without it:** when a TypeScript file takes only names that lead to an interface or a type alias, also through re-exports.
+- **What still counts:** a class or an enum, also when it is only used as a type, a default import, `import * as`, `export *`, a name that Codemap can't find, and every import in a JavaScript, `.vue`, `.svelte`, `.astro` or `.mdx` file.
+- **With `verbatimModuleSyntax`** in the tsconfig of the file, only the keyword decides, because TypeScript then keeps the import. The same goes for the older `importsNotUsedAsValues` with `preserve` or `error`.
 
 ## In your own SQL
 

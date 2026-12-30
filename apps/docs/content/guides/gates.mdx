@@ -25,7 +25,7 @@ codemap gate --init --write
 
 This adds two gates to `.codemap/config.json`. If your config is a `config.ts` or `config.js`, it only shows them, and you copy them:
 
-- **New import cycles** (`circular-imports`, `error`): Which import cycles are new, or have a file that was in none before?
+- **New import cycles** (`circular-imports`, `error`): Which import cycles are new?
 - **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
 
 ```json
@@ -122,6 +122,7 @@ To see what a gate would count, ask its question first, for example `codemap que
 
 - **A pull request can't change its own gates.** They [come from the base branch](/reference/gates#limits-come-from-the-base-branch). When a pull request adds or changes one, the answer says what it will find after the merge.
 - **What was there before doesn't count** with `introduced`. A function that was over the limit and gets worse isn't new either.
+- **A file that joins an old import cycle passes.** The answer names it, with the size of the cycle before and now. So the gate doesn't see a new short way inside an old cycle, for example when a new file and a file of that cycle import each other. [What counts as a new cycle](/reference/gates#one-cycle-is-one-finding).
 - **A renamed file keeps its old findings,** also when a whole folder moves. [What counts as renamed](/reference/gates#a-renamed-file).
 - **A gate that can't run fails the check,** whatever its level, and the others still count. That happens for example when its SQL is broken, or when it needs coverage and none is loaded. While a pull request adds it, the answer only says so.
 

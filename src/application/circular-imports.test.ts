@@ -20,6 +20,116 @@ interface CycleRow {
   path: string;
 }
 
+const BRINGS_ONLY_TYPES: Record<string, Record<string, string>> = {
+  "an interface": {
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "a type alias under another name": {
+    "use.tsx": `import { Shape as Form } from "./shape";`,
+    "shape.ts": `type Local = 1; export { Local as Shape };`,
+  },
+  "one name with the word type and one without": {
+    "use.ts": `import { type Shape, Size } from "./shape";`,
+    "shape.ts": `export class Shape {} export type Size = 1;`,
+  },
+  "a re-export": {
+    "use.ts": `export { Shape as Form } from "./shape";`,
+    "shape.ts": `export interface Shape {} export interface Shape { size: 1 }`,
+  },
+  "names through export *": {
+    "use.ts": `import { Shape } from "./barrel";`,
+    "barrel.ts": `export * from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "names through an import and an export": {
+    "use.ts": `import { Form } from "./barrel";`,
+    "barrel.ts": `import { Shape } from "./shape"; export { Shape as Form };`,
+    "shape.ts": `export interface Shape {}`,
+  },
+};
+
+const LOADS_THE_FILE: Record<string, Record<string, string>> = {
+  "a class": {
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export class Shape {}`,
+  },
+  "an enum": {
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export enum Shape { Round }`,
+  },
+  "an interface and a constant with one name": {
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export interface Shape {} export const Shape = 1;`,
+  },
+  "an interface and a class with one name": {
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export class Shape {} export interface Shape { size: 1 }`,
+  },
+  "a type next to a function": {
+    "use.ts": `import { Shape, draw } from "./shape";`,
+    "shape.ts": `export interface Shape {} export function draw() {}`,
+  },
+  "a type, and a function in a second statement": {
+    "use.ts": `import { Shape } from "./shape"; export { draw } from "./shape";`,
+    "shape.ts": `export interface Shape {} export function draw() {}`,
+  },
+  "a name that isn't there": {
+    "use.ts": `import { Form } from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "a default import": {
+    "use.ts": `import Shape from "./shape";`,
+    "shape.ts": `export default interface Shape {}`,
+  },
+  "a namespace import": {
+    "use.ts": `import * as shapes from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "a namespace with the name of a type": {
+    "use.ts": `import { Shape } from "./barrel";`,
+    "barrel.ts": `export * as Shape from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "a side effect": {
+    "use.ts": `import { Shape } from "./shape"; import "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "export * of types": {
+    "use.ts": `export * from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "a JavaScript file": {
+    "use.js": `import { Shape } from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  verbatimModuleSyntax: {
+    "tsconfig.json": `{ "compilerOptions": { "verbatimModuleSyntax": true } }`,
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "verbatimModuleSyntax through extends": {
+    "base.json": `{ "compilerOptions": { "verbatimModuleSyntax": true } }`,
+    "tsconfig.json": `{ "extends": "./base.json" }`,
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  "verbatimModuleSyntax in the referenced config that covers the file": {
+    "tsconfig.json": `{ "files": [], "references": [{ "path": "./tsconfig.node.json" }, { "path": "./tsconfig.app.json" }] }`,
+    "tsconfig.node.json": `{ "include": ["vite.config.ts"], "compilerOptions": { "verbatimModuleSyntax": false } }`,
+    "tsconfig.app.json": `{ "compilerOptions": { "verbatimModuleSyntax": true } }`,
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+  importsNotUsedAsValues: {
+    "tsconfig.json": `{ "compilerOptions": { "importsNotUsedAsValues": "preserve" } }`,
+    "use.ts": `import { Shape } from "./shape";`,
+    "shape.ts": `export interface Shape {}`,
+  },
+};
+
+const folderOf = (name: string) => name.replaceAll(/\W+/g, "-");
+
 describe("circular-imports", () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "codemap-cycles-"));
   const write = (files: Record<string, string>) => {
@@ -38,6 +148,7 @@ describe("circular-imports", () => {
   const cycles = (...args: string[]): CycleRow[] =>
     JSON.parse(run("query", "--recipe", "circular-imports", "--json", ...args));
   const withTypes = () => cycles("--params", "include_type_only=true");
+  let found: CycleRow[];
   const pathsIn = (rows: CycleRow[], folder: string) =>
     rows
       .filter((row) => row.file_path.startsWith(`${folder}/`))
@@ -64,7 +175,20 @@ describe("circular-imports", () => {
       "nested/c.ts": `import { a } from "./a"; import type { D } from "./d"; export const c = (d: D) => a;`,
       "nested/d.ts": `import { c } from "./c"; export type D = typeof c;`,
     });
+    const cases = { ...BRINGS_ONLY_TYPES, ...LOADS_THE_FILE };
+    for (const [name, files] of Object.entries(cases)) {
+      const folder = folderOf(name);
+      for (const [file, source] of Object.entries(files)) {
+        const back = file === "shape.ts" ? `import "./use"; ` : "";
+        write({ [`${folder}/${file}`]: back + source });
+      }
+    }
+    write({
+      "late/use.ts": `import { Shape } from "./shape"; import("./shape");`,
+      "late/shape.ts": `import "./use"; export interface Shape {}`,
+    });
     run("--full");
+    found = cycles();
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -96,6 +220,30 @@ describe("circular-imports", () => {
     expect(pathsIn(withTypes(), "half")).toEqual([
       "type: a.ts -type-> b.ts -> a.ts",
       "type: b.ts -> a.ts -type-> b.ts",
+    ]);
+  });
+
+  it.each(Object.keys(BRINGS_ONLY_TYPES))(
+    "leaves out an import without the word type: %s",
+    (name) => {
+      expect(pathsIn(found, folderOf(name))).toEqual([]);
+    },
+  );
+
+  it.each(Object.keys(LOADS_THE_FILE))("counts %s", (name) => {
+    const rows = pathsIn(found, folderOf(name));
+    expect(rows).toHaveLength("barrel.ts" in LOADS_THE_FILE[name]! ? 3 : 2);
+    expect(rows.every((row) => row.startsWith("static: "))).toBe(true);
+  });
+
+  it("shows an import that brings only types as a type link, or as lazy next to an import()", () => {
+    expect(pathsIn(withTypes(), "an-interface")).toEqual([
+      "type: shape.ts -> use.ts -type-> shape.ts",
+      "type: use.ts -type-> shape.ts -> use.ts",
+    ]);
+    expect(pathsIn(found, "late")).toEqual([
+      "lazy: shape.ts -> use.ts -lazy-> shape.ts",
+      "lazy: use.ts -lazy-> shape.ts -> use.ts",
     ]);
   });
 

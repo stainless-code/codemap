@@ -17,7 +17,7 @@ export interface StarterGate {
 
 export const STARTER_GATES: readonly StarterGate[] = [
   {
-    asks: "Which import cycles are new, or have a file that was in none before?",
+    asks: "Which import cycles are new?",
     gate: {
       name: "New import cycles",
       recipe: "circular-imports",

@@ -1,6 +1,4 @@
 import type { CodemapDatabase } from "../db";
-import { movedPaths } from "../git-changed";
-import type { ChangedFile } from "../git-changed";
 import type { Declaration } from "./change-declarations";
 
 export interface PackageNames {
@@ -219,44 +217,4 @@ export function findDeclarationsOf(
       .filter(({ name, file_path }) => wanted.has(offerOf(file_path, name)))
       .map(({ id }) => id),
   );
-}
-
-export interface ImportCycle {
-  kind: string;
-  files: number;
-  path: string;
-}
-
-export function findNewImportCycles(
-  baseDb: CodemapDatabase,
-  db: CodemapDatabase,
-  files: readonly ChangedFile[],
-): ImportCycle[] {
-  const moved = movedPaths(files);
-  const before = new Set(
-    baseDb
-      .query<{ file_path: string }>(
-        "SELECT file_path FROM module_cycles WHERE kind != 'type'",
-      )
-      .all()
-      .map(({ file_path }) => moved.get(file_path) ?? file_path),
-  );
-  const cycles = new Map<number, ImportCycle>();
-  for (const row of db
-    .query<{
-      cycle_id: number;
-      file_path: string;
-      kind: string;
-      cycle_size: number;
-      path: string;
-    }>(
-      `SELECT cycle_id, file_path, kind, cycle_size, path FROM module_cycles
-       WHERE kind != 'type' ORDER BY file_path`,
-    )
-    .all()) {
-    const { cycle_id, file_path, kind, cycle_size, path } = row;
-    if (cycles.has(cycle_id) || before.has(file_path)) continue;
-    cycles.set(cycle_id, { kind, files: cycle_size, path });
-  }
-  return [...cycles.values()];
 }

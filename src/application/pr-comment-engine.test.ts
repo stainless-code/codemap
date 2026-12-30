@@ -29,6 +29,7 @@ const NO_CHANGE = {
   package_names: [],
   removed_exports_in_use: [],
   import_cycles: [],
+  grown_cycles: [],
   declared_packages: [],
   lost_last_use: [],
   list: [],
@@ -48,6 +49,9 @@ const NO_CHANGE = {
 const CHANGE = {
   ...NO_CHANGE,
   import_cycles: [{ kind: "value", files: 2, path: "src/a.ts → src/b.ts" }],
+};
+const GROWN = {
+  grown_cycles: [{ files_before: 2, files: 3, joined: ["src/c.ts"] }],
 };
 const gate = (status: "pass" | "fail") => ({
   name: "New files",
@@ -132,6 +136,12 @@ describe("renderReports", () => {
     [
       "a gate fails",
       [{ status: "fail", gates: [gate("fail")] }, NO_CHANGE],
+      false,
+    ],
+    ["a file joined an old cycle", [{ ...NO_CHANGE, ...GROWN }], false],
+    [
+      "a file joined an old cycle, and the gates pass",
+      [{ status: "pass", gates: [{ ...gate("pass"), ...GROWN }] }],
       false,
     ],
     ["code changed", [NO_GATES, CHANGE], false],

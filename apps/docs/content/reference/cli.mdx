@@ -392,7 +392,8 @@ Beside the list, JSON has:
 | `package_names` | Names that an entry of a package offers now, or offered before |
 | `removed_exports_in_use` | Names that nothing exports any more, although files outside the change import them |
 | `removed_without_use_outside` | Declarations that are gone, and that nothing outside the change used |
-| `import_cycles` | New import cycles. Type imports don't count |
+| `import_cycles` | New import cycles, by the same rule as [the gate](/reference/gates#one-cycle-is-one-finding). Imports that bring only types don't count |
+| `grown_cycles` | Old import cycles with more files: `files_before`, `files`, and `joined`, the files that were in no cycle before |
 | `declared_packages` | Packages that a `package.json` gained or lost |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
 | `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |

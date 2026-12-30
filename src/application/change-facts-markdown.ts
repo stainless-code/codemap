@@ -5,6 +5,8 @@ import type { ChangedPackage, PackageFileChange } from "./change-packages";
 import type { CallPlace } from "./change-uses";
 import { fitComment } from "./fit-comment";
 import type { CommentParts, CommentRows } from "./fit-comment";
+import { describeGrownCycle } from "./import-cycles";
+import type { ImportCycle } from "./import-cycles";
 import type { LostUse } from "./lost-uses";
 import { code } from "./markdown-code";
 import { importedName } from "./package-mentions";
@@ -34,6 +36,7 @@ export function isWithoutFacts(facts: ChangeFacts): boolean {
       facts.package_names,
       facts.removed_exports_in_use,
       facts.import_cycles,
+      facts.grown_cycles,
       facts.declared_packages,
       facts.lost_last_use,
       not_parsed,
@@ -121,14 +124,8 @@ function describeBase({ ref, commit }: ChangeFacts["base"]): string {
   return commit === ref ? short : `${code(ref)} (${short})`;
 }
 
-export const describeCycle = ({
-  kind,
-  files,
-  path,
-}: Pick<
-  ChangeFacts["import_cycles"][number],
-  "kind" | "files" | "path"
->): string => `import cycle (${kind}, ${files} files): ${code(path)}`;
+export const describeCycle = ({ kind, files, path }: ImportCycle): string =>
+  `import cycle (${kind}, ${files} files): ${code(path)}`;
 
 const placeOf = ({ file_path, line_start }: CallPlace): string =>
   `${file_path}:${line_start}`;
@@ -183,6 +180,9 @@ function describeExports(facts: ChangeFacts): string {
   const cycles = facts.import_cycles.map(
     (cycle) => `New ${describeCycle(cycle)}`,
   );
+  const grown = facts.grown_cycles.map((cycle) =>
+    describeGrownCycle(cycle, code),
+  );
   return [
     ...(settings.length === 0
       ? []
@@ -190,6 +190,7 @@ function describeExports(facts: ChangeFacts): string {
     ...firstLines(packages, "other exports of packages"),
     ...firstLines(stillImported, "removed exports that are still imported"),
     ...firstLines(cycles, "new import cycles"),
+    ...firstLines(grown, "old import cycles with more files"),
     ...firstLines(describePackages(facts), "added and removed packages"),
     ...describeLostUses(facts),
   ].join("\n");

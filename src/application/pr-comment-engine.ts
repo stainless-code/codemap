@@ -9,6 +9,8 @@ import { firstRows, fitComment } from "./fit-comment";
 import type { CommentParts, CommentRows } from "./fit-comment";
 import { describeGateCount, describeGateNotices } from "./gate-changes";
 import type { CountedGate, GateEnvelope } from "./gate-engine";
+import { isCycleRow } from "./import-cycles";
+import type { CycleRow } from "./import-cycles";
 import { code } from "./markdown-code";
 import { signalIdSuffix } from "./output-formatters";
 
@@ -278,7 +280,10 @@ function describeGates(result: GateEnvelope): CommentSection {
   return {
     parts,
     command: GATE_COMMAND,
-    isEmpty: failed.length === 0 && !isChanged,
+    isEmpty:
+      failed.length === 0 &&
+      !isChanged &&
+      !gates.some((gate) => "grown_cycles" in gate),
   };
 }
 
@@ -305,19 +310,6 @@ function gateRows(rows: CountedGate["rows"]): CommentRows {
     GATE_COMMAND,
   );
 }
-
-interface CycleRow {
-  [column: string]: unknown;
-  cycle_id: number;
-  cycle_size: number;
-  kind: string;
-  path: string;
-}
-
-const isCycleRow = (row: Record<string, unknown>): row is CycleRow =>
-  typeof row["cycle_id"] === "number" &&
-  typeof row["cycle_size"] === "number" &&
-  typeof row["path"] === "string";
 
 const formatCycle = (row: CycleRow): string =>
   `${describeCycle({ kind: row.kind, files: row.cycle_size, path: row.path })}${codeSuffix(signalIdSuffix(row))}`;

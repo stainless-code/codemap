@@ -4,11 +4,11 @@ import { findIntroducedRows } from "./row-groups";
 
 it("asks for renamed files only when an old row has no match", () => {
   const recipe = {
-    id: "circular-imports",
+    id: "duplicates",
     identity: ["file_path"],
-    group: { column: "cycle_id", noun: "cycle" },
+    group: { column: "body_hash", noun: "group" },
   };
-  const row = (file_path: string) => ({ file_path, cycle_id: 1 });
+  const row = (file_path: string) => ({ file_path, body_hash: "1" });
   let asked = 0;
   const introduced = (before: string[], now: string[]) =>
     findIntroducedRows(before.map(row), now.map(row), recipe, () => {

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig, GateConfig } from "../config";
 import type { CountedGate, GateEnvelope } from "./gate-engine";
+import { describeGrownCycle } from "./import-cycles";
 import type { LoadedRecipes } from "./recipes-loader";
 
 /** A setting of a gate. `recipe_file` is the project recipe behind it. */
@@ -219,11 +220,19 @@ export function describeGateChanges(
   return lines;
 }
 
+export const describeGateNotes = ({
+  grown_cycles = [],
+  warnings = [],
+}: Pick<CountedGate, "grown_cycles" | "warnings">): string[] => [
+  ...grown_cycles.map((cycle) => describeGrownCycle(cycle)),
+  ...warnings,
+];
+
 function describeGateWarnings(gates: GateEnvelope["gates"]): string[] {
   const namesByWarning = new Map<string, string[]>();
   for (const { name, ...gate } of gates) {
     if ("error" in gate) continue;
-    for (const warning of gate.warnings ?? []) {
+    for (const warning of describeGateNotes(gate)) {
       const names = namesByWarning.get(warning) ?? [];
       namesByWarning.set(warning, [...names, `"${name}"`]);
     }

@@ -319,7 +319,10 @@ export function createTsconfigReader(
     return isIncluded(file);
   }
 
-  function optionsFor(file: string): Readonly<Record<string, unknown>> {
+  function optionsFor(
+    file: string,
+    ...names: string[]
+  ): Readonly<Record<string, unknown>> {
     if (setting === null) return {};
     if (setting !== NEAREST_TSCONFIG) return mergedOf(setting).options;
     const path = nearestTo(dirname(file));
@@ -331,7 +334,16 @@ export function createTsconfigReader(
     return (
       configs
         .map((config) => mergedOf(config).options)
-        .find((options) => options.jsx !== undefined) ?? {}
+        .find((options) => names.some((name) => options[name] !== undefined)) ??
+      {}
+    );
+  }
+
+  function keepsTypeImports(file: string): boolean {
+    const options = optionsFor(file, ...IMPORT_OPTIONS);
+    return (
+      options.verbatimModuleSyntax === true ||
+      /^(?:preserve|error)$/i.test(String(options.importsNotUsedAsValues))
     );
   }
 
@@ -398,6 +410,7 @@ export function createTsconfigReader(
     mappingsFor,
     conditionsFor,
     optionsFor,
+    keepsTypeImports,
     isAlias,
     inputsOf,
     missingInputsFor,
@@ -412,6 +425,10 @@ const JSX_OPTIONS = [
   "jsxFactory",
   "jsxFragmentFactory",
   "reactNamespace",
+] as const;
+const IMPORT_OPTIONS = [
+  "verbatimModuleSyntax",
+  "importsNotUsedAsValues",
 ] as const;
 const OUTPUT_OPTIONS = ["outDir", "declarationDir"] as const;
 
@@ -572,6 +589,7 @@ function readTsconfig(path: string): TsconfigFile | undefined {
         "composite",
         "rootDir",
         ...JSX_OPTIONS,
+        ...IMPORT_OPTIONS,
         ...OUTPUT_OPTIONS,
       ]
         .filter((key) => key in options)

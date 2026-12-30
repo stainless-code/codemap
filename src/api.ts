@@ -57,6 +57,7 @@ export type {
   GateEnvelope,
   GateFormat,
 } from "./application/gate-engine";
+export type { GrownCycle } from "./application/import-cycles";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
 /**
