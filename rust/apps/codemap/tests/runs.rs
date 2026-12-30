@@ -131,7 +131,7 @@ fn kill_halfway(root: &Path, args: &[&str]) {
 fn a_first_run_that_is_killed_leaves_no_index() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
-    let unfinished = root.join(".codemap/index.db.new");
+    let unfinished = root.join(".codemap/index.db.codemap-new");
     write_files(root, "old");
 
     kill_halfway(root, &["--full"]);
@@ -139,7 +139,7 @@ fn a_first_run_that_is_killed_leaves_no_index() {
     assert_eq!(classes(root), "{\"error\":\"There is no index. Run `codemap --full`.\"}\n");
     assert!(unfinished.exists());
     let ignored = fs::read_to_string(root.join(".codemap/.gitignore")).unwrap();
-    assert!(ignored.split('\n').any(|line| line == "index.db.new"));
+    assert!(ignored.split('\n').any(|line| line == "index.db.codemap-new*"));
     assert!(codemap(root, &["--full"]).status().unwrap().success());
     assert_eq!(classes(root), format!("[{{\"start\":\"old\",\"n\":{FILES}}}]\n"));
     assert!(!unfinished.exists());
