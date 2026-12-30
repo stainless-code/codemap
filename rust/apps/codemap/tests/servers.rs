@@ -632,8 +632,10 @@ fn a_server_ends_when_nobody_reads_its_answers() {
 fn a_server_ends_when_its_client_is_killed() {
     let folder = project();
     let program = env!("CARGO_BIN_EXE_codemap");
+    // `dash` gives a program in the background no input, before it looks at `<&0`.
+    let script = "exec 3<&0; \"$0\" --root \"$1\" mcp --no-watch <&3 & echo $!; wait";
     let mut client = Command::new("sh")
-        .args(["-c", "\"$0\" --root \"$1\" mcp --no-watch <&0 & echo $!; wait", program])
+        .args(["-c", script, program])
         .arg(folder.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
