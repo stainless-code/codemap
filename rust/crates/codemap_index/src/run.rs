@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{
-    Coverage, ExportGraph, Fingerprint, Modules, ResolverInputs, write_re_export_chains,
+    Coverage, ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
 };
 use codemap_names::Names;
 use codemap_project::config::{Boundary, DEFAULT_INCLUDE, Rule};
 use codemap_project::{
-    Config, Files as ProjectFiles, Refusal, find_files, git, no_match_message, state,
+    Config, Files as ProjectFiles, Refusal, find_files, find_files_of_commit, git,
+    no_match_message, state,
 };
 use codemap_text::js;
 
@@ -116,6 +117,17 @@ pub fn run_full(
     Ok(())
 }
 
+/// The first index of a commit that was written into the folder `config.root`.
+/// It has no history. `moved` leads what is installed for the project into this
+/// folder.
+pub fn index_commit(config: &Config, commit: &str, moved: &[Moved]) -> Result<(), Problem> {
+    let mut lock = Lock::acquire(&config.state_dir, &mut |_| {})?;
+    let mut phases = Phases::start(false)?;
+    let run = Run::prepare_commit(config, commit, moved);
+    codemap_db::create(&config.database, |db| run.write(db, &mut lock, &mut phases, &mut |_| {}))?;
+    Ok(())
+}
+
 /// Replaces an index that others may be reading.
 fn rebuild(
     config: &Config,
@@ -159,7 +171,9 @@ struct Run<'a> {
     listed_at: i64,
     started: Instant,
     paths: Vec<String>,
-    churn: Churn,
+    /// Nothing for a commit, which has no history.
+    churn: Option<Churn>,
+    moved: &'a [Moved],
     inputs: ResolverInputs,
     fingerprint: Fingerprint,
 }
@@ -180,7 +194,34 @@ impl<'a> Run<'a> {
         // Before the files: what changes from here on is seen by the next run.
         let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, &commit);
         let started = Instant::now();
-        Ok(Self { config, commit, listed_at, started, paths, churn, inputs, fingerprint })
+        Ok(Self {
+            config,
+            commit,
+            listed_at,
+            started,
+            paths,
+            churn: Some(churn),
+            moved: &[],
+            inputs,
+            fingerprint,
+        })
+    }
+
+    fn prepare_commit(config: &'a Config, commit: &str, moved: &'a [Moved]) -> Self {
+        let listed_at = now();
+        let ProjectFiles { paths, known_to_git, .. } = find_files_of_commit(config);
+        let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, "");
+        Self {
+            config,
+            commit: commit.to_owned(),
+            listed_at,
+            started: Instant::now(),
+            paths,
+            churn: None,
+            moved,
+            inputs,
+            fingerprint,
+        }
     }
 
     /// Everything between the first and the last row, in one transaction.
@@ -194,7 +235,8 @@ impl<'a> Run<'a> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
         let files = self.store_files(db, lock, phases, report)?;
-        let modules = Modules::new(&self.config.root, fingerprint::tsconfig(self.config));
+        let tsconfig = fingerprint::tsconfig(self.config);
+        let modules = Modules::of_commit(&self.config.root, tsconfig, self.moved);
         // Before the lookup indexes, which would have to follow each change.
         phases.enter(Phase::Insert);
         modules.resolve_imports(db)?;
@@ -233,7 +275,10 @@ impl<'a> Run<'a> {
         phases.enter(Phase::Stats);
         let coverage = modules.write_meta(db, &self.inputs, self.listed_at)?;
         phases.enter(Phase::Churn);
-        let is_churn_read = self.churn.store(db, self.config, report)?;
+        let is_churn_read = match self.churn {
+            Some(churn) => churn.store(db, self.config, report)?,
+            None => true,
+        };
         let mut fingerprint = self.fingerprint;
         if !(is_churn_read || self.commit.is_empty() && self.config.churn.file.is_none()) {
             // The next run tries again.

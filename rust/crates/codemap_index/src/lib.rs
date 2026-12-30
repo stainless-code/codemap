@@ -13,8 +13,9 @@ mod settings;
 
 use std::time::SystemTime;
 
-pub use lock::Lock;
-pub use run::{Problem, run_full};
+pub use fingerprint::settings_of;
+pub use lock::{Lock, is_alive};
+pub use run::{Problem, index_commit, run_full};
 
 /// One line for the person who runs codemap.
 #[derive(Debug)]

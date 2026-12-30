@@ -81,7 +81,7 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     static FILTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?im)^\s*partialclonefilter\s*=\s*"?([^\s"]+)"#).expect("a valid pattern")
     });
-    let config = git_dir(folder).and_then(|git_dir| {
+    let config = folder_of_repository(folder).and_then(|git_dir| {
         let common = fs::read_to_string(git_dir.join("commondir"))
             .map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii()));
         fs::read(common.join("config")).ok()
@@ -99,7 +99,8 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     }
 }
 
-fn git_dir(folder: &Path) -> Option<PathBuf> {
+/// Where Git keeps the index and `HEAD` of a working tree.
+pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     if let Some([(_, git_dir), _]) = named_repository(folder) {
         return Some(git_dir);
     }

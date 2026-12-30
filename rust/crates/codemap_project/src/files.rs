@@ -8,7 +8,7 @@ use codemap_glob::Globs;
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
-use crate::config::{Config, DEFAULT_INCLUDE};
+use crate::config::{Config, DEFAULT_INCLUDE, FileSettings, UserConfig};
 use crate::{DiskSpelling, Refusal, bundled, fold, git, paths};
 
 #[derive(Debug)]
@@ -48,6 +48,41 @@ pub fn find_files(config: &Config) -> Result<Files, Refusal> {
     Ok(Files { bundled: found - paths.len(), paths, known_to_git: listed.unwrap_or_default() })
 }
 
+/// The files of a commit that was written into a folder of its own, where Git
+/// knows nothing. All its files are tracked ones.
+pub fn find_files_of_commit(config: &Config) -> Files {
+    let mut paths = find_on_disk(config, &config.exclude_tracked_dir_names);
+    paths.sort_unstable_by(|a, b| js::compare(a, b));
+    paths.dedup();
+    let found = paths.len();
+    if config.skip_bundled_files {
+        paths = without_bundled(&config.root, paths);
+    }
+    Files { bundled: found - paths.len(), paths, known_to_git: FxHashSet::default() }
+}
+
+/// Which of these files an index reads, by their names alone. `true` in the
+/// place of each that it may read.
+pub fn pick_files(user: &UserConfig, files: &[&str]) -> Vec<bool> {
+    let FileSettings { include, exclude_dir_names, skip_bundled_files } =
+        user.file_settings(|folder| {
+            let folder = paths::in_folder(folder);
+            files.iter().any(|path| path.starts_with(&folder))
+        });
+    let globs = globs(&include, "", &exclude_dir_names);
+    // A disk that ignores case finds the folder of a pattern in any spelling.
+    let folded: Vec<String> = include.iter().map(|pattern| fold(pattern)).collect();
+    let globs_folded = self::globs(&folded, "", &exclude_dir_names);
+    files
+        .iter()
+        .map(|path| {
+            (globs.takes(path) || globs_folded.takes(&fold(path)))
+                && !paths::is_excluded(path, &exclude_dir_names)
+                && !(skip_bundled_files && bundled::has_bundled_name(path))
+        })
+        .collect()
+}
+
 pub fn no_match_message(patterns: &[String]) -> String {
     let start = if patterns.is_empty() {
         r#"The "include" setting is empty"#.to_owned()
@@ -59,12 +94,12 @@ pub fn no_match_message(patterns: &[String]) -> String {
     )
 }
 
-fn globs(config: &Config, excluded: &[String]) -> Globs {
+/// `root` is where full paths in the patterns count from.
+fn globs(include: &[String], root: &str, excluded: &[String]) -> Globs {
     let below: Vec<String> = excluded.iter().map(|name| format!("**/{name}/**")).collect();
-    let root = format!("{}/", paths::with_slashes(&config.root.to_string_lossy()));
-    let is_default = config.include == DEFAULT_INCLUDE;
-    let patterns: Vec<String> = config
-        .include
+    let root = format!("{}/", paths::with_slashes(root));
+    let is_default = include == DEFAULT_INCLUDE;
+    let patterns: Vec<String> = include
         .iter()
         .map(|pattern| match pattern {
             pattern if is_default => in_any_case(pattern),
@@ -98,7 +133,8 @@ fn in_any_case(pattern: &str) -> String {
 }
 
 fn find_on_disk(config: &Config, excluded: &[String]) -> Vec<String> {
-    let mut paths = globs(config, excluded).find(&config.root);
+    let mut paths =
+        globs(&config.include, &config.root.to_string_lossy(), excluded).find(&config.root);
     if is_shared_folder_linked(&config.root, &paths) {
         return Vec::new();
     }
@@ -149,7 +185,7 @@ fn tracked_exceptions(config: &Config, listed: &FxHashSet<String>) -> Vec<String
             *path = spelling.spell(path);
         }
     }
-    let globs = globs(config, always_excluded);
+    let globs = globs(&config.include, &config.root.to_string_lossy(), always_excluded);
     let mut link_free = paths::LinkFree::default();
     paths.retain(|path| globs.takes(path) && link_free.is_file(&config.root, path));
     paths

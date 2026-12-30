@@ -17,11 +17,35 @@ pub(crate) fn tsconfig(config: &Config) -> Tsconfig {
     }
 }
 
+/// Two indexes of `commit` with the same text here hold the same rows, as far as
+/// the settings decide it.
+pub fn settings_of(config: &Config, commit: &str) -> String {
+    let nothing = ResolverInputs {
+        fingerprint: String::new(),
+        installed: String::new(),
+        tsconfig_files: Vec::new(),
+        tracked_manifests: Vec::new(),
+    };
+    let clones = serde_json::to_string(&config.clones).expect("plain values");
+    format!(
+        "{}{clones}",
+        with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
+    )
+}
+
 pub(crate) fn read(
     config: &Config,
     known_to_git: &FxHashSet<String>,
     commit: &str,
 ) -> (ResolverInputs, Fingerprint) {
+    with_settings(config, |settings| {
+        let inputs = ResolverInputs::read(&settings.project, known_to_git);
+        let fingerprint = Fingerprint::new(settings, &inputs, commit);
+        (inputs, fingerprint)
+    })
+}
+
+fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     let project = Project {
         root: &config.root,
         tsconfig: &tsconfig(config),
@@ -45,9 +69,7 @@ pub(crate) fn read(
             file: config.churn.file.as_deref(),
         },
     };
-    let inputs = ResolverInputs::read(&project, known_to_git);
-    let fingerprint = Fingerprint::new(&settings, &inputs, commit);
-    (inputs, fingerprint)
+    read(&settings)
 }
 
 fn boundary(boundary: &config::Boundary) -> Boundary<'_> {

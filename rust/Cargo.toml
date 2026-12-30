@@ -11,6 +11,7 @@ repository = "https://github.com/stainless-code/codemap"
 publish = false
 
 [workspace.dependencies]
+codemap_commits = { path = "crates/codemap_commits" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_glob = { path = "crates/codemap_glob" }
@@ -26,6 +27,7 @@ dunce = "1"
 fancy-regex = "0.22"
 fast-glob = "1"
 indexmap = "2"
+junction = "2"
 # The version that lightningcss 1.33.0 on npm is built from. Raise both together.
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = [
   "serde",

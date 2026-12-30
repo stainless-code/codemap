@@ -20,9 +20,13 @@ const MINIFIED_MEAN_LINE: usize = 500;
 
 /// Code that a tool wrote: bundles, and files with very long lines.
 pub(crate) fn is_bundled(root: &Path, path: &str) -> bool {
-    NAME.is_match(&path.replace('\\', "/"))
+    has_bundled_name(path)
         || (MAY_BE_MINIFIED.is_match(path)
             && has_very_long_lines(&root.join(path)).unwrap_or(false))
+}
+
+pub(crate) fn has_bundled_name(path: &str) -> bool {
+    NAME.is_match(&path.replace('\\', "/"))
 }
 
 fn has_very_long_lines(path: &Path) -> io::Result<bool> {

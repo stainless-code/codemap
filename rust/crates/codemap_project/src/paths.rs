@@ -66,6 +66,12 @@ pub fn in_project(root: &Path, path: &str) -> String {
     }
 }
 
+/// The start of all paths in a folder, `""` for the project itself.
+pub(crate) fn in_folder(folder: &str) -> String {
+    let folder = normal(folder);
+    if folder.is_empty() { folder } else { folder + "/" }
+}
+
 /// `path.posix.normalize` of Node, without a slash at the end.
 fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
@@ -79,6 +85,20 @@ fn normal(path: &str) -> String {
         }
     }
     parts.join("/")
+}
+
+/// Whether a path is the folder or in it. `""` holds everything.
+pub fn is_below(folder: &str, path: &str) -> bool {
+    folder.is_empty()
+        || path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The way from a folder to a path, with `../` if it leads out.
+pub fn way(folder: &Path, path: &Path) -> String {
+    let (from, to): (Vec<_>, Vec<_>) = (folder.iter().collect(), path.iter().collect());
+    let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let up = from[same..].iter().map(|_| "..".into());
+    up.chain(to[same..].iter().map(|part| part.to_string_lossy())).collect::<Vec<_>>().join("/")
 }
 
 /// Whether a folder or the file itself has one of these names.

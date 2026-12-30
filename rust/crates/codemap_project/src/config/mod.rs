@@ -81,6 +81,8 @@ pub struct Config {
     pub configured: Configured,
     /// When the file was read, in milliseconds since 1970.
     pub loaded_at: i64,
+    /// What the file says, to resolve it for another commit.
+    pub user: UserConfig,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,9 +170,9 @@ pub struct Overrides {
 }
 
 /// Those settings of the file that are used so far. All are checked.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct UserConfig {
+pub struct UserConfig {
     database_path: Option<String>,
     include: Option<Vec<String>>,
     exclude_dir_names: Option<Vec<String>>,
@@ -183,14 +185,14 @@ struct UserConfig {
     entry_files: Vec<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct UserClones {
     enabled: Option<bool>,
     min_tokens: Option<f64>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct UserChurn {
     half_life_days: Option<f64>,
@@ -199,7 +201,7 @@ struct UserChurn {
     file: Option<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 enum TsconfigPath {
     #[default]
     NotSet,
@@ -227,16 +229,18 @@ impl Config {
             Some(file) => read_file(&file, warn)?,
             None => UserConfig::default(),
         };
-        Self::from_user(root, state_dir, user, overrides, warn)
+        Self::resolve(root, state_dir, user, overrides, warn)
     }
 
-    fn from_user(
+    /// Fills in the defaults and full paths.
+    pub fn resolve(
         root: &Path,
         state_dir: &Path,
         user: UserConfig,
         overrides: &Overrides,
         warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
+        let settings = user.clone();
         let is_custom = user.exclude_dir_names.is_some();
         let exclude = user.exclude_dir_names.unwrap_or_else(|| owned(&DEFAULT_EXCLUDE));
         let (min_tokens, mode) = (clone_tokens(user.clones.min_tokens), "strict".to_owned());
@@ -246,7 +250,9 @@ impl Config {
                 None => state_dir.join(state::DATABASE),
             },
             include: match user.include {
-                Some(patterns) => patterns.iter().map(|one| with_contents(root, one)).collect(),
+                Some(patterns) => {
+                    with_contents(&patterns, |folder| paths::resolve(root, folder).is_dir())
+                }
                 None => owned(&DEFAULT_INCLUDE),
             },
             exclude_tracked_dir_names: if is_custom {
@@ -275,6 +281,7 @@ impl Config {
             rules: user.rules,
             entry_files: user.entry_files,
             loaded_at: now(),
+            user: settings,
             root: root.to_owned(),
             state_dir: state_dir.to_owned(),
         })
@@ -343,15 +350,53 @@ fn tsconfig(root: &Path, setting: TsconfigPath) -> Result<Tsconfig, Refusal> {
 }
 
 /// A pattern that names a folder stands for everything in it.
-fn with_contents(root: &Path, pattern: &str) -> String {
-    let body = pattern.strip_prefix('!').unwrap_or(pattern);
-    if body.ends_with('/') {
-        return format!("{pattern}**");
+fn with_contents(patterns: &[String], is_folder: impl Fn(&str) -> bool) -> Vec<String> {
+    let with_contents = |pattern: &String| {
+        let body = pattern.strip_prefix('!').unwrap_or(pattern);
+        if body.ends_with('/') {
+            return format!("{pattern}**");
+        }
+        let literal = body.strip_prefix("./").unwrap_or(body);
+        let names_folder = !literal.contains(['*', '?', '[', ']', '{', '}'])
+            && is_folder(literal.trim_start_matches('/'));
+        if names_folder { format!("{pattern}/**") } else { pattern.clone() }
+    };
+    patterns.iter().map(with_contents).collect()
+}
+
+/// Which files of a commit count, before they are on the disk.
+#[derive(Debug)]
+pub(crate) struct FileSettings {
+    pub(crate) include: Vec<String>,
+    /// Also those that Git tracks.
+    pub(crate) exclude_dir_names: Vec<String>,
+    pub(crate) skip_bundled_files: bool,
+}
+
+impl UserConfig {
+    /// `is_folder` gets paths below the project.
+    pub(crate) fn file_settings(&self, is_folder: impl Fn(&str) -> bool) -> FileSettings {
+        FileSettings {
+            include: self
+                .include
+                .as_ref()
+                .map_or_else(|| owned(&DEFAULT_INCLUDE), |all| with_contents(all, is_folder)),
+            exclude_dir_names: self
+                .exclude_dir_names
+                .clone()
+                .unwrap_or_else(|| owned(&ALWAYS_EXCLUDE)),
+            skip_bundled_files: self.skip_bundled_files != Some(false),
+        }
     }
-    let literal = body.strip_prefix("./").unwrap_or(body);
-    let is_folder = !literal.contains(['*', '?', '[', ']', '{', '}'])
-        && paths::resolve(root, literal.trim_start_matches('/')).is_dir();
-    if is_folder { format!("{pattern}/**") } else { pattern.to_owned() }
+
+    /// The tsconfig that it names, for a project in this folder.
+    pub fn tsconfig_in(&self, root: &Path) -> Tsconfig {
+        match &self.tsconfig_path {
+            TsconfigPath::NotSet => Tsconfig::Nearest,
+            TsconfigPath::Null => Tsconfig::Off,
+            TsconfigPath::Path(path) => Tsconfig::One(paths::resolve(root, path)),
+        }
+    }
 }
 
 fn find_file(state_dir: &Path, file: Option<&Path>) -> Result<Option<PathBuf>, Refusal> {
@@ -433,7 +478,7 @@ mod tests {
             let is = parse("Codemap config", case["config"].clone(), &mut warn)
                 .and_then(|user| {
                     let state = root.join(".codemap");
-                    Config::from_user(root, &state, user, &Overrides::default(), &mut warn)
+                    Config::resolve(root, &state, user, &Overrides::default(), &mut warn)
                 })
                 .map_or_else(
                     |refusal| Value::from(refusal.0),
