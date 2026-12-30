@@ -35,6 +35,10 @@ codemap_db::rebuild(&mut db, |db| {
 
 `Modules` remembers what it read from the disk. **Each run needs a new one,** also in a process that keeps running. `root` can be any path to the project, and every path in the index is relative to its real path. The connection needs `foreign_keys` off, as in `codemap_db::rebuild`.
 
+## Files that are loaded by a pattern
+
+`load_patterns` says which files an `import.meta.glob` or `require.context` loads. They have no rows in `dependencies`: `PatternLoads::read` takes the patterns from the index, and they are compared when somebody asks, so a new file counts at once and an update has nothing to do. Without such a call in the project, that is one short query.
+
 ## An update
 
 `update.rs` has the counterparts, for an index whose changed files have new rows:

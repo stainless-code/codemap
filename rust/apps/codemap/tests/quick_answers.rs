@@ -482,6 +482,27 @@ impl Server {
     }
 }
 
+/// Files change and branches come and go while the server answers. What it says
+/// then can be right or not a moment later, but it must not remember it for longer.
+fn change_meanwhile(world: &World, dice: &mut Dice, server: &mut Server) -> String {
+    let (branch, count) = (dice.pick(&["main", "other"]), 20 + dice.roll(200));
+    thread::scope(|scope| {
+        let work = scope.spawn(|| {
+            for index in 0..count {
+                let folder = FOLDERS[usize::try_from(index % 7).unwrap()];
+                world.write(&format!("app/{folder}/a.ts"), &format!("export const a = {index};\n"));
+                if index == count / 2 {
+                    world.git(&["checkout", "-qf", branch]);
+                }
+            }
+        });
+        while !work.is_finished() {
+            server.rows();
+        }
+    });
+    format!("{count} changes and git checkout {branch} while the server answers")
+}
+
 /// Gives how often the server answered without asking Git.
 fn go(seed: u64, rounds: u64, options: &[&str]) -> u64 {
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
@@ -502,6 +523,9 @@ fn go(seed: u64, rounds: u64, options: &[&str]) -> u64 {
         }
         for _ in 0..=dice.roll(2) {
             last.push(world.change(&mut dice));
+        }
+        if dice.roll(12) == 0 {
+            last.push(change_meanwhile(&world, &mut dice, &mut server));
         }
         let answer = server.rows();
         let expected = world.codemap(&["query", "--json", ROWS]);

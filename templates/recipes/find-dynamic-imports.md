@@ -17,6 +17,8 @@ List every dynamic `import()` in the indexed project. `resolved_path` is the fil
 
 `vi.importActual("./x")`, `jest.requireActual("./x")` and the like are in the list too, and so is `importOriginal()` in a mock. A mock that only spreads its own module isn't. `require(path)` is in the list when the path isn't a plain string and the file has no `require` of its own.
 
+`import.meta.glob("./pages/*.ts")` and `require.context(…)` have the `source_kind` `pattern`, with the patterns as JSON in `source_text`: `{"patterns":["./pages/*.ts"]}`. `"open":true` means that a part of the pattern is only known when the code runs.
+
 ```bash
 codemap query --recipe find-dynamic-imports
 ```

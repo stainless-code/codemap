@@ -3,8 +3,8 @@
 
 use oxc::ast::ast::{
     Argument, ArrowFunctionBody, BinaryOperator, CallExpression, Expression, ImportExpression,
-    ObjectPropertyKind, PropertyKey, SpreadElement, Statement, TSImportType, TSIndexedAccessType,
-    TSLiteral, TSType, TSTypeQueryExprName,
+    ObjectPropertyKind, Program, PropertyKey, SpreadElement, Statement, TSImportType,
+    TSIndexedAccessType, TSLiteral, TSType, TSTypeQueryExprName,
 };
 use oxc::span::{GetSpan, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -13,6 +13,7 @@ use codemap_text::js;
 
 use crate::ast::{FunctionValue, first_argument};
 use crate::context::Context;
+use crate::load_patterns::{Calls, may_load_by_pattern};
 use crate::rows::{DynamicImportRow, SourceKind, SymbolKind};
 use crate::test_loaders::RETURNED_TO_MOCK;
 use crate::value_type::{Path, Root, ValueType};
@@ -27,6 +28,14 @@ pub(crate) struct DynamicImports<'a> {
     /// What a type takes of a module, by the start of the import. `None` for a
     /// type that the call around it already tells.
     types_taken: FxHashMap<u32, Option<&'a str>>,
+    /// Calls such as `import.meta.glob`. A constant in one may come later.
+    pattern_loads: Vec<PatternLoad>,
+}
+
+struct PatternLoad {
+    call: u32,
+    in_async_fn: bool,
+    scope_local_id: u32,
 }
 
 impl<'a> DynamicImports<'a> {
@@ -39,6 +48,14 @@ impl<'a> DynamicImports<'a> {
     }
 
     pub(crate) fn call(&mut self, cx: &mut Context<'a>, call: &'a CallExpression<'a>) {
+        if may_load_by_pattern(call) {
+            self.pattern_loads.push(PatternLoad {
+                call: call.span.start,
+                in_async_fn: self.async_depth > 0,
+                scope_local_id: cx.scopes.declaration_id(),
+            });
+            return;
+        }
         let callback = first_argument(&call.arguments);
         if let [only] = &call.arguments[..]
             && call.callee.is_specific_id("require")
@@ -122,11 +139,35 @@ impl<'a> DynamicImports<'a> {
     }
 
     /// A factory that never calls its loader still loads the module.
-    pub(crate) fn exit_program(&self, cx: &mut Context<'a>) {
+    pub(crate) fn exit_program(&self, cx: &mut Context<'a>, program: &Program<'a>) {
         let unread: Vec<_> =
             cx.mocks.iter().filter_map(|mock| Some((mock.unread_loader?, mock.path))).collect();
         for (start, path) in unread {
             self.add(cx, start, SourceKind::Literal, path, Some(RETURNED_TO_MOCK), None);
+        }
+        self.add_pattern_loads(cx, program);
+    }
+
+    fn add_pattern_loads(&self, cx: &mut Context<'a>, program: &Program<'a>) {
+        if self.pattern_loads.is_empty() {
+            return;
+        }
+        let calls = Calls::in_program(program);
+        for load in &self.pattern_loads {
+            let Some(call) = calls.calls.iter().find(|call| call.at == load.call) else { continue };
+            let Some(pattern) = calls.load_pattern(call) else { continue };
+            let start = cx.lines.position(call.args[0].span().start);
+            let source_text = cx.keep(&serde_json::to_string(&pattern).expect("plain values"));
+            cx.rows.dynamic_imports.push(DynamicImportRow {
+                line_start: start.line,
+                column_start: start.column,
+                source_kind: SourceKind::Pattern,
+                source_text,
+                in_async_fn: load.in_async_fn,
+                scope_local_id: load.scope_local_id,
+                returned_to: None,
+                type_taken: None,
+            });
         }
     }
 

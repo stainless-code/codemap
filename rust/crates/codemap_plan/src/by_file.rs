@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use codemap_impact::{GoneFiles, find_gone_files, importers_of};
+use codemap_impact::{GoneFiles, MoreImporters, find_gone_files, importers_of};
+use codemap_modules::load_patterns::PatternLoads;
 use codemap_project::paths::{LinkFree, below, canonical, leads_out, resolve};
 use codemap_project::{Config, DiskSpelling, find_files};
 use codemap_recipes::{FILE_PARAMS, Scope};
@@ -81,7 +82,9 @@ impl Plan<'_> {
         match self.scope() {
             Scope::Importers => {
                 let start: Vec<String> = files.iter().chain(&gone).cloned().collect();
-                let found = importers_of(&db, &start, self.depth(), &importers)?;
+                let loads = PatternLoads::read(&db)?;
+                let more = MoreImporters { gone: Some(&importers), loads: &loads };
+                let found = importers_of(&db, &start, self.depth(), more)?;
                 files = found.into_keys().filter(|file| !gone.contains(file)).collect();
                 if self.depth() > 0 {
                     files.extend(direct_importers(&db, &start)?);

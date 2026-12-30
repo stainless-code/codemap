@@ -22,6 +22,5 @@ codemap_search.workspace = true
 codemap_text.workspace = true
 rayon.workspace = true
 regex.workspace = true
-regress.workspace = true
 rusqlite.workspace = true
 rustc-hash.workspace = true

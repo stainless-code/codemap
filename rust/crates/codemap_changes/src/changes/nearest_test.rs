@@ -3,12 +3,13 @@
 use std::cell::{Cell, OnceCell};
 
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
-use codemap_impact::walk_with_packages;
+use codemap_impact::{MoreImporters, walk_with_packages};
+use codemap_modules::load_patterns::PatternLoads;
 use codemap_modules::{Modules, PackageDependents};
 use codemap_project::Config;
 use codemap_text::js;
-use indexmap::{IndexMap, IndexSet};
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use indexmap::IndexSet;
+use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -53,6 +54,7 @@ pub(crate) struct NearestTests<'a> {
     db: &'a Connection,
     known: FxHashMap<String, Option<NearestTest>>,
     packages: Packages<'a>,
+    loads: OnceCell<PatternLoads>,
 }
 
 /// Those who import the packages of the project. Read when it is needed,
@@ -84,7 +86,7 @@ impl<'a> NearestTests<'a> {
         packages: Packages<'a>,
         changed: &IndexSet<String>,
     ) -> rusqlite::Result<Self> {
-        let mut tests = Self { db, known: FxHashMap::default(), packages };
+        let mut tests = Self { db, known: FxHashMap::default(), packages, loads: OnceCell::new() };
         let mut changed_tests: Vec<(String, String)> = Vec::new();
         for path in changed {
             let is_indexed =
@@ -99,6 +101,12 @@ impl<'a> NearestTests<'a> {
 
     /// Every file that these tests reach.
     fn reach_from(&mut self, mut next: Vec<(String, String)>) -> rusqlite::Result<()> {
+        let loads = PatternLoads::read(self.db)?;
+        let all: Vec<String> = if loads.is_empty() {
+            Vec::new()
+        } else {
+            rows(self.db, "SELECT path FROM files", [], |row| row.get(0))?
+        };
         for imports in 0..=MAX_IMPORTS {
             next.retain(|(path, _)| !self.known.contains_key(path));
             if next.is_empty() {
@@ -108,6 +116,12 @@ impl<'a> NearestTests<'a> {
                 let nearest = NearestTest { file_path: test.clone(), imports, in_change: true };
                 self.known.insert(path.clone(), Some(nearest));
             }
+            let by_pattern: Vec<(String, String)> = next
+                .iter()
+                .flat_map(|(path, test)| {
+                    loads.loaded_by(path, &all).map(|loaded| (loaded.to_owned(), test.clone()))
+                })
+                .collect();
             next = rows(
                 self.db,
                 "SELECT d.to_path, MIN(reached.value ->> 1)
@@ -117,6 +131,7 @@ impl<'a> NearestTests<'a> {
                 [list(&next)],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
+            next.extend(by_pattern);
         }
         Ok(())
     }
@@ -135,6 +150,7 @@ impl<'a> NearestTests<'a> {
 
     /// From the file to those that import it, and so on, up to the first test.
     fn walk_to(&self, path: &str) -> rusqlite::Result<Option<NearestTest>> {
+        let loads = self.loads()?;
         let mut seen = IndexSet::from([path.to_owned()]);
         let mut from = 0;
         for imports in 0..=MAX_IMPORTS {
@@ -156,7 +172,8 @@ impl<'a> NearestTests<'a> {
                 let file = &seen[at];
                 let found: Vec<String> =
                     importers.query_map([file], |row| row.get(0))?.collect::<Result<_, _>>()?;
-                seen.extend(found);
+                let by_pattern: Vec<String> = loads.importers_of(file).map(str::to_owned).collect();
+                seen.extend(found.into_iter().chain(by_pattern));
             }
             if from == seen.len() {
                 break;
@@ -176,8 +193,8 @@ impl<'a> NearestTests<'a> {
             })
         };
         let start = [path.to_owned()];
-        let none = IndexMap::<_, _, FxBuildHasher>::default();
-        let reached = walk_with_packages(self.db, packages, &start, MAX_IMPORTS, &none, is_test)?;
+        let more = MoreImporters { gone: None, loads: self.loads()? };
+        let reached = walk_with_packages(self.db, packages, &start, MAX_IMPORTS, more, is_test)?;
         let mut nearest: Option<NearestTest> = None;
         for (file_path, reached) in reached {
             let is_first = nearest
@@ -189,6 +206,14 @@ impl<'a> NearestTests<'a> {
             }
         }
         problem.take().map_or(Ok(nearest), Err)
+    }
+
+    fn loads(&self) -> rusqlite::Result<&PatternLoads> {
+        if let Some(loads) = self.loads.get() {
+            return Ok(loads);
+        }
+        let loads = PatternLoads::read(self.db)?;
+        Ok(self.loads.get_or_init(|| loads))
     }
 
     fn is_test(&self, path: &str) -> rusqlite::Result<bool> {
