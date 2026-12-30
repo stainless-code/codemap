@@ -1,0 +1,8 @@
+{
+  "gone": [
+    "NS.usedAfterShadowing() at shadowed-usage.ts:3:5 is unresolved"
+  ],
+  "new": [
+    "NS.usedAfterShadowing() at shadowed-usage.ts:3:5 is unknown"
+  ]
+}

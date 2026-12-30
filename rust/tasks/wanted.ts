@@ -174,6 +174,11 @@ const callsMovedName: Column = (_, after, row) => {
 const isImportedNow: Column = (before, after) =>
   after === "imported" && (before === "unresolved" || before === "global");
 
+const wasOnNamespace: Column = (_, after, { callee_name }, old) =>
+  old["callee_resolution_kind"] === "unresolved" &&
+  after !== "imported" &&
+  /^[\w$]+\.[\w$]+$/.test(String(callee_name));
+
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
   kind === "class" && owner_symbol_name == null;
 
@@ -329,6 +334,14 @@ export const WANTED: readonly Wanted[] = [
         after === 1 && row["resolution_kind"] === "imported",
       "bindings.resolution_kind": isImportedNow,
       "calls.callee_resolution_kind": isImportedNow,
+    },
+  },
+  {
+    name: "What hides `import * as name` isn't the module",
+    columns: {
+      "calls.callee_resolution_kind": wasOnNamespace,
+      "calls.callee_symbol_id": wasOnNamespace,
+      "calls.receiver_symbol_id": wasOnNamespace,
     },
   },
   {

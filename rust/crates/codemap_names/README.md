@@ -66,18 +66,10 @@ bun tasks/names/shake.ts target/fast/names <index> <folder> <seed> <seconds>
 Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, by the same name, so a comparison reports only what else differs. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_names` writes it.
 
 - **`import name = require("…")` is an import** like `import * as name`. There, such a name is unresolved, or the global if there is one with that name: `console`, `process`, `module`.
+- **What hides `import * as name` isn't the module.** For `function run(api: Own) { api.load() }`, the call leads to the method of `Own`, and without a type its target is unknown. There, it is `unresolved`, as if the module had no `load`.
 
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
-
-1. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.
-
-   ```ts
-   import * as api from "./a";
-   function run(api: any) {
-     api.load();
-   }
-   ```
 
 1. **The type of an overloaded method depends on who asks first.** The type is remembered by symbol, but two classes with one name and an interface see different overloads. Found by reading; no project has it.
