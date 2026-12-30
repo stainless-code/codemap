@@ -31,4 +31,3 @@ Not yet, because they need the resolver, the tsconfigs and the packages: `index_
 - A file over the time limit there can be fast enough here, for example a stylesheet with 30,000 variables.
 - `.x{grid-template-rows:1px;grid-template-columns:2px;grid-template-areas:}` crashes the CSS parser of the TypeScript version when it writes the stylesheet again. Here nothing is written, so the file has its rows.
 - A stylesheet with some 2,000 to 4,000 open brackets is parsed. The TypeScript version crashes on it, depending on the stack of the runtime.
-- `--with-clones` only gives a note: looking for copied code isn't ported.

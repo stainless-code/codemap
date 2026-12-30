@@ -40,7 +40,7 @@ fn rows_of(path: &str, source: &str) -> Value {
     } else if codemap_js::has_script_parts(path) {
         json!(codemap_js::extract_script_parts(&Allocator::new(), source, path))
     } else {
-        json!(codemap_js::extract(&Allocator::new(), source, path))
+        json!(codemap_js::extract(&Allocator::new(), source, path, false))
     };
     rows["path"] = json!(path);
     rows["markers"] = json!(markers(source));
@@ -56,7 +56,7 @@ fn time(root: &Path, paths: &[String]) -> io::Result<String> {
         .par_iter()
         .zip(&sources)
         .map_init(Allocator::new, |arena, (path, source)| {
-            let count = codemap_js::extract(arena, source, path).references.len();
+            let count = codemap_js::extract(arena, source, path, false).references.len();
             arena.reset();
             count + markers(source).len() + suppressions(source).len()
         })

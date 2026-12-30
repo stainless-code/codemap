@@ -7,13 +7,14 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use codemap_clones::Found;
 use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{
     Coverage, ExportGraph, Fingerprint, Modules, ResolverInputs, write_re_export_chains,
 };
 use codemap_names::Names;
-use codemap_project::config::{Boundary, DEFAULT_INCLUDE, Rule};
+use codemap_project::config::{Boundary, Clones, DEFAULT_INCLUDE, Rule};
 use codemap_project::{
     Config, Files as ProjectFiles, Refusal, find_files, git, no_match_message, state,
 };
@@ -219,12 +220,9 @@ impl<'a> Run<'a> {
         drop(names);
         phases.enter(Phase::IndexCreate);
         codemap_db::create_link_indexes(db)?;
-        phases.enter(Phase::Other);
         if self.config.clones.enabled {
-            report(Line::Note(
-                "[clones] this version can't look for copied code yet, so the clone tables stay empty."
-                    .to_owned(),
-            ));
+            phases.enter(Phase::Clones);
+            find_copies(db, &self.config.clones, report)?;
         }
         phases.enter(Phase::Stats);
         self.report_files(db, &files, report)?;
@@ -253,7 +251,11 @@ impl<'a> Run<'a> {
     ) -> Result<Stored, Problem> {
         let total = self.paths.len();
         let root = &self.config.root;
-        let files = Arc::new(Files { root: root.clone(), paths: self.paths.clone() });
+        let files = Arc::new(Files {
+            root: root.clone(),
+            paths: self.paths.clone(),
+            wants_clone_tokens: self.config.clones.enabled,
+        });
         let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
         let mut store = FileStore::new(db)?;
         let mut stored = Stored::default();
@@ -278,6 +280,9 @@ impl<'a> Run<'a> {
             if let Some(reason) = &content.failure {
                 stored.failures += 1;
                 self.report_error(path, reason, report);
+            }
+            if let Some((content_hash, tokens)) = &content.clone_tokens {
+                codemap_clones::store_tokens(db, content_hash, tokens)?;
             }
             match store.add(&content.rows) {
                 Err(error) if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
@@ -428,11 +433,11 @@ fn content_of(
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
             let parser = if is_stylesheet(path) { "CSS parser" } else { "parser" };
-            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")))
+            read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")), false)
         }
         Finished::TimedOut(limit) => {
             let failure = format!("parse timed out after {}ms", limit.as_millis());
-            read(root, path, Attempt::TimedOut(&failure))
+            read(root, path, Attempt::TimedOut(&failure), false)
         }
     }
 }
@@ -442,6 +447,19 @@ fn first_paths<'a>(paths: impl Iterator<Item = &'a String>, count: usize) -> Str
     let shown: Vec<&str> = paths.take(SHOWN).map(String::as_str).collect();
     let more = if count > SHOWN { ", ..." } else { "" };
     format!("{}{more}", shown.join(", "))
+}
+
+fn find_copies(
+    db: &Connection,
+    config: &Clones,
+    report: &mut dyn FnMut(Line),
+) -> rusqlite::Result<()> {
+    let Clones { min_tokens, mode, .. } = config;
+    let Found { groups, instances } = codemap_clones::find_copies(db, *min_tokens)?;
+    report(Line::Note(format!(
+        "[clones] {groups} groups / {instances} instances (mode={mode}, min_tokens={min_tokens})"
+    )));
+    Ok(())
 }
 
 fn store_rules(db: &Connection, config: &Config) -> rusqlite::Result<()> {

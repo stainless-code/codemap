@@ -4,6 +4,7 @@
 
 use serde::{Serialize, Serializer};
 
+use crate::clone_tokens::CloneTokens;
 use crate::value_type::ValueType;
 
 /// The index has it as text.
@@ -486,6 +487,9 @@ pub struct FileRows<'a> {
     pub try_catch_rows: Vec<TryCatchRow<'a>>,
     pub decorators: Vec<DecoratorRow<'a>>,
     pub has_side_effects: bool,
+    /// Only if they were wanted.
+    #[serde(skip)]
+    pub clone_tokens: Option<CloneTokens>,
 }
 
 /// What counts of the scripts in a Vue, Svelte, Astro or MDX file.

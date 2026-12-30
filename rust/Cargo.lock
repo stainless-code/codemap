@@ -139,6 +139,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_clones"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_js",
+ "codemap_text",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "codemap_css"
 version = "0.0.0"
 dependencies = [
@@ -172,6 +184,7 @@ dependencies = [
 name = "codemap_index"
 version = "0.0.0"
 dependencies = [
+ "codemap_clones",
  "codemap_css",
  "codemap_db",
  "codemap_js",

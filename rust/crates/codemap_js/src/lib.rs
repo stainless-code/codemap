@@ -5,6 +5,7 @@ mod ast;
 mod behavior;
 mod body_hash;
 mod calls;
+mod clone_tokens;
 mod complexity;
 mod components;
 mod context;
@@ -53,19 +54,30 @@ use script_parts::PartKind;
 use this_class::ThisClasses;
 use walk::Walk;
 
+pub use clone_tokens::CloneTokens;
 pub use oxc::allocator::Allocator;
 pub use rows::*;
 pub use value_type::ValueType;
 
 /// Reads one file. `path` is the one in the index, from the root of the project.
-/// The rows live as long as the source and the arena.
-pub fn extract<'a>(arena: &'a Allocator, source: &'a str, path: &'a str) -> FileRows<'a> {
+///
+/// The rows live as long as the source and the arena. The tokens for finding
+/// copied code take time, so they are only there if they are wanted.
+pub fn extract<'a>(
+    arena: &'a Allocator,
+    source: &'a str,
+    path: &'a str,
+    wants_clone_tokens: bool,
+) -> FileRows<'a> {
     let lang = Lang::of(path);
     let read = |parsed: &Parsed<'a>| {
         let cx = context_of(arena, source, path, parsed);
         let mut walk = Walk::new(cx, parsed.lang.is_ts());
         walk.visit_program(parsed.program);
-        finish(walk.cx)
+        let tokens = wants_clone_tokens.then(|| {
+            clone_tokens::clone_tokens(parsed.program, &walk.cx.lines, parsed.lang.is_ts())
+        });
+        FileRows { clone_tokens: tokens, ..finish(walk.cx) }
     };
     with_stack(source, || read(&parse::parse(arena, source, lang)))
         .unwrap_or_else(|| read(&Parsed::too_deep(arena, lang)))

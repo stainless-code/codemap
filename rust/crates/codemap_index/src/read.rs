@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use codemap_css::Stylesheet;
 use codemap_db::rows::{Cell, Rows, Table};
-use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
+use codemap_js::{Allocator, CloneTokens, FileRows, ParseErrorRow, ScriptRows};
 use codemap_text::{markers, suppressions};
 use sha2::{Digest, Sha256};
 
@@ -24,6 +24,8 @@ const MAX_DEPTH: usize = 4000;
 
 pub(crate) struct Content {
     pub(crate) rows: Rows,
+    /// The hash of the content, and what it is made of, for finding copied code.
+    pub(crate) clone_tokens: Option<(String, CloneTokens)>,
     /// Why the rows may not be all there is.
     pub(crate) failure: Option<String>,
     pub(crate) took: Duration,
@@ -55,6 +57,7 @@ pub(crate) struct Unreadable {
 pub(crate) struct Files {
     pub(crate) root: PathBuf,
     pub(crate) paths: Vec<String>,
+    pub(crate) wants_clone_tokens: bool,
 }
 
 impl Work for Files {
@@ -69,7 +72,7 @@ impl Work for Files {
     }
 
     fn read(&self, index: usize) -> Self::Output {
-        read(&self.root, &self.paths[index], Attempt::First)
+        read(&self.root, &self.paths[index], Attempt::First, self.wants_clone_tokens)
     }
 }
 
@@ -84,13 +87,18 @@ pub(crate) fn is_stylesheet(path: &str) -> bool {
     language_of(path) == "css"
 }
 
-pub(crate) fn read(root: &Path, path: &str, attempt: Attempt) -> Result<Content, Unreadable> {
+pub(crate) fn read(
+    root: &Path,
+    path: &str,
+    attempt: Attempt,
+    wants_clone_tokens: bool,
+) -> Result<Content, Unreadable> {
     let (source, found) = read_text(&root.join(path)).map_err(|error| Unreadable::from(&error))?;
     let started = Instant::now();
     let language = language_of(path);
     let arena = Allocator::new();
-    let parsed = match attempt {
-        Attempt::First => parse(&arena, &source, path, language),
+    let mut parsed = match attempt {
+        Attempt::First => parse(&arena, &source, path, language, wants_clone_tokens),
         Attempt::Crashed(failure) | Attempt::TimedOut(failure) => {
             Parsed::Failed(failure.to_owned())
         }
@@ -99,10 +107,10 @@ pub(crate) fn read(root: &Path, path: &str, attempt: Attempt) -> Result<Content,
     let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && language != "css";
     let has_side_effects = matches!(&parsed, Parsed::Script(file) if file.has_side_effects);
 
+    let content_hash = if is_given_up { String::new() } else { hash(&source) };
     let mut rows = Rows::default();
     let place = rows.text(path);
     rows.table(Table::Files, [()], |row, ()| {
-        let content_hash = if is_given_up { String::new() } else { hash(&source) };
         let lines = codemap_text::count(source.split('\n').count());
         row.add(&[
             &place,
@@ -126,7 +134,12 @@ pub(crate) fn read(root: &Path, path: &str, attempt: Attempt) -> Result<Content,
         add_markers(&mut rows, place, &markers(&source));
         add_suppressions(&mut rows, place, &suppressions(&source));
     }
-    Ok(Content { rows, failure, took: started.elapsed() })
+    let clone_tokens = match &mut parsed {
+        Parsed::Script(file) => file.clone_tokens.take(),
+        _ => None,
+    };
+    let clone_tokens = clone_tokens.map(|tokens| (content_hash, tokens));
+    Ok(Content { rows, clone_tokens, failure, took: started.elapsed() })
 }
 
 fn parse<'a>(
@@ -134,6 +147,7 @@ fn parse<'a>(
     source: &'a str,
     path: &'a str,
     language: &'static str,
+    wants_clone_tokens: bool,
 ) -> Parsed<'a> {
     match language {
         "css" if depth_of(source) > MAX_DEPTH => {
@@ -141,7 +155,7 @@ fn parse<'a>(
         }
         "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
         "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => {
-            Parsed::Script(codemap_js::extract(arena, source, path).into())
+            Parsed::Script(codemap_js::extract(arena, source, path, wants_clone_tokens).into())
         }
         _ => codemap_js::extract_script_parts(arena, source, path)
             .map_or(Parsed::Text, Parsed::Parts),
