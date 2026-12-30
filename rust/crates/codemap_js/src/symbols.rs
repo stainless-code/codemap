@@ -237,6 +237,8 @@ impl<'a> Symbols<'a> {
     ) {
         let kind = variable_kind(declaration.kind);
         let address = declaration.unstable_address();
+        let scope_id =
+            if kind == SymbolKind::Var { cx.scopes.var_id() } else { cx.scopes.declaration_id() };
         for variable in &declaration.declarations {
             let init = variable.init.as_ref();
             let name = binding_name(&variable.id).filter(|name| !name.is_empty());
@@ -244,7 +246,7 @@ impl<'a> Symbols<'a> {
                 let modules = &self.modules;
                 let parent = cx.scopes.innermost_name();
                 if variable.id.is_destructuring_pattern() {
-                    cx.push_destructured(variable, init, kind, parent, |cx, name| {
+                    cx.push_destructured(variable, init, (kind, scope_id), parent, |cx, name| {
                         modules.export_flags(cx, address, name)
                     });
                 }
@@ -262,7 +264,7 @@ impl<'a> Symbols<'a> {
                 is_default_export,
                 doc_comment: cx.doc_before(declaration.span.start),
                 parent_name: cx.scopes.innermost_name(),
-                scope_local_id: Some(cx.scopes.declaration_id()),
+                scope_local_id: Some(scope_id),
                 ..plain_symbol(name, kind, line_start)
             };
             let (start, column_end) =

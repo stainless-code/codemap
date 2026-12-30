@@ -80,6 +80,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **An empty frontmatter ends at once.** There, in MDX, it reaches to the next `---`, and imports in between are lost.
 - **Only its own name closes an element** in Vue and Svelte. There, the name is a pattern, so `</fooXbar>` closes `<foo.bar>`, and what follows counts as the top of the file.
 - **An empty script moves nothing.** There, `<script /><script src="./b">` puts the import one column too far to the right.
+- **A block has a scope of its own** (`block` in `scopes`) if it declares something: braces, a `switch`, a `for (let …;;)`. It carries the name of the function around it. A `var` belongs to that function. There, all names in a function count everywhere in it, so of two with the same name in two blocks, one gets the uses of both.
 
 ## Bugs in the TypeScript version
 

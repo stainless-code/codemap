@@ -10,19 +10,20 @@ use oxc::ast::ast::{
     AssignmentTarget, AssignmentTargetProperty, AssignmentTargetPropertyIdentifier,
     AssignmentTargetPropertyProperty, AssignmentTargetWithDefault, AwaitExpression,
     BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern, BindingProperty,
-    BreakStatement, CallExpression, CatchClause, CatchParameter, Class, ClassType,
+    BlockStatement, BreakStatement, CallExpression, CatchClause, CatchParameter, Class, ClassType,
     ConditionalExpression, ContinueStatement, DebuggerStatement, Declaration, Decorator,
     DoWhileStatement, ExportAllDeclaration, ExportDeclaration, ExportFromDeclaration,
     ExportNamedDeclaration, ExportSpecifier, Expression, ForInStatement, ForOfStatement,
-    ForStatement, FormalParameter, FormalParameters, Function, FunctionType, IdentifierName,
-    IdentifierReference, IfStatement, ImportAttribute, ImportExpression, ImportSpecifier,
-    JSXClosingElement, JSXElement, JSXElementName, JSXFragment, JSXIdentifier, JSXMemberExpression,
-    JSXMemberExpressionObject, JSXOpeningElement, LabelIdentifier, LogicalExpression,
-    MemberExpression, MethodDefinition, MethodDefinitionKind, MethodDefinitionType, NewExpression,
-    ObjectAssignmentTarget, ObjectProperty, PrivateInExpression, Program, PropertyDefinition,
-    PropertyDefinitionType, ReturnStatement, SpreadElement, Statement, StaticBlock, SwitchCase,
-    SwitchStatement, TSAsExpression, TSCallSignatureDeclaration, TSClassImplements,
-    TSConditionalType, TSConstructSignatureDeclaration, TSConstructorType, TSEnumDeclaration,
+    ForStatement, ForStatementInit, FormalParameter, FormalParameters, Function, FunctionType,
+    IdentifierName, IdentifierReference, IfStatement, ImportAttribute, ImportExpression,
+    ImportSpecifier, JSXClosingElement, JSXElement, JSXElementName, JSXFragment, JSXIdentifier,
+    JSXMemberExpression, JSXMemberExpressionObject, JSXOpeningElement, LabelIdentifier,
+    LogicalExpression, MemberExpression, MethodDefinition, MethodDefinitionKind,
+    MethodDefinitionType, NewExpression, ObjectAssignmentTarget, ObjectProperty,
+    PrivateInExpression, Program, PropertyDefinition, PropertyDefinitionType, ReturnStatement,
+    SpreadElement, Statement, StaticBlock, SwitchCase, SwitchStatement, TSAsExpression,
+    TSCallSignatureDeclaration, TSClassImplements, TSConditionalType,
+    TSConstructSignatureDeclaration, TSConstructorType, TSEnumDeclaration,
     TSExternalModuleDeclaration, TSFunctionType, TSGlobalDeclaration, TSImportEqualsDeclaration,
     TSImportType, TSImportTypeQualifiedName, TSImportTypeQualifier, TSIndexSignature,
     TSIndexSignatureName, TSIndexedAccessType, TSInferType, TSInterfaceDeclaration,
@@ -30,8 +31,8 @@ use oxc::ast::ast::{
     TSNamespaceDeclaration, TSNamespaceExportDeclaration, TSPropertySignature, TSQualifiedName,
     TSSatisfiesExpression, TSThisParameter, TSTypeAliasDeclaration, TSTypeAnnotation, TSTypeName,
     TSTypeParameter, TSTypeParameterDeclaration, TSTypeQuery, TSTypeReference, ThrowStatement,
-    TryStatement, UnaryExpression, UpdateExpression, VariableDeclaration, VariableDeclarator,
-    WhileStatement,
+    TryStatement, UnaryExpression, UpdateExpression, VariableDeclaration, VariableDeclarationKind,
+    VariableDeclarator, WhileStatement,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -463,6 +464,19 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Only one that declares something gets a scope.
+    fn enter_block(&mut self, span: Span, body: &[Statement<'a>]) {
+        if declares_in_block(body) {
+            self.cx.scopes.push_block(self.cx.line_range(span));
+        }
+    }
+
+    fn exit_block(&mut self, body: &[Statement<'a>]) {
+        if declares_in_block(body) {
+            self.cx.scopes.pop();
+        }
+    }
+
     fn enter_loop(&mut self, span: Span, body: &Statement<'a>, runs_once: Option<Span>) {
         self.complexity.enter_nested(span.start, [body.span(), NOTHING]);
         self.behavior.enter_loop(runs_once);
@@ -643,7 +657,9 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     fn visit_static_block(&mut self, it: &StaticBlock<'a>) {
         self.enter_member(true, None);
+        self.enter_block(it.span, &it.body);
         walk::walk_static_block(self, it);
+        self.exit_block(&it.body);
         self.cx.this_class.exit();
     }
 
@@ -853,10 +869,24 @@ impl<'a> Visit<'a> for Walk<'a> {
 
     // Statements
 
+    fn visit_block_statement(&mut self, it: &BlockStatement<'a>) {
+        self.enter_block(it.span, &it.body);
+        walk::walk_block_statement(self, it);
+        self.exit_block(&it.body);
+    }
+
     fn visit_for_statement(&mut self, it: &ForStatement<'a>) {
+        let has_scope = matches!(&it.init, Some(ForStatementInit::VariableDeclaration(init))
+            if init.kind != VariableDeclarationKind::Var);
+        if has_scope {
+            self.cx.scopes.push_block(self.cx.line_range(it.span));
+        }
         self.enter_loop(it.span, &it.body, it.init.as_ref().map(GetSpan::span));
         walk::walk_for_statement(self, it);
         self.exit_loop();
+        if has_scope {
+            self.cx.scopes.pop();
+        }
     }
 
     fn visit_for_in_statement(&mut self, it: &ForInStatement<'a>) {
@@ -904,7 +934,15 @@ impl<'a> Visit<'a> for Walk<'a> {
             _ => NOTHING,
         };
         self.complexity.enter_switch(it.span.start, cases);
-        walk::walk_switch_statement(self, it);
+        self.visit_expression(&it.discriminant);
+        let has_scope = it.cases.iter().any(|case| declares_in_block(&case.consequent));
+        if has_scope {
+            self.cx.scopes.push_block(self.cx.line_range(it.span));
+        }
+        self.visit_switch_cases(&it.cases);
+        if has_scope {
+            self.cx.scopes.pop();
+        }
         self.complexity.exit_switch();
     }
 
@@ -949,7 +987,11 @@ impl<'a> Visit<'a> for Walk<'a> {
             self.cx.push_catch_param(param);
         }
         self.complexity.enter_nested(it.span.start, [it.body.span, NOTHING]);
-        walk::walk_catch_clause(self, it);
+        if let Some(param) = &it.param {
+            self.visit_catch_parameter(param);
+        }
+        // Not as a block of its own: it can't declare the name of the parameter again.
+        self.visit_statements(&it.body.body);
         self.cx.scopes.pop_if("");
         self.complexity.exit_nested();
     }
@@ -1284,6 +1326,19 @@ impl<'a> Visit<'a> for Walk<'a> {
     fn visit_jsx_identifier(&mut self, it: &JSXIdentifier<'a>) {
         self.references.jsx_name(&mut self.cx, it.name.as_str(), it.span);
     }
+}
+
+/// Whether a name ends with the block. A `var` doesn't.
+fn declares_in_block(body: &[Statement<'_>]) -> bool {
+    body.iter().any(|statement| match statement {
+        Statement::VariableDeclaration(it) => it.kind != VariableDeclarationKind::Var,
+        Statement::FunctionDeclaration(_)
+        | Statement::ClassDeclaration(_)
+        | Statement::TSTypeAliasDeclaration(_)
+        | Statement::TSInterfaceDeclaration(_)
+        | Statement::TSEnumDeclaration(_) => true,
+        _ => false,
+    })
 }
 
 fn declaration_address(declaration: &Declaration<'_>) -> Address {

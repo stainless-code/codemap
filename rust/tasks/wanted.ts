@@ -29,7 +29,7 @@ interface Wanted {
 
 /** Rules for other tables ask what happened in these. */
 export const inOrderOfRules = (tables: Iterable<string>): string[] => {
-  const first = ["scopes", "function_params"];
+  const first = ["calls", "symbols", "scopes", "function_params"];
   return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
 };
 
@@ -141,6 +141,34 @@ const isInNewClass: Column = (before, after, row) =>
 const isMethodOfNewClass: Column = (before, _, row, old) => {
   const thisClass = row["this_class"] ?? row["this_class_scope_id"];
   return before === null && isInNewClass(null, thisClass, row, old);
+};
+
+const isBlock = ({ kind }: Row) => kind === "block";
+const isInNewBlock = isInNew(isBlock);
+
+const movedNames = new Set<string>();
+
+/** A name in a block, or a `var` that now belongs to the function around it. */
+const movesName: Column = (before, after, row, old) => {
+  const isVar = row["kind"] === "var" && /^(?:for|catch) /.test(String(before));
+  if (!isVar && !isInNewBlock(before, after, row, old)) return false;
+  movedNames.add(inFileOf(row, row["name"]));
+  return true;
+};
+
+const leadsToMovedName: Column = (_, __, { reference_id }) => {
+  const parts = String(reference_id).split(" ").slice(0, -3);
+  return movedNames.has(parts.join(" "));
+};
+
+const sourcesOfCalls = new Set<string>();
+
+/** `rule.save()`, where another `rule` stands in a block of the file. */
+const callsMovedName: Column = (_, after, row) => {
+  const [first] = String(row["callee_name"]).split(".");
+  if (!movedNames.has(inFileOf(row, first))) return false;
+  sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
+  return true;
 };
 
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
@@ -263,6 +291,32 @@ export const WANTED: readonly Wanted[] = [
       "symbols.value_type": (before, after, row, old) =>
         String(after).startsWith('["this"') &&
         isInNewClass(before, row["class_scope_id"], row, old),
+    },
+  },
+  {
+    name: "A block has a scope of its own",
+    added: {
+      call_sources: (row) =>
+        sourcesOfCalls.has(inFileOf(row, row["source_path"])),
+      scopes: isNewScope(isBlock),
+    },
+    columns: {
+      "async_calls.scope_local_id": isInNewBlock,
+      "bindings.is_external": leadsToMovedName,
+      "bindings.resolution_kind": leadsToMovedName,
+      "bindings.resolved_symbol_id": leadsToMovedName,
+      "calls.callee_resolution_kind": callsMovedName,
+      "calls.callee_symbol_id": callsMovedName,
+      "calls.receiver_symbol_id": callsMovedName,
+      "calls.scope_local_id": isInNewBlock,
+      "dynamic_imports.scope_local_id": isInNewBlock,
+      "references.scope_local_id": isInNewBlock,
+      "references.unindexed_scope_local_id": isInNewBlock,
+      "runtime_markers.scope_local_id": isInNewBlock,
+      "scopes.parent_local_id": isInNewBlock,
+      "symbols.scope_local_id": movesName,
+      "try_catch.containing_scope_local_id": isInNewBlock,
+      "type_heritage.child_scope_local_id": isInNewBlock,
     },
   },
   {

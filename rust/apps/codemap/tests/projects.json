@@ -9766,5 +9766,760 @@
       ],
       "answers": []
     }
+  },
+  {
+    "name": "names in blocks",
+    "steps": [
+      {
+        "write": {
+          "shop.ts": "export class Shop {\n  open() {}\n}\n",
+          "a.ts": "import { Shop } from \"./shop\";\nfunction save() {}\nexport function outer(flag: boolean) {\n  save();\n  if (flag) {\n    const save = () => 2;\n    save();\n  }\n  {\n    const shop = new Shop();\n    shop.open();\n  }\n  {\n    const shop = { open() {} };\n    shop.open();\n  }\n  for (const x of [1]) {\n    var late = x;\n  }\n  return late;\n}\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 2 files (2 total)"
+      ],
+      "rows": [
+        {
+          "table": "bindings",
+          "row": "[1,11,\"imported\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[10,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[11,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[13,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[14,8,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[15,10,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[16,8,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[17,null,\"unresolved\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[2,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[3,4,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[4,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[5,4,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[6,4,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[7,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[8,11,\"imported\",0]"
+        },
+        {
+          "table": "calls",
+          "row": "[1,\"a.ts\",\"outer\",\"outer\",\"save\",4,2,6,0,0,0,0,0,4,\"same-file\",\"ast\",2,null,0,2,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[2,\"a.ts\",\"outer\",\"outer\",\"save\",7,4,8,0,0,0,0,0,4,\"same-file\",\"ast\",2,null,0,2,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[3,\"a.ts\",\"outer\",\"outer\",\"Shop\",10,21,25,0,0,1,0,0,11,\"imported\",\"ast\",2,null,0,2,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[4,\"a.ts\",\"outer\",\"outer\",\"shop.open\",11,9,13,0,1,0,0,0,null,null,\"ast\",2,null,0,2,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[5,\"a.ts\",\"outer\",\"outer\",\"open\",14,19,23,null,0,0,0,0,7,\"same-file\",\"creates\",2,null,0,null,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[6,\"a.ts\",\"outer\",\"outer\",\"shop.open\",15,9,13,0,1,0,0,0,null,null,\"ast\",2,null,0,2,null,null]"
+        },
+        {
+          "table": "dependencies",
+          "row": "[\"a.ts\",\"shop.ts\",\"static\"]"
+        },
+        {
+          "table": "exports",
+          "row": "[1,\"a.ts\",\"outer\",\"value\",0,null,null,null,3,21,16,21,3,16,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[2,\"shop.ts\",\"Shop\",\"value\",0,null,null,null,1,3,13,17,1,13,0,null,0]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"a.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"shop.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"a.ts\",22,21,1,0,0,4,1,3,0,0,0,1]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"shop.ts\",4,3,1,0,0,0,0,0,0,1,0,1]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.ts\",\"9d6d00a8d220a575fef1ccc2fece267d28e9a697043e5594d7ffe23adff04f18\",330,22,\"ts\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"shop.ts\",\"5cb69eb37b4df0b45517901938b8c4cae2371dc53c80ee17325a72a5113784e1\",34,4,\"ts\",0,0]"
+        },
+        {
+          "table": "function_params",
+          "row": "[1,\"a.ts\",\"outer\",\"function\",0,\"flag\",\"boolean\",null,0,0,3,22,26]"
+        },
+        {
+          "table": "import_specifiers",
+          "row": "[1,\"a.ts\",1,\"./shop\",1,9,13,\"Shop\",1,9,\"Shop\",\"named\",0,9,13]"
+        },
+        {
+          "table": "imports",
+          "row": "[1,\"a.ts\",\"./shop\",\"import\",\"shop.ts\",\"[\\\"Shop\\\"]\",0,1,1]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"a1aa436d1e2c5b1a0fa6ad2628bfb9383d698b4c\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"declared_test_globals\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"2\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"a1aa436d1e2c5b1a0fa6ad2628bfb9383d698b4c\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":1,\\\"resolved\\\":1,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[1,\"a.ts\",\"Shop\",1,9,13,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",2,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",5,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",5,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",5,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[17,\"a.ts\",\"late\",20,9,13,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[2,\"a.ts\",\"flag\",3,22,26,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[3,\"a.ts\",\"save\",4,2,6,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[4,\"a.ts\",\"flag\",5,6,10,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",2,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",2,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",0,\"module\",null,1,21,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",1,\"function\",0,2,2,\"save\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",2,\"function\",0,3,21,\"outer\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",3,\"arrow\",2,6,6,\"save\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",4,\"method\",2,14,14,\"open\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",5,\"for\",2,17,19,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"shop.ts\",0,\"module\",null,1,3,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"shop.ts\",1,\"class\",0,1,3,\"Shop\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"shop.ts\",2,\"method\",1,2,2,\"open\"]"
+        },
+        {
+          "table": "symbols",
+          "row": "[1,\"a.ts\",\"save\",\"function\",2,2,\"save()\",0,0,null,null,null,null,null,1.0,0,2,9,13,0,1,0,0,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[10,\"a.ts\",\"late\",\"var\",18,18,\"var late\",0,0,null,null,null,\"outer\",null,null,null,18,8,12,5,null,null,null,null,0,0,null,null,\"[\\\"x\\\"]\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[11,\"shop.ts\",\"Shop\",\"class\",1,3,\"class Shop\",1,0,null,null,null,null,null,null,null,1,13,17,0,null,null,null,null,0,0,null,1,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[12,\"shop.ts\",\"open\",\"method\",2,2,\"open()\",0,0,null,null,null,\"Shop\",null,1.0,0,2,2,6,1,1,0,0,null,0,0,null,1,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[2,\"a.ts\",\"outer\",\"function\",3,21,\"outer(flag)\",1,0,null,null,null,null,null,3.0,2,3,16,21,0,19,1,1,null,0,0,\"f7352500cd7b3f0c4510415b5a4d710dabe6f5d607fc8c2c242fac54bcfc1b9c\",null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[3,\"a.ts\",\"flag\",\"param\",3,3,\"flag: boolean\",0,0,null,null,null,\"outer\",null,null,null,3,22,26,2,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[4,\"a.ts\",\"save\",\"function\",6,6,\"save()\",0,0,null,null,null,\"outer\",null,1.0,0,6,10,14,2,1,0,0,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[5,\"a.ts\",\"shop\",\"const\",10,10,\"const shop\",0,0,null,null,null,\"outer\",null,null,null,10,10,14,2,null,null,null,null,0,0,null,null,\"[\\\"Shop\\\",\\\"new\\\"]\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[6,\"a.ts\",\"shop\",\"const\",14,14,\"const shop\",0,0,null,null,null,\"outer\",null,null,null,14,10,14,2,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[7,\"a.ts\",\"open\",\"method\",14,14,\"open()\",0,0,null,null,null,\"outer\",null,1.0,0,14,19,23,4,1,0,0,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[8,\"a.ts\",\"x\",\"const\",17,17,\"x\",0,0,null,null,null,null,null,null,null,17,13,14,5,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[9,\"a.ts\",\"x\",\"const\",17,17,\"const x\",0,0,null,null,null,\"outer\",null,null,null,17,13,14,5,null,null,null,null,0,0,null,null,null,null]"
+        }
+      ],
+      "answers": []
+    },
+    "better": [
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[1,11,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[1,10,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[11,5,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[11,6,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[13,5,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[13,6,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[15,10,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[15,9,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[17,null,\"unresolved\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[17,9,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[3,4,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[3,1,\"same-file\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[8,11,\"imported\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[8,10,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[1,\"a.ts\",\"outer\",\"outer\",\"save\",4,2,6,0,0,0,0,0,4,\"same-file\",\"ast\",2,null,0,2,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[1,\"a.ts\",\"outer\",\"outer\",\"save\",4,2,6,0,0,0,0,0,1,\"same-file\",\"ast\",2,null,0,2,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[2,\"a.ts\",\"outer\",\"outer\",\"save\",7,4,8,0,0,0,0,0,4,\"same-file\",\"ast\",2,null,0,2,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[2,\"a.ts\",\"outer\",\"outer\",\"save\",7,4,8,0,0,0,0,0,4,\"same-file\",\"ast\",2,null,0,3,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[3,\"a.ts\",\"outer\",\"outer\",\"Shop\",10,21,25,0,0,1,0,0,11,\"imported\",\"ast\",2,null,0,2,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[3,\"a.ts\",\"outer\",\"outer\",\"Shop\",10,21,25,0,0,1,0,0,10,\"imported\",\"ast\",2,null,0,5,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[4,\"a.ts\",\"outer\",\"outer\",\"shop.open\",11,9,13,0,1,0,0,0,null,null,\"ast\",2,null,0,2,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[4,\"a.ts\",\"outer\",\"outer\",\"shop.open\",11,9,13,0,1,0,0,0,11,\"imported\",\"ast\",2,null,0,5,null,10]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[6,\"a.ts\",\"outer\",\"outer\",\"shop.open\",15,9,13,0,1,0,0,0,null,null,\"ast\",2,null,0,2,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[6,\"a.ts\",\"outer\",\"outer\",\"shop.open\",15,9,13,0,1,0,0,0,null,null,\"ast\",2,null,0,6,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "file_metrics",
+          "row": "[\"a.ts\",22,21,1,0,0,4,1,3,0,0,0,1]"
+        },
+        "after": {
+          "table": "file_metrics",
+          "row": "[\"a.ts\",22,21,1,0,0,3,1,3,0,0,0,1]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",5,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",2,1,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",6,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",6,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",6,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",5,1,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",8,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",5,1,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",8,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",5,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",8,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",2,1,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",3,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",2,1,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",5,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",5,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",5,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "scopes",
+          "row": "[\"a.ts\",3,\"arrow\",2,6,6,\"save\"]"
+        },
+        "after": {
+          "table": "scopes",
+          "row": "[\"a.ts\",3,\"block\",2,5,8,\"outer\"]"
+        }
+      },
+      {
+        "before": {
+          "table": "scopes",
+          "row": "[\"a.ts\",4,\"method\",2,14,14,\"open\"]"
+        },
+        "after": {
+          "table": "scopes",
+          "row": "[\"a.ts\",4,\"arrow\",3,6,6,\"save\"]"
+        }
+      },
+      {
+        "before": {
+          "table": "scopes",
+          "row": "[\"a.ts\",5,\"for\",2,17,19,null]"
+        },
+        "after": {
+          "table": "scopes",
+          "row": "[\"a.ts\",5,\"block\",2,9,12,\"outer\"]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[10,\"a.ts\",\"late\",\"var\",18,18,\"var late\",0,0,null,null,null,\"outer\",null,null,null,18,8,12,5,null,null,null,null,0,0,null,null,\"[\\\"x\\\"]\",null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[10,\"shop.ts\",\"Shop\",\"class\",1,3,\"class Shop\",1,0,null,null,null,null,null,null,null,1,13,17,0,null,null,null,null,0,0,null,1,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[11,\"shop.ts\",\"Shop\",\"class\",1,3,\"class Shop\",1,0,null,null,null,null,null,null,null,1,13,17,0,null,null,null,null,0,0,null,1,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[11,\"shop.ts\",\"open\",\"method\",2,2,\"open()\",0,0,null,null,null,\"Shop\",null,1.0,0,2,2,6,1,1,0,0,null,0,0,null,1,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[12,\"shop.ts\",\"open\",\"method\",2,2,\"open()\",0,0,null,null,null,\"Shop\",null,1.0,0,2,2,6,1,1,0,0,null,0,0,null,1,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[2,\"a.ts\",\"outer\",\"function\",3,21,\"outer(flag)\",1,0,null,null,null,null,null,3.0,2,3,16,21,0,19,1,1,null,0,0,\"21f90fbd296531f27715256c92cc4fdd1cc2de6d6a6aac168aea176a99fd579b\",null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[2,\"a.ts\",\"outer\",\"function\",3,21,\"outer(flag)\",1,0,null,null,null,null,null,3.0,2,3,16,21,0,19,1,1,null,0,0,\"f7352500cd7b3f0c4510415b5a4d710dabe6f5d607fc8c2c242fac54bcfc1b9c\",null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[4,\"a.ts\",\"save\",\"function\",6,6,\"save()\",0,0,null,null,null,\"outer\",null,1.0,0,6,10,14,3,1,0,0,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[4,\"a.ts\",\"save\",\"function\",6,6,\"save()\",0,0,null,null,null,\"outer\",null,1.0,0,6,10,14,2,1,0,0,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[5,\"a.ts\",\"shop\",\"const\",10,10,\"const shop\",0,0,null,null,null,\"outer\",null,null,null,10,10,14,5,null,null,null,null,0,0,null,null,\"[\\\"Shop\\\",\\\"new\\\"]\",null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[5,\"a.ts\",\"shop\",\"const\",10,10,\"const shop\",0,0,null,null,null,\"outer\",null,null,null,10,10,14,2,null,null,null,null,0,0,null,null,\"[\\\"Shop\\\",\\\"new\\\"]\",null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[6,\"a.ts\",\"shop\",\"const\",14,14,\"const shop\",0,0,null,null,null,\"outer\",null,null,null,14,10,14,6,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[6,\"a.ts\",\"shop\",\"const\",14,14,\"const shop\",0,0,null,null,null,\"outer\",null,null,null,14,10,14,2,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[7,\"a.ts\",\"open\",\"method\",14,14,\"open()\",0,0,null,null,null,\"outer\",null,1.0,0,14,19,23,7,1,0,0,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[7,\"a.ts\",\"open\",\"method\",14,14,\"open()\",0,0,null,null,null,\"outer\",null,1.0,0,14,19,23,4,1,0,0,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[8,\"a.ts\",\"x\",\"const\",17,17,\"const x\",0,0,null,null,null,\"outer\",null,null,null,17,13,14,8,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[8,\"a.ts\",\"x\",\"const\",17,17,\"x\",0,0,null,null,null,null,null,null,null,17,13,14,5,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[9,\"a.ts\",\"late\",\"var\",18,18,\"var late\",0,0,null,null,null,\"outer\",null,null,null,18,8,12,2,null,null,null,null,0,0,null,null,\"[\\\"x\\\"]\",null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[9,\"a.ts\",\"x\",\"const\",17,17,\"const x\",0,0,null,null,null,\"outer\",null,null,null,17,13,14,5,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"a.ts\",6,\"block\",2,13,16,\"outer\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"a.ts\",7,\"method\",6,14,14,\"open\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"a.ts\",8,\"for\",2,17,19,null]"
+        }
+      }
+    ]
   }
 ]

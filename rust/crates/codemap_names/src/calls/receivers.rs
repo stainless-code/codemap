@@ -281,8 +281,7 @@ impl<'a> Receivers<'a> {
         Some(symbol)
     }
 
-    /// Blocks have no scope of their own, so a second `const s` hides which one
-    /// is meant.
+    /// Two `var s` can stand in one scope, and nobody knows which value counts.
     fn only_declaration(&self, symbol: &Symbol) -> Option<&'a Symbol> {
         let mut declarations =
             self.index.symbols.named(symbol.file, symbol.name).iter().filter(|other| {

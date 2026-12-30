@@ -65,19 +65,6 @@ bun tasks/names/shake.ts target/fast/names <index> <folder> <seed> <seconds>
 
 Copied, so that both give the same rows. To be fixed there first.
 
-1. **A block has no scope, so its names count in the whole function.** The answer is wrong and looks certain.
-
-   ```ts
-   function save() {}
-   function outer(flag: boolean) {
-     save(); // leads to the `const` below
-     if (flag) {
-       const save = () => 2;
-       save();
-     }
-   }
-   ```
-
 1. **`import console = require("./a")` counts as the global `console`,** because such an import has no specifier. The same goes for `process`, `module` and every other name in `GLOBALS`.
 
 1. **A parameter that hides `import * as`** gives `unresolved`. Any other parameter gives no answer at all, which means unknown.

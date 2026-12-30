@@ -350,7 +350,7 @@ impl<'a> Context<'a> {
         &mut self,
         variable: &'a VariableDeclarator<'a>,
         value: Option<&'a Expression<'a>>,
-        kind: SymbolKind,
+        (kind, scope_id): (SymbolKind, u32),
         parent_name: Option<&'a str>,
         exported: impl Fn(&Self, &str) -> (bool, bool),
     ) {
@@ -358,7 +358,6 @@ impl<'a> Context<'a> {
         let pattern = Pattern::Variable(variable);
         let value = value.and_then(|value| value_type_of(self, value, names));
         let whole = pattern.value_type(self, names, value);
-        let scope_id = self.scopes.declaration_id();
         for binding in pattern.bindings(self) {
             let name = binding.name;
             let (start, column_end) = self.name_columns(name, binding.span, binding.is_followed());
