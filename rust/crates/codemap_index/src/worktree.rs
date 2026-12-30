@@ -7,6 +7,7 @@ use codemap_db::{beside, delete, rusqlite};
 use codemap_project::{Config, git, paths};
 
 use crate::copy::{Fit, copy, fit};
+use crate::open::open;
 use crate::run::Problem;
 use crate::session::Session;
 
@@ -39,7 +40,9 @@ pub(crate) fn start(config: &Config, session: &mut Session) -> Result<bool, Prob
 
 fn put_in_place(from: &Path, config: &Config) -> Result<(), Problem> {
     let unfinished = beside(&config.database, ".new");
-    let copied = copy(from, &unfinished).and_then(|()| {
+    // It follows the files anyway, so it may be newer than what was looked at.
+    let copied = open(from).map_err(Problem::from).and_then(|db| copy(&db, &unfinished));
+    let copied = copied.and_then(|_is_exact| {
         delete(&config.database)?;
         Ok(fs::rename(&unfinished, &config.database)?)
     });

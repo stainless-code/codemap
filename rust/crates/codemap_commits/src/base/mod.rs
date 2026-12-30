@@ -1,5 +1,13 @@
 //! The index of another commit. Its files are written into a folder of the
 //! state directory and indexed there, once for each commit.
+//!
+//! ```text
+//! <state>/audit-cache/<entry>/files/…        what the commit has, and nothing else
+//!                            /index.db       and all else that codemap writes
+//! ```
+//!
+//! A commit can have a link at any place in `files`, so codemap writes nothing
+//! there after the links are made.
 
 mod cache;
 mod files;
@@ -12,11 +20,12 @@ use codemap_db::rusqlite::Connection;
 use codemap_index::{CommitToIndex, base_folder, index_commit, remove_base, settings_of};
 use codemap_modules::Moved;
 use codemap_project::config::{Overrides, UserConfig};
-use codemap_project::{Config, Refusal, git, state};
+use codemap_project::{Config, Refusal, git, paths, state};
 use serde::{Deserialize, Serialize};
 
-use crate::commit::{Commit, CommitFile, FolderMaker, write_empty_files};
+use crate::commit::{Commit, CommitFile, FolderMaker, Written, write_empty_files};
 use crate::git::{project_folder, top_of};
+use crate::links;
 use crate::names::{count, name_paths};
 use cache::Unfinished;
 pub use cache::tidy_cache;
@@ -52,12 +61,13 @@ struct Record {
     unwritten: Vec<String>,
 }
 
+const FILES: &str = "files";
 const RECORD: &str = "base.json";
-/// Beside the index, if all files have their contents.
-const WHOLE: &str = ".codemap/whole-commit";
+/// Is there if all files have their contents.
+const WHOLE: &str = "whole-commit";
 
 struct Found {
-    root: PathBuf,
+    entry: PathBuf,
     unwritten: Vec<String>,
 }
 
@@ -98,11 +108,11 @@ impl Base<'_> {
     }
 
     fn read(&self, found: Found) -> Result<BaseIndex, Refusal> {
-        let database = database_in(&found.root);
+        let database = found.entry.join(state::DATABASE);
         let db = codemap_db::open_read_only(&database).map_err(|error| {
             Refusal(format!("the index of the base commit can't be opened ({error})."))
         })?;
-        let config = self.config_in(&found.root)?;
+        let config = self.config_in(&found.entry)?;
         Ok(BaseIndex { db, config, unwritten: found.unwritten })
     }
 
@@ -113,8 +123,7 @@ impl Base<'_> {
 
     fn find(&self, entry: &Path) -> Option<Found> {
         let top = git::find_top(&self.config.root)?;
-        let root = entry.join(project_folder(&self.config.root));
-        if !database_in(&root).exists() {
+        if !entry.join(state::DATABASE).exists() {
             return None;
         }
         let record = fs::read_to_string(entry.join(RECORD)).ok()?;
@@ -124,9 +133,9 @@ impl Base<'_> {
         }
         // Writing them may be allowed by now.
         let paths: Vec<&str> = unwritten.iter().map(String::as_str).collect();
-        let is_same =
-            write_empty_files(&root, &paths).is_ok_and(|left| left.len() == unwritten.len());
-        is_same.then_some(Found { root, unwritten })
+        let is_same = write_empty_files(&self.root_in(entry), &paths)
+            .is_ok_and(|left| left.len() == unwritten.len());
+        is_same.then(|| Found { entry: entry.to_owned(), unwritten })
     }
 
     fn build(&self, entry: &Path) -> Result<Found, Refusal> {
@@ -134,14 +143,13 @@ impl Base<'_> {
         fs::create_dir_all(base_folder(state_dir))
             .map_err(|error| state::cannot_write(state_dir, &error))?;
         let mut unfinished = Unfinished::new(state_dir, self.commit);
-        let project = project_folder(&self.config.root);
-        let (record, moved) = self.write_files(&unfinished.path, &project)?;
-        let root = unfinished.path.join(&project);
-        self.index(&root, &moved)
-            .map_err(|reason| Refusal(format!("indexing the base commit failed ({reason}).")))?;
         let cannot_write = |error: std::io::Error| state::cannot_write(state_dir, &error);
+        fs::create_dir(&unfinished.path).map_err(cannot_write)?;
+        let (record, moved) = self.write_files(&unfinished.path.join(FILES))?;
+        self.index(&unfinished.path, &moved)
+            .map_err(|reason| Refusal(format!("indexing the base commit failed ({reason}).")))?;
         if self.with_all_files && record.unwritten.is_empty() {
-            fs::write(root.join(WHOLE), "").map_err(cannot_write)?;
+            fs::write(unfinished.path.join(WHOLE), "").map_err(cannot_write)?;
         }
         let text = serde_json::to_string(&record).expect("plain values");
         fs::write(unfinished.path.join(RECORD), text).map_err(cannot_write)?;
@@ -160,15 +168,16 @@ impl Base<'_> {
             }
         }
         tidy_cache(state_dir, Some(entry));
-        Ok(Found { root: entry.join(project), unwritten: record.unwritten })
+        Ok(Found { entry: entry.to_owned(), unwritten: record.unwritten })
     }
 
-    fn write_files(&self, folder: &Path, project: &str) -> Result<(Record, Vec<Moved>), Refusal> {
+    fn write_files(&self, folder: &Path) -> Result<(Record, Vec<Moved>), Refusal> {
         let cannot_write =
             |error: std::io::Error| state::cannot_write(&self.config.state_dir, &error);
         fs::create_dir(folder).map_err(cannot_write)?;
         let top = top_of(&self.config.root);
         let commit = Commit::read(&top, self.commit)?;
+        let project = &project_folder(&self.config.root);
         let mut files = BaseFiles::new(&commit, project, folder, self.user);
         files.write_known(self.with_all_files)?;
         let root = folder.join(project);
@@ -191,18 +200,24 @@ impl Base<'_> {
         Ok((record, moved))
     }
 
-    fn index(&self, root: &Path, moved: &[Moved]) -> Result<(), Refusal> {
-        let config = self.config_in(root)?;
+    fn index(&self, entry: &Path, moved: &[Moved]) -> Result<(), Refusal> {
+        let config = self.config_in(entry)?;
         let target = CommitToIndex { config: &config, commit: self.commit, moved };
         index_commit(target, self.config).map_err(|problem| Refusal(problem.to_string()))
     }
 
-    fn config_in(&self, root: &Path) -> Result<Config, Refusal> {
-        let root = codemap_project::paths::canonical(root);
-        let state_dir = state::folder(&root, None);
+    /// The folder of the project among the files of the commit.
+    fn root_in(&self, entry: &Path) -> PathBuf {
+        entry.join(FILES).join(project_folder(&self.config.root))
+    }
+
+    fn config_in(&self, entry: &Path) -> Result<Config, Refusal> {
+        let root = paths::canonical(&self.root_in(entry));
+        let state_dir = paths::canonical(entry);
         let user = self.user.clone();
         let config = Config::resolve(&root, &state_dir, user, &Overrides::default(), &mut |_| {})?;
-        Ok(Config { database: database_in(&root), clones: self.config.clones.clone(), ..config })
+        let database = state_dir.join(state::DATABASE);
+        Ok(Config { database, clones: self.config.clones.clone(), ..config })
     }
 }
 
@@ -232,7 +247,7 @@ impl BaseIndex {
         let project = project_folder(&config.root);
         let own = commit.below(&project);
         let paths = own.iter().map(|(path, _)| (*path).to_owned()).collect();
-        let marker = self.config.root.join(WHOLE);
+        let marker = self.config.state_dir.join(WHOLE);
         if marker.exists() {
             return Ok(paths);
         }
@@ -247,7 +262,7 @@ impl BaseIndex {
         let scratch = Unfinished::new(&config.state_dir, &commit.sha);
         fs::create_dir(&scratch.path).map_err(cannot_write)?;
         let files: Vec<&CommitFile> = missing.iter().map(|(_, file)| *file).collect();
-        let forbidden = commit.write(&files, &scratch.path)?;
+        let Written { forbidden, mut links } = commit.write(&files, &scratch.path)?;
         let mut folders = FolderMaker::default();
         for (path, file) in &missing {
             let source = scratch.path.join(&file.path);
@@ -257,6 +272,7 @@ impl BaseIndex {
                 fs::rename(source, self.config.root.join(path)).map_err(cannot_write)?;
             }
         }
+        links::make(&mut links, &self.config.state_dir.join(FILES)).map_err(cannot_write)?;
         if forbidden.is_empty() {
             fs::write(marker, "").map_err(cannot_write)?;
         }
@@ -267,8 +283,4 @@ impl BaseIndex {
             .collect();
         Ok(paths)
     }
-}
-
-fn database_in(root: &Path) -> PathBuf {
-    root.join(".codemap").join(state::DATABASE)
 }

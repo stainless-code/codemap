@@ -5,6 +5,7 @@ mod base;
 mod changed;
 mod commit;
 mod git;
+mod links;
 mod names;
 mod revision;
 mod settings;

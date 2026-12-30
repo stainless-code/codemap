@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 
-use codemap_commits::{Base, BaseIndex};
+use codemap_commits::{Base, BaseIndex, Location, OldSettings};
 use codemap_project::Config;
 use codemap_project::config::{Overrides, UserConfig};
 
@@ -345,6 +345,19 @@ fn names_that_the_disk_takes_for_the_same() {
     assert_eq!(fs::read_to_string(base.config.root.join("notes.txt")).unwrap(), "text");
 }
 
+#[test]
+fn a_commit_with_names_that_git_refuses_is_refused() {
+    let repository = Repository::new(&NO_FILES);
+    let project = repository.project("", "{}");
+    for folder in ["..", ".", ".git", ".GIT"] {
+        let commit = repository.commit_in_folder(folder);
+        let reason = project.base(&commit).open().unwrap_err().to_string();
+        assert!(reason.contains("Git doesn't write files with such a name"), "{reason}");
+        assert_eq!(project.unfinished(), NOTHING);
+        assert!(!project.cache().join("x.ts").exists());
+    }
+}
+
 mod links {
     use super::*;
     use crate::link::link;
@@ -383,6 +396,131 @@ mod links {
         base.write_all_files(&project.config, &commit).unwrap();
         assert_eq!(base.unwritten, NOTHING);
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    /// A folder that a commit can lead to, and what is in it afterwards.
+    struct Outside {
+        folder: tempfile::TempDir,
+    }
+
+    impl Outside {
+        fn new() -> Self {
+            let folder = tempfile::tempdir().unwrap();
+            fs::write(folder.path().join("index.db"), "IMPORTANT").unwrap();
+            fs::write(folder.path().join("secret.ts"), "export const secret = 1;\n").unwrap();
+            Self { folder }
+        }
+
+        fn path(&self) -> &str {
+            self.folder.path().to_str().unwrap()
+        }
+
+        fn assert_untouched(&self, after: &str) {
+            let mut left: Vec<_> = fs::read_dir(self.folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            left.sort_unstable();
+            assert_eq!(left, ["index.db", "secret.ts"], "{after}");
+            let text = fs::read_to_string(self.folder.path().join("index.db")).unwrap();
+            assert_eq!(text, "IMPORTANT", "{after}");
+        }
+    }
+
+    #[test]
+    fn a_commit_lets_nothing_be_written_outside() {
+        for (folder, name) in [
+            ("", ".codemap"),
+            ("", "base.json"),
+            ("", "index.db"),
+            ("", "node_modules"),
+            ("packages/app", "packages"),
+            ("packages/app", "packages/app"),
+            ("packages/app", "packages/app/.codemap"),
+        ] {
+            let outside = Outside::new();
+            let repository = Repository::new(&[(Path::new(folder).join("a.ts"), CODE)]);
+            repository.write(&[(".git/info/exclude", "node_modules")]);
+            repository.write(&[(Path::new(folder).join("node_modules/lib/package.json"), "{}")]);
+            let target = if name == "base.json" {
+                format!("{}/new", outside.path())
+            } else {
+                outside.path().to_owned()
+            };
+            let commit = repository.commit_entries(&[("120000", name, &target)]);
+            let project = repository.project(folder, "{}");
+            let mut base = project.open(&commit);
+            assert_eq!(indexed(&base), NOTHING, "{name}");
+            base.write_all_files(&project.config, &commit).unwrap();
+            outside.assert_untouched(name);
+        }
+    }
+
+    #[test]
+    fn a_commit_lets_nothing_be_read_outside() {
+        let outside = Outside::new();
+        let files = [("src/today.ts", CODE), ("node_modules/lib/package.json", "{}")];
+        let repository = Repository::new(&files);
+        let top = repository.top.to_str().unwrap();
+        for links in [
+            &[("120000", "src", outside.path())][..],
+            &[("120000", "src", "hop"), ("120000", "hop", outside.path())],
+            // The project as it is now.
+            &[("120000", "src", &format!("{top}/src"))],
+            &[("120000", "src", "../../../../src")],
+            &[("120000", "src", "../../../../../src")],
+            &[("120000", "src", "node_modules/../src/../src")],
+            &[("120000", "src", "node_modules/lib/../../src")],
+        ] {
+            let commit = repository.commit_entries(links);
+            let base = repository.project("", r#"{ "include": ["src/**/*.ts"] }"#).open(&commit);
+            assert_eq!(indexed(&base), NOTHING, "{links:?}");
+            assert!(!base.config.root.join("src").is_symlink(), "{links:?}");
+        }
+    }
+
+    #[test]
+    fn links_within_a_commit_lead_to_its_files() {
+        let repository = Repository::new(&NO_FILES);
+        let commit = repository.commit_entries(&[
+            ("100644", "real/a.ts", CODE),
+            ("120000", "again", "one"),
+            ("120000", "one", "./real/../real"),
+            ("120000", "round", "round"),
+            ("120000", "to/file.ts", "../again/a.ts"),
+        ]);
+        let base = repository.project("", "{}").open(&commit);
+        assert_eq!(indexed(&base), ["real/a.ts"]);
+        for path in ["again/a.ts", "one/a.ts", "to/file.ts"] {
+            assert_eq!(fs::read_to_string(base.config.root.join(path)).unwrap(), CODE, "{path}");
+        }
+    }
+
+    /// Without links, Git makes a file with the target in their place.
+    #[test]
+    fn a_repository_without_links_has_files_there() {
+        let repository = Repository::new(&NO_FILES);
+        repository.git(&["config", "core.symlinks", "false"]);
+        let commit =
+            repository.commit_entries(&[("120000", "a.ts", "../b.ts"), ("100644", "c.ts", CODE)]);
+        let base = repository.project("", "{}").open(&commit);
+        assert_eq!(fs::read_to_string(base.config.root.join("a.ts")).unwrap(), "../b.ts");
+    }
+
+    #[test]
+    fn a_config_behind_a_link_out_is_refused() {
+        let outside = tempfile::tempdir().unwrap();
+        let elsewhere = outside.path().join("config.json");
+        fs::write(&elsewhere, "{}").unwrap();
+        let repository = Repository::new(&NO_FILES);
+        let commit = repository.commit_entries(&[
+            ("120000", ".codemap", "conf"),
+            ("120000", "conf/config.json", elsewhere.to_str().unwrap()),
+        ]);
+        let state_dir = repository.top.join(".codemap");
+        let location = Location { root: &repository.top, state_dir: &state_dir, config_file: None };
+        let reason = OldSettings::read(location, &commit, &mut |_| {}).unwrap_err().to_string();
+        assert!(reason.contains("conf/config.json is a link that leads out"), "{reason}");
     }
 
     #[test]

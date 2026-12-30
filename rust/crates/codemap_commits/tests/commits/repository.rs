@@ -65,6 +65,14 @@ impl Repository {
         String::from_utf8(output.stdout).unwrap().trim_ascii().to_owned()
     }
 
+    /// A commit with one file in a folder, whose name nobody checks.
+    pub(crate) fn commit_in_folder(&self, folder: &str) -> String {
+        let blob = self.git_with(&["hash-object", "-w", "--stdin"], CODE);
+        let inner = self.git_with(&["mktree"], &format!("100644 blob {blob}\tx.ts\n"));
+        let tree = self.git_with(&["mktree"], &format!("040000 tree {inner}\t{folder}\n"));
+        self.git(&["commit-tree", &tree, "-m", "folder"])
+    }
+
     /// A commit with files that the disk may not be able to hold.
     pub(crate) fn commit_entries(&self, entries: &[(&str, &str, &str)]) -> String {
         let mut index = String::new();
