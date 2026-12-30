@@ -59,8 +59,9 @@ fn follow(target: &CommitToIndex, start: Start, session: &mut Session) -> Result
     let differing = differing.map(Rc::new);
     let follow = || {
         let db = codemap_db::open(&target.config.database)?;
-        // Nobody misses it if the computer stops now.
-        db.execute_batch("PRAGMA synchronous = OFF")?;
+        // Nobody reads it yet, and nobody misses it if the computer stops now. So
+        // it needs no log, which would write every page twice.
+        db.execute_batch("PRAGMA synchronous = OFF; PRAGMA journal_mode = OFF;")?;
         let Some(plan) = plan(&db, target, differing.as_deref(), before)? else {
             return Ok(false);
         };
