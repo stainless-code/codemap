@@ -38,3 +38,4 @@ bun tasks/compare-search.ts <project> <state folder> <seed> <count>   # random s
 - **The reason why an expression isn't valid** has the words of oxc.
 - **`\A` and `\z`** are the start and the end of a line. JavaScript refuses them.
 - **`--in` with a pattern** also finds tracked files in `node_modules`.
+- **`show save --in .`** looks in the whole project. The TypeScript version finds nothing there.

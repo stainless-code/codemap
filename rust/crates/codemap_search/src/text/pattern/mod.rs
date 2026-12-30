@@ -124,16 +124,18 @@ impl Pattern {
 
     /// The places of the lines that may match, without their line breaks.
     fn maybe<'t>(&'t self, text: &'t str) -> impl Iterator<Item = Range<usize>> + 't {
-        let mut from = 0;
+        let mut next = Some(0);
         std::iter::from_fn(move || {
+            let from = next?;
             let found = self.lines.find(Input::new(text).span(from..text.len()))?.start();
             let start = text[..found].rfind('\n').map_or(0, |line_break| line_break + 1);
             // Behind the last line break is no line.
             if start == text.len() {
                 return None;
             }
-            let end = text[found..].find('\n').map_or(text.len(), |length| found + length);
-            from = (end + 1).min(text.len());
+            let end = text[found..].find('\n').map(|length| found + length);
+            next = end.map(|line_break| line_break + 1);
+            let end = end.unwrap_or(text.len());
             let line = &text[start..end];
             Some(start..start + line.strip_suffix('\r').unwrap_or(line).len())
         })

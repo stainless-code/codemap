@@ -71,3 +71,20 @@ fn never_goes_back_where_it_needn_t() {
     let line = "a".repeat(100_000) + "!";
     assert_eq!(pattern.count_lines(&line, &Clock::start()), Ok(0));
 }
+
+#[test]
+fn counts_each_line_once() {
+    for (text, expression, lines) in [
+        ("a\nHIT", "$", 2),
+        ("a\nHIT\n", "$", 2),
+        ("a\r\n\r\nb", "^$", 1),
+        ("", "^", 0),
+        ("\n", "^", 1),
+        ("a", "a*", 1),
+    ] {
+        let request =
+            Request { texts: vec![expression.to_owned()], regex: true, ..Request::default() };
+        let pattern = Pattern::new(&request).unwrap();
+        assert_eq!(pattern.count_lines(text, &Clock::start()), Ok(lines), "{expression} {text:?}");
+    }
+}
