@@ -1,0 +1,46 @@
+{
+  "kind": "structure",
+  "question": "Which fields does the struct `Engine` in gin.go have, the embedded one left out?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'property' AND s.parent_name = 'Engine' AND s.file_path = 'gin.go'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "routeTreesUpdated",
+    "RedirectTrailingSlash",
+    "RedirectFixedPath",
+    "HandleMethodNotAllowed",
+    "ForwardedByClientIP",
+    "AppEngine",
+    "UseRawPath",
+    "UseEscapedPath",
+    "UnescapePathValues",
+    "RemoveExtraSlash",
+    "RemoteIPHeaders",
+    "TrustedPlatform",
+    "MaxMultipartMemory",
+    "ReadHeaderTimeout",
+    "UseH2C",
+    "ContextWithFallback",
+    "delims",
+    "secureJSONPrefix",
+    "HTMLRender",
+    "FuncMap",
+    "allNoRoute",
+    "allNoMethod",
+    "noRoute",
+    "noMethod",
+    "pool",
+    "trees",
+    "maxParams",
+    "maxSections",
+    "trustedProxies",
+    "trustedCIDRs"
+  ],
+  "found": "go/ast"
+}

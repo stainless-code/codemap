@@ -1,0 +1,36 @@
+{
+  "kind": "structure",
+  "question": "On which lines in promql/, tests left out, does a comment leave a note, that is, `TODO:`, `FIXME:`, `HACK:` or `NOTE:`, also with a name as in `TODO(anna):`?",
+  "project": "prometheus",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, line_number AS line_start FROM markers WHERE file_path LIKE 'promql/%.go' AND file_path NOT LIKE '%_test.go'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "promql/engine.go:891",
+    "promql/engine.go:1141",
+    "promql/engine.go:1394",
+    "promql/engine.go:2480",
+    "promql/engine.go:2489",
+    "promql/engine.go:2991",
+    "promql/engine.go:3936",
+    "promql/engine.go:5425",
+    "promql/engine.go:5792",
+    "promql/engine.go:6022",
+    "promql/functions.go:722",
+    "promql/functions.go:929",
+    "promql/functions.go:1055",
+    "promql/functions.go:1262",
+    "promql/info.go:52",
+    "promql/parser/lex.go:796",
+    "promql/promqltest/test.go:241",
+    "promql/value.go:78",
+    "promql/value.go:315",
+    "promql/value.go:530"
+  ],
+  "found": "go/ast"
+}

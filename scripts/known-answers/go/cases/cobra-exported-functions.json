@@ -1,0 +1,47 @@
+{
+  "kind": "structure",
+  "question": "Which functions, not methods, does the package `cobra` itself export, tests left out?",
+  "project": "cobra",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'function' AND s.is_exported = 1 AND s.scope_local_id = 0 AND s.file_path NOT LIKE '%/%' AND s.file_path NOT LIKE '%_test.go'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "active_help.go#AppendActiveHelp",
+    "active_help.go#GetActiveHelpConfig",
+    "args.go#NoArgs",
+    "args.go#OnlyValidArgs",
+    "args.go#NoDuplicateArgs",
+    "args.go#ArbitraryArgs",
+    "args.go#MinimumNArgs",
+    "args.go#MaximumNArgs",
+    "args.go#ExactArgs",
+    "args.go#RangeArgs",
+    "args.go#MatchAll",
+    "args.go#ExactValidArgs",
+    "cobra.go#AddTemplateFunc",
+    "cobra.go#AddTemplateFuncs",
+    "cobra.go#OnInitialize",
+    "cobra.go#OnFinalize",
+    "cobra.go#Gt",
+    "cobra.go#Eq",
+    "cobra.go#CheckErr",
+    "cobra.go#WriteStringAndCheck",
+    "completions.go#CompletionWithDesc",
+    "completions.go#NoFileCompletions",
+    "completions.go#FixedCompletions",
+    "completions.go#CompDebug",
+    "completions.go#CompDebugln",
+    "completions.go#CompError",
+    "completions.go#CompErrorln",
+    "shell_completions.go#MarkFlagRequired",
+    "shell_completions.go#MarkFlagFilename",
+    "shell_completions.go#MarkFlagCustom",
+    "shell_completions.go#MarkFlagDirname"
+  ],
+  "found": "go/ast"
+}

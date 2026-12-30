@@ -1,0 +1,25 @@
+{
+  "kind": "structure",
+  "question": "Which functions, tests left out, have a cognitive complexity of 22 or more?",
+  "project": "cobra",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.cognitive_complexity >= 22 AND s.file_path NOT LIKE '%_test.go'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "completions.go#Command.getCompletions",
+    "command.go#Command.execute",
+    "command.go#defaultUsageFunc",
+    "flag_groups.go#Command.enforceFlagGroupsForCompletion",
+    "completions.go#checkIfFlagCompletion",
+    "command.go#Command.InitDefaultHelpCmd",
+    "command.go#Command.DebugFlags",
+    "completions.go#Command.InitDefaultCompletionCmd",
+    "command.go#Command.ExecuteC"
+  ],
+  "found": "gocognit 1.x. No function is close to the limit, because it counts a recursive call and codemap may not"
+}

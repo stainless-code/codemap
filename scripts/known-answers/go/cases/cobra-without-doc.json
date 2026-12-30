@@ -1,0 +1,25 @@
+{
+  "kind": "structure",
+  "question": "Which exported functions and methods, tests left out, have no comment above them?",
+  "project": "cobra",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind IN ('function', 'method') AND s.is_exported = 1 AND s.doc_comment IS NULL AND s.scope_local_id = 0 AND s.file_path NOT LIKE '%_test.go'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "command.go#Command.ValidateArgs",
+    "command.go#commandSorterByName.Len",
+    "command.go#commandSorterByName.Swap",
+    "command.go#commandSorterByName.Less",
+    "completions.go#flagCompError.Error",
+    "completions.go#CompletionOptions.SetDefaultShellCompDirective",
+    "doc/util.go#byName.Len",
+    "doc/util.go#byName.Swap",
+    "doc/util.go#byName.Less"
+  ],
+  "found": "go/ast"
+}

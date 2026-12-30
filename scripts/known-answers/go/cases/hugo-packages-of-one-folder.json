@@ -1,0 +1,40 @@
+{
+  "kind": "structure",
+  "question": "Which types that are neither a struct nor an interface does the package in resources/page/ declare, tests left out?",
+  "project": "hugo",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'type' AND s.scope_local_id = 0 AND s.file_path GLOB 'resources/page/*.go' AND s.file_path NOT GLOB 'resources/page/*/*' AND s.file_path NOT LIKE '%_test.go'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "resources/page/page_author.go#AuthorList",
+    "resources/page/page_author.go#AuthorSocial",
+    "resources/page/page_data.go#Data",
+    "resources/page/page_nop.go#nopPage",
+    "resources/page/page_nop.go#nopContentRenderer",
+    "resources/page/page_nop.go#nopMarkup",
+    "resources/page/page_nop.go#nopContent",
+    "resources/page/page_outputformat.go#OutputFormats",
+    "resources/page/pagegroup.go#mapKeyValues",
+    "resources/page/pagegroup.go#PagesGroup",
+    "resources/page/pages.go#Pages",
+    "resources/page/pages.go#PagesFactory",
+    "resources/page/pages_sort.go#pageBy",
+    "resources/page/pagination.go#PaginatorNotSupportedFunc",
+    "resources/page/pagination.go#pagers",
+    "resources/page/pagination.go#paginationURLFactory",
+    "resources/page/permalinks.go#PermalinksConfig",
+    "resources/page/permalinks.go#pageToPermaAttribute",
+    "resources/page/site.go#Sites",
+    "resources/page/taxonomy.go#TaxonomyList",
+    "resources/page/taxonomy.go#Taxonomy",
+    "resources/page/taxonomy.go#OrderedTaxonomy",
+    "resources/page/taxonomy.go#oiBy",
+    "resources/page/weighted.go#WeightedPages"
+  ],
+  "found": "go/ast"
+}

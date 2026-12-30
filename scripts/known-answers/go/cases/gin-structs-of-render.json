@@ -1,0 +1,37 @@
+{
+  "kind": "structure",
+  "question": "Which structs are declared in render/, tests left out?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'struct' AND s.file_path LIKE 'render/%' AND s.file_path NOT LIKE '%_test.go'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "render/bson.go#BSON",
+    "render/data.go#Data",
+    "render/html.go#Delims",
+    "render/html.go#HTMLProduction",
+    "render/html.go#HTMLDebug",
+    "render/html.go#HTML",
+    "render/json.go#JSON",
+    "render/json.go#IndentedJSON",
+    "render/json.go#SecureJSON",
+    "render/json.go#JsonpJSON",
+    "render/json.go#AsciiJSON",
+    "render/json.go#PureJSON",
+    "render/msgpack.go#MsgPack",
+    "render/pdf.go#PDF",
+    "render/protobuf.go#ProtoBuf",
+    "render/reader.go#Reader",
+    "render/redirect.go#Redirect",
+    "render/text.go#String",
+    "render/toml.go#TOML",
+    "render/xml.go#XML",
+    "render/yaml.go#YAML"
+  ],
+  "found": "go/ast"
+}
