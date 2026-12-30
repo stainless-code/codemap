@@ -30,6 +30,8 @@ The index of another commit, for `changes` and `gate`, is made the same way (`ba
 
 As long as there is no index of the whole project, a question about a name or a file (`show`, some recipes) has only its own files read, with `open_part`. The answer says `"coverage": "partial"`. That matters without a watcher, because a watcher starts with the whole project and a question waits for that run.
 
+`affected` only follows imports. Without an index of the whole project it reads just these into the memory of the server, as the command does, and nothing of that is left for the next question. If the client leaves, the reading ends. If it takes longer than a call may wait, a run for the whole index begins, and one of the next calls has the answer from that. This is the only tool that parses all files inside the server.
+
 If another program makes the index, the run waits for it. A call waits up to 20 seconds, then it says how far the index is.
 
 ## The watcher
@@ -53,6 +55,8 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 - **A newer index is left alone.** With two versions in use, two servers of the TypeScript version write the index anew in turns, each time somebody asks. Here the older server says that a newer version wrote it, and to restart. `codemap --full` still replaces it.
 - **A server follows its config file.** The TypeScript version notices only `entryFiles`. Change `include` there, and the server answers by the old list until it starts again, while each command makes the index by the new one.
 - **A text search needs no program of its own,** and there may be more than two at a time. For the regular expression `(\w+HIT)` on a word with 3 million letters, the TypeScript version gives up after a second for each file. Here it has the answer after 0.03 seconds.
+- **`apply` says how its index stood** when the rows were made. The TypeScript version looks after the edits, so it names its own commit as one that the index doesn't know. It also adds `invocationMode` with `until_empty`, which says the same as `mode`.
+- **`"autoIndex": false`** and changed files: `query` names how many files the index doesn't know, as `show` does. The TypeScript version is silent there.
 - **`codemap serve` watches from the start,** not from the first question on.
 - **`codemap watch` ends at once.** It doesn't finish what is left to do, because the next command does.
 - **A cancelled query ends.** `notifications/cancelled`, or an HTTP client that leaves, stops the SQL that is running. In the TypeScript version it runs to its end, and nobody else gets an answer meanwhile.

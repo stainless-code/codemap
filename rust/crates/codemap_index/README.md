@@ -37,7 +37,7 @@ It becomes a whole run if the settings have changed, or if a file of the index s
 
 ### An answer that only follows imports
 
-`open_imports` doesn't make an index if there is no complete one. It reads the imports, exports and tests of all files into memory with `read_imports`, which takes about a fifth of the CPU time of a whole index: 15 s instead of 76 s for the 38,000 files of n8n. `affected` uses it.
+`open_imports` doesn't make an index if there is no complete one. A server uses `open_only_imports`, which can be stopped on the way. It reads the imports, exports and tests of all files into memory with `read_imports`, which takes about a fifth of the CPU time of a whole index: 15 s instead of 76 s for the 38,000 files of n8n. `affected` uses it.
 
 ## An update
 

@@ -116,12 +116,14 @@ pub(crate) struct Answer {
     pub(crate) err: String,
 }
 
+pub(crate) fn command_for(root: &Path, args: &[impl AsRef<str>]) -> Command {
+    let mut command = command(env!("CARGO_BIN_EXE_codemap"), root, "");
+    command.args(["--root", root.to_str().unwrap()]).args(args.iter().map(AsRef::as_ref));
+    command
+}
+
 pub(crate) fn codemap(root: &Path, args: &[impl AsRef<str>]) -> Answer {
-    let output = command(env!("CARGO_BIN_EXE_codemap"), root, "")
-        .args(["--root", root.to_str().unwrap()])
-        .args(args.iter().map(AsRef::as_ref))
-        .output()
-        .unwrap();
+    let output = command_for(root, args).output().unwrap();
     Answer {
         code: output.status.code(),
         out: String::from_utf8(output.stdout).unwrap(),

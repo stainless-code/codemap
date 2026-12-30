@@ -443,6 +443,35 @@ fn a_question_about_a_name_reads_only_its_files() {
     assert!(!answer.to_string().contains("partial"), "{answer}");
 }
 
+/// As the command does, without making an index.
+#[test]
+fn a_question_about_tests_reads_only_the_imports() {
+    let folder = separate_files();
+    let root = folder.path();
+    let text =
+        "import { one } from './one';\nimport { test } from 'vitest';\ntest('a', () => one());\n";
+    fs::write(root.join("one.test.ts"), text).unwrap();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    for (id, paths, expected) in [(1, json!([]), "[]"), (2, json!(["one.ts"]), "one.test.ts")] {
+        mcp.ask_tool(id, "affected", &json!({ "paths": paths }));
+        let answer = mcp.receive().to_string();
+        assert!(answer.contains(expected) && !answer.contains("isError"), "{answer}");
+        assert!(!root.join(".codemap/index.db").exists(), "{answer}");
+        if id == 2 {
+            assert!(answer.contains(r#"\"mode\":\"imports\",\"files\":4"#), "{answer}");
+            assert!(answer.contains(r#"\"coverage\":\"full\""#), "{answer}");
+        }
+    }
+
+    // An index that is there is used, and follows the files.
+    mcp.ask(3, PATHS);
+    mcp.receive();
+    fs::write(root.join("two.test.ts"), text.replace("one", "two")).unwrap();
+    mcp.ask_tool(4, "affected", &json!({ "paths": ["two.ts"] }));
+    let answer = mcp.receive().to_string();
+    assert!(answer.contains("two.test.ts") && answer.contains("incremental"), "{answer}");
+}
+
 #[test]
 fn questions_at_once_each_get_their_files() {
     let folder = separate_files();
@@ -515,4 +544,131 @@ fn a_question_gets_its_answer_when_the_server_is_told_to_end() {
     assert!(http.process.wait().unwrap().success());
     assert!(ended.elapsed() < Duration::from_secs(4), "it waited for the client to disconnect");
     drop(stream);
+}
+
+#[test]
+fn a_new_recipe_is_there_at_once() {
+    let folder = project();
+    let mut mcp = Mcp::start(folder.path());
+    let recipe = json!({ "recipe": "all-files" });
+    mcp.ask_tool(1, "query_recipe", &recipe);
+    assert!(mcp.receive_text(1).contains("unknown recipe"));
+    let recipes = folder.path().join(".codemap/recipes");
+    fs::create_dir_all(&recipes).unwrap();
+    fs::write(recipes.join("all-files.sql"), PATHS).unwrap();
+    mcp.ask_tool(2, "query_recipe", &recipe);
+    assert_eq!(mcp.receive_text(2), r#"[{"path":"a.css"}]"#);
+}
+
+#[test]
+fn a_person_chooses_the_tools() {
+    let folder = project();
+    let tools_with = |chosen: &str| {
+        let asked = codemap(folder.path(), &["mcp", "--no-watch"])
+            .env("CODEMAP_MCP_TOOLS", chosen)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            asked.stdin.as_ref().unwrap(),
+            "{}",
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })
+        )
+        .unwrap();
+        let done = asked.wait_with_output().unwrap();
+        let answer: Value = serde_json::from_slice(&done.stdout).unwrap();
+        let tools = answer["result"]["tools"].as_array().unwrap().clone();
+        let names = tools.iter().map(|tool| tool["name"].as_str().unwrap().to_owned());
+        (names.collect::<Vec<_>>(), String::from_utf8(done.stderr).unwrap())
+    };
+    let (tools, log) = tools_with("query, nope,show");
+    assert_eq!(tools, ["query", "show"]);
+    assert!(log.contains("ignoring CODEMAP_MCP_TOOLS entry: unknown tool \"nope\"."), "{log}");
+    assert!(tools_with("  ").0.len() > 15);
+}
+
+/// A run that ends early is an error for whoever began it. Others who waited for
+/// it can still get their answer.
+#[cfg(unix)]
+#[test]
+fn a_question_does_not_get_the_error_of_another_one() {
+    let folder = large_project();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+    mcp.ask(1, PATHS);
+    wait_until("the run has begun", || holder(folder.path()).is_some());
+    mcp.ask(2, "SELECT count(*) AS n FROM files");
+    // The second question is there when it answers this.
+    mcp.send(json!({ "id": 3, "method": "ping" }));
+    assert_eq!(mcp.receive()["id"], 3);
+    thread::sleep(Duration::from_millis(50));
+    let run = holder(folder.path()).unwrap().to_string();
+    assert!(Command::new("kill").args(["-9", &run]).status().unwrap().success());
+
+    let first = mcp.receive_text(1);
+    assert!(first.contains("The index run stopped early"), "{first}");
+    assert_eq!(mcp.receive_text(2), format!("[{{\"n\":{}}}]", FILES + 1));
+}
+
+#[test]
+fn a_server_ends_when_nobody_reads_its_answers() {
+    let folder = project();
+    let mut process = codemap(folder.path(), &["mcp", "--no-watch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(process.stdout.take());
+    let mut input = process.stdin.take().unwrap();
+    writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })).unwrap();
+    wait_until("the server ends", || process.try_wait().unwrap().is_some());
+}
+
+/// Another program can still hold the input, so its end alone isn't enough.
+#[cfg(unix)]
+#[test]
+fn a_server_ends_when_its_client_is_killed() {
+    let folder = project();
+    let program = env!("CARGO_BIN_EXE_codemap");
+    let mut client = Command::new("sh")
+        .args(["-c", "\"$0\" --root \"$1\" mcp --no-watch <&0 & echo $!; wait", program])
+        .arg(folder.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // Who starts after its client is gone can't know that it had one.
+    let mut input = client.stdin.take().unwrap();
+    writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })).unwrap();
+    let mut lines = BufReader::new(client.stdout.take().unwrap()).lines().map(Result::unwrap);
+    let server = lines.next().unwrap();
+    assert!(lines.next().unwrap().contains("\"id\":1"));
+    let is_running =
+        || Command::new("kill").args(["-0", &server]).output().unwrap().status.success();
+    assert!(is_running());
+    client.kill().unwrap();
+    client.wait().unwrap();
+    wait_until("the server ends", || !is_running());
+}
+
+#[test]
+fn health_says_that_an_update_is_due() {
+    let folder = project();
+    let http = Http::start_with(folder.path(), &["--debounce", "60000"]);
+    http.ask(PATHS);
+    let health = || {
+        let answer = http.get("/health", "");
+        let body = answer.split_once("\r\n\r\n").unwrap().1;
+        serde_json::from_str::<Value>(body).unwrap()["index_freshness"].clone()
+    };
+    wait_until("it watches", || health()["watch_active"] == true);
+    let write = |color: &str| fs::write(folder.path().join("a.css"), color).unwrap();
+    write(".a { color: blue }\n");
+    wait_until("it has seen the edit", || health()["pending_sync"] == true);
+    let freshness = health();
+    assert!(freshness["warning"].as_str().unwrap().contains("pending"), "{freshness}");
+    assert_ne!(freshness["pending_paths"], 0, "{freshness}");
 }

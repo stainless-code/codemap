@@ -8,7 +8,7 @@ use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
     AutoIndexed, Choose, Freshness, Need, Opened, Part, Problem, Running, has_index,
-    has_whole_index, open_current, open_if_current, open_part,
+    has_whole_index, open_current, open_if_current, open_only_imports, open_part,
 };
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
@@ -79,6 +79,34 @@ impl Index {
         self.open_with(config, need, (!need.churn).then_some(choose), call)
     }
 
+    /// As [`Self::open`], for a question that only follows imports. Without an index
+    /// of the whole project it reads just these, as the command does.
+    ///
+    /// Nothing of that is left for the next call. So if it takes too long, a run
+    /// for the whole index begins, which goes on after this call.
+    pub(crate) fn open_imports(
+        &'static self,
+        config: &Config,
+        need: &Need,
+        call: &Call,
+    ) -> Refusable<Open> {
+        let failed = |problem| failure_of(&problem);
+        if config.auto_index && !has_whole_index(config).map_err(failed)? {
+            let is_over = || call.stop.is_set() || Instant::now() >= call.deadline;
+            let opened = open_only_imports(config, &is_over).map_err(failed)?;
+            if let Some(Opened { mut db, freshness: Some(mut freshness) }) = opened {
+                let broken = |error: rusqlite::Error| failure_of(&error.into());
+                call.stop.ends_queries_of(&mut db).map_err(broken)?;
+                self.watch.describe(&mut freshness, config.auto_index);
+                return Ok(Open { db, freshness, has_news: true });
+            }
+            if call.stop.is_set() {
+                return Err(Failure::cancelled());
+            }
+        }
+        self.open(config, need, call)
+    }
+
     fn open_with(
         &'static self,
         config: &Config,
@@ -129,9 +157,12 @@ impl Index {
             let work = Work { command: &[INDEX], config, part: part.as_ref() };
             let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
             // A run that was going on may have read a file before its last edit,
-            // or work with other settings.
+            // or work with other settings, or have failed because of them.
             need.no_update = is_own;
-            let said = said.map_err(|reason| Failure::new(500, reason))?;
+            let said = match said {
+                Err(reason) if is_own => return Err(Failure::new(500, reason)),
+                said => said.unwrap_or_default(),
+            };
             auto_indexed = read_report(&said)
                 .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
         }

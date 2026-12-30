@@ -94,6 +94,10 @@ impl Failure {
     pub(crate) fn new(status: u16, message: impl Into<String>) -> Self {
         Self { status, message: message.into() }
     }
+
+    pub(crate) fn cancelled() -> Self {
+        Self::new(500, "The call was cancelled.")
+    }
 }
 
 /// The question or the settings can't be used as they are.

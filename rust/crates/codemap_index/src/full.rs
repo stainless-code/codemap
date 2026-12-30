@@ -17,7 +17,7 @@ use codemap_project::{
 };
 use codemap_text::js;
 
-use crate::churn::Churn;
+use crate::churn::{Churn, Stored};
 use crate::commit::CommitToIndex;
 use crate::files::read_files;
 use crate::part::Part;
@@ -250,7 +250,10 @@ impl<'a> Run<'a> {
         let coverage = modules.write_meta(db, &self.inputs, self.listed_at)?;
         session.phases.enter(Phase::Churn);
         let is_churn_read = match self.churn {
-            Some(churn) => churn.store(db, self.config, &mut |line| session.say(line))?,
+            Some(churn) => {
+                let stored = churn.store(db, self.config, &mut |line| session.say(line))?;
+                stored == Stored::AsWanted
+            }
             None => true,
         };
         let mut fingerprint = self.fingerprint;
