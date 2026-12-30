@@ -54,6 +54,17 @@ just clean   # delete all build files
 
 Build files grow quickly. Tidy up when a piece is finished, and delete only what is yours: `CARGO_HOME` is shared by all who work on this machine.
 
+## Windows
+
+A test runs on every platform unless Windows has nothing that it could test. Links are made with `tasks/link.rs`. Left out there:
+
+| Test                                                                                                    | Why                                                                                           |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `servers.rs`: a server that is told to end, and a client that leaves                                    | Nothing like SIGTERM: Windows ends a program without asking it                                |
+| `codemap_edits`: permissions stay, a folder that nobody may write to; in `edits.rs` only the last lines | No permissions as in Unix. A file that is only for reading has a test for all                 |
+| `codemap_commits`: a state folder that nobody can write to                                              | The same                                                                                      |
+| `codemap_commits`: a line break in the name of a file, there `src/-b.ts`                                | Windows doesn't allow it. `nul.ts` and `a:b.ts` neither, so no case may have a file like that |
+
 ## How it is written
 
 The settings follow [oxc](https://github.com/oxc-project/oxc), [Vite+](https://github.com/voidzero-dev/vite-plus) and [rolldown](https://github.com/rolldown/rolldown), the style [BeautifulRust](https://github.com/morganlinton/BeautifulRust). What isn't obvious from `Cargo.toml` and `.clippy.toml`:

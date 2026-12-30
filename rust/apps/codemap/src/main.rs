@@ -15,7 +15,6 @@ mod output;
 mod pr_comment;
 mod query;
 mod recipes;
-mod removed;
 mod schema;
 mod search;
 mod servers;

@@ -99,12 +99,11 @@ struct Then {
 impl Then {
     /// Together with the index of the project.
     fn open<T>(
-        config: &Config,
+        old: Base,
         limits: &Limits,
         base: &BaseLimits,
         open: impl FnMut() -> Result<T, Refusal>,
     ) -> Result<(T, Result<Self, Refusal>), Refusal> {
-        let BaseLimits { commit, user, .. } = base;
         let mut introduced = limits.all().filter(|gate| gate.scope == Some(GateScope::Introduced));
         let reads_all_files = |sql: &str| Question { sql, ..Question::default() }.reads_all_files();
         let needs_all = introduced.any(|gate| {
@@ -113,10 +112,10 @@ impl Then {
             recipes.iter().flatten().any(|recipe| reads_all_files(&recipe.sql))
                 || gate.sql.as_deref().is_some_and(reads_all_files)
         });
-        let (now, index) =
-            Base { config, commit, user, with_all_files: needs_all }.open_with(open)?;
+        let (now, index) = Base { with_all_files: needs_all, ..old }.open_with(open)?;
         let then = index.and_then(|mut index| {
-            let files = needs_all.then(|| index.write_all_files(config, commit)).transpose()?;
+            let files =
+                needs_all.then(|| index.write_all_files(old.config, old.commit)).transpose()?;
             Ok(Self { index, files })
         });
         Ok((now, then))
@@ -144,10 +143,10 @@ impl<'a> Run<'a> {
             changed_since(place_of(config), &base.commit, false)
                 .map_err(|Refusal(reason)| reason.replacen("--changed-since", "--base", 1))
         });
-        let (db, index) = match base.filter(|_| introduced.is_some()) {
+        let (db, index) = match limits.base_index(config).zip(base) {
             None => (open()?, None),
-            Some(base) => {
-                let (db, then) = Then::open(config, limits, base, open)?;
+            Some((old, base)) => {
+                let (db, then) = Then::open(old, limits, base, open)?;
                 (db, Some(then.map_err(|reason| format!("--base: {reason}"))))
             }
         };

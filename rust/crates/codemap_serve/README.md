@@ -7,6 +7,7 @@
 `tools::answer` has one arm for each tool. It reads the arguments into a type of its own, opens the index with `server.index.open`, calls the function of the crate that answers, and gives back an `Answer`: the JSON or text, the notes that belong to it, and the freshness of the index. The two servers only differ in how they send it.
 
 - **The arguments were checked** against `src/tools/tools.json` before, with a message for each thing that is wrong. A tool doesn't check them again.
+- **`call.config`** are the settings as the file has them now. `Settings` reads it again if it has changed. For a question about a change it never runs a `config.ts`: that is code which nobody may have read yet.
 - **`call.stop`** is set when the client cancels, leaves, or the server ends. A running query ends by itself. Whatever else takes long asks `is_set()`.
 - **A tool without an arm** says that this version doesn't have it yet.
 
@@ -22,7 +23,9 @@ Until the answer to `initialize`, 8.5 ms pass instead of 99 ms with Node 24, and
 
 ## The index
 
-It is made by a program of its own, which the server starts (`index-for-server`). A parser that crashes ends that run and not the server, its memory goes back to the system, and a server that ends stops it at once. The run reads its input, which the server never writes to: when the server is gone, however it ended, the input is closed and the run ends too.
+It is made by a program of its own, which the server starts (`index-for-server`). A parser that crashes ends that run and not the server, its memory goes back to the system, and a server that ends stops it at once. The run gets the settings of the server as the first line of its input, so it never loads the config itself. When the server is gone, however it ended, the input is closed and the run ends too.
+
+The index of another commit, for `changes` and `gate`, is made the same way (`base-index-for-server`).
 
 If another program makes the index, the run waits for it. A call waits up to 20 seconds, then it says how far the index is.
 
@@ -36,6 +39,9 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 ## Differences
 
 - **A newer index is left alone.** With two versions in use, two servers of the TypeScript version write the index anew in turns, each time somebody asks. Here the older server says that a newer version wrote it, and to restart. `codemap --full` still replaces it.
+- **A server follows its config file.** The TypeScript version notices only `entryFiles`. Change `include` there, and the server answers by the old list until it starts again, while each command makes the index by the new one.
+- **The first question makes the whole index.** The TypeScript version first indexes only the files around the question, and says `"coverage": "partial"`.
+- **A text search needs no program of its own,** and there may be more than two at a time. For the regular expression `(\w+HIT)` on a word with 3 million letters, the TypeScript version gives up after a second for each file. Here it has the answer after 0.03 seconds.
 - **A cancelled query ends.** `notifications/cancelled`, or an HTTP client that leaves, stops the SQL that is running. In the TypeScript version it runs to its end, and nobody else gets an answer meanwhile.
 - **Calls don't wait for each other,** so answers may come in another order than the questions. MCP allows that.
 - **A script that closes the input** still gets the answers that take less than half a second.
@@ -49,4 +55,5 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 ## Not here yet
 
-All tools but `query`, and the resources about recipes and files: they wait for the crates that answer. The watcher, and with it `--debounce` and the fields `watch_active`, `pending_sync`, `pending_paths` and `reindex_in_flight`.
+- The tool `verify`, the resource `codemap://files/{path}`, and in `query`, `query_batch` and `query_recipe` the arguments `texts`, `position`, `base` and the formats `diff` and `diff-json`. They wait for the crates that answer.
+- The watcher, and with it `--debounce` and the fields `watch_active`, `pending_sync`, `pending_paths` and `reindex_in_flight`. Until then each question looks at the files first.
