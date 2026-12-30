@@ -22,6 +22,11 @@ const RENAMED: [(&str, &str); 8] = [
     ("worst-covered-exports", "exports-by-coverage"),
 ];
 
+/// The name now of a recipe that codemap brought under another one.
+pub fn new_name(id: &str) -> Option<&'static str> {
+    RENAMED.iter().find(|(old, _)| *old == id).map(|(_, new)| *new)
+}
+
 /// The recipes of codemap and of a project. One of the project takes the place
 /// of one of codemap with the same id.
 #[derive(Clone, Debug, Default)]
@@ -79,13 +84,20 @@ impl Catalog {
         self.broken.iter().find(|(broken, _)| broken == id).map(|(_, problem)| &**problem)
     }
 
+    /// Lets a caller name the places in the problems another way.
+    pub fn reword_problems(&mut self, reword: impl Fn(&str) -> String) {
+        for (_, problem) in &mut self.broken {
+            *problem = reword(problem);
+        }
+    }
+
     /// Why there is no recipe with this id. `command` is who says it.
     pub fn unknown(&self, id: &str, command: &str) -> String {
         if let Some(problem) = self.problem_of(id) {
             return format!("{command}: {problem}");
         }
-        if let Some((old, new)) = RENAMED.iter().find(|(old, _)| *old == id) {
-            return format!("{command}: \"{old}\" is now called \"{new}\".");
+        if let Some(new) = new_name(id) {
+            return format!("{command}: \"{id}\" is now called \"{new}\".");
         }
         let near = did_you_mean(id, &self.ids());
         format!(
