@@ -11,10 +11,11 @@ use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_project::Config;
 use codemap_text::js;
 
+use crate::languages::{Language, language_of};
 use crate::now;
 use crate::phases::Phase;
 use crate::pool::{Finished, Pool};
-use crate::read::{Attempt, Content, Files, Unreadable, is_stylesheet, positive_number, read};
+use crate::read::{Attempt, Content, Files, Unreadable, positive_number, read};
 use crate::report::Stored;
 use crate::run::Problem;
 use crate::session::Session;
@@ -107,7 +108,7 @@ fn content_of(
     match finished {
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
-            let parser = if is_stylesheet(path) { "CSS parser" } else { "parser" };
+            let parser = language_of(path).0.map_or("parser", Language::parser);
             read(root, path, Attempt::Crashed(&format!("the {parser} crashed on this file")), false)
         }
         Finished::TimedOut(limit) => {

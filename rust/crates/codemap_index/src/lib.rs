@@ -10,6 +10,7 @@ mod fingerprint;
 mod freshness;
 mod full;
 mod inspect;
+mod languages;
 mod lock;
 mod open;
 mod parallel;

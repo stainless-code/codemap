@@ -15,6 +15,17 @@ pub use markers::{Marker, Suppression, markers, suppressions};
 pub use near::did_you_mean;
 pub use removed::{removed_message, renamed_message};
 
+/// The tokens of a file as the index stores them, for finding copied code.
+#[derive(Debug)]
+pub struct CloneTokens {
+    pub count: u32,
+    /// A JSON array. What the code says in strings and the like is only in it as
+    /// a hash. `/`, `hole` and all that starts with `f:` don't count as code.
+    pub tokens: String,
+    /// A JSON array with the line of each token.
+    pub lines: String,
+}
+
 /// The SHA-256 of a text in hex, as in `files.content_hash`.
 pub fn hash(text: &str) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";

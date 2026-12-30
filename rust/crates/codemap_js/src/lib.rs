@@ -54,8 +54,7 @@ use script_parts::PartKind;
 use this_class::ThisClasses;
 use walk::Walk;
 
-pub use clone_tokens::CloneTokens;
-pub use codemap_text::{Lines, Position};
+pub use codemap_text::{CloneTokens, Lines, Position};
 pub use outline::{Outline, outline};
 pub use oxc;
 pub use oxc::allocator::Allocator;

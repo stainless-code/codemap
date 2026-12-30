@@ -12,7 +12,7 @@ mod suffixes;
 
 use codemap_db::Insert;
 use codemap_db::rusqlite::{self, Connection};
-use codemap_js::CloneTokens;
+use codemap_text::CloneTokens;
 
 use code::Code;
 use groups::{Group, groups};
