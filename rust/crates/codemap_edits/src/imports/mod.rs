@@ -60,6 +60,8 @@ impl Fill<'_> {
                     filled.push(refused(&row, line, text.as_deref()));
                 }
                 File::Unknown | File::Changed(_) => {}
+                File::NotEdited if self.reader == For::Applying => {}
+                File::NotEdited => filled.push(without_edit_columns(&row)),
                 File::Unused(unused) => filled.extend(unused.rows(&row, line)),
                 File::Sources(sources) => filled.extend(sources.rows(&row, line)),
             }
@@ -79,6 +81,9 @@ impl Fill<'_> {
         if hash(&text) != *indexed {
             return File::Changed(Some(text));
         }
+        if self.ask.unfollowed_language(path).is_some() {
+            return File::NotEdited;
+        }
         if recipe == RECIPES[0] {
             let has_jsx = self.ask.has("SELECT 1 FROM jsx_elements WHERE file_path = ?", [path]);
             let jsx = || (self.modules)().jsx_for(path);
@@ -94,6 +99,8 @@ enum File {
     Unknown,
     /// With its text now, if it is still there.
     Changed(Option<String>),
+    /// Codemap only reads files of this language.
+    NotEdited,
     Unused(UnusedImports),
     Sources(ImportSources),
 }

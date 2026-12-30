@@ -21,6 +21,8 @@ The 50 cases about Flask, Healthchecks, OpenTelemetry and aiohttp ask for level 
 - **Who uses a name:** the language server of basedpyright, asked for all references. It misses uses in packages that share a folder without `__init__.py`, so Python's `ast` has completed those of OpenTelemetry.
 - **Who gets a fixture:** Python's `ast` and the rule that pytest documents.
 
+**A case that was changed** after codemap had answered it says so in `changed`: when, what and why. All others are as they were before codemap saw the question.
+
 ## The rules
 
 Change a rule only together with a new `last-release.json`.

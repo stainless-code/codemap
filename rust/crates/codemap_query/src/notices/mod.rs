@@ -4,6 +4,7 @@
 mod cut;
 mod member_calls;
 mod missing;
+mod uncertain;
 mod unclear;
 mod unfollowed;
 mod unread;
@@ -72,6 +73,7 @@ impl Prepared<'_> {
         messages.extend(UnsafeLists::new(db, config).notices(question.recipe_id())?);
         messages.extend(unread::crowded_folder(question, db)?);
         messages.extend(unclear::exports(question, db)?);
+        messages.extend(uncertain::left_out(question, db)?);
         messages.extend(untied::uses(question, db)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);

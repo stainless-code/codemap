@@ -9,7 +9,7 @@ use ruff_python_ast::{
     Pattern, Stmt, StmtIf, StmtTry,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::bound::Bound;
 use crate::complexity::Complexity;
@@ -84,7 +84,10 @@ pub(crate) struct Walk<'a> {
     pub(crate) is_outside: bool,
     pub(crate) is_annotation: bool,
     /// Modules that `import a.b` binds on the way, and that the code uses.
-    pub(crate) parents: FxHashSet<&'a str>,
+    /// Each with its import.
+    pub(crate) parents: FxHashMap<&'a str, usize>,
+    /// Where an object stands of which a function takes this member by its name.
+    pub(crate) taken: FxHashMap<TextSize, &'a str>,
     pub(crate) modules: &'a dyn Modules,
     pub(crate) tests: Tests,
     pub(crate) file: FileKind,
@@ -105,7 +108,8 @@ impl<'a> Walk<'a> {
             is_type_checking: false,
             is_outside: false,
             is_annotation: false,
-            parents: FxHashSet::default(),
+            parents: FxHashMap::default(),
+            taken: FxHashMap::default(),
             modules,
             tests: Tests::default(),
             file: FileKind::of(path),

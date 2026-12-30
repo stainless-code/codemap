@@ -131,7 +131,7 @@ fn add_names(rows: &mut Rows, path: Cell, facts: &Facts) {
             &false,
             &NULL,
             &false,
-            &NULL,
+            &reference.taken.map(|name| serde_json::json!([name]).to_string()),
         ]);
     });
 }

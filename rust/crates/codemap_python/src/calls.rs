@@ -17,6 +17,7 @@ const LONGEST_RAISED_TEXT: u32 = 200;
 impl<'a> Walk<'a> {
     pub(crate) fn call(&mut self, call: &'a ExprCall) {
         self.mark_call(call);
+        self.take_member(call);
         let arguments = &call.arguments;
         let is_spread = arguments.args.iter().any(Expr::is_starred_expr)
             || arguments.keywords.iter().any(|keyword| keyword.arg.is_none());
@@ -99,6 +100,22 @@ impl<'a> Walk<'a> {
             scope: self.innermost().scope,
         };
         self.facts.awaits.push(waiting);
+    }
+
+    /// `setattr(api, "send", fake)` and `patch.object(api, "send")` use `send`, and
+    /// don't hand on all of `api`.
+    fn take_member(&mut self, call: &'a ExprCall) {
+        let name = match &*call.func {
+            Expr::Name(name) => &*name.id,
+            Expr::Attribute(attribute) => &*attribute.attr.id,
+            _ => return,
+        };
+        if !matches!(name, "object" | "setattr" | "getattr" | "hasattr" | "delattr") {
+            return;
+        }
+        if let [object, Expr::StringLiteral(member), ..] = &*call.arguments.args {
+            self.taken.insert(object.start(), self.inside_quotes(member.range()));
+        }
     }
 
     fn mark_call(&mut self, call: &'a ExprCall) {

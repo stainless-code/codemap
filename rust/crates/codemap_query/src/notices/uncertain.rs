@@ -1,0 +1,59 @@
+//! `Left out: 23 that a decorator gets, 2 that a text names.`
+
+use codemap_db::rusqlite::types::Value;
+use codemap_db::rusqlite::{self, Connection, params_from_iter};
+use codemap_text::js;
+
+use super::has_rows;
+use crate::Question;
+
+/// Lists everything that isn't certainly unused, too.
+const SWITCH: &str = "include_uncertain";
+
+/// What the values of `why` say behind a number.
+const REASONS: [(&str, &str); 10] = [
+    ("called_by_test_tool", "that the test tool calls by itself"),
+    ("called_from_outside", "that something outside of the code calls or may call"),
+    ("called_on_unknown_object", "that an object may have of which nobody knows the class"),
+    ("has_decorator", "that a decorator gets and may keep"),
+    ("import_leads_nowhere", "that an import asks for whose file isn't there"),
+    ("loaded_by_computed_name", "in files that code loads by a computed name"),
+    ("member", "that are members, whose uses codemap doesn't follow"),
+    ("named_in_text", "that a string or a config names"),
+    ("not_followed", "in a language whose names codemap doesn't follow"),
+    ("passed_on", "that a file passes on to nobody"),
+];
+
+/// What a list of unused things leaves out because something may use it.
+pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result<Option<String>> {
+    let is_off = question.value(SWITCH) == Some(&Value::Integer(0));
+    if !is_off || !has_rows(db, "SELECT 1 FROM uncertain_uses")? {
+        return Ok(None);
+    }
+    let params = question.recipe.map_or(&[][..], |recipe| recipe.params());
+    let all = params.iter().zip(question.values).map(|(param, value)| match &*param.name {
+        SWITCH => Value::Integer(1),
+        "row_limit" => Value::Integer(-1),
+        _ => value.clone(),
+    });
+    let sql = question.sql.trim_end().trim_end_matches(';');
+    let mut statement = db.prepare(&format!(
+        "SELECT why, count(*) FROM ({sql}) WHERE used <> 'no' GROUP BY why ORDER BY 2 DESC, 1"
+    ))?;
+    let found: Vec<(String, i64)> = statement
+        .query_map(params_from_iter(all), |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if found.is_empty() {
+        return Ok(None);
+    }
+    let shown = found.iter().map(|(why, count)| {
+        let known = REASONS.iter().find(|(reason, _)| reason == why);
+        let reason = known.map_or(&**why, |(_, words)| words);
+        format!("{} {reason}", js::with_commas(usize::try_from(*count).unwrap_or(0)))
+    });
+    let shown: Vec<String> = shown.collect();
+    Ok(Some(format!(
+        "Left out, because something may use them: {}. `{SWITCH}=1` lists them.",
+        shown.join(", ")
+    )))
+}

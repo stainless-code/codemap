@@ -9,18 +9,30 @@ specifiers AS (
     p.include_type_only AS include_type_only
   FROM import_specifiers isp
   JOIN imports i ON i.id = isp.import_id
+  JOIN files f ON f.path = isp.file_path
   CROSS JOIN params p
   WHERE i.line_end IS NOT NULL
     AND (isp.imported_line IS NULL OR isp.imported_line = isp.line)
     AND isp.specifier_column_start IS NOT NULL
     AND isp.specifier_column_end IS NOT NULL
-    AND isp.kind IN ('named', 'default')
+    AND (
+      isp.kind IN ('named', 'default')
+      OR isp.kind = 'namespace' AND isp.imported_name != isp.local_name AND f.language = 'python'
+    )
     AND isp.file_path NOT IN (SELECT path FROM import_only_files)
+    AND i.source != '__future__'
+    -- `try: import fast` only asks whether it is there.
+    AND NOT (f.language = 'python' AND EXISTS (
+      SELECT 1 FROM try_catch t
+      WHERE t.file_path = isp.file_path AND t.has_catch = 1
+        AND i.line_number BETWEEN t.try_line_start AND t.try_line_end
+    ))
     AND NOT EXISTS (
       SELECT 1
       FROM import_specifiers other
       WHERE other.import_id = isp.import_id
         AND other.kind NOT IN ('named', 'default')
+        AND f.language != 'python'
     )
     AND (COALESCE(p.in_file, '') = '' OR instr(isp.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 ),
@@ -34,7 +46,8 @@ marked AS (
           SELECT 1
           FROM "references" r
           WHERE r.file_path = s.file_path
-            AND r.name = s.local_name
+            -- `import a.b` also makes `a` known.
+            AND (r.name = s.local_name OR instr(s.local_name, r.name || '.') = 1)
             AND r.kind != 'member'
             AND r.line_start NOT BETWEEN s.statement_line AND s.statement_line_end
         )

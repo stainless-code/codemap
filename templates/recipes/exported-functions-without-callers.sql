@@ -1,6 +1,6 @@
 -- Honors `// codemap-ignore-{next-line,file} exported-functions-without-callers` via the suppressions LEFT JOIN.
-WITH params(path_prefix, row_limit, file_path) AS (
-  SELECT ?, ?, ?
+WITH params(path_prefix, row_limit, file_path, include_uncertain) AS (
+  SELECT ?, ?, ?, ?
 ),
 taken(module, name) AS MATERIALIZED (
   SELECT module, name FROM module_object_uses
@@ -21,18 +21,28 @@ taken_from_module(file_path, name) AS MATERIALIZED (
   CROSS JOIN re_export_chains r ON r.from_file = t.module AND t.name IN (r.from_name, '*')
 ),
 entry_files AS MATERIALIZED (
+  -- In Python, whoever starts a file reads none of its names.
   SELECT path, rule FROM framework_entry_files
+  WHERE path NOT IN (SELECT path FROM other_language_files)
 )
 SELECT
   s.name,
   s.file_path,
   s.line_start,
+  CASE WHEN u.used IS NOT NULL THEN u.used WHEN ef.path IS NOT NULL THEN 'unknown' ELSE 'no' END AS used,
+  CASE
+    WHEN u.why IS NOT NULL THEN u.why
+    WHEN ef.path IS NOT NULL THEN 'called_from_outside'
+    ELSE 'no_use_found'
+  END AS why,
+  u.seen_at,
   c.coverage_pct,
   ef.path IS NOT NULL AS is_entry_file,
   ef.rule AS entry_rule
 FROM symbols s
 CROSS JOIN params p
 LEFT JOIN entry_files ef ON ef.path = s.file_path
+LEFT JOIN uncertain_uses u ON u.file_path = s.file_path AND u.name = s.name
 LEFT JOIN coverage c
   ON  c.file_path  = s.file_path
   AND c.name       = s.name
@@ -93,6 +103,7 @@ WHERE s.kind = 'function'
   )
   AND (c.coverage_pct IS NULL OR c.coverage_pct = 0)
   AND sup.id IS NULL
+  AND (p.include_uncertain = 1 OR u.used IS NULL)
   AND NOT EXISTS (
     SELECT 1 FROM taken_from_module t
     WHERE t.file_path = s.file_path

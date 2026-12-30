@@ -220,6 +220,8 @@ pub(crate) struct Reference<'a> {
     pub(crate) kind: &'static str,
     pub(crate) scope: u32,
     pub(crate) is_write: bool,
+    /// `send` for the `api` in `patch.object(api, "send")`.
+    pub(crate) taken: Option<&'a str>,
 }
 
 #[derive(Debug)]

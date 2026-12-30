@@ -157,7 +157,8 @@ impl<'a> Walk<'a> {
         is_write: bool,
     ) {
         let (at, end) = self.columns(range);
-        self.facts.references.push(Reference { name, at, end, kind, scope, is_write });
+        let taken = self.taken.get(&range.start()).filter(|_| kind != "member").copied();
+        self.facts.references.push(Reference { name, at, end, kind, scope, is_write, taken });
     }
 
     /// `"User"` in an annotation is the name `User`.

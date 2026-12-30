@@ -25,5 +25,8 @@
     "aiohttp/multipart.py",
     "aiohttp/tracing.py"
   ],
-  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep; rings found with Tarjan's algorithm. Imports in functions and below `if TYPE_CHECKING` don't count"
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep; rings found with Tarjan's algorithm. Imports in functions and below `if TYPE_CHECKING` don't count",
+  "changed": [
+    "2026-12-30, after codemap's first answer: only the command. It listed lazy cycles too, and the question is about the imports that Python runs at once. The answer is the same as before."
+  ]
 }

@@ -21,6 +21,11 @@ params:
     required: false
     default: ""
     description: Only the functions of this file (default "" for all files)
+  - name: include_uncertain
+    type: boolean
+    required: false
+    default: false
+    description: When true, also list functions of Python that something else may call (`used` = `possibly`) or of which codemap can't know it (`unknown`)
 actions:
   - type: review-uses
     auto_fixable: false

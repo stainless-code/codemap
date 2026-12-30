@@ -136,6 +136,12 @@ fn a_cycle_is_only_as_strong_as_its_weakest_import() {
         ("d.py", "def f():\n    import c\n    return c\n"),
         ("e.py", "import f\n"),
         ("f.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import e\n"),
+        ("i/__init__.py", "import i.j\n"),
+        ("i/j.py", "import i.k\ndef f(x: 'i.K'): pass\n"),
+        ("i/k.py", ""),
+        ("i/__init__.py", "import i.j\n"),
+        ("i/j.py", "import i.k\ndef f(x: 'i.K'): pass\n"),
+        ("i/k.py", ""),
         ("g.py", "import h\n"),
         (
             "h.py",
@@ -151,6 +157,8 @@ fn a_cycle_is_only_as_strong_as_its_weakest_import() {
         "f.py type",
         "g.py lazy",
         "h.py lazy",
+        "i/__init__.py type",
+        "i/j.py type",
     ];
     assert_eq!(cycles(&root), expected);
     write(&root, "b.py", "def f():\n    import a\n");
@@ -321,7 +329,11 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
         ("app/__init__.py", "from .tools import imported\nfrom .extra import offered\n"),
         ("app/extra.py", "def offered(): pass\n"),
         ("app/stars.py", "from app.tools import *\nstarred()\n"),
-        ("app/user.py", "import app.tools\napp.tools.by_module()\nfrom gone.tools import lost\n"),
+        (
+            "app/user.py",
+            "import app.tools\napp.tools.by_module()\nfrom gone.tools import lost\nfrom app import tools\n\
+             patch.object(tools, 'by_module')\n",
+        ),
         ("app/settings.py", "# 'app.tools.in_comment'\nX = 'app.tools.in_settings'\n"),
         ("app/management/commands/clean.py", "class Command: pass\nclass Other: pass\n"),
         ("pyproject.toml", "[project.scripts]\nrun = \"app.tools:started\"\n"),
@@ -368,4 +380,52 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
             "pytest_configure unknown called_by_test_tool -",
         ]
     );
+}
+
+#[test]
+fn functions_files_and_imports_that_nobody_uses() {
+    let (_folder, root) = project(&[
+        (
+            "app/tools.py",
+            "from web import route\n@route('/')\ndef page(): pass\ndef alone(): pass\ndef used(): pass\n",
+        ),
+        ("app/main.py", "from app.tools import used\nif __name__ == '__main__':\n    used()\n"),
+        ("app/__init__.py", ""),
+        ("app/dead.py", "import app.deader\n"),
+        ("app/deader.py", ""),
+        ("app/listed.py", "from app import behind\nbehind.x\n"),
+        ("app/behind.py", "x = 1\n"),
+        ("app/run.py", ""),
+        ("app/doc.py", "\"\"\"See app/dead.py\"\"\"\n"),
+        ("app/settings.py", "APPS = ['app.listed']\n"),
+        ("Makefile", "all:\n\tpython app/run.py\n\tserve app.settings:APPS\n"),
+        ("README.md", "`app.deader` is old.\n"),
+        (
+            "tests/test_a.py",
+            "import os\nimport os.path\nimport sys, json as j\nfrom a import (\n    b,\n    c as d,\n)\n\
+             try:\n    import fast\nexcept ImportError:\n    fast = None\n\
+             import x.y\nfrom b import *\nfrom __future__ import annotations\n\
+             def test(): return sys, d, x.z\n",
+        ),
+    ]);
+    let functions = "exported-functions-without-callers";
+    assert_eq!(unused(&root, functions, "path_prefix=app/"), ["alone no no_use_found -"]);
+    assert_eq!(
+        unused(&root, functions, "path_prefix=app/,include_uncertain=1"),
+        ["alone no no_use_found -", "page unknown has_decorator app/tools.py:2"]
+    );
+    let list = ["query", "--json", "--recipe", functions, "--params", "path_prefix=app/"];
+    let said = codemap(&root, &list).err;
+    let left_out = "Left out, because something may use them: 1 that a decorator gets and may keep. `include_uncertain=1` lists them.";
+    assert!(said.contains(left_out), "{said}");
+    let files = ask(&root, "query --json --recipe unreached-files");
+    let shown = |row: &Value| format!("{} {}", row["file_path"], row["named_in"]).replace('"', "");
+    let mut files: Vec<String> = files.as_array().unwrap().iter().map(shown).collect();
+    files.sort_unstable();
+    assert_eq!(files, ["app/dead.py app/doc.py:1", "app/deader.py README.md:1", "app/doc.py null"]);
+    let imports = ask(&root, "query --json --recipe unused-imports --params in_file=tests");
+    let shown =
+        |row: &Value| format!("{} {}", row["line_start"], row["unused_names"].as_str().unwrap());
+    let imports: Vec<String> = imports.as_array().unwrap().iter().map(shown).collect();
+    assert_eq!(imports, ["1 [\"os\"]", "2 [\"os.path\"]", "3 [\"j\"]", "4 [\"b\"]"]);
 }

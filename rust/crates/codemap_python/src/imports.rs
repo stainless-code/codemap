@@ -96,14 +96,18 @@ impl<'a> Walk<'a> {
 
     /// `import a.b` also makes `a` known, and the code uses something of it.
     pub(crate) fn import_parent(&mut self, module: &'a str, parent: &'a str) {
-        if !self.parents.insert(parent) {
+        // An annotation loads nothing.
+        let is_type_only = self.is_annotation;
+        if let Some(&known) = self.parents.get(parent) {
+            self.facts.imports[known].is_type_only &= is_type_only;
             return;
         }
         let is_child = |name: &&ImportedName| name.local == module && name.name == "*";
         let Some(child) = self.facts.names.iter().find(is_child) else { return };
         let (at, start) = (child.name_at, child.start);
-        let Import { line_start, line_end, is_type_only, is_lazy, .. } =
+        let Import { line_start, line_end, is_lazy, is_type_only: is_child_type_only, .. } =
             self.facts.imports[child.import];
+        let is_type_only = is_type_only || is_child_type_only;
         let place = Place { start, at, end: at.column + codemap_text::js::utf16_len(parent) };
         self.facts.imports.push(Import {
             source: parent.into(),
@@ -113,6 +117,7 @@ impl<'a> Walk<'a> {
             line_start,
             line_end,
         });
+        self.parents.insert(parent, self.facts.imports.len() - 1);
         self.push_name("*", parent, place, place, "namespace");
     }
 

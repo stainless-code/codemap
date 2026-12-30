@@ -42,7 +42,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM module m
   CROSS JOIN decorators d ON d.file_path = m.path
     AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
-    AND replace(d.args_text, ' ', '') GLOB '*autouse=True*'
+    AND replace(d.args_text, ' ', '') GLOB '*autouse=*'
+    AND replace(d.args_text, ' ', '') NOT GLOB '*autouse=False*'
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
   UNION ALL
   -- These give back what they get, and keep nothing.

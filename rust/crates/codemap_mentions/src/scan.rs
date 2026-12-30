@@ -53,7 +53,8 @@ fn length_of_name(text: &str) -> Option<usize> {
         }
         b'.' => {
             let ending = rest.strip_prefix(['c', 'm']).unwrap_or(rest);
-            let behind = ending.strip_prefix("js").or_else(|| ending.strip_prefix("ts"))?;
+            let script = ending.strip_prefix("js").or_else(|| ending.strip_prefix("ts"));
+            let behind = script.or_else(|| rest.strip_prefix("py"))?;
             let is_end = |behind: &str| {
                 let behind = behind.strip_prefix('.').unwrap_or(behind);
                 !behind.starts_with(|c| is_word(c) || matches!(c, '/' | '-'))
@@ -161,6 +162,8 @@ mod tests {
             (".ts. Then", Some(".ts")),
             (".tsxy", None),
             (".mjs", Some(".mjs")),
+            (".py --all", Some(".py")),
+            (".python", None),
         ] {
             assert_eq!(name(text), expected, "{text}");
         }

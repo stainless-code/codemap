@@ -6,6 +6,18 @@ use ruff_text_size::Ranged;
 use crate::facts::Suite;
 use crate::walk::{AroundKind, FileKind, Walk};
 
+/// Classes of unittest, Django and its REST framework, which have no test.
+const LIBRARY_BASES: [&str; 8] = [
+    "APITestCase",
+    "APITransactionTestCase",
+    "IsolatedAsyncioTestCase",
+    "LiveServerTestCase",
+    "SimpleTestCase",
+    "StaticLiveServerTestCase",
+    "TestCase",
+    "TransactionTestCase",
+];
+
 /// What the file says about its tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Tests {
@@ -80,7 +92,13 @@ impl<'a> Walk<'a> {
             Stmt::FunctionDef(function) => function.name.id.starts_with("test"),
             _ => false,
         });
-        let is_test = has_test_base || (has_tests && self.can_have_tests());
+        // The base of other tests: a library's class gives it none.
+        let is_empty_base = !has_tests
+            && matches!(class.bases(), [base] if {
+                let base = self.text(base.range());
+                LIBRARY_BASES.contains(&base.rsplit('.').next().unwrap_or(base))
+            });
+        let is_test = has_test_base && !is_empty_base || (has_tests && self.can_have_tests());
         if !is_test {
             return None;
         }
