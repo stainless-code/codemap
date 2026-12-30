@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ScopeNames } from "../rust/tasks/scope-names";
 import {
   differencesOf,
   Findings,
@@ -118,8 +119,15 @@ function tablesOf(stored: readonly StoredRow[]): Map<string, Row[]> {
           return [column, isLink ? placeOf(target, value) : value];
         }),
     );
+  const byNumber = (rows.get("scopes") ?? []).toSorted(
+    (a, b) => Number(a["local_id"]) - Number(b["local_id"]),
+  );
+  const scopes = new ScopeNames(byNumber);
   return new Map(
-    [...rows].map(([table, rows]) => [table, rows.map(withPlaces)]),
+    [...rows].map(([table, rows]) => [
+      table,
+      rows.map((row) => scopes.put(table, withPlaces(row))),
+    ]),
   );
 }
 

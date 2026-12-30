@@ -1,4 +1,5 @@
 import { getAdapterForExtension } from "../../src/adapters/builtin";
+import { ScopeNames } from "./scope-names";
 import { differencesOf, Findings, inOrderOfRules, show } from "./wanted";
 import type { Difference, Row } from "./wanted";
 
@@ -106,11 +107,12 @@ function withPlaces(rows: PlainRows): PlainRows {
     const row = targets[column][Number(index)] ?? {};
     return places[column]!.map((name) => row[name]).join(" ");
   };
+  const scopes = new ScopeNames(rowsIn(rows["scopes"]));
   const tables = Object.entries(rows).map(([table, found]) => [
     table,
     rowsIn(found).map((row) =>
       Object.fromEntries(
-        Object.entries(row).map(([column, value]) => [
+        Object.entries(scopes.put(table, row)).map(([column, value]) => [
           column,
           column in targets
             ? placeOf(column as keyof typeof targets, value)

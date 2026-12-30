@@ -25,8 +25,6 @@ interface Wanted {
   /** For a table: whether a row without a counterpart is. */
   gone?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
   added?: Record<string, (row: Row, hasTwin: boolean) => boolean>;
-  /** Where one more scope moves the numbers of all others in the file. */
-  fileWith?: (scope: Row, old: Row | undefined) => boolean;
 }
 
 /** Rules for other tables ask what happened in these. */
@@ -108,6 +106,45 @@ const isTypeParam = (key: unknown) => String(key).includes(" type-param ");
 /** `["promise"]` is the variable, and `["promise","await"]` its result. */
 const waitsForPromise: Column = (before, after) =>
   String(after).replaceAll('["promise","await"', '["promise"') === before;
+
+const fileOf = (row: Row): unknown =>
+  row["file_path"] ??
+  row["child_file_path"] ??
+  String(row["reference_id"] ?? "").split(" ")[0];
+
+const newScopes = new Map<string, Row>();
+const inFileOf = (row: Row, scope: unknown) => `${fileOf(row)} ${scope}`;
+const isNewScope = (matches: (scope: Row) => boolean) => (row: Row) => {
+  if (!matches(row)) return false;
+  newScopes.set(inFileOf(row, row["local_id"]), row);
+  return true;
+};
+
+/** `after` is a new scope inside of `before`. */
+const isInNew =
+  (matches: (scope: Row) => boolean): Column =>
+  (before, after, row) => {
+    let scope = after;
+    let isWanted = false;
+    for (;;) {
+      const added = newScopes.get(inFileOf(row, scope));
+      if (added === undefined) return isWanted && scope === before;
+      isWanted ||= matches(added);
+      scope = added["parent_local_id"];
+    }
+  };
+
+const isInNewClass: Column = (before, after, row) =>
+  before === null &&
+  newScopes.has(inFileOf(row, (after as Row | null)?.["scopeId"] ?? after));
+
+const isMethodOfNewClass: Column = (before, _, row, old) => {
+  const thisClass = row["this_class"] ?? row["this_class_scope_id"];
+  return before === null && isInNewClass(null, thisClass, row, old);
+};
+
+const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
+  kind === "class" && owner_symbol_name == null;
 
 export const WANTED: readonly Wanted[] = [
   {
@@ -205,10 +242,28 @@ export const WANTED: readonly Wanted[] = [
   },
   {
     name: "A default class without a name has members",
-    fileWith: (scope, old) =>
-      scope["kind"] === "class" &&
-      scope["owner_symbol_name"] == null &&
-      old?.["kind"] !== "class",
+    added: {
+      scopes: isNewScope(isUnnamedClass),
+      symbols: (row) => newScopes.has(inFileOf(row, row["class_scope_id"])),
+      type_heritage: (row) =>
+        newScopes.has(inFileOf(row, row["child_class_scope_id"])),
+    },
+    columns: {
+      "calls.caller_scope": (before, after) =>
+        (String(after).replace(/\$anon_\(class [^)]*\)\.?/, "") ||
+          "<module>") === before,
+      "calls.caller_symbol_id": isMethodOfNewClass,
+      "calls.caller_symbol_index": isMethodOfNewClass,
+      "calls.this_class": isInNewClass,
+      "calls.this_class_scope_id": isInNewClass,
+      "calls.scope_local_id": isInNew(isUnnamedClass),
+      "references.scope_local_id": isInNew(isUnnamedClass),
+      "scopes.parent_local_id": isInNew(isUnnamedClass),
+      "symbols.class_scope_id": isInNewClass,
+      "symbols.value_type": (before, after, row, old) =>
+        String(after).startsWith('["this"') &&
+        isInNewClass(before, row["class_scope_id"], row, old),
+    },
   },
   {
     name: "Each component of a statement counts",
@@ -369,16 +424,10 @@ export function explain(
   return names.every((name) => name !== undefined) ? names : undefined;
 }
 
-const fileOf = (row: Row | undefined): unknown =>
-  row?.["file_path"] ??
-  row?.["child_file_path"] ??
-  String(row?.["reference_id"] ?? "").split(" ")[0];
-
 /** Counts what is wanted and keeps the rest. */
 export class Findings {
   readonly wanted = new Map<string, number>();
   readonly unknown: Difference[] = [];
-  readonly #files = new Map<unknown, string>();
   readonly #rules: readonly Wanted[];
 
   constructor(place: "cases" | "projects") {
@@ -388,19 +437,12 @@ export class Findings {
   }
 
   add(differences: readonly Difference[]): void {
-    for (const { table, before, after } of differences) {
-      if (table !== "scopes" || after === undefined) continue;
-      const rule = this.#rules.find(({ fileWith }) =>
-        fileWith?.(after, before),
-      );
-      if (rule !== undefined) this.#files.set(fileOf(after), rule.name);
-    }
-    for (const difference of differences) {
-      const file = this.#files.get(
-        fileOf(difference.after ?? difference.before),
-      );
-      const names =
-        file === undefined ? explain(difference, this.#rules) : [file];
+    // The rules for changed rows ask which rows are new.
+    const isNew = ({ before }: Difference) => Number(before === undefined);
+    for (const difference of differences.toSorted(
+      (a, b) => isNew(b) - isNew(a),
+    )) {
+      const names = explain(difference, this.#rules);
       if (names === undefined) this.unknown.push(difference);
       for (const name of new Set(names)) {
         this.wanted.set(name, (this.wanted.get(name) ?? 0) + 1);

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { openCodemapDatabase } from "../../src/sqlite-db";
 import type { CodemapDatabase } from "../../src/sqlite-db";
+import { ScopeNames } from "./scope-names";
 import { differencesOf, Findings, inOrderOfRules, KEYS, show } from "./wanted";
 import type { Row } from "./wanted";
 
@@ -40,9 +41,12 @@ const quote = (name: string): string => `"${name}"`;
 class Index {
   readonly #db: CodemapDatabase;
   readonly #places = new Map<string, Map<unknown, string>>();
+  readonly #scopes: ScopeNames;
 
   constructor(path: string) {
     this.#db = openCodemapDatabase(path, true);
+    const scopes = "SELECT * FROM scopes ORDER BY file_path, local_id";
+    this.#scopes = new ScopeNames(this.#db.query<Row>(scopes).all());
   }
 
   tables(): string[] {
@@ -111,7 +115,7 @@ class Index {
           target === table || (this.#placesOf(target).get(value) ?? "MISSING");
       }
     }
-    return rows;
+    return rows.map((row) => this.#scopes.put(table, row));
   }
 }
 
