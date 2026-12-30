@@ -96,7 +96,11 @@
               "out": "[{\"test_path\":\"src/gone.test.ts\",\"impact_depth\":1},{\"test_path\":\"src/util.test.ts\",\"impact_depth\":1}]\n",
               "err": "Auto-indexed (incremental) 1 file(s) in <time>.\n2 test files import one of the 2 changed files, directly or through other files. codemap doesn't know which of them run a certain function. `impact <function>` lists the callers of one.\n@codemap/actions [{\"type\":\"run-importing-tests\",\"description\":\"Run these test files to check the change. The list comes from imports and `testReads`, so codemap doesn't know which of them run a certain function.\"}]\n"
             }
-          },
+          }
+        ]
+      },
+      {
+        "runs": [
           {
             "args": ["affected", "--changed-since", "HEAD"],
             "is": {

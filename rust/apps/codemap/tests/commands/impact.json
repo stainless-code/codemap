@@ -388,6 +388,56 @@
     ]
   },
   {
+    "name": "impact counts what it leaves out",
+    "steps": [
+      {
+        "write": {
+          "package.json": "{}",
+          ".codemap/config.json": "{\"autoIndex\": false}",
+          "store.ts": "export class Store { save() {} }\n",
+          "parts.ts": "export function one() { }\nexport function two() { }\nexport function many() { }\n",
+          "use.ts": "import { Store } from \"./store\";\nexport function f0(it: any) { it.save(); }\nexport function f1(it: any) { it.save(); }\nexport function f2(it: any) { it.save(); }\nexport function f3(it: any) { it.save(); }\nexport function f4(it: any) { it.save(); }\nexport function f5(it: any) { it.save(); }\nexport function f6(it: any) { it.save(); }\nexport function f7(it: any) { it.save(); }\nexport function f8(it: any) { it.save(); }\nexport function f9(it: any) { it.save(); }\nexport function f10(it: any) { it.save(); }\nexport function f11(it: any) { it.save(); }\nexport function f12(it: any) { it.save(); }\nexport function f13(it: any) { it.save(); }\n",
+          "names.ts": "import { one, two, many } from \"./parts\";\nexport default { one, two, many };\nexport function g(any: any) {\n  any.one;\n  any.two; any.two;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n  any.many; any.many; any.many; any.many;\n}\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["impact", "Store.save"],
+            "is": {
+              "code": 0,
+              "out": "`Store.save` has no direct caller.\n14 more places may call it, codemap can't tell: `it.save` in use.ts:2, `it.save` in use.ts:3, `it.save` in use.ts:4 and 11 more. Look at them.\n\nPlaces that may call one of these, codemap can't tell:\nuse.ts:2 f0: it.save() may call Store.save\nuse.ts:3 f1: it.save() may call Store.save\nuse.ts:4 f2: it.save() may call Store.save\nuse.ts:5 f3: it.save() may call Store.save\nuse.ts:6 f4: it.save() may call Store.save\nuse.ts:7 f5: it.save() may call Store.save\nuse.ts:8 f6: it.save() may call Store.save\nuse.ts:9 f7: it.save() may call Store.save\nuse.ts:10 f8: it.save() may call Store.save\nuse.ts:11 f9: it.save() may call Store.save\nand 4 more, first use.ts:12,13,14,15\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "one"],
+            "is": {
+              "code": 0,
+              "out": "`one` has no direct caller. It is used without a call in 1 line of 1 file.\nNo missing caller was found, but 1 use of the name `one` is on objects codemap doesn't know (`not_checked`).\n\nUsed without a call:\nnames.ts\n  2: export default { one, two, many };\n\nNot checked:\none: 1 use of this name on objects codemap doesn't know\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "two"],
+            "is": {
+              "code": 0,
+              "out": "`two` has no direct caller. It is used without a call in 1 line of 1 file.\nNo missing caller was found, but 2 uses of the name `two` are on objects codemap doesn't know (`not_checked`).\n\nUsed without a call:\nnames.ts\n  2: export default { one, two, many };\n\nNot checked:\ntwo: 2 uses of this name on objects codemap doesn't know\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "many"],
+            "is": {
+              "code": 0,
+              "out": "`many` has no direct caller. It is used without a call in 1 line of 1 file.\nNo missing caller was found, but more than 100 uses of the name `many` are on objects codemap doesn't know (`not_checked`).\n\nUsed without a call:\nnames.ts\n  2: export default { one, two, many };\n\nNot checked:\nmany: 100+ uses of this name on objects codemap doesn't know\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "impact shows a line only while it is the one of the index",
     "steps": [
       {
@@ -398,6 +448,21 @@
           "src/use.ts": "// first\nimport { save } from \"./save\";\nexport const one = () => save();\n"
         },
         "index": true,
+        "runs": [
+          {
+            "args": ["impact", "save", "--direction", "up"],
+            "is": {
+              "code": 0,
+              "out": "`save` has 1 direct caller in 1 file. codemap knows of no missing one.\n\nDirect callers:\nsrc/use.ts\n  3 one: export const one = () => save();\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/use.ts": "// first\nimport { save } from \"./save\";\nexport const one = () => save();\n"
+        },
         "runs": [
           {
             "args": ["impact", "save", "--direction", "up"],
