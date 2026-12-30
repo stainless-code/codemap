@@ -23,7 +23,7 @@ check:
 # Both versions read the same cases: Rust here, TypeScript with bun
 test *args:
   cargo test --workspace --locked {{args}}
-  cd .. && bun test src/*-cases.test.ts npm
+  cd .. && bun test src/*-cases.test.ts npm rust/tasks
 
 lint:
   CARGO_BUILD_WARNINGS=deny cargo lint

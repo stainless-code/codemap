@@ -1,4 +1,6 @@
 import { getAdapterForExtension } from "../../src/adapters/builtin";
+import { differencesOf, Findings, show } from "./wanted";
+import type { Difference, Row } from "./wanted";
 
 /**
  * The rows of one file in a form that both versions can be compared in. What is
@@ -82,4 +84,51 @@ export function typescriptRows(path: string, source: string): PlainRows {
       : found,
   ]);
   return plain(Object.fromEntries(rows) as object);
+}
+
+const snakeCase = (name: string) =>
+  name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+const rowsIn = (rows: unknown): Row[] =>
+  rows === undefined ? [] : ((Array.isArray(rows) ? rows : [rows]) as Row[]);
+
+/** Ids come from the order of the rows, so what is the same has to be in the same one. */
+function isInOrder(
+  before: readonly Row[],
+  after: readonly Row[],
+  differences: readonly Difference[],
+): boolean {
+  const changed = new Set(
+    differences.flatMap(({ before, after }) => [before, after]),
+  );
+  const [should, is] = [before, after].map((rows) =>
+    JSON.stringify(rows.filter((row) => !changed.has(row))),
+  );
+  return should === is;
+}
+
+/** What both versions find in a file, and which differences nobody wants. */
+export function compareRows(typescript: PlainRows, rust: PlainRows) {
+  const findings = new Findings();
+  const differences: { table: string; text: string }[] = [];
+  let rows = 0;
+  for (const name of new Set([
+    ...Object.keys(typescript),
+    ...Object.keys(rust),
+  ])) {
+    const table = snakeCase(name);
+    const [should, is] = [rowsIn(typescript[name]), rowsIn(rust[name])];
+    rows += should.length;
+    const found = differencesOf(table, should, is);
+    const known = findings.unknown.length;
+    findings.add(found);
+    const unknown = findings.unknown.slice(known);
+    if (unknown.length > 0) {
+      const text = `${unknown.length} rows, first\n  ${show(unknown[0]!)}`;
+      differences.push({ table, text });
+    } else if (!isInOrder(should, is, found)) {
+      differences.push({ table, text: "the rows are in another order" });
+    }
+  }
+  return { rows, findings, differences };
 }

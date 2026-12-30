@@ -1,0 +1,157 @@
+/**
+ * What the Rust version does better on purpose. Both versions are compared row by
+ * row, and each difference has to be one of these, or it is reported.
+ */
+export type Row = Record<string, unknown>;
+
+/** A row that changed, is gone or is new. */
+export interface Difference {
+  table: string;
+  before?: Row | undefined;
+  after?: Row | undefined;
+}
+
+type Column = (before: unknown, after: unknown, row: Row) => boolean;
+
+interface Wanted {
+  /** As in the README of the crate, under "Different on purpose". */
+  name: string;
+  /** For `table.column`: whether a changed value is this difference. */
+  columns?: Record<string, Column>;
+  /** For a table: whether a row without a counterpart is. */
+  gone?: Record<string, (row: Row) => boolean>;
+  added?: Record<string, (row: Row) => boolean>;
+}
+
+export const WANTED: readonly Wanted[] = [];
+
+/** What makes a changed row the same one. Other tables have no changed rows. */
+const KEYS: Record<string, readonly string[]> = {
+  bindings: ["reference_id"],
+  calls: ["file_path", "callee_name", "line_start", "column_start"],
+  components: ["file_path", "name"],
+  css_variables: ["file_path", "name", "scope", "line_number"],
+  function_params: ["file_path", "owner_name", "position", "name"],
+  references: ["file_path", "name", "kind", "line_start", "column_start"],
+  scopes: ["file_path", "local_id"],
+  symbols: ["file_path", "name", "kind", "line_start", "name_column_start"],
+  type_heritage: [
+    "child_file_path",
+    "child_name",
+    "child_line_start",
+    "relation",
+    "base_simple_name",
+  ],
+  type_members: ["file_path", "symbol_name", "name", "line_start"],
+};
+
+/** The rows of a table that aren't the same, as pairs where they belong together. */
+export function differencesOf(
+  table: string,
+  before: readonly Row[],
+  after: readonly Row[],
+): Difference[] {
+  const [gone, added] = [
+    withoutSame(before, after),
+    withoutSame(after, before),
+  ];
+  const key = KEYS[table];
+  const keyOf = (row: Row) =>
+    JSON.stringify(key!.map((column) => row[column] ?? null));
+  const waiting = new Map<string, Row[]>();
+  if (key !== undefined) {
+    for (const row of added) {
+      const own = keyOf(row);
+      waiting.set(own, [...(waiting.get(own) ?? []), row]);
+    }
+  }
+  const pairs = gone.map((row) => ({
+    table,
+    before: row,
+    after: key && waiting.get(keyOf(row))?.shift(),
+  }));
+  const paired = new Set(pairs.map((pair) => pair.after));
+  return [
+    ...pairs,
+    ...added
+      .filter((row) => !paired.has(row))
+      .map((row) => ({ table, after: row })),
+  ];
+}
+
+function withoutSame(rows: readonly Row[], others: readonly Row[]): Row[] {
+  const counts = new Map<string, number>();
+  for (const row of others) {
+    const text = JSON.stringify(row);
+    counts.set(text, (counts.get(text) ?? 0) + 1);
+  }
+  return rows.filter((row) => {
+    const text = JSON.stringify(row);
+    const count = counts.get(text) ?? 0;
+    if (count > 0) counts.set(text, count - 1);
+    return count === 0;
+  });
+}
+
+export function changedColumns({ before, after }: Difference): string[] {
+  if (before === undefined || after === undefined) return [];
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (column) =>
+      JSON.stringify(before[column]) !== JSON.stringify(after[column]),
+  );
+}
+
+/** The names of the wanted differences in it. Nothing if a part is unknown. */
+export function explain(
+  difference: Difference,
+  wanted: readonly Wanted[] = WANTED,
+): string[] | undefined {
+  const { table, before, after } = difference;
+  if (before === undefined || after === undefined) {
+    const found = wanted.find(({ gone, added }) =>
+      before === undefined ? added?.[table]?.(after!) : gone?.[table]?.(before),
+    );
+    return found && [found.name];
+  }
+  const names = changedColumns(difference).map(
+    (column) =>
+      wanted.find(({ columns }) =>
+        columns?.[`${table}.${column}`]?.(
+          before[column] ?? null,
+          after[column] ?? null,
+          after,
+        ),
+      )?.name,
+  );
+  return names.every((name) => name !== undefined) ? names : undefined;
+}
+
+/** Counts what is wanted and keeps the rest. */
+export class Findings {
+  readonly wanted = new Map<string, number>();
+  readonly unknown: Difference[] = [];
+
+  add(differences: Iterable<Difference>): void {
+    for (const difference of differences) {
+      const names = explain(difference);
+      if (names === undefined) this.unknown.push(difference);
+      for (const name of new Set(names)) {
+        this.wanted.set(name, (this.wanted.get(name) ?? 0) + 1);
+      }
+    }
+  }
+}
+
+/** For a person: the place, and what changed. */
+export function show(difference: Difference): string {
+  const { table, before, after } = difference;
+  const text = (row: Row | undefined) => JSON.stringify(row)?.slice(0, 900);
+  if (before === undefined) return `+ ${text(after)}`;
+  if (after === undefined) return `- ${text(before)}`;
+  const key = KEYS[table]!.map((column) => String(before[column])).join(" ");
+  const columns = changedColumns(difference).map(
+    (column) =>
+      `\n    ${column}: ${JSON.stringify(before[column] ?? null)} -> ${JSON.stringify(after[column] ?? null)}`,
+  );
+  return `~ ${key}${columns.join("")}`;
+}
