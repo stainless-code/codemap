@@ -81,6 +81,11 @@ impl OwnSources {
         self.root.join(path).is_file()
     }
 
+    pub(crate) fn hand_written_types(&self, package: &Manifest, subpath: &str) -> Option<String> {
+        let targets = targets_of(package, subpath, &["node", "import"]);
+        targets.types.filter(|types| self.is_hand_written(package, types))
+    }
+
     fn is_hand_written(&self, package: &Manifest, path: &str) -> bool {
         is_declaration(path) && self.is_file(path) && !is_in_build_folder(package, path)
     }
