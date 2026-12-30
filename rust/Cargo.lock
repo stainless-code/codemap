@@ -179,6 +179,7 @@ dependencies = [
  "codemap_js",
  "codemap_modules",
  "codemap_project",
+ "codemap_query",
  "codemap_recipes",
  "codemap_text",
  "indexmap",

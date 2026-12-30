@@ -2,6 +2,7 @@ mod agents;
 mod aliases;
 mod args;
 mod changes;
+mod gate;
 mod impact;
 mod index;
 mod open;
@@ -61,6 +62,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("--version" | "-V" | "version") => print(VERSION),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("changes") => return Ok(changes::run(&project)),
+        Some("gate") => return Ok(gate::run(&project)),
         Some("pr-comment") => return Ok(pr_comment::run(&project)),
         Some("query") => return Ok(query::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
@@ -88,6 +90,7 @@ struct Project<'a> {
 
 struct Location {
     root: PathBuf,
+    /// As it was named: a link says something else about another commit.
     state_dir: PathBuf,
     config_file: Option<PathBuf>,
 }
@@ -101,6 +104,12 @@ impl Project<'_> {
 
     /// The state folder is created with it, because every command writes to it.
     fn location(&self) -> Result<Location, Refusal> {
+        let location = self.find_location()?;
+        state::prepare(&paths::canonical(&location.state_dir))?;
+        Ok(location)
+    }
+
+    fn find_location(&self) -> Result<Location, Refusal> {
         let root = paths::canonical(&self.root);
         if !root.exists() {
             let root = root.display();
@@ -110,8 +119,7 @@ impl Project<'_> {
             let root = root.display();
             return Err(Refusal(format!("Codemap: project folder {root} is not a folder.")));
         }
-        let state_dir = paths::canonical(&state::folder(&root, self.args.state_dir.as_deref()));
-        state::prepare(&state_dir)?;
+        let state_dir = state::folder(&root, self.args.state_dir.as_deref());
         let config_file =
             self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
         Ok(Location { root, state_dir, config_file })

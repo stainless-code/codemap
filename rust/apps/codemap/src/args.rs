@@ -14,6 +14,7 @@ This is the next version of codemap. It has these commands so far:
   codemap schema [--compact]          # tables and columns of the index
   codemap impact <target> [--json]
   codemap changes [--base <ref>] [--limit <N>] [--json]
+  codemap gate [--base <ref>] [--json] [--list] [--init [--write]]
   codemap pr-comment <report>... [--json]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
@@ -150,6 +151,14 @@ pub(crate) fn whole_number(text: &str) -> Option<u64> {
     is_whole.then_some(number as u64)
 }
 
+/// `--base=main` is one argument, `--base main` are two.
+pub(crate) fn split_flag(arg: &str) -> (&str, Option<&str>) {
+    match arg.split_once('=') {
+        Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
+        _ => (arg, None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,13 +179,5 @@ mod tests {
         ] {
             assert_eq!(whole_number(text), number, "{text}");
         }
-    }
-}
-
-/// `--base=main` is one argument, `--base main` are two.
-pub(crate) fn split_flag(arg: &str) -> (&str, Option<&str>) {
-    match arg.split_once('=') {
-        Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
-        _ => (arg, None),
     }
 }

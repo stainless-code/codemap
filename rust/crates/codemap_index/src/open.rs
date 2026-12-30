@@ -93,6 +93,13 @@ fn update(
     Ok(Some(("full", files)))
 }
 
+/// Whether there is an index at all, also one that is out of date.
+pub fn has_index(database: &Path) -> bool {
+    let look = || codemap_db::open_read_only(database)?.table_exists(None, "files");
+    // What can't be read has a reason, which whoever opens it gets.
+    database.exists() && look().unwrap_or(true)
+}
+
 fn state_of(db: &Connection, config: &Config, need: &Need) -> rusqlite::Result<State> {
     inspect(db, &settings::with_stored(db, config), need.churn)
 }

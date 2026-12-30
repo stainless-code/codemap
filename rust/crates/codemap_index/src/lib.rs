@@ -23,7 +23,7 @@ pub use coverage::IndexCoverage;
 pub use fingerprint::{settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use lock::{Lock, is_alive};
-pub use open::{Need, Opened, open_current};
+pub use open::{Need, Opened, has_index, open_current};
 pub use run::{Problem, index_commit, run_full};
 
 /// One line for the person who runs codemap.

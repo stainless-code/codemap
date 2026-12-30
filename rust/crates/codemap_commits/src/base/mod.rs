@@ -19,6 +19,7 @@ use crate::commit::{Commit, CommitFile, FolderMaker, write_empty_files};
 use crate::git::{project_folder, top_of};
 use crate::names::{count, name_paths};
 use cache::Unfinished;
+pub(crate) use cache::folder as cache_folder;
 pub use cache::tidy_cache;
 use files::BaseFiles;
 
