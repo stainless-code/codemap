@@ -257,10 +257,10 @@ jobs:
 
       - name: npm, pnpm, yarn and bun, from a registry on this machine that has it as `next`
         run: |
-          tar -xf release.tar -C "$RUNNER_TEMP"
-          echo "RELEASE=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
+          tar -xf release.tar
+          echo "RELEASE=$GITHUB_WORKSPACE/release" >> "$GITHUB_ENV"
           npm install --global pnpm@12.30.1 yarn@1.22.22
-          bun npm/try-install.ts "$RUNNER_TEMP/release"
+          bun npm/try-install.ts release
 
       - name: The archive with install.sh
         if: runner.os != 'Windows'
