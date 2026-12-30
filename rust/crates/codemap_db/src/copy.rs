@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use crate::{beside, remove};
+use crate::own::refuse_foreign;
+use crate::{UNFINISHED, beside, remove};
 
 /// Copies the index that `source` reads, and says whether the copy is exactly
 /// what `source` sees. If another program has written to the index since then,
@@ -36,8 +37,11 @@ fn data_version(db: &Connection) -> io::Result<i64> {
     db.query_row("PRAGMA data_version", [], |row| row.get(0)).map_err(io::Error::other)
 }
 
-/// Nobody may have the index open.
+/// Nobody may have the index open. A file that isn't one stays.
 pub fn delete(path: &Path) -> io::Result<()> {
+    if !path.to_string_lossy().ends_with(UNFINISHED) {
+        refuse_foreign(path).map_err(io::Error::other)?;
+    }
     ["", "-wal", "-shm"].into_iter().try_for_each(|end| remove(&beside(path, end)))
 }
 

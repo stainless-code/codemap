@@ -353,3 +353,21 @@ fn the_first_run_removes_the_commits_of_another_version() {
         assert!(!project.root.join(old).exists(), "{args:?}, with an index: {has_index}");
     }
 }
+
+/// What a run saw of the files before it had to wait may be old.
+#[test]
+fn an_edit_while_a_question_waits_is_in_its_answer() {
+    let project = Project::new();
+    let lock = project.root.join(".codemap/index.lock");
+    let held = r#"{"pid":PID,"started_at":"2999-01-01T00:00:00.000Z"}"#;
+    fs::write(&lock, held.replace("PID", &std::process::id().to_string())).unwrap();
+    project.write("a.css", ".changed {}");
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| project.classes().0);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert!(!waiting.is_finished(), "it doesn't wait");
+        project.write("lib/b.css", ".late {}");
+        fs::remove_file(&lock).unwrap();
+        assert_eq!(waiting.join().unwrap(), "a.css changed, lib/b.css late");
+    });
+}

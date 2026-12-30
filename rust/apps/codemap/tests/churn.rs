@@ -74,6 +74,9 @@ impl Project {
     }
 }
 
+/// What happens, and how.
+type Step = (&'static str, fn(&Project));
+
 #[test]
 fn an_update_counts_what_a_new_index_counts() {
     const ALL: &str = "file_path, commit_count, weighted_commits, lines_added, lines_removed,
@@ -84,7 +87,7 @@ fn an_update_counts_what_a_new_index_counts() {
     project.commit("src/a.ts", "1;\n");
     assert_eq!(project.churn("commit_count").as_array().unwrap().len(), 3);
 
-    let steps: [(&str, fn(&Project)); 9] = [
+    let steps: [Step; 9] = [
         ("a commit", |project| project.commit("src/a.ts", "2;\n")),
         ("a folder in brackets", |project| project.commit("src/[id]/c.ts", "2;\n")),
         ("an amended commit", |project| {

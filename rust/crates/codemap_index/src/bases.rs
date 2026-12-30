@@ -2,12 +2,13 @@
 //! `codemap_commits` fills it.
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use codemap_db::SCHEMA_VERSION;
 use codemap_db::rusqlite::{self, Connection, OpenFlags};
+use codemap_project::state;
 
 use crate::is_alive;
 
@@ -23,6 +24,10 @@ pub fn base_folder(state_dir: &Path) -> PathBuf {
     state_dir.join(FOLDER)
 }
 
+pub fn create_base_folder(state_dir: &Path) -> io::Result<()> {
+    state::create_own_folder(&base_folder(state_dir))
+}
+
 /// How the names of the folders of this version start.
 pub fn start_of_base_names() -> String {
     format!("v{SCHEMA_VERSION}.{LAYOUT}-")
@@ -33,7 +38,11 @@ pub fn start_of_base_names() -> String {
 ///
 /// What a program has open stays until a later call.
 pub fn remove_old_bases(state_dir: &Path) {
-    let Ok(found) = fs::read_dir(base_folder(state_dir)) else { return };
+    let folder = base_folder(state_dir);
+    if state::remove_link(&folder).is_err() {
+        return;
+    }
+    let Ok(found) = fs::read_dir(folder) else { return };
     for found in found.flatten() {
         let name = found.file_name();
         let name = name.to_string_lossy();

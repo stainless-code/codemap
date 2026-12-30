@@ -34,7 +34,7 @@ const TRIES: usize = 3;
 /// that is faster than reading all files.
 pub fn index_commit(target: CommitToIndex, project: &Config) -> Result<(), Problem> {
     let mut report = |_| {};
-    let mut session = Session::start(&target.config.state_dir, false, &mut report)?;
+    let mut session = Session::start(target.config, false, &mut report)?;
     // The files alone have all that it takes, whatever is wrong with the other
     // index.
     if let Some(snapshot) = start_with_copy(&target, project).ok().flatten() {
@@ -59,7 +59,7 @@ fn start_with_copy(target: &CommitToIndex, project: &Config) -> Result<Option<Sn
     for _ in 0..TRIES {
         let db = open(&project.database)?;
         let Some(snapshot) = look(&db, target)? else { return Ok(None) };
-        if copy(&db, &target.config.database)? {
+        if copy(&db, &target.config.database, None)? {
             let copy = codemap_db::open(&target.config.database)?;
             copy.execute_batch(
                 "DELETE FROM file_churn; DELETE FROM meta WHERE key LIKE 'churn_%';",

@@ -10,6 +10,9 @@ use crate::texts::{File, Name, Texts};
 
 const MAX_DEPTH: u32 = 10;
 
+/// Up to here, it is as fast to look at all targets.
+const FEW: usize = 32;
+
 /// What a file publishes under a name.
 type Place = (File, Name);
 
@@ -35,6 +38,11 @@ pub(crate) struct Exports {
     named: FxHashMap<Place, ReExport>,
     /// The targets of `export *`, each once, also when none could be resolved.
     stars: FxHashMap<File, Vec<File>>,
+    star_links: FxHashSet<(File, File)>,
+    /// The files that publish a name themselves.
+    publishers: FxHashMap<Name, Vec<File>>,
+    /// Of files with many `export *`, the targets that have one, too.
+    deeper: RefCell<FxHashMap<File, Rc<[File]>>>,
     origins: RefCell<FxHashMap<(Place, Modules), Option<Place>>>,
     loaded: Rc<Loaded>,
 }
@@ -50,6 +58,9 @@ impl Exports {
             local: FxHashMap::default(),
             named: FxHashMap::default(),
             stars: FxHashMap::default(),
+            star_links: FxHashSet::default(),
+            publishers: FxHashMap::default(),
+            deeper: RefCell::default(),
             origins: RefCell::default(),
             loaded: Rc::clone(loaded),
         }
@@ -70,20 +81,20 @@ impl Exports {
             let name = row.name(1, texts)?;
             let target = row.optional_file(3, texts)?;
             let imported = row.optional_text(4)?.map(|text| texts.name(text));
-            if row.get::<_, Option<bool>>(2)? != Some(true) {
-                self.local.insert((file, name), imported.unwrap_or(name));
-            } else if name == Name::STAR {
+            let is_re_export = row.get::<_, Option<bool>>(2)? == Some(true);
+            if is_re_export && name == Name::STAR {
                 let targets = self.stars.entry(file).or_default();
-                if let Some(target) = target
-                    && !targets.contains(&target)
-                {
-                    targets.push(target);
-                }
-            } else {
+                targets.extend(target.filter(|&target| self.star_links.insert((file, target))));
+                continue;
+            }
+            self.publishers.entry(name).or_default().push(file);
+            if is_re_export {
                 let is_module = imported.is_none();
                 let name_there = imported.unwrap_or(name);
                 self.named
                     .insert((file, name), ReExport { file: target, name: name_there, is_module });
+            } else {
+                self.local.insert((file, name), imported.unwrap_or(name));
             }
         }
         Ok(())
@@ -152,9 +163,24 @@ impl Exports {
                 if depth == MAX_DEPTH {
                     return None;
                 }
-                queue.extend(targets.iter().map(|&target| ((target, name), depth + 1)));
+                let mut push = |target| queue.push(((target, name), depth + 1));
+                if targets.len() <= FEW || !self.loaded.is_whole {
+                    targets.iter().copied().for_each(push);
+                    continue;
+                }
+                // A barrel can have thousands. All others don't have the name.
+                let publishers = self.publishers.get(&name).into_iter().flatten().copied();
+                publishers
+                    .filter(|&publisher| self.star_links.contains(&(file, publisher)))
+                    .for_each(&mut push);
+                self.deeper_targets(file, targets).iter().copied().for_each(push);
             }
         }
         origin
+    }
+
+    fn deeper_targets(&self, file: File, targets: &[File]) -> Rc<[File]> {
+        let find = || targets.iter().copied().filter(|target| self.stars.contains_key(target));
+        Rc::clone(self.deeper.borrow_mut().entry(file).or_insert_with(|| find().collect()))
     }
 }

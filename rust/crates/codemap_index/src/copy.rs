@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_db::{is_outdated, meta};
+use codemap_db::{is_outdated, meta, saved};
 use codemap_modules::Fingerprint;
-use codemap_project::{Config, Included, git};
+use codemap_project::{Config, Included, Refusal, git};
 
 use crate::run::Problem;
 use crate::{changes, coverage, fingerprint, settings};
@@ -67,21 +67,30 @@ fn meta_of(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     if db.table_exists(None, "meta")? { meta(db, key) } else { Ok(None) }
 }
 
-/// Copies the index that `source` reads, without what people recorded and chose
-/// there. Says whether that is all it has, see [`codemap_db::copy`].
-pub(crate) fn copy(source: &Connection, to: &Path) -> Result<bool, Problem> {
+/// Copies the index that `source` reads, without what people saved and chose
+/// there. The copy gets what they saved in `replaced`, the index whose place it
+/// takes. Says whether that is all it has, see [`codemap_db::copy`].
+pub(crate) fn copy(
+    source: &Connection,
+    to: &Path,
+    replaced: Option<&Path>,
+) -> Result<bool, Problem> {
     let is_exact = codemap_db::copy(source, to)?;
     let mut copy = codemap_db::open(to)?;
     copy.execute_batch("PRAGMA synchronous = OFF")?;
     let transaction = copy.transaction()?;
-    transaction.execute_batch(
-        "DELETE FROM query_baselines;
-         DELETE FROM coverage;
-         DELETE FROM recipe_recency;
-         DELETE FROM meta WHERE key LIKE 'coverage~_last~_%' ESCAPE '~';",
-    )?;
+    saved::forget(&transaction)?;
+    transaction.execute_batch("DELETE FROM meta WHERE key LIKE 'coverage~_last~_%' ESCAPE '~';")?;
     settings::forget(&transaction)?;
     transaction.commit()?;
+    if let Some(replaced) = replaced.filter(|path| path.exists()) {
+        let lost = saved::take_over(&codemap_db::open_read_only(replaced)?, &mut copy)?;
+        if !lost.is_empty() {
+            let lost = lost.join(" and ");
+            let reason = format!("what is saved in {lost} doesn't fit into the copy");
+            return Err(Refusal(reason).into());
+        }
+    }
     copy.execute_batch("PRAGMA synchronous = NORMAL")?;
     copy.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
     copy.close().map_err(|(_, error)| error)?;
