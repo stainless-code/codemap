@@ -47,6 +47,7 @@ test.each(FILES)("only what is better on purpose differs in %s", (file) => {
     const { findings, differences } = compareRows(
       rows,
       plain({ ...rows, ...better }),
+      "cases",
     );
     expect({ source, differences }).toEqual({ source, differences: [] });
     expect(findings.wanted.size).toBeGreaterThan(0);

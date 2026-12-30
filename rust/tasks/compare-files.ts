@@ -60,7 +60,11 @@ function compare(root: string, paths: string[]): Result {
       continue;
     }
     result.files++;
-    const { rows, findings, differences } = compareRows(typescript, rust);
+    const { rows, findings, differences } = compareRows(
+      typescript,
+      rust,
+      "projects",
+    );
     result.rows += rows;
     result.differences.push(...differences.map((one) => ({ path, ...one })));
     for (const [name, count] of findings.wanted) {

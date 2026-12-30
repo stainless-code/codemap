@@ -134,7 +134,7 @@ function withColumns({ table, row }: StoredRow): Row {
 }
 
 test("only what is better on purpose differs", () => {
-  const findings = new Findings();
+  const findings = new Findings("cases");
   for (const { is, better } of cases) {
     if (better === undefined) continue;
     const before = is!.rows as StoredRow[];

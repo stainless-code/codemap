@@ -130,9 +130,13 @@ function isInOrder(
 }
 
 /** What both versions find in a file, and which differences nobody wants. */
-export function compareRows(before: PlainRows, after: PlainRows) {
+export function compareRows(
+  before: PlainRows,
+  after: PlainRows,
+  place: "cases" | "projects",
+) {
   const [typescript, rust] = [withPlaces(before), withPlaces(after)];
-  const findings = new Findings();
+  const findings = new Findings(place);
   const differences: { table: string; text: string }[] = [];
   let rows = 0;
   const names = [...Object.keys(typescript), ...Object.keys(rust)];

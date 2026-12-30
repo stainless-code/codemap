@@ -125,7 +125,7 @@ const actual = new Index(actualPath);
 const known = new Set([...expected.tables(), ...actual.tables()]);
 const tables = wanted.length > 0 ? wanted : inOrderOfRules(known);
 
-const findings = new Findings();
+const findings = new Findings("projects");
 let different = 0;
 let same = 0;
 for (const name of tables) {

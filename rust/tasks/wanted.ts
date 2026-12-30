@@ -18,6 +18,8 @@ type Column = (before: unknown, after: unknown, row: Row, old: Row) => boolean;
 interface Wanted {
   /** As in the README of the crate, under "Different on purpose". */
   name: string;
+  /** None of the projects that are compared has it, so there it would be an error. */
+  onlyInCases?: true;
   /** For `table.column`: whether a changed value is this difference. */
   columns?: Record<string, Column>;
   /** For a table: whether a row without a counterpart is. */
@@ -304,7 +306,7 @@ export function changedColumns({ before, after }: Difference): string[] {
 /** The names of the wanted differences in it. Nothing if a part is unknown. */
 export function explain(
   difference: Difference,
-  wanted: readonly Wanted[] = WANTED,
+  wanted: readonly Wanted[],
 ): string[] | undefined {
   const { table, before, after, hasTwin = false } = difference;
   if (before === undefined || after === undefined) {
@@ -339,18 +341,28 @@ export class Findings {
   readonly wanted = new Map<string, number>();
   readonly unknown: Difference[] = [];
   readonly #files = new Map<unknown, string>();
+  readonly #rules: readonly Wanted[];
+
+  constructor(place: "cases" | "projects") {
+    this.#rules = WANTED.filter(
+      ({ onlyInCases }) => place === "cases" || !onlyInCases,
+    );
+  }
 
   add(differences: readonly Difference[]): void {
     for (const { table, before, after } of differences) {
       if (table !== "scopes" || after === undefined) continue;
-      const rule = WANTED.find(({ fileWith }) => fileWith?.(after, before));
+      const rule = this.#rules.find(({ fileWith }) =>
+        fileWith?.(after, before),
+      );
       if (rule !== undefined) this.#files.set(fileOf(after), rule.name);
     }
     for (const difference of differences) {
       const file = this.#files.get(
         fileOf(difference.after ?? difference.before),
       );
-      const names = file === undefined ? explain(difference) : [file];
+      const names =
+        file === undefined ? explain(difference, this.#rules) : [file];
       if (names === undefined) this.unknown.push(difference);
       for (const name of new Set(names)) {
         this.wanted.set(name, (this.wanted.get(name) ?? 0) + 1);
