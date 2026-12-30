@@ -52,7 +52,7 @@ impl Server {
     ) -> Result<&'static Self, Refusal> {
         let Project { root, is_above_here, place, watch } = project;
         let (life, runs) = (Arc::new(Life::new(label)), Arc::new(Runs::default()));
-        let index = Index::new(&runs);
+        let index = Index::new(&runs, None);
         let own = Arc::new(Checkout::new(Settings::load(place)?, index, Arc::clone(&life)));
         let others = Worktrees::new(runs, Arc::clone(&life), watch);
         let server: &'static Self =

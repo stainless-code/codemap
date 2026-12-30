@@ -1,7 +1,7 @@
 //! The index of a server: made while the server already answers, and opened
 //! for each call.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -56,10 +56,11 @@ pub(crate) struct Index {
 }
 
 impl Index {
-    pub(crate) fn new(runs: &Arc<Runs>) -> Self {
+    /// Runs end without `needs`.
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<PathBuf>) -> Self {
         Self {
-            run: Helper::new(runs),
-            base_run: Helper::new(runs),
+            run: Helper::new(runs, needs.clone()),
+            base_run: Helper::new(runs, needs),
             watch: Watch::default(),
             memory: Memory::default(),
             last_question: Mutex::default(),

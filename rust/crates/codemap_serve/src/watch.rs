@@ -77,7 +77,10 @@ impl Watch {
                 log(format!("{label}: {line}"));
             }
         };
+        // One that is about to be deleted fails too, but only once.
+        let patience = u32::from(ends_without.is_some());
         let mut problem = None;
+        let mut failures = 0;
         let mut pause = FIRST_PAUSE;
         let mut update = |watcher: Option<&Watcher>, first: bool| {
             let started = Instant::now();
@@ -114,7 +117,8 @@ impl Watch {
                 }
                 Err(reason) => {
                     // It stays the same until somebody does something about it.
-                    if problem.as_ref() != Some(&reason) {
+                    failures = if problem.as_ref() == Some(&reason) { failures + 1 } else { 0 };
+                    if failures == patience {
                         log(format!("{label}: reindex failed — {reason}"));
                     }
                     problem = Some(reason);
@@ -172,7 +176,7 @@ pub fn run(place: Place, options: WatchOptions) -> Result<(), Refusal> {
     const LABEL: &str = "codemap watch";
     let WatchOptions { quiet, is_silent } = options;
     let settings = Settings::load(place)?;
-    let index = Arc::new(Index::new(&Arc::new(Runs::default())));
+    let index = Arc::new(Index::new(&Arc::new(Runs::default()), None));
     if !is_silent {
         let root = settings.place.root.display();
         log(format!("{LABEL}: watching {root} (debounce {}ms)", quiet.as_millis()));

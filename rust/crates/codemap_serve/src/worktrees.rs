@@ -275,7 +275,7 @@ impl Worktrees {
         let checkout = if let Some(checkout) = known {
             checkout
         } else {
-            let checkout = self.open(&about.place)?;
+            let checkout = self.open(about)?;
             let (calls, last) = (1, Instant::now());
             let (top, kept) = (about.top.clone(), Arc::clone(&checkout));
             state.kept.push(Kept { checkout: kept, top, calls, last });
@@ -288,11 +288,12 @@ impl Worktrees {
         Ok(Visit { worktrees: self, checkout })
     }
 
-    fn open(&self, place: &Place) -> Result<Arc<Checkout>, Refusal> {
+    fn open(&self, About { place, top, .. }: &About) -> Result<Arc<Checkout>, Refusal> {
         state::check_folder(&place.state_dir)?;
         state::prepare(&place.state_dir)?;
         let settings = Settings::unread(place.clone())?;
-        let checkout = Checkout::new(settings, Index::new(&self.runs), Arc::clone(&self.life));
+        let index = Index::new(&self.runs, Some(top.join(".git")));
+        let checkout = Checkout::new(settings, index, Arc::clone(&self.life));
         Ok(Arc::new(checkout))
     }
 
@@ -371,7 +372,7 @@ mod tests {
         let state_dir = root.join(".codemap");
         let place = Place { root: root.clone(), state_dir, config_file: None };
         let settings = Settings::unread(place).unwrap();
-        let index = Index::new(&Arc::default());
+        let index = Index::new(&Arc::default(), None);
         let checkout = Checkout::new(settings, index, Arc::new(Life::new("test")));
         Kept { checkout: Arc::new(checkout), top: root, calls: 0, last: Instant::now() }
     }

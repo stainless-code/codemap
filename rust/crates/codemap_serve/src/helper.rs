@@ -5,7 +5,7 @@
 
 use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{self, Child, ChildStdin, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -29,6 +29,9 @@ const LOOK: Duration = Duration::from_millis(50);
 #[derive(Debug)]
 pub(crate) struct Helper {
     runs: Arc<Runs>,
+    /// Without this there is nothing to do any more, so a run ends at once. What it
+    /// writes would keep Git from deleting the folder.
+    needs: Option<PathBuf>,
     shared: Arc<Shared>,
 }
 
@@ -84,9 +87,9 @@ pub(crate) struct Done {
 }
 
 impl Helper {
-    pub(crate) fn new(runs: &Arc<Runs>) -> Self {
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<PathBuf>) -> Self {
         let shared = Shared { state: Mutex::new(State::NEW), has_ended: Condvar::new() };
-        Self { runs: Arc::clone(runs), shared: Arc::new(shared) }
+        Self { runs: Arc::clone(runs), needs, shared: Arc::new(shared) }
     }
 
     /// Waits for the run that is going on, or for a new one. `not_yet` says how
@@ -106,6 +109,12 @@ impl Helper {
         loop {
             if call.stop.is_set() || state.is_stopped {
                 return Err(Failure::cancelled());
+            }
+            if let Some(place) = self.needs.as_ref().filter(|place| !place.exists()) {
+                drop(state);
+                self.stop();
+                let place = place.display();
+                return Err(Failure::new(400, format!("codemap: {place} is gone.")));
             }
             if !has_begun && state.ended == before {
                 if state.run.is_some() {
@@ -186,19 +195,22 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Passes on what the run says, until it ends.
+    /// Passes on what the run says, until it ends. If it fails, its last line is
+    /// the reason, and whoever waits for it says that.
     fn follow(&self, errors: impl BufRead, mut output: impl Read) {
-        let mut last = None;
+        let mut last: Option<String> = None;
         for line in errors.lines().map_while(Result::ok) {
-            log(&line);
-            last = Some(line);
+            last.replace(line).iter().for_each(log);
         }
         let mut said = String::new();
         drop(output.read_to_string(&mut said));
         let mut state = self.state();
         let Some(mut run) = state.run.take() else { return };
         state.outcome = match run.child.wait() {
-            Ok(status) if status.success() => Ok(Ok(said)),
+            Ok(status) if status.success() => {
+                last.iter().for_each(log);
+                Ok(Ok(said))
+            }
             Ok(status) => match last {
                 Some(reason) if status.code() == Some(1) => Ok(Err(reason)),
                 last => {
