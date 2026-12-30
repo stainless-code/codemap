@@ -21,7 +21,7 @@ fn codemap(root: &Path, args: &[&str]) -> String {
 }
 
 fn query(root: &Path, sql: &str) -> String {
-    codemap(root, &["query", "--json", sql]).trim_end().to_owned()
+    codemap(root, &["query", "--json", sql]).trim_ascii_end().to_owned()
 }
 
 /// There isn't enough stack if every word in it could be a level.
