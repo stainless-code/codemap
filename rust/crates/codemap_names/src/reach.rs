@@ -78,11 +78,13 @@ impl<'db> Changes<'db> {
             seen_by_name.insert(&change.path, names);
             if change.are_types_changed
                 || can_hide_names(db, &change.path, &change.moved)?
-                || is_named_by_others(db, &mut barrels, &change.path, &change.retyped)?
+                || files_that_take(db, &mut barrels, &change.path, &change.retyped)?
+                    .iter()
+                    .any(|other| *other != change.path)
             {
                 modules.insert(change.path.clone());
             }
-            modules.extend(files_asking_for(db, &mut barrels, &change.path, &change.new)?);
+            modules.extend(files_that_take(db, &mut barrels, &change.path, &change.new)?);
         }
         // All files that have changed, and those that take a changed name.
         let mut own: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
@@ -302,20 +304,22 @@ fn importers_of_names(
     Ok(files)
 }
 
-/// Whether another file takes one of the names from this one, or may come to it
-/// as a member of something else.
-fn is_named_by_others(
+/// Files that take one of the names from this one, or may come to it as a member
+/// of something else. Behind a barrel it can have another name.
+fn files_that_take(
     db: &Connection,
     barrels: &mut Option<Barrels>,
     path: &str,
     names: &Paths,
-) -> rusqlite::Result<bool> {
+) -> rusqlite::Result<Paths> {
     if names.is_empty() {
-        return Ok(false);
+        return Ok(Paths::default());
     }
-    let mut others = importers_of_names(db, &FxHashMap::from_iter([(path, names)]), false)?;
-    others.extend(files_asking_for(db, barrels, path, names)?);
-    Ok(others.iter().any(|other| other != path))
+    let published = FxHashMap::from_iter([(path, names)]);
+    let mut files = importers_of_names(db, &published, false)?;
+    let everywhere: Paths = follow(db, &published)?.into_values().flat_map(|at| at.names).collect();
+    files.extend(files_asking_for(db, barrels, path, &everywhere)?);
+    Ok(files)
 }
 
 /// Files that use a member with one of the names, and that can reach the module
@@ -326,9 +330,6 @@ fn files_asking_for(
     path: &str,
     names: &Paths,
 ) -> rusqlite::Result<Paths> {
-    if names.is_empty() {
-        return Ok(Paths::default());
-    }
     let barrels = match barrels {
         Some(barrels) => barrels,
         None => barrels.insert(Barrels::load(db)?),

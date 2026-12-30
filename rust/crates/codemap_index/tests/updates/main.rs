@@ -463,6 +463,39 @@ fn an_install_brings_the_commands_of_a_package() {
     project.assert_is_like_new("another one");
 }
 
+/// Whoever is further away knows it only by what it is passed on as.
+#[test]
+fn a_class_comes_that_others_know_by_another_name() {
+    const BASE: &str = "packages/core/src/base.ts";
+    let variants = variants();
+    let base = &variants[BASE][6];
+    for (path, text) in [
+        ("packages/core/src/index.ts", "export { Base as Store, helper } from \"./base\";"),
+        (
+            "app/child.ts",
+            "import { Base as Parent } from \"../packages/core/src/base\";
+             export class Child extends Parent {}",
+        ),
+        (
+            "app/child.ts",
+            "import * as all from \"../packages/core/src/base\";
+             export class Child extends all.Base {}",
+        ),
+    ] {
+        let project = Project::new();
+        project.write(path, text);
+        project.write("packages/core/src/store.ts", "");
+        for before in ["", &base.replace("export class", "class"), &base.replace("Base", "Gone")] {
+            project.write(BASE, before);
+            project.run(Way::Update);
+            project.assert_is_like_new(&format!("{text}, before"));
+            project.write(BASE, base);
+            project.run(Way::Update);
+            project.assert_is_like_new(&format!("{text}, after {before}"));
+        }
+    }
+}
+
 #[test]
 fn a_package_is_named_in_a_file_that_did_not_change() {
     const SETUP: &str = "packages/ui/setup.ts";
