@@ -322,3 +322,39 @@ fn an_edit_while_a_question_waits_is_in_its_answer() {
         assert_eq!(waiting.join().unwrap(), "a.css changed, lib/b.css late");
     });
 }
+
+/// Not on Windows, where Rust doesn't tell when something else than the text of a
+/// file has changed.
+#[cfg(unix)]
+#[test]
+fn settings_change_but_not_their_size_or_time() {
+    const TARGETS: &str = "SELECT resolved_path FROM imports";
+    let project = Project::new();
+    let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_hours(400_000);
+    let leads_to = |name: &str| {
+        project.write("package.json", &format!(r##"{{"imports":{{"#target":"./{name}.ts"}}}}"##));
+        let file = fs::File::options().write(true).open(project.root.join("package.json")).unwrap();
+        file.set_modified(time).unwrap();
+        project.codemap(&["query", "--json", TARGETS]).out
+    };
+    project.write("x.ts", "export const target = 1;\n");
+    project.write("y.ts", "export const target = 2;\n");
+    project.write("source.ts", "import { target } from '#target';\ntarget;\n");
+    assert_eq!(leads_to("x"), "[{\"resolved_path\":\"x.ts\"}]\n");
+    assert_eq!(leads_to("y"), "[{\"resolved_path\":\"y.ts\"}]\n");
+}
+
+#[test]
+fn the_state_folder_is_that_of_the_option_and_then_of_the_variable() {
+    let project = Project::new();
+    let index_with = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_codemap"));
+        command.current_dir(&project.root).env("CODEMAP_STATE_DIR", ".variable");
+        assert!(command.args(args).arg("--full").output().unwrap().status.success());
+    };
+    let exists = |folder: &str| project.root.join(folder).join("index.db").exists();
+    index_with(&["--state-dir", ".option"]);
+    assert!(exists(".option") && !exists(".variable"));
+    index_with(&[]);
+    assert!(exists(".variable"));
+}
