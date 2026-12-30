@@ -1,2 +1,6 @@
 [files]
 extend-exclude = ["crates/*/tests/cases/", "Cargo.lock"]
+
+[default.extend-words]
+# A name of Jest.
+xdescribe = "xdescribe"
