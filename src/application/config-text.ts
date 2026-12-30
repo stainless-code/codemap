@@ -25,14 +25,22 @@ export function unreadConfigMessage(what: string, whatCounts: string): string {
 
 export function readConfigText(file: string, text: string): unknown {
   if (file.endsWith(".json")) return parseJsonConfig(file, text);
-  if (isTooMuchToParse(text)) return undefined;
-  const source = parseSource(file, text);
-  if (source === undefined || source.hasErrors) return undefined;
-  const statements = nodesOf(source.program.body);
+  const statements = statementsOf(file, text);
   const exported = statements.filter((statement) => !importsCodemap(statement));
   if (exported.length !== 1) return undefined;
+  return literalValue(exportedBy(exported[0]!));
+}
+
+export function statementsOf(file: string, text: string): AstNode[] {
+  if (isTooMuchToParse(text)) return [];
+  const source = parseSource(file, text);
+  if (source === undefined || source.hasErrors) return [];
+  return nodesOf(source.program.body);
+}
+
+export function literalValue(node: unknown): unknown {
   try {
-    return valueOf(exportedBy(exported[0]!));
+    return valueOf(node);
   } catch (error) {
     if (error instanceof NeedsRunning) return undefined;
     throw error;
@@ -48,11 +56,15 @@ function isTooMuchToParse(text: string): boolean {
   return brackets.length > MAX_BRACKETS || text.length > MAX_LENGTH;
 }
 
-function nodesOf(value: unknown): AstNode[] {
+export function nodesOf(value: unknown): AstNode[] {
   return Array.isArray(value) ? value.filter(isAstNode) : [];
 }
 
-function exportedBy({ type, declaration, expression }: AstNode): unknown {
+export function exportedBy({
+  type,
+  declaration,
+  expression,
+}: AstNode): unknown {
   if (type === "ExportDefaultDeclaration") return declaration;
   if (!isAstNode(expression) || expression.type !== "AssignmentExpression") {
     return undefined;

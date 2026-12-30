@@ -1042,6 +1042,8 @@ One column, `glob`: a SQLite `GLOB` pattern of the config's `entryFiles`, writte
 
 A server reads its config at the start. Only `entryFiles` it reads again before an answer when the config file changed ([`follow-entry-files.ts`](../src/application/follow-entry-files.ts)).
 
+The built-in rules for Nitro ask one more table, `nitro_folders` (`file_path`, `setting`, `folder`): what `serverDir`, `srcDir` and `scanDirs` in a `nitro.config.*` or `vite.config.*` name as plain text ([`nitro-folders.ts`](../src/application/nitro-folders.ts)). It is written when such a file changes. Which folders Nitro scans there, and which one counts when nothing is named, is in the SQL of the view.
+
 The second shared view is `test_files`. The third is `unlinked_files` (`path`): code files that no entry file, test, package export, `import_only_files` file, type declaration or `public/` file reaches over `dependencies`. The recipe `unreached-files` starts from it and adds the names in other files.
 
 ### `import_only_files` / `import_only_uses` — Files of which only the imports are read (views)

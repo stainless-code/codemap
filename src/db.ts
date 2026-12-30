@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 53;
+export const SCHEMA_VERSION = 54;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -792,6 +792,13 @@ export function createTables(db: CodemapDatabase) {
       glob TEXT PRIMARY KEY
     ) STRICT, WITHOUT ROWID;
 
+    CREATE TABLE IF NOT EXISTS nitro_folders (
+      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      setting   TEXT NOT NULL CHECK (setting IN ('serverDir','srcDir','scanDirs')),
+      folder    TEXT NOT NULL,
+      PRIMARY KEY (file_path, setting, folder)
+    ) STRICT, WITHOUT ROWID;
+
     CREATE VIEW IF NOT EXISTS framework_entry_files AS
     WITH
 framework_folders(config, folder, stems) AS (
@@ -803,10 +810,18 @@ framework_folders(config, folder, stems) AS (
     ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
     ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
     ('astro.config.*', 'src/pages/', NULL),
-    ('nuxt.config.*', 'server/api/', NULL),
-    ('nuxt.config.*', 'server/routes/', NULL),
     ('react-router.config.*', 'app/routes/', NULL),
     ('remix.config.*', 'app/routes/', NULL)
+),
+nitro_scanned(folder, is_version_2_only) AS (
+  VALUES
+    ('api/', 0),
+    ('routes/', 0),
+    ('middleware/', 0),
+    ('plugins/', 0),
+    ('tasks/', 0),
+    ('modules/', 0),
+    ('utils/', 1)
 ),
 code_files AS MATERIALIZED (
   SELECT
@@ -847,6 +862,38 @@ kit_apps AS MATERIALIZED (
   FROM declared_packages
   WHERE package = '@sveltejs/kit'
 ),
+nitro_apps(dir, is_version_2) AS MATERIALIZED (
+  SELECT dir, MIN(is_version_2)
+  FROM (
+    SELECT substr(declared_in, 1, length(declared_in) - length('package.json')) AS dir,
+      package = 'nitropack' AS is_version_2
+    FROM declared_packages
+    WHERE package IN ('nitro', 'nitropack')
+    UNION ALL
+    SELECT dir, name GLOB 'nitro.*'
+    FROM code_files
+    WHERE name GLOB 'nitro.config.*' OR path IN (SELECT file_path FROM nitro_folders)
+  )
+  GROUP BY dir
+),
+nitro_named(dir, setting, folder) AS MATERIALIZED (
+  SELECT c.dir, n.setting, n.folder
+  FROM nitro_folders n CROSS JOIN code_files c ON c.path = n.file_path
+),
+nitro_apps_without_named_folder AS (
+  SELECT dir, is_version_2 FROM nitro_apps
+  WHERE dir NOT IN (SELECT dir FROM nitro_named WHERE setting <> 'scanDirs')
+),
+-- Version 2 scans the root when nothing is named, version 3 nothing. Both use server/ by habit.
+nitro_server_folders(folder, is_version_2) AS (
+  SELECT n.folder, a.is_version_2 FROM nitro_named n JOIN nitro_apps a ON a.dir = n.dir
+  UNION
+  SELECT dir || 'server/', is_version_2 FROM nitro_apps_without_named_folder
+  UNION
+  SELECT dir, 1 FROM nitro_apps_without_named_folder WHERE is_version_2
+  UNION
+  SELECT dir || 'server/', 1 FROM code_files WHERE name GLOB 'nuxt.config.*'
+),
 framework_roots AS MATERIALIZED (
   SELECT c.dir || ff.folder AS folder, ff.stems
   FROM code_files c
@@ -857,6 +904,10 @@ framework_roots AS MATERIALIZED (
   JOIN framework_folders ff ON ff.config = 'next.config.*'
   UNION
   SELECT dir || 'src/params/', NULL FROM kit_apps
+  UNION
+  SELECT s.folder || n.folder, NULL
+  FROM nitro_server_folders s
+  JOIN nitro_scanned n ON s.is_version_2 >= n.is_version_2_only
 ),
 built_in(path) AS (
   SELECT path
@@ -1172,6 +1223,7 @@ function dropIndexTables(db: CodemapDatabase) {
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;
     DROP TABLE IF EXISTS entry_file_globs;
+    DROP TABLE IF EXISTS nitro_folders;
     DROP TABLE IF EXISTS package_mentions;
     DROP TABLE IF EXISTS declared_packages;
     DROP TABLE IF EXISTS package_entries;
@@ -1608,6 +1660,24 @@ export function insertPackageMentions(
         mention.isPossible ? 1 : 0,
       ),
   );
+}
+
+export interface NitroFolder {
+  setting: "serverDir" | "srcDir" | "scanDirs";
+  folder: string;
+}
+
+export function insertNitroFolders(
+  db: CodemapDatabase,
+  filePath: string,
+  folders: readonly NitroFolder[],
+): void {
+  for (const { setting, folder } of folders) {
+    db.run(
+      "INSERT OR IGNORE INTO nitro_folders (file_path, setting, folder) VALUES (?, ?, ?)",
+      [filePath, setting, folder],
+    );
+  }
 }
 
 function insertPackedRows(

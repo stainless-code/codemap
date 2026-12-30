@@ -130,6 +130,166 @@ describe("built-in rules", () => {
   });
 });
 
+const SCANNED = [
+  "api/ping.get.ts",
+  "routes/users/[id].mts",
+  "middleware/auth.js",
+  "plugins/log.tsx",
+  "tasks/clean.cjs",
+  "modules/own/index.mjs",
+];
+const inFolder = (folder: string, files = SCANNED) =>
+  files.map((file) => `${folder}${file}`);
+const withPackage = (name: string) =>
+  JSON.stringify({ devDependencies: { [name]: "1.0.0" } });
+
+describe("the folders that Nitro scans", () => {
+  const listed = (files: Record<string, string>, code: readonly string[]) => {
+    const project = createProject({
+      ...Object.fromEntries(code.map((file) => [file, "register();\n"])),
+      ...files,
+    });
+    return {
+      ...project,
+      unreached: () =>
+        project
+          .query("--recipe", "unreached-files", "--params", "row_limit=-1")
+          .rows.map((row) => row["file_path"])
+          .toSorted(),
+    };
+  };
+
+  it("are those of the package that has Nitro", () => {
+    const loaded = [
+      ...inFolder("apps/three/server/"),
+      ...inFolder("apps/two/", [...SCANNED, "utils/sum.ts"]),
+      ...inFolder("apps/two/server/", [...SCANNED, "utils/sum.ts"]),
+      ...inFolder("apps/config-only/server/"),
+      ...inFolder("apps/nuxt/server/", [...SCANNED, "utils/sum.ts"]),
+    ];
+    const unused = [
+      ...inFolder("server/"),
+      ...inFolder("apps/plain/server/"),
+      ...inFolder("apps/three/"),
+      ...inFolder("apps/nuxt/"),
+      "apps/three/server/lib/old.ts",
+      "apps/three/server/utils/sum.ts",
+      "apps/two/lib/routes/old.ts",
+    ];
+    const { unreached } = listed(
+      {
+        "package.json": "{}",
+        "apps/plain/package.json": withPackage("vite"),
+        "apps/three/package.json": withPackage("nitro"),
+        "apps/three/vite.config.ts":
+          'import { nitro } from "nitro/vite";\nexport default { plugins: [nitro()] };\n',
+        "apps/two/package.json": withPackage("nitropack"),
+        "apps/config-only/package.json": "{}",
+        "apps/config-only/nitro.config.ts": "export default {};\n",
+        "apps/nuxt/package.json": "{}",
+        "apps/nuxt/nuxt.config.ts": "export default {};\n",
+      },
+      [...loaded, ...unused],
+    );
+    expect(unreached()).toEqual(unused.toSorted());
+  });
+
+  it.each([
+    [
+      "nitro.config.ts",
+      'import { defineConfig } from "nitro";\nexport default defineConfig({ serverDir: "./backend", output: { serverDir: "other" } });\n',
+      ["backend/"],
+    ],
+    [
+      "nitro.config.mjs",
+      'export default { srcDir: "backend" };\n',
+      ["backend/"],
+    ],
+    [
+      "nitro.config.ts",
+      "export default { serverDir: `backend/` } satisfies NitroConfig;\n",
+      ["backend/"],
+    ],
+    ["nitro.config.cjs", 'module.exports = { serverDir: "." };\n', [""]],
+    [
+      "nitro.config.ts",
+      'export default { srcDir: "backend", scanDirs: ["../other", "more"] };\n',
+      ["backend/", "other/", "backend/more/"],
+    ],
+    [
+      "nitro.config.ts",
+      'export default { scanDirs: ["./other"] };\n',
+      ["server/", "other/"],
+    ],
+    [
+      "vite.config.ts",
+      'export default defineConfig(({ mode }) => ({ plugins: [vue(), nitro({ preset: mode, serverDir: "./backend" })] }));\n',
+      ["backend/"],
+    ],
+    [
+      "vite.config.ts",
+      'export default defineConfig({ plugins: [nitro()], nitro: { serverDir: "backend" } });\n',
+      ["backend/"],
+    ],
+    [
+      "nitro.config.ts",
+      "export default { serverDir: process.env.FOLDER };\n",
+      ["server/"],
+    ],
+    [
+      "vite.config.ts",
+      'export default { build: { serverDir: "backend" } };\n',
+      ["server/"],
+    ],
+  ])("follow %s: %s", (config, text, folders) => {
+    const all = ["", "server/", "backend/", "backend/more/", "other/"];
+    const inApp = (folder: string) => `app/${folder}plugins/log.ts`;
+    const { unreached } = listed(
+      { "app/package.json": withPackage("nitro"), [`app/${config}`]: text },
+      all.map(inApp),
+    );
+    expect(unreached()).toEqual(
+      all
+        .filter((folder) => !folders.includes(folder))
+        .map(inApp)
+        .toSorted(),
+    );
+  });
+
+  it("follow a config that changes", () => {
+    const config = (folder: string) => ({
+      "nitro.config.ts": `export default { serverDir: "${folder}" };\n`,
+    });
+    const { write, unreached, root } = listed(
+      { "package.json": withPackage("nitro"), ...config("one") },
+      ["one/plugins/log.ts", "two/plugins/log.ts", "server/plugins/log.ts"],
+    );
+    expect(unreached()).toEqual([
+      "server/plugins/log.ts",
+      "two/plugins/log.ts",
+    ]);
+    write(config("two"));
+    expect(unreached()).toEqual([
+      "one/plugins/log.ts",
+      "server/plugins/log.ts",
+    ]);
+    rmSync(join(root, "nitro.config.ts"));
+    expect(unreached()).toEqual(["one/plugins/log.ts", "two/plugins/log.ts"]);
+  });
+
+  it("mark the exports of their files", () => {
+    const { rows } = createProject({
+      "package.json": withPackage("nitro"),
+      "server/plugins/log.ts": component("Log"),
+      "lib/lost.ts": component("Lost"),
+    }).query("--recipe", "unimported-exports");
+    expect(rulesByFile(rows)).toEqual({
+      "lib/lost.ts": null,
+      "server/plugins/log.ts": "built-in",
+    });
+  });
+});
+
 describe("the setting", () => {
   const files = {
     "app/page.tsx": component("Home"),
