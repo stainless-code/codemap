@@ -2,15 +2,17 @@
 //! to date. See `README.md`.
 
 mod state;
+mod unwritten;
 
 use std::cell::RefCell;
 use std::fs::{self, File, Metadata, ReadDir};
-use std::io::{self, Read};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use state::{Clock, Remembered};
+pub use unwritten::{Unwritten, beside, unwritten_path};
 
 thread_local! {
     static OPEN: RefCell<Option<Notes>> = const { RefCell::new(None) };
@@ -98,19 +100,25 @@ fn note<T>(path: &Path, found: io::Result<T>) -> io::Result<T> {
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    note(path, fs::read(path))
+    or_unwritten(path, note(path, fs::read(path)))
+}
+
+fn or_unwritten(path: &Path, found: io::Result<Vec<u8>>) -> io::Result<Vec<u8>> {
+    found.or_else(|error| unwritten::read(path).unwrap_or(Err(error)))
 }
 
 /// Nothing but text.
 pub fn read_to_string(path: &Path) -> io::Result<String> {
-    note(path, fs::read_to_string(path))
+    String::from_utf8(read(path)?).map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
 }
 
 /// The first bytes, at most so many.
 pub fn read_start(path: &Path, most: u64) -> io::Result<Vec<u8>> {
     let mut start = Vec::new();
     let read = File::open(path).and_then(|file| file.take(most).read_to_end(&mut start));
-    note(path, read.map(|_| start))
+    let mut start = or_unwritten(path, note(path, read.map(|_| start)))?;
+    start.truncate(usize::try_from(most).unwrap_or(usize::MAX));
+    Ok(start)
 }
 
 pub fn open(path: &Path) -> io::Result<File> {
@@ -136,7 +144,7 @@ pub fn read_link(path: &Path) -> io::Result<PathBuf> {
 
 /// Without the `\\?\` that Windows puts in front.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    note(path, dunce::canonicalize(path))
+    unwritten_path(path).map_or_else(|| note(path, dunce::canonicalize(path)), Ok)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,12 +159,12 @@ pub enum Kind {
 /// What is there, behind a link too. Whoever only asks whether something is there
 /// asks this: a file that counts without being on the disk needs only one place.
 pub fn kind(path: &Path) -> io::Result<Kind> {
-    metadata(path).map(|found| Kind::of(&found))
+    unwritten::kind(path).map_or_else(|| metadata(path).map(|found| Kind::of(&found)), Ok)
 }
 
 /// The same for a link itself.
 pub fn own_kind(path: &Path) -> io::Result<Kind> {
-    symlink_metadata(path).map(|found| Kind::of(&found))
+    unwritten::kind(path).map_or_else(|| symlink_metadata(path).map(|found| Kind::of(&found)), Ok)
 }
 
 impl Kind {
@@ -188,5 +196,9 @@ pub fn is_dir(path: &Path) -> bool {
 /// The names in a folder as the disk spells them, in no particular order.
 pub fn names(folder: &Path) -> Vec<String> {
     let entries = read_dir(folder).into_iter().flatten().flatten();
-    entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+    let mut names: Vec<String> =
+        entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    let on_disk: FxHashSet<String> = names.iter().cloned().collect();
+    names.extend(unwritten::names(folder).into_iter().filter(|name| !on_disk.contains(name)));
+    names
 }

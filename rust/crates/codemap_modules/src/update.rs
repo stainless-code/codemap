@@ -30,7 +30,7 @@ pub struct Moves<'a> {
 
 /// How a commit differs from the project beyond the files of the index. It never
 /// has what Git ignores.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct OtherCommit {
     /// Files that only one of the two has, whether an index holds them or not.
     pub moved: FxHashSet<String>,
@@ -261,7 +261,9 @@ impl Modules {
     fn leads_beside_commit(&self, import: &Import, is_indexed: bool) -> bool {
         match &import.target {
             Some(target) => {
-                !is_indexed && !is_in_node_modules(target) && !self.root.join(target).is_file()
+                !is_indexed
+                    && !is_in_node_modules(target)
+                    && !codemap_disk::is_file(&self.root.join(target))
             }
             None => self.resolver.is_own(&import.file, &import.source),
         }

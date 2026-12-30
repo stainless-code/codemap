@@ -132,5 +132,8 @@ pub fn find_facts(
     if let Some(warning) = old.warning() {
         warn(&warning);
     }
-    describe_change(config, &now, &old, base, &changed?, settings, limit)
+    let changed = changed?;
+    let before = changed.files.iter().filter_map(|file| file.before.as_deref());
+    old.write_files(config, &base.commit, before)?;
+    describe_change(config, &now, &old, base, &changed, settings, limit)
 }

@@ -207,14 +207,14 @@ pub(crate) fn find_among(
     Ok(changes)
 }
 
-/// How the files of a commit differ, which are `paths` and are all in
-/// `config.root`. The index is the one of the project. `is_same` spares a look
-/// at a file that the index has.
+/// How the files of a commit differ. The index is the one of the project.
+/// `paths` are those in `config.root`. Others can be missing there if the index
+/// has the same.
 pub(crate) fn find_in_folder(
     db: &Connection,
     config: &Config,
     mut paths: Vec<String>,
-    is_same: impl Fn(&str) -> bool,
+    has_same: impl Fn(&str) -> bool,
 ) -> rusqlite::Result<Changes> {
     let named: FxHashSet<&str> = paths.iter().map(String::as_str).collect();
     let indexed: Vec<String> = db
@@ -222,8 +222,8 @@ pub(crate) fn find_in_folder(
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let (kept, deleted): (Vec<String>, Vec<String>) =
-        indexed.into_iter().partition(|path| named.contains(path.as_str()));
-    let same: FxHashSet<String> = kept.into_iter().filter(|path| is_same(path)).collect();
+        indexed.into_iter().partition(|path| named.contains(path.as_str()) || has_same(path));
+    let same: FxHashSet<String> = kept.into_iter().filter(|path| has_same(path)).collect();
     paths.retain(|path| !same.contains(path));
     let mut changes = Changes {
         changed: Vec::new(),
