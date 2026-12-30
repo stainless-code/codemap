@@ -131,18 +131,31 @@ impl Drop for Mcp {
 struct Http {
     process: Child,
     port: u16,
+    log: PathBuf,
 }
 
 impl Http {
+    /// Another program may take the port that was free a moment ago.
     fn start(root: &Path) -> Self {
+        (0..5).find_map(|_| Self::try_start(root)).unwrap()
+    }
+
+    fn try_start(root: &Path) -> Option<Self> {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let process = codemap(root, &["serve", "--port", &port.to_string()])
+        let log = root.join("server.log");
+        let mut process = codemap(root, &["serve", "--port", &port.to_string()])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(fs::File::create(&log).unwrap())
             .spawn()
             .unwrap();
-        wait_until("the server listens", || TcpStream::connect(("127.0.0.1", port)).is_ok());
-        Self { process, port }
+        let says = |what: &str| fs::read_to_string(&log).unwrap().contains(what);
+        wait_until("the server listens", || {
+            says("listening on") || process.try_wait().unwrap().is_some()
+        });
+        if says("is in use") {
+            return None;
+        }
+        Some(Self { process, port, log })
     }
 
     fn send(&self, sql: &str) -> TcpStream {
@@ -160,7 +173,9 @@ impl Http {
 
     fn ask(&self, sql: &str) -> String {
         let mut answer = String::new();
-        self.send(sql).read_to_string(&mut answer).unwrap();
+        if let Err(error) = self.send(sql).read_to_string(&mut answer) {
+            panic!("{error}: {answer}\n{}", fs::read_to_string(&self.log).unwrap());
+        }
         answer
     }
 }
@@ -317,8 +332,11 @@ fn a_question_gets_its_answer_when_the_server_is_told_to_end() {
     let mut stream = http.send(count);
     thread::sleep(Duration::from_millis(50));
     end(&http.process);
+    let ended = Instant::now();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     assert!(answer.ends_with(r#"[{"n":1000000}]"#), "{answer}");
     assert!(http.process.wait().unwrap().success());
+    assert!(ended.elapsed() < Duration::from_secs(4), "it waited for the client to disconnect");
+    drop(stream);
 }

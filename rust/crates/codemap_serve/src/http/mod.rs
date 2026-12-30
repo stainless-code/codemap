@@ -71,10 +71,14 @@ fn listen(
             continue;
         }
         let is_full = CONNECTIONS.fetch_add(1, Ordering::AcqRel) >= MOST_CONNECTIONS;
-        thread::spawn(move || {
+        let serve = move || {
             connection::serve(&stream, is_full, server, access);
             CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
-        });
+        };
+        if let Err(error) = thread::Builder::new().spawn(serve) {
+            CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+            log(format!("codemap serve: no thread for a connection: {error}"));
+        }
     }
 }
 
