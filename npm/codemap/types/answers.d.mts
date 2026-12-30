@@ -168,7 +168,10 @@ interface ApplySummary {
 
 interface SkippedUse {
   file_path: string;
+  /** 1 if the file could not be read. */
   line_start: number;
+  /** Why codemap can't say more about this file. */
+  reason?: string;
 }
 
 /** Why `--until-empty` ended. */

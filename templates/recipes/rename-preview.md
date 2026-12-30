@@ -100,7 +100,8 @@ These stop the run with an error and change nothing. The same holds for `codemap
 - Uses of a name that a file without imports and exports declares for the whole project (`interface Env` in a `.d.ts` file).
 - Types and parameter names in JSDoc comments (`@param {T} name`) of edited files, and `import("./lib").T` in the JSDoc of any JavaScript file.
 - Places that `in_file`, `include_tests` or `include_re_exports` left out.
-- Lines with the name in a file that has a syntax error or can't be read.
+- Lines with the name in a file that has a syntax error.
+- Files that can't be read, on line 1 and with a `reason`, when other files can see the symbol.
 - Lines with the name in `.vue`, `.svelte`, `.astro` and `.mdx` files, when other files can see the symbol. Codemap reads only the imports of these files, so it doesn't edit them: a renamed import would leave the template with the old name.
 
 ## What v1 does not cover

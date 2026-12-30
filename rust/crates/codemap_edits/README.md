@@ -45,6 +45,10 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`const { fn } = require("./lib")`** and `await import("./lib")` become `{ go }` when `./lib` is certain to have the symbol. If codemap can't say, as in `{ fn } = lib` or `require("./nowhere")`, it leaves the variable alone and lists it. The TypeScript version writes `{ fn: go }`, and `go` is `undefined`. With `--define-in`, both versions only list these places.
 - **`export { fn as fn }`** becomes `export { go as go }`. The TypeScript version writes `export { go as fn }` and `go` into the files that import it.
 - **`import lib = require("./lib")`** counts as a module object: `lib.fn()`, `const { fn } = lib` and `import inner = lib.fn` are listed. The TypeScript version says nothing.
+- **A file that can't be read** is listed with the reason: `b.ts:1 (could not be read: permission denied)`, in JSON as `reason`. The TypeScript version only warns while it indexes.
+- **`migrate-deprecated` with `Date.now`** leaves a file alone that has a `Date` of its own, and lists its uses. An imported `clock` in `clock.now` is fine if the file of the deprecated symbol imports the same one. The TypeScript version writes `Date.now()` of the wrong `Date`.
+- **`migrate-deprecated` with the name of a type for a value**, or of a value for a type, changes nothing and lists the uses. The TypeScript version writes code that doesn't compile.
+- **`migrate-import-source`** lists `import("old").T` in a type too, not only in code.
 - **A new name that is a word only in some places** is refused where it would not compile or mean something else: `async` in `for (async of list)`, a type `readonly` or `keyof`. The TypeScript version writes it.
 - **`import("./lib").T` in the JSDoc of a JavaScript file** is listed, also if nothing else in the file changes. The TypeScript version lists it only in edited files.
 - **All files or none.** If somebody saves a file while `apply` runs, the TypeScript version writes the other files and exits with 1. Here nothing is written. Only `--until-empty` keeps what earlier passes wrote, and says so.

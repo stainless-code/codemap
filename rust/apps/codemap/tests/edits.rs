@@ -322,3 +322,140 @@ fn a_rename_leaves_a_name_alone_that_may_come_from_the_symbol() {
     assert!(said.contains("b.ts:1") && said.contains("--define-in"), "{said}");
     assert_eq!(read(folder.path(), "a.ts"), lib);
 }
+
+/// A project with these files, and what `apply <recipe>` says.
+fn apply(files: &[(&str, &str)], recipe: &str, params: &str) -> (tempfile::TempDir, String) {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), files);
+    let args = ["apply", recipe, "--params", params, "--yes", "--force"];
+    let output = codemap(folder.path(), &args).output().unwrap();
+    (folder, text(&output))
+}
+
+#[test]
+fn a_migration_leaves_a_file_with_another_date_alone() {
+    let old = "/** @deprecated */\nexport function now() { return 1; }\n";
+    let own = "class Date { static now() { return 'x'; } }\nnow() + 1;\nexport { Date };\n";
+    let files = [
+        ("old.ts", &*format!("{old}{own}")),
+        ("d.ts", "export class Date { static now() { return 'x'; } }\n"),
+        (
+            "a.ts",
+            "import { Date } from './d.js';\nimport { now } from './old.js';\nnow() + 1; Date;\n",
+        ),
+        (
+            "b.ts",
+            "import * as Date from './d.js';\nimport * as old from './old.js';\nold.now() + 1; Date;\n",
+        ),
+        ("c.ts", "import { now } from './old.js';\nnow() + 1;\n"),
+    ];
+    assert_eq!(compile_new(&files), "");
+    let (folder, said) = apply(&files, "migrate-deprecated", "symbol=now,replacement=Date.now");
+    let root = folder.path();
+    for (path, code) in &files[..4] {
+        assert_eq!(read(root, path), *code, "{said}");
+    }
+    assert_eq!(read(root, "c.ts"), "import { now } from './old.js';\nDate.now() + 1;\n");
+    for place in ["a.ts:3", "b.ts:3", "old.ts:4"] {
+        assert!(said.contains(place), "{said}");
+    }
+    assert_eq!(compile(root, &files), "");
+}
+
+#[test]
+fn a_migration_follows_an_object_that_the_file_of_the_symbol_imports_too() {
+    let files = [
+        ("clock.ts", "export const clock = { now: () => 1 };\n"),
+        (
+            "old.ts",
+            "import { clock } from './clock.js';\n/** @deprecated */\nexport const now = () => clock.now();\nnow();\n",
+        ),
+        (
+            "a.ts",
+            "import { clock } from './clock.js';\nimport { now } from './old.js';\nnow(); clock;\n",
+        ),
+    ];
+    let (folder, said) = apply(&files, "migrate-deprecated", "symbol=now,replacement=clock.now");
+    assert_eq!(
+        read(folder.path(), "old.ts"),
+        files[1].1.replace("\nnow();", "\nclock.now();"),
+        "{said}"
+    );
+    assert_eq!(read(folder.path(), "a.ts"), files[2].1.replace("\nnow();", "\nclock.now();"));
+    assert_eq!(compile(folder.path(), &files), "");
+}
+
+#[test]
+fn a_migration_needs_a_value_for_a_value_and_a_type_for_a_type() {
+    let user =
+        "import { now } from './index.js';\nimport { now as n } from './old.js';\nnow(); n();\n";
+    let old =
+        "/** @deprecated */\nexport function now() {}\nnow();\nexport interface later { a: 1 }\n";
+    let index = "export { now, type later } from './old.js';\n";
+    let files = [("old.ts", old), ("index.ts", index), ("a.ts", user)];
+    let types = "/** @deprecated */\nexport interface Now { a: 1 }\nexport const Later = 1;\n";
+    let user_of_types = "import type { Now } from './old.js';\nexport type A = Now;\n";
+    let cases = [
+        (&files[..], "symbol=now,replacement=later", ["a.ts:3", "old.ts:3"]),
+        (
+            &[("old.ts", types), ("a.ts", user_of_types)],
+            "symbol=Now,replacement=Later",
+            ["a.ts:1", "a.ts:2"],
+        ),
+    ];
+    for (files, params, places) in cases {
+        let (folder, said) = apply(files, "migrate-deprecated", params);
+        for (path, code) in files {
+            assert_eq!(read(folder.path(), path), *code, "{said}");
+        }
+        assert!(places.iter().all(|place| said.contains(place)), "{said}");
+    }
+    let both = old.replace("export interface", "export function later() {}\nexport interface");
+    let files = [("old.ts", &*both), ("a.ts", "import { now } from './old.js';\nnow();\n")];
+    let (folder, said) = apply(&files, "migrate-deprecated", "symbol=now,replacement=later");
+    assert_eq!(
+        read(folder.path(), "a.ts"),
+        "import { later } from './old.js';\nlater();\n",
+        "{said}"
+    );
+    assert_eq!(compile(folder.path(), &files), "");
+}
+
+#[test]
+fn a_moved_module_is_listed_where_a_type_imports_it() {
+    let code = "import { X } from 'old-lib';
+export type A = import('old-lib').X;
+export const b = () => import('old-lib');
+import c = require('old-lib');
+X; c;
+";
+    let params = "old_source=old-lib,new_source=new-lib";
+    let (folder, said) = apply(&[("a.ts", code)], "migrate-import-source", params);
+    let expected = code.replace("from 'old", "from 'new").replace("require('old", "require('new");
+    assert_eq!(read(folder.path(), "a.ts"), expected);
+    assert!(said.contains("check by hand:\n  - a.ts:2\n  - a.ts:3\n"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_nobody_can_read_is_listed_with_the_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let old = "/** @deprecated */\nexport function old() {}\n";
+    write(root, &[("a.ts", old), ("b.ts", "import { old } from './a';\nold();\n")]);
+    fs::set_permissions(root.join("b.ts"), fs::Permissions::from_mode(0o000)).unwrap();
+    // Nobody stops an administrator.
+    if fs::read(root.join("b.ts")).is_ok() {
+        return;
+    }
+    let commands = [
+        &["rename", "old", "fresh", "--dry-run"][..],
+        &["apply", "migrate-deprecated", "--params", "symbol=old,replacement=a.b", "--dry-run"],
+    ];
+    for args in commands {
+        let said = text(&codemap(root, args).output().unwrap());
+        let expected = "  - b.ts:1 (could not be read: permission denied)\n";
+        assert!(said.contains(expected), "{said}");
+    }
+}

@@ -1,6 +1,9 @@
 //! Applies the rows of a recipe.
 
 use std::cell::OnceCell;
+use std::fs::File;
+use std::io::ErrorKind;
+use std::path::Path;
 
 use codemap_answers::{Rows, errors, sql};
 use codemap_modules::{Modules, Tsconfig};
@@ -15,6 +18,7 @@ use crate::ask::Ask;
 use crate::commit::check_is_clean;
 use crate::imports::{self, Fill, For};
 use crate::migrate::Migration;
+use crate::rename::skipped::Unseen;
 use crate::rename::{Project, RECIPE as RENAME, Rename, Renamed};
 use crate::rows::Row;
 use crate::target::Root;
@@ -94,7 +98,9 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
     } else {
         let rows = read_rows(db, recipe.sql, values)?;
         let modules = || project.modules();
-        let skipped = Migration { db, root: &config.root, modules: &modules, values };
+        let unseen = || find_unseen(db, config);
+        let skipped =
+            Migration { db, root: &config.root, modules: &modules, unseen: &unseen, values };
         let skipped = skipped.check(known, &rows)?;
         (project.fill(db, known, rows, For::Applying)?, skipped)
     };
@@ -194,8 +200,8 @@ impl<'a> LazyProject<'a> {
         let rename = Rename::of(&values);
         let rows = read_rows(db, sql, &values)?;
         let all_rows = || read_rows(db, sql, &rename.values_for_all());
-        let unread = || Ok(files_with_scripts(self.config)?);
-        match self.open(db).rename(&rename, &rows, all_rows, unread) {
+        let unseen = || find_unseen(db, self.config);
+        match self.open(db).rename(&rename, &rows, all_rows, unseen) {
             Ok(Renamed { rows, skipped }) => Ok((rows, skipped)),
             // Nothing has the old name after the first pass.
             Err(Problem::Refused(_)) if is_repeat && rows.is_empty() => {
@@ -266,8 +272,36 @@ fn with_project_paths(config: &Config, values: &[Value]) -> Result<Vec<Value>, P
     Ok(values)
 }
 
-/// Vue, Svelte, Astro and MDX, also those that the index leaves out.
-fn files_with_scripts(config: &Config) -> Result<Vec<String>, codemap_project::Refusal> {
-    let include = vec!["**/*.{astro,mdx,svelte,vue}".to_owned()];
-    Ok(find_files(&Config { include, ..config.clone() })?.paths)
+fn find_unseen(db: &Connection, config: &Config) -> Result<Unseen, Problem> {
+    let mut include = config.include.clone();
+    include.push("**/*.{astro,mdx,svelte,vue}".to_owned());
+    let paths = find_files(&Config { include, ..config.clone() })?.paths;
+    let is_script = |path: &String| {
+        let ending = path.rsplit_once('.').map(|(_, ending)| ending);
+        matches!(ending, Some("astro" | "mdx" | "svelte" | "vue"))
+    };
+    let (scripts, code): (Vec<String>, Vec<String>) = paths.into_iter().partition(is_script);
+    let ask = Ask::new(db);
+    let known: FxHashSet<String> = ask.texts("SELECT path FROM files", []).into_iter().collect();
+    ask.finish()?;
+    let unreadable = code.into_iter().filter(|path| !known.contains(path)).filter_map(|path| {
+        let reason = why_unreadable(&config.root.join(&path))?;
+        Some((path, reason))
+    });
+    Ok(Unseen { scripts, unreadable: unreadable.collect() })
+}
+
+/// Nothing if the file can be read, is gone, or isn't a file.
+fn why_unreadable(path: &Path) -> Option<String> {
+    // A pipe would be opened forever.
+    if !path.metadata().is_ok_and(|found| found.is_file()) {
+        return None;
+    }
+    let error = File::open(path).err()?;
+    match error.kind() {
+        ErrorKind::NotFound => None,
+        // The same words as in the warning of the index.
+        ErrorKind::PermissionDenied => Some("permission denied".to_owned()),
+        _ => Some(error.to_string()),
+    }
 }

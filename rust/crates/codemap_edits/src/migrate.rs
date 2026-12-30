@@ -14,7 +14,7 @@ use rustc_hash::FxHashSet;
 use crate::ask::Ask;
 use crate::rename::exports::Exports;
 use crate::rename::modules::Lookup;
-use crate::rename::skipped::{Search, broken_files, in_order};
+use crate::rename::skipped::{Search, Unseen, broken_files, in_order, sort};
 use crate::rename::{RESERVED_WORDS, Site, cant_follow, is_member};
 use crate::rows::{Row, text};
 use crate::sources::Sources;
@@ -24,6 +24,7 @@ pub(crate) struct Migration<'a> {
     pub(crate) db: &'a Connection,
     pub(crate) root: &'a Path,
     pub(crate) modules: &'a dyn Fn() -> &'a Modules,
+    pub(crate) unseen: &'a dyn Fn() -> Result<Unseen, Problem>,
     /// Those of the parameters, in their order.
     pub(crate) values: &'a [Value],
 }
@@ -32,8 +33,10 @@ impl Migration<'_> {
     /// Nothing for a recipe that isn't one of these.
     pub(crate) fn check(&self, recipe: &str, rows: &[Row]) -> Result<Vec<Place>, Problem> {
         let ask = Ask::new(self.db);
+        let unseen =
+            if recipe == "migrate-deprecated" { (self.unseen)()? } else { Unseen::default() };
         let found = match recipe {
-            "migrate-deprecated" => self.deprecated(&ask, rows),
+            "migrate-deprecated" => self.deprecated(&ask, rows, unseen),
             "migrate-jsx-prop" => self.jsx_prop(&ask),
             "migrate-import-source" => Ok(self.dynamic_imports(&ask)),
             _ => Ok(Vec::new()),
@@ -51,14 +54,17 @@ impl Migration<'_> {
 
     /// Only below `in_file`, the third parameter of all of them.
     fn in_file(&self, places: impl IntoIterator<Item = (String, u32)>) -> Vec<Place> {
-        let start = self.text(2).unwrap_or_default();
-        in_order(places.into_iter().filter(|(file, _)| file.starts_with(start)).collect())
+        in_order(places.into_iter().filter(|(file, _)| self.is_in_file(file)).collect())
+    }
+
+    fn is_in_file(&self, path: &str) -> bool {
+        path.starts_with(self.text(2).unwrap_or_default())
     }
 
     fn dynamic_imports(&self, ask: &Ask) -> Vec<Place> {
         self.in_file(ask.list(
             "SELECT file_path, line_start FROM dynamic_imports
-             WHERE source_kind = 'literal' AND source_text = ?",
+             WHERE source_kind IN ('literal', 'type') AND source_text = ?",
             [self.text(0)],
             |row| Ok((row.get(0)?, row.get(1)?)),
         ))
@@ -81,7 +87,7 @@ impl Migration<'_> {
         )))
     }
 
-    fn deprecated(&self, ask: &Ask, rows: &[Row]) -> Result<Vec<Place>, String> {
+    fn deprecated(&self, ask: &Ask, rows: &[Row], unseen: Unseen) -> Result<Vec<Place>, String> {
         let symbol = self.text(0).unwrap_or_default();
         let replacement = self.text(1).unwrap_or_default();
         check_replacement(symbol, replacement)?;
@@ -108,11 +114,16 @@ impl Migration<'_> {
             Search { ask, sources: &sources, lookup: &lookup, exports: &exports, old_name: symbol };
         let broken = broken_files(ask, &sources, symbol);
         let through_modules = search.uses_through_modules();
-        let users = files_that_only_import(ask, &targets);
-        let skipped = search.find(&sites, &through_modules, &broken, &users);
+        let unseen = Unseen { scripts: files_that_only_import(ask, &targets), ..unseen };
+        let skipped = search.find(&sites, &through_modules, &broken, &unseen);
+        let (unreadable, skipped): (Vec<Place>, Vec<Place>) =
+            skipped.into_iter().partition(|place| place.reason.is_some());
         let line = |place: &Place| u32::try_from(place.line_start).unwrap_or(u32::MAX);
         places.extend(skipped.iter().map(|place| (place.file_path.clone(), line(place))));
-        Ok(self.in_file(places))
+        let mut places = self.in_file(places);
+        places.extend(unreadable.into_iter().filter(|place| self.is_in_file(&place.file_path)));
+        sort(&mut places);
+        Ok(places)
     }
 }
 
