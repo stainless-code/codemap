@@ -76,7 +76,7 @@ pub fn index_in_memory(
 
 /// Takes the place of a copy that didn't work out.
 pub(crate) fn write_new_of_commit(
-    CommitToIndex { config, commit, moved }: CommitToIndex,
+    CommitToIndex { config, commit, moved, .. }: CommitToIndex,
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let run = Run::prepare_commit(config, commit, moved);

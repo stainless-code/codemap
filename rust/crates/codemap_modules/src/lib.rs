@@ -46,7 +46,7 @@ pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
 pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
-pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
+pub use inputs::{Project, ResolverInputs, is_lockfile, is_read_by_name, tsconfigs_behind};
 pub use moved::Moved;
 pub use own_package::OwnPackage;
 pub use packages::imported_name;
@@ -54,7 +54,7 @@ pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use specifier::{is_built_in, package_name};
 pub use tsconfig::{Jsx, Tsconfig};
-pub use update::{ModuleLinks, Moves, Relinked, can_type_links_change};
+pub use update::{ModuleLinks, Moves, OtherCommit, Relinked, can_type_links_change};
 pub use workspaces::workspace_folders;
 
 /// The modules of one project, for one run: it remembers what it read from the

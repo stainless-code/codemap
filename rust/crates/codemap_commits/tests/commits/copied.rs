@@ -39,9 +39,9 @@ impl Project {
         self.open(commit)
     }
 
-    /// Checks the rows, and says whether they come from a copy.
-    #[track_caller]
-    fn compare(&self, commit: &str, after: &str) -> bool {
+    /// The rows of an index that starts with the one of the project, and of one
+    /// that is made from nothing. Each with whether it comes from a copy.
+    fn copied_and_new(&self, commit: &str) -> [(Rows, bool); 2] {
         let read = |base: BaseIndex| {
             let marked = "SELECT EXISTS (SELECT 1 FROM files WHERE indexed_at = ?)";
             let is_copy: bool = base.db.query_row(marked, [MARK], |row| row.get(0)).unwrap();
@@ -50,11 +50,18 @@ impl Project {
             rows.get_mut("meta").unwrap().retain(|row| !row.contains("tsconfig_files"));
             (rows, is_copy)
         };
-        let (found, is_copy) = read(self.new_base(commit));
+        let copied = read(self.new_base(commit));
         let aside = self.config.database.with_extension("aside");
         fs::rename(&self.config.database, &aside).unwrap();
-        let (wanted, is_new_a_copy) = read(self.new_base(commit));
+        let new = read(self.new_base(commit));
         fs::rename(&aside, &self.config.database).unwrap();
+        [copied, new]
+    }
+
+    /// Checks the rows, and says whether they come from a copy.
+    #[track_caller]
+    fn compare(&self, commit: &str, after: &str) -> bool {
+        let [(found, is_copy), (wanted, is_new_a_copy)] = self.copied_and_new(commit);
         assert!(!is_new_a_copy);
         assert_same(&found, &wanted, after);
         is_copy
@@ -251,4 +258,224 @@ fn a_new_index_is_made_where_that_is_faster() {
     project.index();
     assert!(!project.compare(&far, "many changes"));
     assert!(project.compare(&near, "one change"));
+}
+
+/// What Git says about the difference isn't all of it.
+mod unlike_git_says {
+    use super::*;
+
+    const USE: &str = "import { a } from \"./a\";\nimport \"./logo.svg\";\nvoid a;\n";
+    const FILES: [(&str, &str); 6] = [
+        IGNORED,
+        ("a.ts", "export const a = 1;\n"),
+        ("b.ts", CODE),
+        ("use.ts", USE),
+        ("sub/c.ts", "export * from \"../a\";\n"),
+        ("sub/d.ts", CODE),
+    ];
+
+    /// The commit is the one before `now`, which changes the project.
+    #[track_caller]
+    fn compare(before: &[(&str, &str)], now: impl FnOnce(&Repository)) {
+        let repository = Repository::new(before);
+        let commit = repository.git(&["rev-parse", "HEAD"]);
+        now(&repository);
+        let project = repository.project("", "{}");
+        project.index();
+        assert!(project.compare(&commit, "before"));
+    }
+
+    #[test]
+    fn files_that_git_does_not_look_at() {
+        for mark in ["--assume-unchanged", "--skip-worktree"] {
+            compare(&FILES, |repository| {
+                repository.write(&[("b.ts", "export const other = 1;\n")]);
+                repository.git(&["update-index", mark, "b.ts"]);
+            });
+        }
+        compare(&FILES, |repository| {
+            repository.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/sub/", "!/a.ts"]);
+            assert!(!repository.top.join("a.ts").exists());
+        });
+    }
+
+    #[test]
+    fn files_that_git_stores_in_another_form() {
+        let ident = [&FILES[..], &[(".gitattributes", "b.ts ident\n"), ("b.ts", "// $Id$\n")]];
+        compare(&ident.concat(), |repository| {
+            fs::remove_file(repository.top.join("b.ts")).unwrap();
+            repository.git(&["checkout", "b.ts"]);
+            assert!(repository.read("b.ts").len() > 10);
+        });
+        let pointer = "version https://git-lfs.github.com/spec/v1\n";
+        let lfs = [&FILES[..], &[(".gitattributes", "b.ts filter=lfs\n"), ("b.ts", pointer)]];
+        compare(&lfs.concat(), |repository| {
+            repository.write(&[("b.ts", "export const downloaded = 1;\n")]);
+            repository.git(&["update-index", "--assume-unchanged", "b.ts"]);
+        });
+    }
+
+    /// With `autocrlf`, the disk may still have files with `\n`. A commit that is
+    /// written gets `\r\n` in all, and that is no difference.
+    #[test]
+    fn line_ends_alone_are_no_difference() {
+        let repository = Repository::new(&FILES);
+        let commit = repository.git(&["rev-parse", "HEAD"]);
+        repository.git(&["config", "core.autocrlf", "true"]);
+        let project = repository.project("", "{}");
+        for converted in [&FILES[1..3], &FILES] {
+            for (path, _) in converted {
+                fs::remove_file(repository.top.join(path)).unwrap();
+            }
+            repository.git(&["checkout", "."]);
+            assert!(repository.read("a.ts").ends_with("\r\n"));
+            project.index();
+            let [found, wanted] = project.copied_and_new(&commit).map(|(mut rows, is_copy)| {
+                let files = rows.remove("files").unwrap();
+                (files.len(), rows, is_copy)
+            });
+            assert!(found.2);
+            assert_eq!(found.0, wanted.0);
+            assert_same(&found.1, &wanted.1, "line ends");
+        }
+    }
+
+    #[test]
+    fn an_edit_that_was_taken_back_after_it_was_indexed() {
+        let repository = Repository::new(&FILES);
+        let commit = repository.git(&["rev-parse", "HEAD"]);
+        let project = repository.project("", "{}");
+        repository.write(&[("a.ts", "export const other = 1;\n")]);
+        project.index();
+        repository.git(&["checkout", "a.ts"]);
+        assert!(project.compare(&commit, "taken back"));
+        repository.write(&[("a.ts", "export const a = 1; // now\n")]);
+        assert!(project.compare(&commit, "edited since"));
+    }
+
+    #[test]
+    fn files_that_no_index_holds() {
+        compare(&[&FILES[..], &[("logo.svg", "<svg/>")]].concat(), |repository| {
+            fs::remove_file(repository.top.join("logo.svg")).unwrap();
+        });
+        compare(&FILES, |repository| repository.write(&[("logo.svg", "<svg/>")]));
+        compare(&FILES, |repository| {
+            repository.write(&[(".gitignore", "*.svg\n.codemap/\n"), ("logo.svg", "<svg/>")]);
+        });
+    }
+
+    #[test]
+    fn what_git_ignores_on_one_side() {
+        compare(&FILES, |repository| {
+            repository.write(&[(".gitignore", "sub/\n.codemap/\n")]);
+            repository.git(&["rm", "-rq", "--cached", "sub"]);
+            repository.commit();
+        });
+        let ignored = [&FILES[1..], &[(".gitignore", "b.ts\n.codemap/\n")]].concat();
+        compare(&ignored, |repository| {
+            repository.write(&[(".gitignore", ".codemap/\n")]);
+            repository.commit();
+        });
+        let extended = [
+            ("tsconfig.json", r#"{ "extends": "./made/tsconfig.json" }"#),
+            (".gitignore", "made/\n.codemap/\n"),
+            ("alias.ts", "import \"@/a\";\n"),
+        ];
+        compare(&[&FILES[1..], &extended].concat(), |repository| {
+            let paths = r#"{ "compilerOptions": { "paths": { "@/*": ["../*"] } } }"#;
+            repository.write(&[("made/tsconfig.json", paths)]);
+        });
+    }
+
+    #[test]
+    fn a_name_in_another_case() {
+        compare(&[&FILES[..], &[("logo.svg", "<svg/>")]].concat(), |repository| {
+            for (from, to) in [("b.ts", "B.ts"), ("logo.svg", "Logo.svg")] {
+                repository.git(&["mv", "-f", from, to]);
+            }
+            repository.commit();
+        });
+        // Git doesn't notice it.
+        compare(&FILES, |repository| {
+            repository.git(&["config", "core.ignorecase", "true"]);
+            fs::rename(repository.top.join("b.ts"), repository.top.join("B.ts")).unwrap();
+        });
+    }
+
+    #[test]
+    fn a_submodule_that_moved() {
+        let other = Repository::new(&[("s.ts", CODE)]);
+        let repository = Repository::new(&FILES);
+        repository.git(&["submodule", "add", "-q", other.top.to_str().unwrap(), "vendor/one"]);
+        repository.write(&[("use.ts", "import \"./vendor/one/s\";\nimport \"./vendor/two/s\";")]);
+        let commit = repository.commit();
+        repository.git(&["mv", "vendor/one", "vendor/two"]);
+        repository.commit();
+        let project = repository.project("", "{}");
+        project.index();
+        assert!(project.compare(&commit, "submodule"));
+    }
+
+    #[test]
+    fn a_commit_beside_and_a_merge_with_conflicts() {
+        let repository = Repository::new(&FILES);
+        repository.git(&["checkout", "-qb", "side"]);
+        repository.write(&[("a.ts", "export const a = 3;\n"), ("side.ts", CODE)]);
+        fs::remove_file(repository.top.join("b.ts")).unwrap();
+        let side = repository.commit();
+        repository.git(&["checkout", "-q", "main"]);
+        repository.write(&[("a.ts", "export const a = 2;\n"), ("b.ts", "export const b = 1;\n")]);
+        repository.commit();
+        let project = repository.project("", "{}");
+        project.index();
+        assert!(project.compare(&side, "beside"));
+        assert!(!repository.try_git(&["merge", "side"]));
+        project.index();
+        assert!(project.compare(&side, "conflicts"));
+    }
+
+    #[test]
+    fn what_decides_about_imports() {
+        let manifest = |main: &str| format!(r#"{{ "name": "lib", "main": "{main}" }}"#);
+        let (one, two) = (manifest("one.ts"), manifest("two.ts"));
+        let files = [
+            IGNORED,
+            ("package.json", r#"{ "name": "all", "workspaces": ["packages/*"] }"#),
+            ("package-lock.json", r#"{ "packages": {} }"#),
+            ("tsconfig.json", r#"{ "compilerOptions": { "paths": { "~/*": ["./src/*"] } } }"#),
+            ("packages/lib/package.json", &one),
+            ("packages/lib/one.ts", CODE),
+            ("packages/lib/two.ts", CODE),
+            ("src/a.ts", CODE),
+            ("other/a.ts", CODE),
+            ("app.ts", "import \"lib\";\nimport \"~/a\";\n"),
+        ];
+        let lock = r#"{ "packages": { "node_modules/x": { "peerDependencies": { "y": "1" } } } }"#;
+        for (path, text) in [
+            ("packages/lib/package.json", &*two),
+            ("tsconfig.json", r#"{ "compilerOptions": { "paths": { "~/*": ["./other/*"] } } }"#),
+            ("package.json", r#"{ "name": "all", "dependencies": { "x": "1" } }"#),
+            ("package-lock.json", lock),
+        ] {
+            compare(&files, |repository| repository.write(&[(path, text)]));
+        }
+    }
+
+    #[test]
+    fn a_manifest_above_the_project() {
+        let files = [
+            IGNORED,
+            ("package.json", r##"{ "imports": { "#one": "./shared/one.ts" } }"##),
+            ("shared/one.ts", CODE),
+            ("app/a.ts", "import \"#one\";\n"),
+            ("app/b.ts", CODE),
+        ];
+        let repository = Repository::new(&files);
+        let commit = repository.git(&["rev-parse", "HEAD"]);
+        repository.write(&[("package.json", r##"{ "imports": { "#one": "./app/b.ts" } }"##)]);
+        repository.commit();
+        let project = repository.project("app", "{}");
+        project.index();
+        assert!(project.compare(&commit, "manifest above"));
+    }
 }

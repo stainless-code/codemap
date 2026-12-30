@@ -43,6 +43,8 @@ pub struct CommitFile {
     /// From the top of the repository.
     pub path: String,
     pub kind: FileKind,
+    /// Nothing if the clone may lack the content, so that Git would download it.
+    pub size: Option<i64>,
     /// As `git ls-tree -z` wrote it. Git gets it back byte by byte, because a
     /// name can hold any of them.
     record: Vec<u8>,
@@ -79,13 +81,17 @@ impl CommitFile {
 
 impl Commit {
     pub fn read(top: &Path, sha: &str) -> Result<Self, Refusal> {
-        let answer = run(top, &["ls-tree", "-r", "-z", "--full-tree", sha], Given::default())
-            .map_err(|error| cannot_start(&error))?;
+        let mut args = vec!["ls-tree", "-r", "-z", "--full-tree", sha];
+        let has_sizes = git::local_history(top) == LocalHistory::Contents;
+        args.extend(has_sizes.then_some("--long"));
+        let answer = run(top, &args, Given::default()).map_err(|error| cannot_start(&error))?;
         if !answer.is_success {
             return Err(failure(sha, "ls-tree", &answer));
         }
         let files: Vec<CommitFile> = records(&answer.stdout)
             .map(|record| {
+                let (record, size) =
+                    if has_sizes { without_size(record) } else { (record.to_owned(), None) };
                 let mut file = CommitFile {
                     path: String::new(),
                     kind: match record.get(..6) {
@@ -93,7 +99,8 @@ impl Commit {
                         Some(b"160000") => FileKind::Repository,
                         _ => FileKind::File,
                     },
-                    record: record.to_owned(),
+                    size,
+                    record,
                 };
                 file.path = String::from_utf8_lossy(file.name()).into_owned();
                 file
@@ -226,6 +233,18 @@ impl Commit {
         })?;
         Ok((links, others))
     }
+}
+
+/// `<mode> <kind> <name>   <size>\t<path>`. Git doesn't take the size back.
+fn without_size(record: &[u8]) -> (Vec<u8>, Option<i64>) {
+    let tab = record.iter().position(|byte| *byte == b'\t').unwrap_or(record.len());
+    let (facts, path) = record.split_at(tab);
+    let Some(space) = facts.iter().rposition(|byte| *byte == b' ') else {
+        return (record.to_owned(), None);
+    };
+    // Another repository has a `-` there.
+    let size = str::from_utf8(&facts[space + 1..]).ok().and_then(|size| size.parse().ok());
+    ([facts[..space].trim_ascii_end(), path].concat(), size)
 }
 
 /// Git refuses these names too, but it doesn't see the files that are written

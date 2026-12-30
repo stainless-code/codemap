@@ -24,6 +24,17 @@ pub struct Moves<'a> {
     pub is_project_moved: bool,
     pub are_packages_installed: bool,
     pub import_folders: &'a ImportFolders,
+    /// Set if the files aren't those of the project any more.
+    pub other_commit: Option<&'a OtherCommit>,
+}
+
+/// How a commit differs from the project beyond the files of the index. It never
+/// has what Git ignores.
+#[derive(Debug, Default)]
+pub struct OtherCommit {
+    /// Files that only one of the two has, whether an index holds them or not.
+    pub moved: FxHashSet<String>,
+    pub has_other_lockfile: bool,
 }
 
 /// Files that weren't read, and whose imports were resolved again.
@@ -93,7 +104,7 @@ impl Modules {
 
     /// Resolves the imports of all other files that can lead elsewhere now.
     pub fn relink(&self, db: &Connection, moves: &Moves) -> rusqlite::Result<Relinked> {
-        if !moves.have_files_moved() && !moves.have_others_moved() {
+        if !moves.have_files_moved() && !moves.have_others_moved() && moves.other_commit.is_none() {
             return Ok(Relinked::default());
         }
         let indexed: FxHashSet<String> = db
@@ -179,8 +190,12 @@ impl Modules {
     ) -> rusqlite::Result<Vec<Import>> {
         // A file that is gone can matter to an import that didn't lead to it, for
         // example if it left open which of two sources is meant.
-        let places: FxHashSet<&str> =
-            moves.added.iter().chain(moves.removed).map(|path| folder_of(path)).collect();
+        let moved = moves
+            .added
+            .iter()
+            .chain(moves.removed)
+            .chain(moves.other_commit.into_iter().flat_map(|commit| &commit.moved));
+        let places: FxHashSet<&str> = moved.map(|path| folder_of(path)).collect();
         let looks_at_folders = !places.is_empty() || moves.import_folders.have_changed();
         let finder = Finder::new(&self.resolver);
         let can_move = |import: &Import| {
@@ -189,6 +204,10 @@ impl Modules {
                 .as_ref()
                 .is_some_and(|path| moves.removed.contains(path) || moves.added.contains(path));
             if moves.is_project_moved || is_or_was_there || leads_to_moved_platform(import) {
+                return true;
+            }
+            if moves.other_commit.is_some() && self.leads_beside_commit(import, is_indexed(target))
+            {
                 return true;
             }
             if moves.are_packages_installed
@@ -237,6 +256,17 @@ impl Modules {
         Ok(movable)
     }
 
+    /// Whether something that Git ignores had a say in where it leads: it leads
+    /// there, or is one of two files that a package may mean.
+    fn leads_beside_commit(&self, import: &Import, is_indexed: bool) -> bool {
+        match &import.target {
+            Some(target) => {
+                !is_indexed && !is_in_node_modules(target) && !self.root.join(target).is_file()
+            }
+            None => self.resolver.is_own(&import.file, &import.source),
+        }
+    }
+
     /// Updates `files.is_barrel` for files that were read, and the tables about
     /// packages if anything in them can be another one.
     pub fn update_packages(
@@ -248,6 +278,7 @@ impl Modules {
         barrels::mark_barrels(db, Some(files))?;
         if moves.have_files_moved()
             || moves.are_packages_installed
+            || moves.other_commit.is_some_and(|commit| commit.has_other_lockfile)
             || files.iter().any(|path| name_of(path) == "package.json")
         {
             db.execute_batch(

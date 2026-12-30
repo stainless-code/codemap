@@ -5,8 +5,8 @@ use std::time::Instant;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FileStore, set_meta};
 use codemap_modules::{
-    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, can_type_links_change,
-    write_re_export_chains,
+    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit,
+    can_type_links_change, write_re_export_chains,
 };
 use codemap_names::{ChangedNames, Changes as NameChanges, Reach};
 use codemap_project::{Config, find_files, git};
@@ -41,7 +41,7 @@ enum Scope {
     /// All that has changed.
     Project,
     /// The same, for the files of another commit.
-    Commit,
+    Commit(OtherCommit),
     /// Only the files that somebody named.
     Named {
         /// The index doesn't hold the others either.
@@ -61,8 +61,12 @@ impl Plan {
         Self { snapshot, skips_churn, scope: Scope::Project, moved: Vec::new() }
     }
 
-    pub(crate) fn of_commit(snapshot: Snapshot, moved: Vec<Moved>) -> Self {
-        Self { snapshot, skips_churn: true, scope: Scope::Commit, moved }
+    pub(crate) const fn of_commit(
+        snapshot: Snapshot,
+        moved: Vec<Moved>,
+        commit: OtherCommit,
+    ) -> Self {
+        Self { snapshot, skips_churn: true, scope: Scope::Commit(commit), moved }
     }
 
     /// Whether every file is as the index knows it, and leads where it did.
@@ -103,6 +107,8 @@ fn write(
     let is_idle = !has_changed && matches!(plan.scope, Scope::Project);
     let are_packages_installed = plan.are_packages_installed();
     let Plan { snapshot, skips_churn, scope, moved } = plan;
+    let other_commit = if let Scope::Commit(commit) = &scope { Some(commit) } else { None };
+    let is_of_commit = other_commit.is_some();
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, changes } =
         snapshot;
 
@@ -120,10 +126,11 @@ fn write(
         is_project_moved: is_moved,
         are_packages_installed,
         import_folders: &import_folders,
+        other_commit,
     };
     let relinked = modules.relink(db, &moves)?;
     let have_others_moved = moves.have_others_moved();
-    if !read.is_empty() || !deleted.is_empty() || have_others_moved {
+    if !read.is_empty() || !deleted.is_empty() || have_others_moved || is_of_commit {
         store_facts(db, config)?;
         modules.update_packages(db, &read, &moves)?;
     }
@@ -146,7 +153,7 @@ fn write(
     }
     session.phases.enter(Phase::Other);
     rules::store(db, config)?;
-    let coverage = if matches!(scope, Scope::Commit) {
+    let coverage = if is_of_commit {
         modules.write_meta_of_commit(db, &inputs)?
     } else {
         // An edit that leaves the imports as they are changes nothing here.
@@ -165,7 +172,7 @@ fn write(
     if matches!(scope, Scope::Part { .. }) {
         // Whoever reads the history needs the whole index.
         fingerprint.churn = String::new();
-    } else if matches!(scope, Scope::Commit) {
+    } else if is_of_commit {
         // It has no history.
     } else if let Some(stored) = stored.filter(is_churn_kept) {
         fingerprint.churn = stored.churn;
@@ -174,7 +181,7 @@ fn write(
         fingerprint.churn = String::new();
     }
     match scope {
-        Scope::Project | Scope::Commit => {
+        Scope::Project | Scope::Commit(_) => {
             set_meta(db, "last_indexed_commit", &commit)?;
             set_meta(db, "files_listed_at", &listed_at.to_string())?;
         }

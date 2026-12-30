@@ -18,7 +18,9 @@ use std::path::{Path, PathBuf};
 
 use codemap_db::is_damage;
 use codemap_db::rusqlite::Connection;
-use codemap_index::{CommitToIndex, create_base_folder, index_commit, remove_base, settings_of};
+use codemap_index::{
+    CommitToIndex, Start, create_base_folder, index_commit, remove_base, settings_of,
+};
 use codemap_modules::Moved;
 use codemap_project::config::{Overrides, UserConfig};
 use codemap_project::{Config, Refusal, git, paths, state};
@@ -146,8 +148,11 @@ impl Base<'_> {
         let mut unfinished = Unfinished::new(state_dir, self.commit);
         let cannot_write = |error: std::io::Error| state::cannot_write(state_dir, &error);
         fs::create_dir(&unfinished.path).map_err(cannot_write)?;
-        let (record, moved) = self.write_files(&unfinished.path.join(FILES))?;
-        self.index(&unfinished.path, &moved)
+        let top = top_of(&self.config.root);
+        let commit = Commit::read(&top, self.commit)?;
+        let start = self.start(&unfinished.path, &commit);
+        let (record, moved) = self.write_files(&unfinished.path.join(FILES), &top, &commit)?;
+        self.index(&unfinished.path, &top, &moved, start)
             .map_err(|reason| Refusal(format!("indexing the base commit failed ({reason}).")))?;
         if self.with_all_files && record.unwritten.is_empty() {
             fs::write(unfinished.path.join(WHOLE), "").map_err(cannot_write)?;
@@ -172,14 +177,26 @@ impl Base<'_> {
         Ok(Found { entry: entry.to_owned(), unwritten: record.unwritten })
     }
 
-    fn write_files(&self, folder: &Path) -> Result<(Record, Vec<Moved>), Refusal> {
+    /// The files alone have all that it takes, whatever is wrong with the index
+    /// of the project.
+    fn start(&self, entry: &Path, commit: &Commit) -> Option<Start> {
+        let project = project_folder(&self.config.root);
+        let files = commit.below(&project).into_iter().map(|(path, file)| (path, file.size));
+        let database = entry.join(state::DATABASE);
+        Start::copied(self.config, &database, self.commit, &files.collect()).ok().flatten()
+    }
+
+    fn write_files(
+        &self,
+        folder: &Path,
+        top: &Path,
+        commit: &Commit,
+    ) -> Result<(Record, Vec<Moved>), Refusal> {
         let cannot_write =
             |error: std::io::Error| state::cannot_write(&self.config.state_dir, &error);
         fs::create_dir(folder).map_err(cannot_write)?;
-        let top = top_of(&self.config.root);
-        let commit = Commit::read(&top, self.commit)?;
         let project = &project_folder(&self.config.root);
-        let mut files = BaseFiles::new(&commit, project, folder, self.user);
+        let mut files = BaseFiles::new(commit, project, folder, self.user);
         files.write_known(self.with_all_files)?;
         let root = folder.join(project);
         if root.exists() && !root.is_dir() {
@@ -188,10 +205,10 @@ impl Base<'_> {
         }
         fs::create_dir_all(&root).map_err(cannot_write)?;
 
-        let places = installed::places(&commit, project);
-        let installed = installed::Installed::read(&top, &places);
-        installed::link(&top, folder, &commit, &installed)?;
-        let moved = installed::moved(&top, folder, &places);
+        let places = installed::places(commit, project);
+        let installed = installed::Installed::read(top, &places);
+        installed::link(top, folder, commit, &installed)?;
+        let moved = installed::moved(top, folder, &places);
         files.write_named_by_others(&moved)?;
         let record = Record {
             installed: installed::stamp(&places, &installed),
@@ -201,10 +218,17 @@ impl Base<'_> {
         Ok((record, moved))
     }
 
-    fn index(&self, entry: &Path, moved: &[Moved]) -> Result<(), Refusal> {
+    fn index(
+        &self,
+        entry: &Path,
+        top: &Path,
+        moved: &[Moved],
+        start: Option<Start>,
+    ) -> Result<(), Refusal> {
         let config = self.config_in(entry)?;
-        let target = CommitToIndex { config: &config, commit: self.commit, moved };
-        index_commit(target, self.config).map_err(|problem| Refusal(problem.to_string()))
+        let tops = [top, &paths::canonical(&entry.join(FILES))];
+        let target = CommitToIndex { config: &config, commit: self.commit, moved, tops };
+        index_commit(target, start).map_err(|problem| Refusal(problem.to_string()))
     }
 
     /// The folder of the project among the files of the commit.

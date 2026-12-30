@@ -112,18 +112,27 @@ pub(crate) fn look(
     db: &Connection,
     config: &Config,
 ) -> rusqlite::Result<Result<Snapshot, Unusable>> {
+    look_with_tree(db, config).map(|(snapshot, _)| snapshot)
+}
+
+/// Also what Git said, if it was asked.
+pub(crate) fn look_with_tree(
+    db: &Connection,
+    config: &Config,
+) -> rusqlite::Result<(Result<Snapshot, Unusable>, Option<GitTree>)> {
+    let unusable = |reason| Ok((Err(reason), None));
     if codemap_db::is_outdated(db)? {
-        return Ok(Err(Unusable::Outdated));
+        return unusable(Unusable::Outdated);
     }
     if !db.table_exists(None, "meta")? {
-        return Ok(Err(Unusable::Unknown));
+        return unusable(Unusable::Unknown);
     }
     let last_commit = meta(db, "last_indexed_commit")?;
     let stored = meta(db, "index_fingerprint")?.and_then(|text| text.parse::<Fingerprint>().ok());
-    let Some(last_commit) = last_commit else { return Ok(Err(Unusable::Unknown)) };
-    let Some(stored) = stored else { return Ok(Err(Unusable::MadeDifferently)) };
+    let Some(last_commit) = last_commit else { return unusable(Unusable::Unknown) };
+    let Some(stored) = stored else { return unusable(Unusable::MadeDifferently) };
     if meta(db, "schema_version")?.is_none() || settings::have_clones_changed(db, config)? {
-        return Ok(Err(Unusable::MadeDifferently));
+        return unusable(Unusable::MadeDifferently);
     }
 
     let listed_at = now();
@@ -146,16 +155,17 @@ pub(crate) fn look(
         stored.extraction == fingerprint.extraction
     };
     if !is_usable {
-        return Ok(Err(Unusable::MadeDifferently));
+        return unusable(Unusable::MadeDifferently);
     }
     let Some(changes) = changes::find(db, config, tree.as_ref(), seen, is_moved)? else {
-        return Ok(Err(Unusable::Unknown));
+        return unusable(Unusable::Unknown);
     };
     if changes::is_new_index_faster(db, changes.paths())? {
-        return Ok(Err(Unusable::TooManyChanges(changes.count())));
+        return unusable(Unusable::TooManyChanges(changes.count()));
     }
     let stored = Some(stored);
-    Ok(Ok(Snapshot { listed_at, commit, inputs, fingerprint, stored, is_moved, changes }))
+    let snapshot = Snapshot { listed_at, commit, inputs, fingerprint, stored, is_moved, changes };
+    Ok((Ok(snapshot), tree))
 }
 
 /// Without Git, those that it named last count.
