@@ -15,6 +15,7 @@ mod libraries;
 mod loading_links;
 mod manifest;
 mod memo;
+mod moved;
 mod own_packages;
 mod own_source;
 mod packages;
@@ -35,7 +36,8 @@ use rusqlite::Connection;
 pub use coverage::Coverage;
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
-pub use inputs::{Project, ResolverInputs};
+pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
+pub use moved::Moved;
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use tsconfig::Tsconfig;
@@ -50,9 +52,14 @@ pub struct Modules {
 
 impl Modules {
     pub fn new(root: &Path, tsconfig: Tsconfig) -> Self {
+        Self::of_commit(root, tsconfig, &[])
+    }
+
+    /// For a commit that was written into the folder `root`.
+    pub fn of_commit(root: &Path, tsconfig: Tsconfig, moved: &[Moved]) -> Self {
         let root = paths::real_path(root);
         Self {
-            resolver: resolver::Resolver::new(&root, tsconfig),
+            resolver: resolver::Resolver::new(&root, tsconfig, moved),
             libraries: libraries::Libraries::new(&root),
             root,
         }

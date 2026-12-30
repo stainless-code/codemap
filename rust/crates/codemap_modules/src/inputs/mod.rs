@@ -5,6 +5,7 @@ mod installed;
 mod manifests;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::FxHashSet;
@@ -12,6 +13,8 @@ use serde_json::{Value, json};
 
 use crate::disk_state::{hash, hash_of_file};
 use crate::json;
+use crate::moved::Moved;
+use crate::packages::LOCKFILES;
 use crate::paths::{folder_of, inside, name_of, real_path, text};
 use crate::tsconfig::{Tsconfig, Tsconfigs};
 use crate::workspaces::pnpm_patterns;
@@ -119,14 +122,28 @@ impl ResolverInputs {
     }
 }
 
-/// The configs that count, with all that they extend or refer to.
-fn tsconfig_inputs(setting: &Tsconfig, nearest: Vec<PathBuf>) -> Vec<PathBuf> {
+/// The configs that count, with all that they extend or refer to, by their real
+/// paths. `nearest` are all that are called `tsconfig.json`.
+pub fn tsconfigs_behind(
+    setting: &Tsconfig,
+    nearest: Vec<PathBuf>,
+    moved: &[Moved],
+) -> Vec<PathBuf> {
     let configs = match setting {
         Tsconfig::None => return Vec::new(),
         Tsconfig::File(path) => vec![path.clone()],
         Tsconfig::Nearest => nearest,
     };
-    let mut inputs = Tsconfigs::new(setting.clone()).inputs_of(configs);
+    Tsconfigs::new(setting.clone(), Rc::from(moved)).inputs_of(configs)
+}
+
+/// Whether a file counts because of its name alone, whatever a project includes.
+pub fn is_read_by_name(name: &str) -> bool {
+    [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name) || LOCKFILES.contains(&name)
+}
+
+fn tsconfig_inputs(setting: &Tsconfig, nearest: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut inputs = tsconfigs_behind(setting, nearest, &[]);
     inputs.retain(|path| !path.iter().any(|part| part == "node_modules"));
     inputs
 }
