@@ -215,11 +215,14 @@ impl<'a> Finder<'a> {
         folders: &mut IndexSet<String>,
     ) {
         let importer = Importer::of(file);
-        for place in self.places_of(file, importer, without_query(source)) {
-            // Nothing goes before it.
-            if is_indexed && target.is_some_and(|target| importer.takes_first(&place, target)) {
-                continue;
-            }
+        let (places, sources) = self.places_of(file, importer, without_query(source));
+        // Nothing goes before it.
+        let is_settled = |place: &str| {
+            is_indexed && target.is_some_and(|target| importer.takes_first(place, target))
+        };
+        // A source of a package only counts if there is no second one.
+        let open = places.into_iter().filter(|place| !is_settled(place)).chain(sources);
+        for place in open {
             folders.extend(self.folders_at.get(&place, || self.find_folders_at(&place)));
         }
         if let Some(target) = target.filter(|target| !is_indexed && !is_in_node_modules(target)) {
@@ -227,32 +230,40 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// Where the resolver looks, without the endings.
-    fn places_of(&self, file: &str, importer: Importer, source: &str) -> Vec<String> {
+    /// Where the resolver looks, without the endings, and where the sources of an
+    /// own package can be.
+    fn places_of(
+        &self,
+        file: &str,
+        importer: Importer,
+        source: &str,
+    ) -> (Vec<String>, Vec<String>) {
         let folder = folder_of(file);
         if importer == Importer::Stylesheet {
-            return if is_css_file(source) { vec![join(folder, source)] } else { Vec::new() };
+            let is_file = is_css_file(source);
+            return (is_file.then(|| join(folder, source)).into_iter().collect(), Vec::new());
         }
         if source.starts_with('.') {
-            return vec![join(folder, source)];
+            return (vec![join(folder, source)], Vec::new());
         }
         if Path::new(source).has_root() {
-            return vec![self.relative(Path::new(source))];
+            return (vec![self.relative(Path::new(source))], Vec::new());
         }
         let path = self.resolver.root().join(file);
         let mappings = self.resolver.tsconfigs().all_mappings_for(&path);
         let mapped = mappings.iter().flat_map(|mapping| mapping.targets(source));
         let mut places: Vec<String> =
             mapped.map(|target| self.relative(Path::new(&target))).collect();
+        let mut sources = Vec::new();
         if source.starts_with('#') {
             places.extend(self.resolver.packages().private_import_places(folder, source));
         } else if is_package(source)
             && let Some(package) = self.resolver.packages().package_of_import(file, source)
         {
             let subpath = format!(".{}", &source[package_name(source).len()..]);
-            places.extend(self.resolver.sources().places_of(&package, &subpath));
+            sources = self.resolver.sources().places_of(&package, &subpath);
         }
-        places
+        (places, sources)
     }
 
     /// The folder in which the place is, and what a folder itself names.

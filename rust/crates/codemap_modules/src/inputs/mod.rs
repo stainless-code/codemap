@@ -19,7 +19,7 @@ use crate::paths::{folder_of, inside, name_of, real_path, text};
 use crate::tsconfig::{Tsconfig, Tsconfigs};
 use crate::workspaces::pnpm_patterns;
 use installed::Installs;
-use manifests::{ProjectManifest, find_manifests, has_part, read_manifest};
+use manifests::{ProjectManifest, beside_tracked_files, find_manifests, has_part, read_manifest};
 
 const MANIFEST: &str = "package.json";
 const TSCONFIG: &str = "tsconfig.json";
@@ -45,7 +45,7 @@ pub struct ResolverInputs {
     pub installed: String,
     /// Below the project, others as a full path. Always with `/`.
     pub tsconfig_files: Vec<String>,
-    /// Manifests that Git tracks in a folder that is left out.
+    /// Manifests in a folder that is left out, where Git tracks a file.
     pub tracked_manifests: Vec<String>,
 }
 
@@ -60,6 +60,7 @@ impl ResolverInputs {
     ) -> Self {
         let root = &real_path(project.root);
         let mut paths = manifests.unwrap_or_else(|| find_manifests(root, project, git_files));
+        paths.extend(beside_tracked_files(root, project, git_files));
         // First those that Git lists. The order of the disk is by chance.
         paths.sort_by_cached_key(|path| (!git_files.contains(path), path.clone()));
         paths.dedup();

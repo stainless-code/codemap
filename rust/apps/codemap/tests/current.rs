@@ -437,3 +437,117 @@ fn the_state_folder_is_that_of_the_option_and_then_of_the_variable() {
     index_with(&[]);
     assert!(exists(".variable"));
 }
+
+/// Git tracks a build, but not the config beside it, which counts all the same.
+#[test]
+fn a_config_in_a_folder_that_is_left_out_appears_and_changes() {
+    let project = Project::new();
+    project.write("src/a.ts", "export const a = 1;");
+    project.write("src/b.ts", "export const a = 1;");
+    project.write(
+        "lib/dist/deep/index.d.ts",
+        "export { a } from \"~/x\";\nexport { a as b } from \"#x\";",
+    );
+    project.git(&["add", "-f", "lib/dist"]);
+    project.commit();
+    let targets = || {
+        let sql = "SELECT group_concat(re_export_resolved_path, ' ' ORDER BY line_start) AS t
+                   FROM exports WHERE file_path LIKE 'lib/dist/%'";
+        project.codemap(&["query", "--json", sql]).out
+    };
+    let is = |found: &str| format!("[{{\"t\":{found}}}]\n");
+    let tsconfig =
+        |to: &str| format!(r#"{{ "compilerOptions": {{ "paths": {{ "~/x": ["{to}"] }} }} }}"#);
+    assert_eq!(targets(), is("null"));
+
+    project.write("lib/dist/tsconfig.json", &tsconfig("../../src/a.ts"));
+    assert_eq!(targets(), is("\"src/a.ts\""));
+    project.write("lib/dist/tsconfig.json", &tsconfig("../../src/b.ts"));
+    assert_eq!(targets(), is("\"src/b.ts\""));
+    let nothing_changed = project.codemap(&["query", "SELECT 1"]).notes;
+    assert!(!nothing_changed.contains("Auto-indexed"), "{nothing_changed}");
+    project.delete("lib/dist/tsconfig.json");
+    assert_eq!(targets(), is("null"));
+
+    project.write("lib/dist/package.json", r##"{ "imports": { "#x": "./deep/index.d.ts" } }"##);
+    assert_eq!(targets(), is("\"lib/dist/deep/index.d.ts\""));
+}
+
+/// Without a build, a package leads to its source, but only if one file can be
+/// meant.
+#[test]
+fn a_second_source_of_a_package_comes_and_goes() {
+    let project = Project::new();
+    project.write("package.json", r#"{ "name": "root", "workspaces": ["p"] }"#);
+    project.write("p/package.json", r#"{ "name": "@w/new", "exports": "./dist/a/b.js" }"#);
+    project.write("p/src/a/b.ts", "export const made = 1;");
+    project.write("app/a.ts", "import { made } from \"@w/new\";");
+    project.write(".gitignore", "*.mts\n");
+    let target = || {
+        let sql = "SELECT resolved_path AS t FROM imports WHERE file_path = 'app/a.ts'";
+        project.codemap(&["query", "--json", sql]).out
+    };
+    let only = "[{\"t\":\"p/src/a/b.ts\"}]\n";
+    assert_eq!(target(), only);
+    // The second one isn't in the index.
+    for twin in ["p/src/a/b.tsx", "p/src/a/b.mts"] {
+        project.write(twin, "export const made = 1;");
+        assert_eq!(target(), "[{\"t\":null}]\n", "{twin}");
+        project.delete(twin);
+        assert_eq!(target(), only, "without {twin}");
+    }
+}
+
+/// With a `baseUrl`, the resolver took this for the package and a place in it.
+#[test]
+fn a_private_import_that_the_package_does_not_name_leads_nowhere() {
+    let project = Project::new();
+    project.write("package.json", r##"{ "main": "b.js", "imports": { "#b": "./b.js" } }"##);
+    project.write("tsconfig.json", r#"{ "compilerOptions": { "baseUrl": "." } }"#);
+    project.write("b.js", "export {};");
+    project.write("a.ts", "import \"#b\";\nimport \"#inner/index\";");
+    let sql = "SELECT source, resolved_path AS t FROM imports ORDER BY source";
+    let expected =
+        "[{\"source\":\"#b\",\"t\":\"b.js\"},{\"source\":\"#inner/index\",\"t\":null}]\n";
+    assert_eq!(project.codemap(&["query", "--json", sql]).out, expected);
+}
+
+/// If `import_folders` lacks one of a new index, the next change there goes
+/// unnoticed. One more only costs a look.
+#[test]
+fn no_folder_of_an_import_is_forgotten() {
+    let project = Project::new();
+    let folders = || -> Vec<String> {
+        let sql = "SELECT json_extract(value, '$[0]') AS folder
+                   FROM json_each((SELECT value FROM meta WHERE key = 'import_folders'))";
+        let answer = project.codemap(&["query", "--json", sql]).out;
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&answer).unwrap();
+        rows.iter().map(|row| row["folder"].as_str().unwrap().to_owned()).collect()
+    };
+    project.write("src/a.ts", "import \"./sub\";\nimport \"./late/x\";\nimport \"./sub/y\";");
+    project.write("src/sub/index.ts", "export {};");
+    project.write("src/late/x.ts", "export {};");
+    project.write(".gitignore", "late/\n");
+    project.commit();
+    folders();
+    for (what, change) in [
+        (
+            "a folder becomes a script",
+            &(|| {
+                fs::remove_dir_all(project.root.join("src/sub")).unwrap();
+                project.write("src/sub.ts", "export {};");
+            }) as &dyn Fn(),
+        ),
+        ("a script becomes a file without an ending", &|| {
+            project.delete("src/sub.ts");
+            project.write("src/sub", "");
+        }),
+        ("nothing is ignored any more", &|| project.delete(".gitignore")),
+    ] {
+        change();
+        let updated = folders();
+        project.codemap(&["--full"]);
+        let new = folders();
+        assert!(new.iter().all(|folder| updated.contains(folder)), "{what}: {updated:?} {new:?}");
+    }
+}
