@@ -74,14 +74,13 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A method without parameters has its type parameters.** There, `get<T>(): T` has no symbol `T`, and the `T` behind it leads nowhere, or to another `T` outside.
 - **`await promise` waits for a variable.** There, the name `promise` is taken for the step `"promise"` in a path, so `(await promise).open()` finds no method.
 - **A base with a dot has its type arguments:** `extends React.Component<Props>`. There, `type_args` is empty for it, and filled for `extends Component<Props>`.
+- **A default class without a name has members.** There, the methods of `export default class {}` are no symbols, `this` in them has no class, and its base is missing.
 
 ## Bugs in the TypeScript version
 
 Copied, so that both give the same rows. To be fixed there first.
 
 1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
-
-1. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
 
 1. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
 

@@ -5602,7 +5602,25 @@
         }
       ],
       "answers": []
-    }
+    },
+    "better": [
+      {
+        "before": {
+          "table": "references",
+          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",0,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",5,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"a.ts\",5,\"class\",0,9,9,null]"
+        }
+      }
+    ]
   },
   {
     "name": "jsx",

@@ -357,14 +357,17 @@ impl<'a> Walk<'a> {
     }
 
     fn class_declaration(&mut self, it: &'a Class<'a>) {
-        let name = declared_name(it.id.as_ref());
+        let Some(id) = &it.id else {
+            // `export default class {}`
+            self.cx.class_decorators(it);
+            self.class_expression(it);
+            return;
+        };
+        let name = declared_name(Some(id));
         self.symbols.enter_class(&mut self.cx, it);
-        let scope_id = it.id.is_some().then(|| self.cx.scopes.declaration_id());
-        self.cx.this_class.enter_class(scope_id);
+        self.cx.this_class.enter_class(Some(self.cx.scopes.declaration_id()));
         self.results.declare_name(name);
-        if let Some(id) = &it.id {
-            self.references.no_read(id.span.start);
-        }
+        self.references.no_read(id.span.start);
         self.cx.class_decorators(it);
         walk::walk_class(self, it);
         if let Some(name) = name {

@@ -202,6 +202,13 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A default class without a name has members",
+    fileWith: (scope, old) =>
+      scope["kind"] === "class" &&
+      scope["owner_symbol_name"] == null &&
+      old?.["kind"] !== "class",
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
