@@ -254,7 +254,10 @@ impl Resolver<'_> {
             Space::Type => Need::Type,
         };
         let symbol = if let Some(import) = self.index.imports.named(file, base) {
-            self.index.declared_for(file, import, need)?
+            let target = self.index.imports.target_of(file, import);
+            target
+                .and_then(|it| self.index.behind_export_equals(it, import.imported, need))
+                .or_else(|| self.index.declared_for(file, import, need))?
         } else {
             let module = self.index.extended_around(file, Some(scope))?;
             self.index.exported(module, base, need)?.symbol()?

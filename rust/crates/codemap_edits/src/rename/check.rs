@@ -2,7 +2,6 @@
 //! can't see all uses.
 
 use codemap_db::unfollowed;
-use codemap_js::oxc::span::Span;
 use codemap_js::oxc::syntax::identifier::is_identifier_name;
 use indexmap::IndexSet;
 use rusqlite::params;
@@ -13,7 +12,7 @@ use super::modules::Lookup;
 use super::words::find_word;
 use super::{Rename, Site};
 use crate::ask::Ask;
-use crate::sources::{Around, Sources, around, contains};
+use crate::sources::{Around, Sources, around};
 
 pub(crate) const RESERVED_WORDS: [&str; 49] = [
     "arguments",
@@ -118,21 +117,6 @@ const MODULE_SIGNATURE: &str = "(SELECT m.signature FROM symbols m
   WHERE m.file_path = s.file_path AND m.kind = 'namespace'
     AND m.name = sc.owner_symbol_name AND m.line_start = sc.line_start)";
 
-/// Which rows are about the definition that is meant. In a file with several,
-/// the index knows only functions as scopes, not blocks.
-#[derive(Default)]
-pub(crate) struct Meant {
-    file: Option<String>,
-    block: Option<Span>,
-    /// Blocks inside of it with a definition of their own.
-    shadowed: Vec<Span>,
-}
-
-pub(crate) struct Checked<'a> {
-    pub(crate) exports: Exports<'a>,
-    pub(crate) meant: Meant,
-}
-
 pub(crate) struct Check<'a, 's> {
     pub(crate) rename: &'a Rename,
     pub(crate) ask: &'a Ask<'a>,
@@ -142,7 +126,7 @@ pub(crate) struct Check<'a, 's> {
 }
 
 impl<'a> Check<'a, '_> {
-    pub(crate) fn run(&self, sites: &[Site]) -> Result<Checked<'a>, String> {
+    pub(crate) fn run(&self, sites: &[Site]) -> Result<Exports<'a>, String> {
         let rename = self.rename;
         if rename.old_name == "this" {
             return Err("\"this\" is not a name.".to_owned());
@@ -153,7 +137,7 @@ impl<'a> Check<'a, '_> {
         }
         self.refuse_unfollowed()?;
         let matched = self.find_targets(rename.kind.as_deref(), rename.define_line);
-        let meant = self.find_meant(&matched)?;
+        self.refuse_several(&matched)?;
         let targets = self.with_neighbours(matched);
         if targets.is_empty() {
             return Err(self.why_nothing_is_found());
@@ -161,6 +145,7 @@ impl<'a> Check<'a, '_> {
         self.refuse_broken(targets.iter().map(|target| target.file.as_str()))?;
         self.refuse_unsupported(&targets)?;
         self.refuse_merged_type_parameters(&targets)?;
+        self.refuse_exported_by_namespace(&targets)?;
         let is_type = |target: &Target| {
             matches!(&*target.kind, "class" | "enum" | "interface" | "type" | "type-param")
         };
@@ -173,13 +158,12 @@ impl<'a> Check<'a, '_> {
             targets.into_iter().filter(|target| !target.is_member()).collect();
         let definitions: IndexSet<String> = renamed
             .iter()
-            .filter(|target| target.scope == 0 && meant.block.is_none())
+            .filter(|target| target.scope == 0)
             .map(|target| target.file.clone())
             .collect();
         let exports = Exports::new(&rename.old_name, definitions, self.lookup);
         self.refuse_foreign_modules(&renamed, &exports)?;
-        let is_meant = |site: &&Site| meant.has(self.sources, site.file, site.line, site.column);
-        let sites: Vec<&Site> = sites.iter().filter(is_meant).collect();
+        let sites: Vec<&Site> = sites.iter().collect();
         let collisions =
             Collisions { rename, ask: self.ask, sources: self.sources, targets: &renamed };
         if let Some(taken) = collisions.find(&exports, &sites) {
@@ -193,7 +177,7 @@ impl<'a> Check<'a, '_> {
                 "\"{new_name}\" is a word of the language at {file}:{line}, so the code would not compile or mean something else. Choose another name."
             ));
         }
-        Ok(Checked { exports, meant })
+        Ok(exports)
     }
 
     fn refuse_unfollowed(&self) -> Result<(), String> {
@@ -250,53 +234,32 @@ impl<'a> Check<'a, '_> {
     /// together, so both get the new name.
     fn with_neighbours(&self, matched: Vec<Target>) -> Vec<Target> {
         let names: Vec<_> = matched.iter().filter(|target| !target.is_member()).collect();
-        let Rename { kind, define_line, define_in, .. } = self.rename;
+        let Rename { kind, define_line, .. } = self.rename;
         if (kind.is_none() && define_line.is_none()) || names.is_empty() {
             return matched;
         }
-        let is_in_same_block =
-            |a: &Target, b: &Target| self.around(a).block == self.around(b).block;
         let mut all = self.find_targets(None, None);
         all.retain(|target| {
             !target.is_member()
-                && names.iter().any(|name| {
-                    name.file == target.file
-                        && name.scope == target.scope
-                        && (define_in.is_none() || is_in_same_block(name, target))
-                })
+                && names.iter().any(|name| name.file == target.file && name.scope == target.scope)
         });
         all
     }
 
-    fn find_meant(&self, matched: &[Target]) -> Result<Meant, String> {
+    /// Without `--define-line`, only one definition in the file may have the name.
+    fn refuse_several(&self, matched: &[Target]) -> Result<(), String> {
         let Rename { old_name, define_in, .. } = self.rename;
         let names: Vec<_> = matched.iter().filter(|target| !target.is_member()).collect();
-        let (Some(file), Some(first)) = (define_in, names.first()) else {
-            return Ok(Meant::default());
-        };
-        if self.sources.tree(file).is_none() {
-            return Ok(Meant::default());
+        let (Some(file), Some(first)) = (define_in, names.first()) else { return Ok(()) };
+        if names.iter().all(|name| name.scope == first.scope) {
+            return Ok(());
         }
-        let block = self.around(first).block;
-        if names.iter().any(|name| name.scope != first.scope || self.around(name).block != block) {
-            let list: Vec<_> =
-                names.iter().map(|name| format!("{} ({})", name.place(), name.kind)).collect();
-            return Err(format!(
-                "{file} has more than one definition of \"{old_name}\": {}. Add --define-line <line> (define_line), or --kind when only one of them has that kind.",
-                list.join(", ")
-            ));
-        }
-        let shadowed: Vec<Span> = self
-            .find_targets(None, None)
-            .iter()
-            .filter(|target| target.scope == first.scope)
-            .filter_map(|target| self.around(target).block)
-            .filter(|inner| {
-                block.is_none_or(|block| block.start < inner.start && inner.end <= block.end)
-            })
-            .collect();
-        let is_all = block.is_none() && shadowed.is_empty();
-        Ok(Meant { file: (!is_all).then(|| file.clone()), block, shadowed })
+        let list: Vec<_> =
+            names.iter().map(|name| format!("{} ({})", name.place(), name.kind)).collect();
+        Err(format!(
+            "{file} has more than one definition of \"{old_name}\": {}. Add --define-line <line> (define_line), or --kind when only one of them has that kind.",
+            list.join(", ")
+        ))
     }
 
     fn refuse_broken<'f>(&self, files: impl IntoIterator<Item = &'f str>) -> Result<(), String> {
@@ -421,6 +384,30 @@ impl<'a> Check<'a, '_> {
         Ok(())
     }
 
+    /// `declare namespace n { export type { T } }` with `export = n`. No row says
+    /// that the file has such an export, so no import of it would follow.
+    fn refuse_exported_by_namespace(&self, targets: &[Target]) -> Result<(), String> {
+        let sql = r#"SELECT r.file_path || ':' || r.line_start
+             FROM symbols s
+             JOIN bindings b ON b.resolved_symbol_id = s.id AND b.resolution_kind = 'imported'
+             JOIN "references" r ON r.id = b.reference_id AND r.name = s.name
+             WHERE s.id = ? AND NOT EXISTS (
+               SELECT 1 FROM exports e WHERE e.file_path = s.file_path
+                 AND s.name IN (e.name, e.re_export_imported_name)
+             )
+             ORDER BY r.file_path, r.line_start LIMIT 1"#;
+        for target in targets.iter().filter(|target| target.scope == 0) {
+            let imports: Vec<String> = self.ask.list(sql, [target.id], |row| row.get(0));
+            if let Some(import) = imports.first() {
+                return Err(format!(
+                    "{} is exported by a namespace, and {import} imports it. codemap can't follow such an export, so it does not rename it.",
+                    target.place()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// `declare module "./a" { interface T {} }` follows only when `./a`
     /// declares `T` too.
     fn refuse_foreign_modules(&self, targets: &[Target], exports: &Exports) -> Result<(), String> {
@@ -476,19 +463,4 @@ fn check_new_name(Rename { old_name, new_name, .. }: &Rename) -> Result<(), Stri
         return Err(format!("\"{new_name}\" is already the name."));
     }
     Ok(())
-}
-
-impl Meant {
-    pub(crate) fn has(&self, sources: &Sources, file: &str, line: u32, column: u32) -> bool {
-        let Some(own) = &self.file else { return true };
-        if own != file {
-            return self.block.is_none();
-        }
-        let tree = sources.tree(file);
-        let Some(at) = tree.and_then(|tree| tree.lines.offset(tree.text, line, column)) else {
-            return true;
-        };
-        self.block.is_none_or(|block| contains(block, at))
-            && !self.shadowed.iter().any(|block| contains(*block, at))
-    }
 }

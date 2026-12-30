@@ -471,6 +471,47 @@ fn a_package_has_the_modules_that_it_loads() {
     assert_eq!(list, ["HUGE no no_use_found -", "quiet no no_use_found -",]);
 }
 
+/// `requests` is another module for TypeScript than for Python.
+#[test]
+fn a_module_that_typescript_declares_is_not_for_python() {
+    let types = "declare module 'requests' {\n  export class Session {}\n  export function get(): void;\n}\n";
+    let (_folder, root) = project(&[
+        ("types.d.ts", types),
+        ("web.ts", "import { get } from 'requests';\nget();\n"),
+        (
+            "a.py",
+            "import requests\nfrom requests import Session, get\nclass Mine(Session): pass\nget()\nrequests.get()\n",
+        ),
+    ]);
+    let links = || {
+        let calls = ask_sql(
+            &root,
+            "SELECT count(callee_symbol_id) AS n FROM calls WHERE file_path = 'a.py'",
+        );
+        let bases = ask_sql(
+            &root,
+            "SELECT count(base_symbol_id) AS n FROM type_heritage WHERE child_file_path = 'a.py'",
+        );
+        let names = ask_sql(
+            &root,
+            "SELECT count(b.resolved_symbol_id) AS n FROM bindings b JOIN \"references\" r ON r.id = b.reference_id JOIN symbols s ON s.id = b.resolved_symbol_id WHERE r.file_path = 'a.py' AND s.file_path <> 'a.py'",
+        );
+        [calls, bases, names].map(|rows| rows[0]["n"].as_u64().unwrap_or_else(|| panic!("{rows}")))
+    };
+    assert_eq!(links(), [0, 0, 0]);
+    assert_eq!(callers(&root, "get"), ["web.ts <module>"]);
+    // The same after an update that reads the declaration again.
+    write(&root, "types.d.ts", &format!("{types}export {{}};\n"));
+    write(&root, "types.d.ts", &format!("// changed\n{types}"));
+    assert_eq!(links(), [0, 0, 0]);
+    assert_eq!(callers(&root, "get"), ["web.ts <module>"]);
+}
+
+fn ask_sql(root: &Path, sql: &str) -> Value {
+    let answer = codemap(root, &["query", "--json", sql]);
+    serde_json::from_str(&answer.out).unwrap_or_else(|_| panic!("{}{}", answer.out, answer.err))
+}
+
 #[test]
 fn a_fixture_that_a_test_takes_is_used() {
     let (_folder, root) = project(&[

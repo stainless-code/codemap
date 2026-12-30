@@ -67,6 +67,11 @@ const UNFINISHED: &str = ".codemap-new";
 /// How long to wait for another program that writes.
 const BUSY: Duration = Duration::from_millis(600);
 
+/// How long a question waits. It can read while others write, but not while the
+/// last of them closes the index and removes the log. On a busy Windows, more than
+/// a second wasn't enough. <https://www.sqlite.org/wal.html#sometimes_queries_return_sqlite_busy_in_wal_mode>
+const PATIENCE: Duration = Duration::from_secs(5);
+
 /// Creates a file that is missing. One that isn't an index stays as it is: even
 /// these settings would change it.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -81,26 +86,30 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     own::refuse_link(path)?;
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    db.busy_timeout(BUSY)?;
-    if !can_share(&db) && !has_wal(path) {
+    db.busy_timeout(PATIENCE)?;
+    if !can_share(&db)? && !has_wal(path) {
         // SQLite wants to write beside the file, which fails in a folder that
         // can't be written to. Without a `-wal`, the file alone is complete.
         db = Connection::open_with_flags(
             immutable(path),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?;
+        db.busy_timeout(PATIENCE)?;
     }
-    db.busy_timeout(BUSY)?;
     db.execute_batch(SETTINGS)?;
     Ok(db)
 }
 
-/// `false` if SQLite can't create the file that the readers share. Any other
-/// error, such as a lock, is for whoever reads.
-fn can_share(db: &Connection) -> bool {
+/// `false` if SQLite can't create the file that the readers share. A lock that
+/// stays is an error, or whoever reads would wait for it a second time. Any other
+/// error is for them.
+fn can_share(db: &Connection) -> rusqlite::Result<bool> {
     let read = db.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()));
-    let code = read.err().and_then(|error| error.sqlite_error_code());
-    !matches!(code, Some(ErrorCode::CannotOpen | ErrorCode::ReadOnly))
+    let Err(error) = read else { return Ok(true) };
+    match error.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy) => Err(error),
+        code => Ok(!matches!(code, Some(ErrorCode::CannotOpen | ErrorCode::ReadOnly))),
+    }
 }
 
 fn has_wal(path: &Path) -> bool {
@@ -341,6 +350,7 @@ fn remove(path: &Path) -> io::Result<()> {
 mod tests {
     use std::env;
     use std::process;
+    use std::thread;
 
     use super::*;
 
@@ -470,6 +480,24 @@ mod tests {
         assert!(counted() > 0, "after a first index");
         rebuild(&mut open(&path).unwrap(), write).unwrap();
         assert!(counted() > 0, "after another one");
+    }
+
+    /// As the last one does that closes an index, while it removes the log.
+    #[test]
+    fn a_question_waits_for_an_index_that_is_locked_for_a_moment() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.db");
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("CREATE TABLE t (a); BEGIN EXCLUSIVE;").unwrap();
+        let count = thread::scope(|scope| {
+            scope.spawn(move || {
+                thread::sleep(BUSY * 4);
+                other.execute_batch("COMMIT").unwrap();
+            });
+            open_read_only(&path)
+                .and_then(|db| db.query_row("SELECT count(*) FROM t", [], |row| row.get(0)))
+        });
+        assert_eq!(count, Ok(0));
     }
 
     /// Without a log, the file alone is complete, but not while somebody writes.

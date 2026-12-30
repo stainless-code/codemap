@@ -24,7 +24,8 @@ use crate::ask::Ask;
 use crate::rows::{Row, text, whole_number};
 use crate::sources::Sources;
 use crate::{Place, Problem};
-use check::{Check, Checked};
+use check::Check;
+use exports::Exports;
 use modules::Lookup;
 use skipped::{Search, Unseen, broken_files, in_order};
 use taken_out::TakenOut;
@@ -155,10 +156,8 @@ impl Project<'_> {
     ) -> Result<Renamed, Problem> {
         self.open(&rename.old_name, |parts| {
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
-            let Checked { exports, meant } =
+            let exports =
                 parts.check(rename, &sites).map_err(|reason| Problem::Refused(said(&reason)))?;
-            let is_meant =
-                |site: &Site| meant.has(parts.sources, site.file, site.line, site.column);
             let search = Search {
                 ask: parts.ask,
                 sources: parts.sources,
@@ -169,18 +168,15 @@ impl Project<'_> {
             let through_modules = search.uses_through_modules();
             let taken_out = TakenOut::new(&through_modules, &exports)
                 .map_err(|reason| Problem::Refused(said(&reason)))?;
-            let rows: Vec<Row> = rows
-                .iter()
-                .filter(|row| Site::of(row).is_some_and(|site| is_meant(&site)))
-                .filter_map(|row| taken_out.correct(row, rename))
-                .collect();
+            let rows: Vec<Row> =
+                rows.iter().filter_map(|row| taken_out.correct(row, rename)).collect();
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
             let mut skipped = search.find(&sites, &through_modules, &parts.broken, &unseen()?);
-            let mut left_out = Vec::new();
-            if rename.leaves_places_out() {
-                left_out = rows_for(&rename.values_for_all())?;
-                left_out.retain(|row| Site::of(row).is_some_and(|site| is_meant(&site)));
-            }
+            let mut left_out = if rename.leaves_places_out() {
+                rows_for(&rename.values_for_all())?
+            } else {
+                Vec::new()
+            };
             let define_in =
                 exports.definitions.iter().find(|it| rename.define_in.as_ref() == Some(it));
             for file in define_in.iter().flat_map(|file| files_beside(file)) {
@@ -232,7 +228,7 @@ struct Parts<'a, 's> {
 }
 
 impl<'a> Parts<'a, '_> {
-    fn check(&'a self, rename: &'a Rename, sites: &[Site]) -> Result<Checked<'a>, String> {
+    fn check(&'a self, rename: &'a Rename, sites: &[Site]) -> Result<Exports<'a>, String> {
         let Self { ask, sources, lookup, broken } = self;
         Check { rename, ask, sources, lookup, broken }.run(sites)
     }
