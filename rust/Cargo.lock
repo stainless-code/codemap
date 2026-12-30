@@ -172,6 +172,7 @@ dependencies = [
  "codemap_db",
  "codemap_js",
  "codemap_text",
+ "rayon",
  "rustc-hash",
  "serde",
  "serde_json",
