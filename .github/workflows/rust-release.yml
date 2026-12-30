@@ -14,6 +14,10 @@ on:
         description: "Publish it to npm as `next`, and here as a pre-release. Without this tick, nothing leaves the run."
         type: boolean
         default: false
+      every-platform:
+        description: Also those that are optional. Each needs a package on npm first (npm/claim-names.ts).
+        type: boolean
+        default: false
   # Only a trial: a workflow can be started by hand once it is on `main`.
   push:
     branches:
@@ -191,11 +195,12 @@ jobs:
       - name: Pack them
         env:
           VERSION: ${{ needs.platforms.outputs.version }}
+          SMALL: ${{ !inputs.every-platform && '--small' || '' }}
         run: |
           cd "$RUNNER_TEMP/programs"
           for folder in program-*; do mv "$folder" "${folder#program-}"; done
           cd "$GITHUB_WORKSPACE"
-          bun npm/pack.ts "$RUNNER_TEMP/programs" "$RUNNER_TEMP/release" --version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          bun npm/pack.ts "$RUNNER_TEMP/programs" "$RUNNER_TEMP/release" --version "$VERSION" ${SMALL:+"$SMALL"} | tee -a "$GITHUB_STEP_SUMMARY"
           bun npm/publish.ts "$RUNNER_TEMP/release" --tag "$([[ "$VERSION" = *-* ]] && echo next || echo latest)"
           tar -cf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP" release
 
@@ -323,7 +328,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment: release
+    # A person can be asked here. `release` is used on every push to `main`.
+    environment: preview
     permissions:
       contents: read
       # npm knows this workflow by it, and gives every package a proof of origin.

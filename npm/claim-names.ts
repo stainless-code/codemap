@@ -6,7 +6,7 @@
  * commands. The first release has to follow within two days, or the trust is gone:
  * <https://docs.npmjs.com/trusted-publishers>
  *
- *   bun npm/claim-names.ts [--for-real]
+ *   bun npm/claim-names.ts [--every-platform] [--for-real]
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ import root from "../package.json" with { type: "json" };
 import { PACKAGE, PLATFORMS, packageName } from "./platforms";
 
 const TRUST =
-  "--file rust-release.yml --repo stainless-code/codemap --env release --allow-publish --yes".split(
+  "--file rust-release.yml --repo stainless-code/codemap --env preview --allow-publish --yes".split(
     " ",
   );
 
@@ -73,10 +73,16 @@ async function run(command: string[], cwd?: string) {
 
 if (import.meta.main) {
   const { values } = parseArgs({
-    options: { "for-real": { type: "boolean", default: false } },
+    options: {
+      "for-real": { type: "boolean", default: false },
+      "every-platform": { type: "boolean", default: false },
+    },
   });
   const isReal = values["for-real"];
-  const names = [...PLATFORMS.map(packageName), PACKAGE];
+  const platforms = PLATFORMS.filter(
+    ({ required }) => required || values["every-platform"],
+  );
+  const names = [...platforms.map(packageName), PACKAGE];
   const looks = await Promise.all(names.map(isKnown));
   const known = new Set(names.filter((_, at) => looks[at]));
   if (!known.has(PACKAGE)) {
