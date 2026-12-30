@@ -195,7 +195,10 @@ impl<'a> Walk<'a> {
     /// What the module offers, once all its imports are known.
     pub(crate) fn add_exports(&mut self, body: &'a [ruff_python_ast::Stmt], is_package: bool) {
         let listed = listed_names(body);
-        let is_listed = |name: &str| listed.as_ref().is_some_and(|listed| listed.contains(&name));
+        let is_listed =
+            |name: &str| listed.as_ref().is_some_and(|listed| listed.names.contains(&name));
+        // Somebody has said what the package offers.
+        let passes_on = is_package && !listed.as_ref().is_some_and(|listed| listed.is_complete);
         for symbol in self.facts.symbols.iter_mut().filter(|symbol| symbol.scope == 0) {
             symbol.is_public = !symbol.name.starts_with('_') || is_listed(symbol.name);
         }
@@ -222,7 +225,7 @@ impl<'a> Walk<'a> {
                 let is_said = found.name_at != found.at && found.name == found.local;
                 let is_meant = is_listed(name)
                     || is_said
-                    || is_package
+                    || passes_on
                         && !name.starts_with('_')
                         && in_own_package(self.path, &import.source).is_some();
                 exports.push(Export {

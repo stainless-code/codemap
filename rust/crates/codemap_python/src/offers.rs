@@ -1,7 +1,7 @@
 //! What a module offers under each name, once it is loaded.
 
 use indexmap::IndexMap;
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{Expr, ExprList, ExprTuple, Stmt};
 use ruff_text_size::{Ranged, TextSize};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
@@ -148,21 +148,45 @@ fn arms_of(statement: &Stmt) -> Vec<&[Stmt]> {
     }
 }
 
-/// The texts in `__all__ = [...]`, also those that `+=` adds. Nothing if the
+/// What `__all__` names.
+#[derive(Debug)]
+pub(crate) struct Listed<'a> {
+    pub(crate) names: Vec<&'a str>,
+    /// Whether these are all, and not a part such as `*other.__all__`.
+    pub(crate) is_complete: bool,
+}
+
+/// The texts in `__all__ = [...]`, also those that come later. Nothing if the
 /// module has no such list.
-pub(crate) fn listed_names(body: &[Stmt]) -> Option<Vec<&str>> {
-    let mut listed: Option<Vec<&str>> = None;
+pub(crate) fn listed_names(body: &[Stmt]) -> Option<Listed<'_>> {
+    let mut listed: Option<Listed> = None;
     for statement in body {
-        let value = match statement {
-            Stmt::Assign(assign) if assign.targets.iter().any(is_all) => &*assign.value,
+        let values = match statement {
+            Stmt::Assign(assign) if assign.targets.iter().any(is_all) => {
+                std::slice::from_ref(&*assign.value)
+            }
             Stmt::AnnAssign(assign) if is_all(&assign.target) => match &assign.value {
-                Some(value) => &**value,
+                Some(value) => std::slice::from_ref(&**value),
                 None => continue,
             },
-            Stmt::AugAssign(assign) if is_all(&assign.target) => &*assign.value,
+            Stmt::AugAssign(assign) if is_all(&assign.target) => {
+                std::slice::from_ref(&*assign.value)
+            }
+            // `__all__.extend([...])`
+            Stmt::Expr(line) => match &*line.value {
+                Expr::Call(call)
+                    if call.func.as_attribute_expr().is_some_and(|it| is_all(&it.value)) =>
+                {
+                    &*call.arguments.args
+                }
+                _ => continue,
+            },
             _ => continue,
         };
-        add_texts(value, listed.get_or_insert_default());
+        let listed = listed.get_or_insert_with(|| Listed { names: Vec::new(), is_complete: true });
+        for value in values {
+            listed.is_complete &= add_texts(value, &mut listed.names);
+        }
     }
     listed
 }
@@ -171,16 +195,25 @@ fn is_all(target: &Expr) -> bool {
     target.as_name_expr().is_some_and(|name| name.id == "__all__")
 }
 
-fn add_texts<'a>(value: &'a Expr, texts: &mut Vec<&'a str>) {
+/// Whether everything in `value` is a text.
+fn add_texts<'a>(value: &'a Expr, texts: &mut Vec<&'a str>) -> bool {
     match value {
-        Expr::List(list) => list.elts.iter().for_each(|one| add_texts(one, texts)),
-        Expr::Tuple(tuple) => tuple.elts.iter().for_each(|one| add_texts(one, texts)),
-        Expr::BinOp(sum) => {
-            add_texts(&sum.left, texts);
-            add_texts(&sum.right, texts);
+        Expr::List(ExprList { elts, .. }) | Expr::Tuple(ExprTuple { elts, .. }) => {
+            let mut are_all_texts = true;
+            for one in elts {
+                are_all_texts &= add_texts(one, texts);
+            }
+            are_all_texts
         }
-        Expr::StringLiteral(text) => texts.push(text.value.to_str()),
-        _ => {}
+        Expr::BinOp(sum) => {
+            let left = add_texts(&sum.left, texts);
+            add_texts(&sum.right, texts) && left
+        }
+        Expr::StringLiteral(text) => {
+            texts.push(text.value.to_str());
+            true
+        }
+        _ => false,
     }
 }
 
