@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use codemap_glob::Globs;
 use codemap_js::has_script_parts;
 use codemap_modules::paths::{folder_of, join, name_of, normalize};
+use codemap_text::has_python_ending;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -116,7 +117,7 @@ impl Names {
         found.retain(|path| self.unlinked.contains(path) && path != named_in);
         // Nobody names a file of Python without its ending. Its module has another
         // name, `app.main`.
-        found.retain(|path| !path.ends_with(".py") || name.ends_with(".py"));
+        found.retain(|path| !has_python_ending(path) || has_python_ending(name));
         let is_import = self.imports.get(named_in).is_some_and(|sources| sources.contains(name));
         if is_import { Paths::default() } else { found.into() }
     }

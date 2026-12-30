@@ -124,9 +124,7 @@ impl<'a> Index {
         for file in std::iter::once(file).chain(self.fixtures.settings_above(texts.path(file))) {
             let plugins = self.fixtures.plugins.get(&file).into_iter().flatten().copied();
             for module in std::iter::once(file).chain(plugins) {
-                look(module);
-                if let Some(found) = self.fixture_of(module, name, 0).filter(is_other) {
-                    look(found.file);
+                if let Some(found) = self.fixture_of(module, name, 0, look).filter(is_other) {
                     return Some(found);
                 }
             }
@@ -142,7 +140,14 @@ impl<'a> Index {
     }
 
     /// Of the module itself, or one that it imports.
-    fn fixture_of(&'a self, file: File, name: Name, depth: usize) -> Option<&'a Symbol> {
+    fn fixture_of(
+        &'a self,
+        file: File,
+        name: Name,
+        depth: usize,
+        look: &mut dyn FnMut(File),
+    ) -> Option<&'a Symbol> {
+        look(file);
         if !self.python.has(file) || depth > MAX_DEPTH {
             return None;
         }
@@ -152,10 +157,11 @@ impl<'a> Index {
         if let Some(Thing::Symbol(symbol)) = self.offered(file, name)
             && symbol.file != file
         {
+            look(symbol.file);
             return self.fixture_in(symbol.file, name, 0).filter(|found| found.id == symbol.id);
         }
         // One with another name than its function.
-        self.python.stars_of(file).find_map(|star| self.fixture_of(star, name, depth + 1))
+        self.python.stars_of(file).find_map(|star| self.fixture_of(star, name, depth + 1, look))
     }
 }
 

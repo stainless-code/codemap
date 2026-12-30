@@ -100,6 +100,8 @@ impl<'db> Changes<'db> {
         bindings.extend(self.left_behind);
         bindings.extend(importers(db, seen_by_all)?);
         callers.extend(below_test_settings(db, bindings.iter().chain(&callers))?);
+        let changed: Paths = changes.iter().map(|change| change.path.clone()).collect();
+        callers.extend(users_of_fixtures(db, &changed)?);
         Ok(Reach {
             bindings: sorted(bindings),
             heritage: sorted(heritage),
@@ -133,6 +135,32 @@ impl Reach {
         }
         Ok(sorted(files))
     }
+}
+
+/// Tests that ask for a fixture and have looked for it in one of these files. A
+/// decorator says what a fixture is, so its name can stay the same.
+fn users_of_fixtures(db: &Connection, changed: &Paths) -> rusqlite::Result<Paths> {
+    let sql = "
+        WITH source(path) AS MATERIALIZED (
+          SELECT value FROM json_each(?)
+          WHERE value IN (
+            SELECT file_path FROM decorators WHERE name = 'fixture' OR name GLOB '*.fixture'
+          ) OR EXISTS (
+            SELECT 1 FROM symbols s
+            CROSS JOIN calls c ON c.callee_symbol_id = s.id AND c.provenance = 'fixture'
+            WHERE s.file_path = value
+          )
+        )
+        SELECT user.file_path FROM (
+          SELECT c.file_path FROM source
+          CROSS JOIN call_sources c ON c.source_path = source.path
+          UNION
+          SELECT i.file_path FROM source CROSS JOIN imports i ON i.resolved_path = source.path
+        ) user
+        WHERE EXISTS (
+          SELECT 1 FROM calls k WHERE k.file_path = user.file_path AND k.provenance = 'fixture'
+        )";
+    ask(db, sql, &[json(changed)])
 }
 
 /// Tests that ask pytest for a fixture, below a `conftest.py` that may give other

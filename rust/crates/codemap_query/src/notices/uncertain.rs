@@ -36,7 +36,7 @@ pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result
         "row_limit" => Value::Integer(-1),
         _ => value.clone(),
     });
-    let sql = question.sql.trim_end().trim_end_matches(';');
+    let sql = question.sql.trim_ascii_end().trim_end_matches(';');
     let mut statement = db.prepare(&format!(
         "SELECT why, count(*) FROM ({sql}) WHERE used <> 'no' GROUP BY why ORDER BY 2 DESC, 1"
     ))?;

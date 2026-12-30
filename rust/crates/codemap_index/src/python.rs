@@ -61,6 +61,8 @@ impl PythonProject {
     ) -> rusqlite::Result<Vec<String>> {
         let mut is_known = db.prepare_cached("SELECT 1 FROM files WHERE path = ?")?;
         let mut moved: FxHashSet<&str> = FxHashSet::default();
+        // It can give any of its modules' names to something else.
+        let mut has_package_changed = false;
         for path in changes.paths() {
             let Some(module) = path.strip_suffix(".py").or_else(|| path.strip_suffix(".pyi"))
             else {
@@ -68,6 +70,7 @@ impl PythonProject {
             };
             let is_package = module.rsplit('/').next() == Some("__init__");
             let is_there = !changes.deleted.contains(path);
+            has_package_changed |= is_package;
             if is_package || !is_there || !is_known.exists([path])? {
                 moved.extend(module.split('/'));
             }
@@ -96,7 +99,8 @@ impl PythonProject {
                 (first.is_empty() || moved.contains(first))
                     && !self.brings_module(path, package, name)
             } else {
-                moved.contains(name) && self.brings_module(path, source, name)
+                (has_package_changed || moved.contains(name))
+                    && self.brings_module(path, source, name)
             };
             if is_other && !read_already.contains(&path.to_owned()) {
                 again.push(path.to_owned());

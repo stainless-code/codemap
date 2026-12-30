@@ -1,3 +1,8 @@
+/// Whether the ending says so. A script can have none, see [`runs_python`].
+pub fn has_python_ending(path: &str) -> bool {
+    matches!(path.rsplit_once('.'), Some((_, "py" | "pyi")))
+}
+
 /// Files that say where the packages of a project in Python are, or that somebody
 /// starts from their own folder.
 const PYTHON_MANIFESTS: [&str; 6] =

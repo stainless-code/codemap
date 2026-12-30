@@ -11,6 +11,7 @@ use codemap_impact::all_module_object_uses;
 use codemap_mentions::{Problem, find_mentions, find_name_mentions};
 use codemap_project::{Config, Refusal};
 
+use codemap_text::has_python_ending;
 use rustc_hash::FxHashSet;
 
 use crate::Question;
@@ -96,7 +97,7 @@ fn fill_file_mentions(
         .collect();
     let unlinked = unlinked?;
     let of_python: FxHashSet<String> =
-        unlinked.iter().filter(|path| path.ends_with(".py")).cloned().collect();
+        unlinked.iter().filter(|path| has_python_ending(path)).cloned().collect();
     let mentions = find_mentions(db, config, unlinked, files)?;
     db.execute_batch(FILE_MENTIONS)?;
     let mut insert = db.prepare("INSERT INTO temp.file_mentions VALUES (?, ?, ?, ?)")?;

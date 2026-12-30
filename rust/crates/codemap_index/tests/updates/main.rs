@@ -31,6 +31,14 @@ fn variants() -> BTreeMap<String, Vec<String>> {
     serde_json::from_str(include_str!("workspace.json")).unwrap()
 }
 
+/// The same for a project in Python: a module becomes a package, a package gives
+/// the name of a module to something else, fixtures come from another place.
+fn python() -> BTreeMap<String, Vec<String>> {
+    serde_json::from_str(include_str!("python.json")).unwrap()
+}
+
+type Variants = fn() -> BTreeMap<String, Vec<String>>;
+
 #[derive(Clone, Copy, Debug)]
 enum Way {
     /// Finds out itself what has changed.
@@ -67,6 +75,10 @@ impl Project {
 
     /// With the first text of each file, and an index.
     fn new() -> Self {
+        Self::of(variants)
+    }
+
+    fn of(variants: Variants) -> Self {
         let project = Self::empty();
         for (path, texts) in variants() {
             project.write(&path, &texts[0]);
@@ -170,14 +182,18 @@ fn each_at_once<T: Send>(items: impl IntoIterator<Item = T>, check: impl Fn(T) +
 fn a_single_file_is_edited() {
     const CHANGES: usize = 24;
     let mut parts = Vec::new();
-    for (path, texts) in variants() {
-        let walk = walk(texts.len());
-        for start in (0..walk.len() - 1).step_by(CHANGES) {
-            let part = walk[start..walk.len().min(start + CHANGES + 1)].to_vec();
-            parts.push((path.clone(), texts.clone(), part));
+    for variants in [variants, python] {
+        for (path, texts) in variants() {
+            let walk = walk(texts.len());
+            for start in (0..walk.len() - 1).step_by(CHANGES) {
+                let part = walk[start..walk.len().min(start + CHANGES + 1)].to_vec();
+                parts.push((variants as Variants, path.clone(), texts.clone(), part));
+            }
         }
     }
-    each_at_once(parts, |(path, texts, walk)| switch_between(&path, &texts, &walk));
+    each_at_once(parts, |(variants, path, texts, walk)| {
+        switch_between(variants, &path, &texts, &walk);
+    });
 }
 
 /// 0 1 0 2 1 2 and back to 0: every pair in both directions, each once.
@@ -186,8 +202,8 @@ fn walk(texts: usize) -> Vec<usize> {
     pairs.flatten().chain([0]).collect()
 }
 
-fn switch_between(path: &str, texts: &[String], walk: &[usize]) {
-    let project = Project::new();
+fn switch_between(variants: Variants, path: &str, texts: &[String], walk: &[usize]) {
+    let project = Project::of(variants);
     let mut new = FxHashMap::default();
     for &text in walk {
         new.entry(text).or_insert_with(|| {
@@ -217,11 +233,16 @@ impl Random {
 
 #[test]
 fn files_are_edited_and_deleted_at_random() {
-    each_at_once(0..6, |seed| edit_at_random(seed, WAYS[seed as usize % 2]));
+    each_at_once(0..6, |seed| edit_at_random(variants, seed, WAYS[seed as usize % 2]));
 }
 
-fn edit_at_random(seed: u32, way: Way) {
-    let project = Project::new();
+#[test]
+fn files_of_python_are_edited_and_deleted_at_random() {
+    each_at_once(0..8, |seed| edit_at_random(python, seed, WAYS[seed as usize % 2]));
+}
+
+fn edit_at_random(variants: Variants, seed: u32, way: Way) {
+    let project = Project::of(variants);
     let files: Vec<(String, Vec<String>)> = variants().into_iter().collect();
     let mut random = Random(seed);
     for step in 0..15 {

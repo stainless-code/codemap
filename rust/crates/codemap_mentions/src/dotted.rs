@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use codemap_modules::{PythonModules, Target};
 use codemap_project::Config;
+use codemap_text::has_python_ending;
 use regex::Regex;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
@@ -73,7 +74,7 @@ fn mentions_in(
     beginnings: &FxHashSet<String>,
     modules: &PythonModules,
 ) -> Vec<NameMention> {
-    let is_python = named_in.ends_with(".py") || named_in.ends_with(".pyi");
+    let is_python = has_python_ending(named_in);
     let mut mentions = Vec::new();
     let mut comments = None;
     let mut lines = LineCounter { text, line: 1, start: 0 };
@@ -87,13 +88,18 @@ fn mentions_in(
             continue;
         }
         let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
-        mentions.push(NameMention {
-            path,
-            name,
-            named_in: named_in.to_owned(),
-            line: lines.at(found.start()),
-            is_note: comments.has(found.start()),
-        });
+        let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
+        let mut add = |name| {
+            let (path, named_in) = (path.clone(), named_in.to_owned());
+            mentions.push(NameMention { path, name, named_in, line, is_note });
+        };
+        let imported = if is_python { Vec::new() } else { imported_names(&text[found.end()..]) };
+        if imported.is_empty() {
+            add(name);
+        }
+        for name in imported {
+            add(Some(name.to_owned()));
+        }
     }
     mentions
 }
@@ -116,6 +122,27 @@ fn stands_alone(text: &str, found: std::ops::Range<usize>, is_python: bool) -> b
         is_full_stop || !goes_on(after)
     };
     !goes_on(before) && ends
+}
+
+/// `a` and `b` behind `from app.tools` in a file of Cython or a notebook.
+fn imported_names(behind: &str) -> Vec<&str> {
+    let line = behind.trim_start_matches([' ', '\t']);
+    let Some(names) = line.strip_prefix("import").or_else(|| line.strip_prefix("cimport")) else {
+        return Vec::new();
+    };
+    if !names.starts_with([' ', '\t', '(']) || line.len() == behind.len() {
+        return Vec::new();
+    }
+    let names = names.trim_ascii_start();
+    let end = if names.starts_with('(') { names.find(')') } else { names.find(['\n', '"', '\\']) };
+    let names = names[..end.unwrap_or(names.len())].trim_start_matches('(');
+    let first_word = |one: &'_ str| one.split_ascii_whitespace().next().map(str::len);
+    names
+        .split(',')
+        .map(str::trim_ascii)
+        .filter_map(|one| Some(&one[..first_word(one)?]))
+        .filter(|name| name.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        .collect()
 }
 
 /// The longest beginning that is a module, and what stands behind it.
@@ -190,6 +217,9 @@ mod tests {
             ("https://app.auth.com/x", ""),
             ("python -m app.web.", "app/web/__init__.py#"),
             ("see main.py", ""),
+            ("from app.auth cimport (\n a as b,\n c)", "app/auth.py#a app/auth.py#c"),
+            ("from app.auth import a, c\nd", "app/auth.py#a app/auth.py#c"),
+            ("from app.auth importing", "app/auth.py#"),
         ] {
             assert_eq!(named(text, "pyproject.toml"), expected, "{text}");
         }

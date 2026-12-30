@@ -56,6 +56,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
     'runtime_checkable', 'singledispatch', 'staticmethod', 'total_ordering', 'unique', 'wraps'
   )
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
+  WHERE d.name NOT GLOB '*dataclass*'
   UNION ALL
   SELECT 3, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start
   FROM temp.name_mentions
