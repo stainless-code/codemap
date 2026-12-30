@@ -4,7 +4,6 @@
 
 mod pattern;
 
-use std::fs;
 use std::path::Path;
 
 use fancy_regex::Regex;
@@ -49,7 +48,7 @@ impl Globs {
         let mut folders = vec![self.start.clone()];
         while let Some(folder) = folders.pop() {
             // Unreadable folders hold nothing for us.
-            let Ok(entries) = fs::read_dir(root.join(&folder)) else { continue };
+            let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else { continue };
             for entry in entries.flatten() {
                 let Ok(kind) = entry.file_type() else { continue };
                 let name = entry.file_name();

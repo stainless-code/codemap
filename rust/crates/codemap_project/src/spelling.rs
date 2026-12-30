@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -28,7 +27,7 @@ struct Names {
 impl DiskSpelling {
     /// Nothing on a disk where another spelling is another file.
     pub fn of(root: &Path) -> Option<Self> {
-        let names = read_names(root);
+        let names = codemap_disk::names(root);
         ignores_case(root, &names)
             .then(|| Self { root: root.to_owned(), folders: RefCell::default() })
     }
@@ -50,17 +49,12 @@ impl DiskSpelling {
         if let Some(names) = self.folders.borrow().get(folder) {
             return Rc::clone(names);
         }
-        let names = read_names(&self.root.join(folder));
+        let names = codemap_disk::names(&self.root.join(folder));
         let folded = names.iter().map(|name| (fold(name), name.clone())).collect();
         let names = Rc::new(Names { exact: names.into_iter().collect(), folded });
         self.folders.borrow_mut().insert(folder.to_owned(), Rc::clone(&names));
         names
     }
-}
-
-fn read_names(folder: &Path) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(folder) else { return Vec::new() };
-    entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
 }
 
 fn ignores_case(root: &Path, names: &[String]) -> bool {
@@ -70,14 +64,16 @@ fn ignores_case(root: &Path, names: &[String]) -> bool {
         if other == *name || names.contains(&other) {
             continue;
         }
-        let Ok(real) = fs::canonicalize(root.join(name)) else { continue };
-        return fs::canonicalize(root.join(other)).is_ok_and(|same| same == real);
+        let Ok(real) = codemap_disk::canonicalize(&root.join(name)) else { continue };
+        return codemap_disk::canonicalize(&root.join(other)).is_ok_and(|same| same == real);
     }
     false
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]

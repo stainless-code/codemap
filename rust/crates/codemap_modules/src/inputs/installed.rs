@@ -51,7 +51,7 @@ impl Installs {
                 .map(|folder| place(folder))
                 .chain(above())
                 .flat_map(|folder| LOCKFILES.map(|name| format!("{}/{name}", text(&folder))))
-                .filter(|path| Path::new(path).exists())
+                .filter(|path| codemap_disk::exists(Path::new(path)))
                 .collect(),
         }
     }
@@ -97,7 +97,9 @@ impl Installs {
             for (name, owners) in &owners {
                 let first = name.split('/').next().unwrap_or(name);
                 let path = path.join(name);
-                if !names.iter().any(|name| name == first) || path.symlink_metadata().is_err() {
+                if !names.iter().any(|name| name == first)
+                    || codemap_disk::symlink_metadata(&path).is_err()
+                {
                     continue;
                 }
                 let path = real_path(&path);
@@ -124,7 +126,7 @@ impl InstallFolder {
     fn of(folder: &str, place: &Path) -> Option<Self> {
         let path = place.join("node_modules");
         let state = state_of(&path)?;
-        let entries = path.read_dir().into_iter().flatten().flatten();
+        let entries = codemap_disk::read_dir(&path).into_iter().flatten().flatten();
         let mut names: Vec<String> =
             entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
         // The order of the disk is by chance.

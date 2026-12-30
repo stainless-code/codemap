@@ -81,7 +81,7 @@ impl ResolverInputs {
             manifests.extend(fields.map(|fields| ProjectManifest { folder, fields }));
         }
         for manifest in above.iter().map(|folder| folder.join(MANIFEST)) {
-            if manifest.exists() {
+            if codemap_disk::exists(&manifest) {
                 hashes.insert(key_of(root, &manifest), read_manifest(&manifest).0);
             }
         }
@@ -115,7 +115,12 @@ impl ResolverInputs {
         let tsconfigs = paths.iter().filter(|path| name_of(path) == TSCONFIG);
         let tsconfigs = std::iter::once(root.join(TSCONFIG))
             .chain(tsconfigs.map(|path| root.join(path)))
-            .chain(above.iter().map(|folder| folder.join(TSCONFIG)).filter(|path| path.exists()));
+            .chain(
+                above
+                    .iter()
+                    .map(|folder| folder.join(TSCONFIG))
+                    .filter(|path| codemap_disk::exists(path)),
+            );
         let mut tsconfig_files = Vec::new();
         for path in tsconfig_inputs(project.tsconfig, tsconfigs.collect()) {
             let key = key_of(root, &path);
