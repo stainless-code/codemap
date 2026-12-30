@@ -208,14 +208,16 @@ fn performance_divides_the_whole_run_into_phases() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
     write_files(root, "a");
-    let file = root.join("performance.json");
+    // In the project it would be a new file for the next run.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let file = elsewhere.path().join("performance.json");
 
     let run = codemap(root, &["--full", "--performance"])
         .env("CODEMAP_PERFORMANCE_JSON", &file)
         .output()
         .unwrap();
 
-    let content = fs::read_to_string(file).unwrap();
+    let content = fs::read_to_string(&file).unwrap();
     let report: serde_json::Value = serde_json::from_str(&content).unwrap();
     let phases = report.as_object().unwrap().iter().filter_map(|(name, time)| {
         let is_sum = matches!(name.as_str(), "run_ms" | "total_ms");
@@ -225,4 +227,11 @@ fn performance_divides_the_whole_run_into_phases() {
     assert!(report["peak_memory_bytes"]["insert"].as_u64().unwrap() > 1024 * 1024);
     assert_eq!(report["slowest_files"].as_array().unwrap().len(), 10);
     assert!(text(&run).contains("  Performance breakdown (ms) and peak memory\n    collect: "));
+
+    codemap(root, &["--performance"]).env("CODEMAP_PERFORMANCE_JSON", &file).output().unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for phase in ["parse_ms", "bindings_ms", "heritage_ms", "calls_ms", "total_ms"] {
+        assert_eq!(report[phase], 0, "nothing has changed: {phase}");
+    }
+    assert_ne!(report["look_ms"], 0);
 }
