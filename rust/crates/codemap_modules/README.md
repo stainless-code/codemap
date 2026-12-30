@@ -143,4 +143,13 @@ Copied, except for the seventh, so that both give the same rows. To be fixed the
 
    `import_folders` gets no entry for `src`. After a build has written `src/dist/g.ts`, an update says "Index is up to date" and `dynamic_imports.resolved_path` stays empty until the next full run. **Not copied.**
 
+9. **A `tsconfig.json` or `package.json` in a folder such as `dist` isn't noticed if Git doesn't track it.** Files that Git tracks there are in the index, and the resolver reads the config beside them:
+
+   ```sh
+   # Git tracks dist/index.d.ts, with `export { a } from "~/a"`
+   echo '{"compilerOptions":{"paths":{"~/*":["../src/*"]}}}' > dist/tsconfig.json
+   ```
+
+   An update leaves this export without a target, a full run finds `src/a.ts`. **Not copied:** `beside_tracked_files` adds these files to the fingerprint.
+
 Not wrong, but slow: it doesn't remember a tsconfig that it couldn't load either, see above.

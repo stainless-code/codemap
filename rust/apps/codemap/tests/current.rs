@@ -352,3 +352,38 @@ fn rows_of_a_churn_file_go_with_it() {
         assert_eq!(churn(), expected, "{what}, the second time");
     }
 }
+
+/// Git tracks a build, but not the config beside it, which counts all the same.
+#[test]
+fn a_config_in_a_folder_that_is_left_out_appears_and_changes() {
+    let project = Project::new();
+    project.write("src/a.ts", "export const a = 1;");
+    project.write("src/b.ts", "export const a = 1;");
+    project.write(
+        "lib/dist/deep/index.d.ts",
+        "export { a } from \"~/x\";\nexport { a as b } from \"#x\";",
+    );
+    project.git(&["add", "-f", "lib/dist"]);
+    project.commit();
+    let targets = || {
+        let sql = "SELECT group_concat(re_export_resolved_path, ' ' ORDER BY line_start) AS t
+                   FROM exports WHERE file_path LIKE 'lib/dist/%'";
+        project.codemap(&["query", "--json", sql]).out
+    };
+    let is = |found: &str| format!("[{{\"t\":{found}}}]\n");
+    let tsconfig =
+        |to: &str| format!(r#"{{ "compilerOptions": {{ "paths": {{ "~/x": ["{to}"] }} }} }}"#);
+    assert_eq!(targets(), is("null"));
+
+    project.write("lib/dist/tsconfig.json", &tsconfig("../../src/a.ts"));
+    assert_eq!(targets(), is("\"src/a.ts\""));
+    project.write("lib/dist/tsconfig.json", &tsconfig("../../src/b.ts"));
+    assert_eq!(targets(), is("\"src/b.ts\""));
+    let nothing_changed = project.codemap(&["query", "SELECT 1"]).notes;
+    assert!(!nothing_changed.contains("Auto-indexed"), "{nothing_changed}");
+    project.delete("lib/dist/tsconfig.json");
+    assert_eq!(targets(), is("null"));
+
+    project.write("lib/dist/package.json", r##"{ "imports": { "#x": "./deep/index.d.ts" } }"##);
+    assert_eq!(targets(), is("\"lib/dist/deep/index.d.ts\""));
+}
