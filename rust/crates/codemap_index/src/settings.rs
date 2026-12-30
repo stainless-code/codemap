@@ -8,6 +8,7 @@ use codemap_project::config::{Clones, Configured};
 use serde::{Deserialize, Serialize};
 
 const KEY: &str = "index_settings";
+const CLONES_KEY: &str = "clones_settings";
 /// Of the token streams, `CLONE_TOKEN_VERSION` in the TypeScript version.
 const CLONE_TOKENS: u32 = 3;
 
@@ -54,14 +55,29 @@ pub(crate) fn with_stored(db: &Connection, config: &Config) -> Config {
     config
 }
 
+/// Whether the config says something else than when the index was made.
+pub(crate) fn are_configured_anew(db: &Connection, config: &Config) -> rusqlite::Result<bool> {
+    let stored = meta(db, KEY)?.and_then(|json| serde_json::from_str::<Settings>(&json).ok());
+    Ok(stored.is_none_or(|stored| stored.configured != config.configured))
+}
+
+pub(crate) fn have_clones_changed(db: &Connection, config: &Config) -> rusqlite::Result<bool> {
+    let stored = meta(db, CLONES_KEY)?;
+    Ok(stored.map_or(config.clones.enabled, |stored| stored != clones_value(config)))
+}
+
 pub(crate) fn store(db: &Connection, config: &Config) -> rusqlite::Result<()> {
     let settings = serde_json::to_string(&Settings::of(config)).expect("plain values");
     set_meta(db, KEY, &settings)?;
+    set_meta(db, CLONES_KEY, &clones_value(config))
+}
+
+/// What the rows about copied code were made with.
+fn clones_value(config: &Config) -> String {
     let Clones { enabled, min_tokens, mode } = &config.clones;
-    let clones = if *enabled {
+    if *enabled {
         serde_json::json!([enabled, min_tokens, mode, CLONE_TOKENS]).to_string()
     } else {
         "off".to_owned()
-    };
-    set_meta(db, "clones_settings", &clones)
+    }
 }

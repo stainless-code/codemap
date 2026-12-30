@@ -1,10 +1,16 @@
+mod agents;
+mod aliases;
 mod args;
+mod explore;
 mod impact;
 mod index;
 mod open;
 mod output;
 mod query;
-mod typed;
+mod recipes;
+mod schema;
+mod skill;
+mod trace;
 
 use std::env;
 use std::path::PathBuf;
@@ -12,8 +18,14 @@ use std::process::ExitCode;
 
 use args::Args;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, choose_root, paths, state};
+use codemap_project::{Config, Refusal, TypedPaths, choose_root, paths, state};
 use output::{note, print};
+
+/// A release sets the version of its packages when it builds.
+const VERSION: &str = match option_env!("CODEMAP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 fn main() -> ExitCode {
     let args: Vec<String> =
@@ -34,9 +46,10 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         .iter()
         .take_while(|arg| *arg != "--")
         .any(|arg| matches!(&**arg, "--help" | "-h"));
-    let is_version = matches!(command, Some("--version" | "-V" | "version"));
+    let needs_no_project =
+        matches!(command, Some("--version" | "-V" | "version" | "skill" | "rule"));
     let root = choose_root(args.root.as_deref(), args.state_dir.as_deref());
-    if root.is_above_here && !asks_for_help && !is_version {
+    if root.is_above_here && !asks_for_help && !needs_no_project {
         note(format!(
             "codemap: the project is {}. For this folder alone, add --root .",
             root.path.display()
@@ -45,9 +58,24 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     let project = Project { args, root: root.path };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
-        Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
+        Some("--version" | "-V" | "version") => print(VERSION),
+        Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("query") => return Ok(query::run(&project)),
         Some("impact") => return Ok(impact::run(&project)),
+        Some("trace") => return Ok(trace::run(&project)),
+        Some("explore") => return Ok(explore::run(&project)),
+        Some("rule") => return skill::run_rule(&args.rest[1..]),
+        Some("skill") => return skill::run_skill(&args.rest[1..]),
+        Some("recipes") => return Ok(recipes::run(&project)),
+        Some("schema") => return Ok(schema::run(&project)),
+        Some(alias) if aliases::recipe_of(alias).is_some() => {
+            if asks_for_help {
+                print(aliases::help(alias));
+            } else {
+                let args = Args { rest: aliases::as_query(&args.rest), ..args.clone() };
+                return Ok(query::run(&Project { args: &args, ..project }));
+            }
+        }
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)
@@ -73,15 +101,13 @@ impl Project<'_> {
         }
         let state_dir = paths::canonical(&state::folder(&root, self.args.state_dir.as_deref()));
         state::prepare(&state_dir)?;
-        let file = self.args.config.as_deref().map(|file| self.to_open(file));
+        let file =
+            self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
         Config::load(&root, &state_dir, file.as_deref(), overrides, &mut |line| note(line))
     }
 
-    /// A path that someone typed counts from the current folder, or else from
-    /// the project.
-    fn to_open(&self, typed: &str) -> PathBuf {
-        let here = paths::resolve(&env::current_dir().unwrap_or_default(), typed);
-        let in_project = paths::resolve(&self.root, typed);
-        if !here.exists() && in_project.exists() { in_project } else { here }
+    /// Where the recipes of the project are, also if there is no config yet.
+    fn state_dir(&self) -> PathBuf {
+        state::folder(&self.root, self.args.state_dir.as_deref())
     }
 }

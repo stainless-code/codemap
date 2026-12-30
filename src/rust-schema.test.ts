@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
   createBaseIndexes,
   createResolutionIndexes,
   createTables,
+  FILE_MENTIONS_DDL,
+  HITS_DDL,
+  MODULE_OBJECT_USES_DDL,
   SCHEMA_VERSION,
 } from "./db";
 import type { CodemapDatabase } from "./db";
@@ -25,10 +28,13 @@ test.each([
   ["indexes.sql", sqlOf(createBaseIndexes)],
   ["link_indexes.sql", sqlOf(createResolutionIndexes)],
   ["version.txt", `${SCHEMA_VERSION}`],
+  ["query/hits.sql", HITS_DDL],
+  ["query/file_mentions.sql", FILE_MENTIONS_DDL],
+  ["query/module_object_uses.sql", MODULE_OBJECT_USES_DDL],
 ])("the Rust version compiles in the same %s", (name, text) => {
   const path = join(SCHEMA, name);
   if (process.env["UPDATE_CASES"]) {
-    mkdirSync(SCHEMA, { recursive: true });
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   }
   expect(readFileSync(path, "utf8")).toBe(text);

@@ -10,6 +10,11 @@ pub(crate) fn print(line: impl Display) {
     drop(writeln!(io::stdout(), "{line}"));
 }
 
+/// A text that has its own line end.
+pub(crate) fn print_text(text: impl Display) {
+    drop(write!(io::stdout(), "{text}"));
+}
+
 pub(crate) fn note(line: impl Display) {
     drop(writeln!(io::stderr(), "{line}"));
 }
@@ -27,6 +32,11 @@ pub(crate) fn fail(reason: impl Display, as_json: bool) -> ExitCode {
 
 pub(crate) fn json(answer: &impl Serialize) -> String {
     serde_json::to_string(answer).expect("an answer has only plain values")
+}
+
+/// On several lines, for a person to read.
+pub(crate) fn json_lines(answer: &impl Serialize) -> String {
+    serde_json::to_string_pretty(answer).expect("an answer has only plain values")
 }
 
 pub(crate) fn has_colors() -> bool {

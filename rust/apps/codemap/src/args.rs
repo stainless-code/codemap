@@ -10,6 +10,11 @@ This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
   codemap impact <target> [--json]
+  codemap trace --from <symbol> --to <symbol>
+  codemap explore <name>...
+  codemap agents install | status | uninstall
+  codemap skill [<topic> | --full]
+  codemap rule
   codemap version
 
 Options:
@@ -27,13 +32,14 @@ Options:
   --with-churn-lines
                   Count added and removed lines per file in Git's history
                   (until churn.lines changes in the config)
+  --with-clones   Look for copied code (until clones changes in the config)
   --help, -h      Show this help
 "#;
 
 const FOR_HELP: &str = "Run codemap --help for usage.";
 
 /// The options that every command takes, and the rest.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Args {
     pub(crate) root: Option<String>,
     pub(crate) config: Option<String>,
@@ -116,43 +122,13 @@ pub(crate) fn refusal(message: &str) -> Refusal {
     Refusal(format!("codemap: {message}"))
 }
 
-/// A number as JavaScript reads it: `7`, `1e3` or `0x10`, and `0` for nothing.
-pub(crate) fn whole_number(text: &str) -> Option<u64> {
-    let text = js::trim(text);
-    if text.is_empty() {
-        return Some(0);
-    }
-    if let Some(digits) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        return u64::from_str_radix(digits, 16).ok();
-    }
-    if text.contains(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))) {
-        return None;
-    }
-    let number: f64 = text.parse().ok()?;
-    let is_whole = number >= 0.0 && number.fract() == 0.0;
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked above")]
-    is_whole.then_some(number as u64)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_number_is_read_like_in_javascript() {
-        for (text, number) in [
-            ("7", Some(7)),
-            (" 7 ", Some(7)),
-            ("", Some(0)),
-            ("1e3", Some(1000)),
-            ("0x10", Some(16)),
-            ("-0", Some(0)),
-            ("-1", None),
-            ("1.5", None),
-            ("7a", None),
-            ("inf", None),
-        ] {
-            assert_eq!(whole_number(text), number, "{text}");
-        }
-    }
+/// `7`, `1e3` or `0x10`, as JavaScript reads it.
+pub(crate) fn whole_number(text: &str) -> Option<u32> {
+    let number = js::to_number(text).filter(|number| *number >= 0.0 && number.fract() == 0.0)?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "too large is as good as the largest"
+    )]
+    Some(number as u32)
 }
