@@ -17,7 +17,7 @@ const states = Object.keys(STATES) as State[];
 const linkOf = ({ page, issue }: Part) =>
   page ? contentHref(page) : `${repository}/issues/${issue}`;
 /** The text beside the drawing, unless the address asks for another one. */
-const first = "methods";
+const first = (parts.find(({ state }) => state === "made") ?? parts[0]!).id;
 const never = [
   {
     name: "A judge",
