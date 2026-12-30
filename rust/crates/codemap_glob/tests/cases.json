@@ -1,0 +1,897 @@
+{
+  "paths": [
+    "a.ts",
+    "A.TS",
+    "b.tsx",
+    "root.js",
+    ".ts",
+    ".env",
+    ".npmrc",
+    "Dockerfile",
+    "Makefile",
+    "a",
+    "ab",
+    "a.test.ts",
+    "v2",
+    "v3.md",
+    "+x.ts",
+    "!a.ts",
+    "a$b.ts",
+    "app/[id]/page.tsx",
+    "app/i/page.tsx",
+    "app/[...slug]/page.tsx",
+    "app/(group)/page.tsx",
+    "app/@modal/page.tsx",
+    "lib/.dot/e.ts",
+    "lib/util.ts",
+    "my dir/g.ts",
+    "src/!a.ts",
+    "src/.hidden.ts",
+    "src/a.d.ts",
+    "src/a.test.ts",
+    "src/a.ts",
+    "src/b.mjs",
+    "src/deep/er/x.d.ts",
+    "src/deep/x.ts",
+    "src/gen/api.ts",
+    "src/index.css",
+    "src/noext",
+    "src/x.ts/deep/a.ts",
+    "src/{a}.ts",
+    "test/a.ts",
+    "über/ñ.ts",
+    "新/文件.ts",
+    "line\nbreak/a.ts",
+    "line\nbreak.md"
+  ],
+  "cases": [
+    {
+      "patterns": ["**"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".env",
+        ".npmrc",
+        ".ts",
+        "A.TS",
+        "Dockerfile",
+        "Makefile",
+        "a",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "ab",
+        "app/(group)/page.tsx",
+        "app/@modal/page.tsx",
+        "app/[...slug]/page.tsx",
+        "app/[id]/page.tsx",
+        "app/i/page.tsx",
+        "b.tsx",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "root.js",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "v2",
+        "v3.md",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["**/*"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".env",
+        ".npmrc",
+        ".ts",
+        "A.TS",
+        "Dockerfile",
+        "Makefile",
+        "a",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "ab",
+        "app/(group)/page.tsx",
+        "app/@modal/page.tsx",
+        "app/[...slug]/page.tsx",
+        "app/[id]/page.tsx",
+        "app/i/page.tsx",
+        "b.tsx",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "line\nbreak.md",
+        "my dir/g.ts",
+        "root.js",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "v2",
+        "v3.md",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["*"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".env",
+        ".npmrc",
+        ".ts",
+        "A.TS",
+        "Dockerfile",
+        "Makefile",
+        "a",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "ab",
+        "b.tsx",
+        "line\nbreak.md",
+        "root.js",
+        "v2",
+        "v3.md"
+      ]
+    },
+    {
+      "patterns": ["*.ts"],
+      "takes": ["!a.ts", "+x.ts", ".ts", "a$b.ts", "a.test.ts", "a.ts"]
+    },
+    {
+      "patterns": ["**/*.ts"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["**.ts"],
+      "takes": ["!a.ts", "+x.ts", ".ts", "a$b.ts", "a.test.ts", "a.ts"]
+    },
+    {
+      "patterns": ["src/**"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src/**/*.ts"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["./src/**"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src//a.ts"],
+      "takes": ["src/a.ts"]
+    },
+    {
+      "patterns": ["src/"],
+      "takes": []
+    },
+    {
+      "patterns": ["src"],
+      "takes": []
+    },
+    {
+      "patterns": ["src/*"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/index.css",
+        "src/noext",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src/*.ts"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src/.*.ts"],
+      "takes": ["src/.hidden.ts"]
+    },
+    {
+      "patterns": ["src/a.ts", ".env"],
+      "takes": [".env", "src/a.ts"]
+    },
+    {
+      "patterns": ["src/**.ts"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src/**/a.ts"],
+      "takes": ["src/a.ts", "src/x.ts/deep/a.ts"]
+    },
+    {
+      "patterns": ["**/src/**"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["**/deep/**/*.ts"],
+      "takes": ["src/deep/er/x.d.ts", "src/deep/x.ts", "src/x.ts/deep/a.ts"]
+    },
+    {
+      "patterns": ["*/**"],
+      "takes": [
+        "app/(group)/page.tsx",
+        "app/@modal/page.tsx",
+        "app/[...slug]/page.tsx",
+        "app/[id]/page.tsx",
+        "app/i/page.tsx",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "line\nbreak/a.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["*/*/*"],
+      "takes": [
+        "app/(group)/page.tsx",
+        "app/@modal/page.tsx",
+        "app/[...slug]/page.tsx",
+        "app/[id]/page.tsx",
+        "app/i/page.tsx",
+        "lib/.dot/e.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts"
+      ]
+    },
+    {
+      "patterns": ["**/*.{ts,tsx}"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "app/(group)/page.tsx",
+        "app/@modal/page.tsx",
+        "app/[...slug]/page.tsx",
+        "app/[id]/page.tsx",
+        "app/i/page.tsx",
+        "b.tsx",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["src/*.{ts}"],
+      "takes": []
+    },
+    {
+      "patterns": ["{src,test}/**/*.ts"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts"
+      ]
+    },
+    {
+      "patterns": ["{src/deep,test}/*.ts"],
+      "takes": ["src/deep/x.ts", "test/a.ts"]
+    },
+    {
+      "patterns": ["src/{a,b}.{ts,mjs}"],
+      "takes": ["src/a.ts", "src/b.mjs"]
+    },
+    {
+      "patterns": ["src/{a,**/x}.ts"],
+      "takes": ["src/a.ts", "src/deep/x.ts"]
+    },
+    {
+      "patterns": ["v{2..3}*"],
+      "takes": ["v2", "v3.md"]
+    },
+    {
+      "patterns": ["{a..c}.ts*"],
+      "takes": ["a.ts", "b.tsx"]
+    },
+    {
+      "patterns": ["app/[id]/**"],
+      "takes": ["app/[id]/page.tsx", "app/i/page.tsx"]
+    },
+    {
+      "patterns": ["app/[...slug]/**"],
+      "takes": []
+    },
+    {
+      "patterns": ["app/\\[id\\]/**"],
+      "takes": ["app/[id]/page.tsx"]
+    },
+    {
+      "patterns": ["app/(group)/**"],
+      "takes": []
+    },
+    {
+      "patterns": ["app/\\(group\\)/**"],
+      "takes": ["app/(group)/page.tsx"]
+    },
+    {
+      "patterns": ["app/@modal/**"],
+      "takes": ["app/@modal/page.tsx"]
+    },
+    {
+      "patterns": ["app/@(i|@modal)/**"],
+      "takes": ["app/@modal/page.tsx", "app/i/page.tsx"]
+    },
+    {
+      "patterns": ["src/[ab].*"],
+      "takes": ["src/a.d.ts", "src/a.test.ts", "src/a.ts", "src/b.mjs"]
+    },
+    {
+      "patterns": ["src/[!ab]*"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/index.css",
+        "src/noext",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src/[^ab]*"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/index.css",
+        "src/noext",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["[a-b]*"],
+      "takes": ["a", "a$b.ts", "a.test.ts", "a.ts", "ab", "b.tsx"]
+    },
+    {
+      "patterns": ["[[:lower:]]*"],
+      "takes": [
+        "a",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "ab",
+        "b.tsx",
+        "line\nbreak.md",
+        "root.js",
+        "v2",
+        "v3.md"
+      ]
+    },
+    {
+      "patterns": ["src/?.ts"],
+      "takes": ["src/a.ts"]
+    },
+    {
+      "patterns": ["a?"],
+      "takes": ["ab"]
+    },
+    {
+      "patterns": ["**/!(*.test).ts"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["**/!(*.d|*.test).ts"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["src/!(gen|deep)/**"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["!(a).ts"],
+      "takes": ["!a.ts", "+x.ts", ".ts"]
+    },
+    {
+      "patterns": ["src/+(a|.|t|e|s)"],
+      "takes": ["src/a.test.ts", "src/a.ts"]
+    },
+    {
+      "patterns": ["src/?(a|b).*"],
+      "takes": [
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs"
+      ]
+    },
+    {
+      "patterns": ["src/*(a|b).ts"],
+      "takes": ["src/a.ts"]
+    },
+    {
+      "patterns": ["src/(a|b).*"],
+      "takes": ["src/a.d.ts", "src/a.test.ts", "src/a.ts", "src/b.mjs"]
+    },
+    {
+      "patterns": ["my dir/*"],
+      "takes": ["my dir/g.ts"]
+    },
+    {
+      "patterns": ["über/*"],
+      "takes": ["über/ñ.ts"]
+    },
+    {
+      "patterns": ["新/**"],
+      "takes": ["新/文件.ts"]
+    },
+    {
+      "patterns": ["+x.ts"],
+      "takes": ["+x.ts"]
+    },
+    {
+      "patterns": ["a$b.ts"],
+      "takes": ["a$b.ts"]
+    },
+    {
+      "patterns": ["src/\\{a\\}.ts"],
+      "takes": ["src/{a}.ts"]
+    },
+    {
+      "patterns": ["src/{a}.ts"],
+      "takes": ["src/{a}.ts"]
+    },
+    {
+      "patterns": ["*.TS"],
+      "takes": ["A.TS"]
+    },
+    {
+      "patterns": ["src/[z-a].ts"],
+      "takes": []
+    },
+    {
+      "patterns": ["src/["],
+      "takes": []
+    },
+    {
+      "patterns": ["src/{a.ts"],
+      "takes": []
+    },
+    {
+      "patterns": ["src/(a.ts"],
+      "takes": []
+    },
+    {
+      "patterns": [""],
+      "takes": []
+    },
+    {
+      "patterns": ["../src/**"],
+      "takes": []
+    },
+    {
+      "patterns": ["x/../src/*.ts"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["none/**"],
+      "takes": []
+    },
+    {
+      "patterns": ["src/**", "!src/deep/**"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src/**", "!src/deep"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["!src/deep/**", "src/**"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/b.mjs",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/noext",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["**/*.ts", "!**/*.d.ts", "!**/*.test.ts"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["**/*.ts", "!src"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["src/**/*.ts", "!src"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["src/**", "!src"],
+      "takes": []
+    },
+    {
+      "patterns": ["src/*.ts", "!src/!a.ts"],
+      "takes": [
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["**/*.ts", "!!src/**"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["!src/**"],
+      "takes": []
+    },
+    {
+      "patterns": ["**/*.ts", "!**/deep/**"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/gen/api.ts",
+        "src/{a}.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["**/*.ts", "!src/*"],
+      "takes": [
+        "!a.ts",
+        "+x.ts",
+        ".ts",
+        "a$b.ts",
+        "a.test.ts",
+        "a.ts",
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "test/a.ts",
+        "über/ñ.ts",
+        "新/文件.ts"
+      ]
+    },
+    {
+      "patterns": ["src/**/*.ts", "src/index.css"],
+      "takes": [
+        "src/!a.ts",
+        "src/.hidden.ts",
+        "src/a.d.ts",
+        "src/a.test.ts",
+        "src/a.ts",
+        "src/deep/er/x.d.ts",
+        "src/deep/x.ts",
+        "src/gen/api.ts",
+        "src/index.css",
+        "src/x.ts/deep/a.ts",
+        "src/{a}.ts"
+      ]
+    },
+    {
+      "patterns": ["**/.*rc", "!**/.npmrc"],
+      "takes": []
+    }
+  ]
+}

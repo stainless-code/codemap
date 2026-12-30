@@ -1,0 +1,1170 @@
+[
+  {
+    "config": null,
+    "is": "Codemap config: (root): Invalid input: expected object, received null.",
+    "warnings": []
+  },
+  {
+    "config": [],
+    "is": "Codemap config: (root): Invalid input: expected object, received array.",
+    "warnings": []
+  },
+  {
+    "config": 1,
+    "is": "Codemap config: (root): Invalid input: expected object, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "nope": 1,
+      "include": 1
+    },
+    "is": "Codemap config: include: Invalid input: expected array, received number. \"nope\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "includes": []
+    },
+    "is": "Codemap config: \"includes\" is not a setting. Did you mean `include`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "include": "a"
+    },
+    "is": "Codemap config: include: Invalid input: expected array, received string.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "include": ["a", 1, null]
+    },
+    "is": "Codemap config: include.1: Invalid input: expected string, received number. include.2: Invalid input: expected string, received null.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "root": 1
+    },
+    "is": "Codemap config: root: Invalid input: expected string, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "databasePath": null
+    },
+    "is": "Codemap config: databasePath: Invalid input: expected string, received null.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "skipBundledFiles": "x"
+    },
+    "is": "Codemap config: skipBundledFiles: Invalid input: expected boolean, received string.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "tsconfigPath": 1
+    },
+    "is": "Codemap config: tsconfigPath: Invalid input.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "tsconfigPath": []
+    },
+    "is": "Codemap config: tsconfigPath: Invalid input.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "clones": {
+        "enabled": 1,
+        "minTokens": 0,
+        "mode": "loose",
+        "x": 1
+      }
+    },
+    "is": "Codemap config: clones.enabled: Invalid input: expected boolean, received number. clones.minTokens: Too small: expected number to be >=1. clones.mode: Invalid input: expected \"strict\". \"clones.x\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "clones": {
+        "minTokens": 1.5
+      }
+    },
+    "is": "Codemap config: clones.minTokens: Invalid input: expected int, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "clones": {
+        "minTokens": "4"
+      }
+    },
+    "is": "Codemap config: clones.minTokens: Invalid input: expected number, received string.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "clones": []
+    },
+    "is": "Codemap config: clones: Invalid input: expected object, received array.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "watchSyncTimeoutMs": 0
+    },
+    "is": "Codemap config: watchSyncTimeoutMs: Too small: expected number to be >0.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "watchSyncTimeoutMs": 1000000000000
+    },
+    "is": "Codemap config: watchSyncTimeoutMs: Too big: expected number to be <=2147483647.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "watchSyncTimeoutMs": 1.5
+    },
+    "is": "Codemap config: watchSyncTimeoutMs: Invalid input: expected int, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "watchSyncTimeoutMs": -1.5
+    },
+    "is": "Codemap config: watchSyncTimeoutMs: Invalid input: expected int, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "churn": {
+        "halfLifeDays": 0,
+        "since": "",
+        "lines": 1,
+        "file": ""
+      }
+    },
+    "is": "Codemap config: churn.halfLifeDays: Too small: expected number to be >0. churn.since: Too small: expected string to have >=1 characters. churn.lines: Invalid input: expected boolean, received number. churn.file: Too small: expected string to have >=1 characters.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "churn": {
+        "x": 1,
+        "y": 2
+      }
+    },
+    "is": "Codemap config: \"churn.x\" is not a setting. Correct the name or delete it. \"churn.y\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "apply": {
+        "autoApplyRecipes": [""]
+      }
+    },
+    "is": "Codemap config: apply.autoApplyRecipes.0: Too small: expected string to have >=1 characters.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "apply": {
+        "a": 1
+      }
+    },
+    "is": "Codemap config: \"apply.a\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "entryFiles": [""]
+    },
+    "is": "Codemap config: entryFiles.0: Too small: expected string to have >=1 characters.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": [
+        {
+          "name": "",
+          "from_glob": "a"
+        }
+      ]
+    },
+    "is": "Codemap config: boundaries.0.name: Too small: expected string to have >=1 characters. boundaries.0.to_glob: Invalid input: expected string, received undefined.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": [
+        {
+          "name": "a",
+          "from_glob": "a",
+          "to_glob": "b",
+          "action": "x"
+        }
+      ]
+    },
+    "is": "Codemap config: boundaries.0.action: Invalid option: expected one of \"deny\"|\"allow\".",
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": [
+        {
+          "name": "a",
+          "from_glob": "a",
+          "to_glob": "b"
+        },
+        {
+          "name": "a",
+          "from_glob": "a",
+          "to_glob": "b"
+        }
+      ]
+    },
+    "is": "Codemap config: boundaries.1.name: Duplicate boundary rule name \"a\" (also at boundaries.0); names must be unique.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": [
+        {
+          "name": "a",
+          "from_glob": "a",
+          "to_glob": "b",
+          "z": 1
+        }
+      ]
+    },
+    "is": "Codemap config: \"boundaries.0.z\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": {}
+    },
+    "is": "Codemap config: boundaries: Invalid input: expected array, received object.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": [1]
+    },
+    "is": "Codemap config: boundaries.0: Invalid input: expected object, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [
+        {
+          "kind": "x"
+        }
+      ]
+    },
+    "is": "Codemap config: rules.0.kind: Invalid discriminator value. Expected 'banned-import' | 'banned-call'.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [{}]
+    },
+    "is": "Codemap config: rules.0.kind: Invalid discriminator value. Expected 'banned-import' | 'banned-call'.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [1]
+    },
+    "is": "Codemap config: rules.0: Invalid input: expected object, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [
+        {
+          "kind": "banned-call",
+          "name": "",
+          "callee": 1,
+          "from": "",
+          "message": 2,
+          "q": 1
+        }
+      ]
+    },
+    "is": "Codemap config: rules.0.name: Too small: expected string to have >=1 characters. rules.0.from: Too small: expected string to have >=1 characters. rules.0.callee: Invalid input: expected string, received number. rules.0.message: Invalid input: expected string, received number. \"rules.0.q\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [
+        {
+          "kind": "banned-import",
+          "name": "a"
+        }
+      ]
+    },
+    "is": "Codemap config: rules.0.source: Invalid input: expected string, received undefined.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [
+        {
+          "kind": "banned-call",
+          "name": "a",
+          "callee": "x"
+        },
+        {
+          "kind": "banned-call",
+          "name": "a",
+          "callee": "x"
+        }
+      ]
+    },
+    "is": "Codemap config: rules.1.name: Duplicate banned-call rule name \"a\" (also at rules.0); names must be unique within a kind.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": " ",
+          "level": "x"
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.name: Too small: expected string to have >=1 characters. gates.0.level: Invalid option: expected one of \"error\"|\"warning\"|\"note\".",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "a",
+          "level": "error"
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.recipe (gate \"a\"): Specify exactly one of recipe or sql.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "a",
+          "level": "error",
+          "sql": "s",
+          "params": {
+            "a": []
+          }
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.params.a (gate \"a\"): Invalid input.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "a",
+          "level": "error",
+          "sql": "s",
+          "params": {
+            "a": 1
+          }
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.params (gate \"a\"): Params require a recipe.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "a",
+          "level": "error",
+          "sql": "s",
+          "recipe": "b",
+          "max": -1,
+          "scope": "q",
+          "message": 1
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.scope (gate \"a\"): Invalid option: expected one of \"all\"|\"introduced\"|\"changed\". gates.0.max (gate \"a\"): Too small: expected number to be >=0. gates.0.message (gate \"a\"): Invalid input: expected string, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "a",
+          "level": "error",
+          "sql": "s"
+        },
+        {
+          "name": "a ",
+          "level": "error",
+          "sql": "s"
+        }
+      ]
+    },
+    "is": "Codemap config: gates.1.name (gate \"a \"): Duplicate gate name \"a\" (also at gates.0); names must be unique.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "g",
+          "level": "error",
+          "sql": "s",
+          "max": 1.5,
+          "extra": 1
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.max (gate \"g\"): Invalid input: expected int, received number. \"gates.0.extra\" (gate \"g\") is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "g",
+          "params": 1
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.params (gate \"g\"): Invalid input: expected record, received number. gates.0.level (gate \"g\"): Invalid option: expected one of \"error\"|\"warning\"|\"note\".",
+    "warnings": []
+  },
+  {
+    "config": {
+      "testReads": [
+        {
+          "test": "/a",
+          "globs": ["../x", " ", "[z-a]"]
+        }
+      ]
+    },
+    "is": "Codemap config: testReads.0.test: testReads test must be a project-relative path, not absolute. testReads.0.globs.0: testReads glob must not contain `..`. testReads.0.globs.1: testReads glob must not be blank. testReads.0.globs.2: testReads glob is not a valid SQLite GLOB pattern.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "testReads": [
+        {
+          "test": "",
+          "globs": []
+        }
+      ]
+    },
+    "is": "Codemap config: testReads.0.test: Too small: expected string to have >=1 characters. testReads.0.globs: Too small: expected array to have >=1 items. testReads.0.test: testReads test must not be blank.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "testReads": [
+        {
+          "test": "a",
+          "globs": ["b"],
+          "c": 1
+        }
+      ]
+    },
+    "is": "Codemap config: \"testReads.0.c\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "testReads": [
+        {
+          "test": "./",
+          "globs": ["b"]
+        }
+      ]
+    },
+    "is": "Codemap config: testReads.0.test: testReads test must name a file, not just `./`.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "fts5": true,
+      "synthesis": 1
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": [
+      "Codemap config: \"fts5\" has no effect any more. `codemap search <text>` finds a text in the files as they are now, so the index no longer stores them. Delete it.",
+      "Codemap config: \"synthesis\" has no effect any more. Codemap no longer guesses calls, because no command and no recipe used them. Delete it."
+    ]
+  },
+  {
+    "config": {
+      "$schema": 1
+    },
+    "is": "Codemap config: $schema: Invalid input: expected string, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "autoIndex": 0,
+      "recipeRecency": null
+    },
+    "is": "Codemap config: autoIndex: Invalid input: expected boolean, received number. recipeRecency: Invalid input: expected boolean, received null.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "include": [],
+      "nope": 1,
+      "nop": 2
+    },
+    "is": "Codemap config: \"nope\" is not a setting. Correct the name or delete it. \"nop\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "exclude": [],
+      "skipBundledFile": true
+    },
+    "is": "Codemap config: \"exclude\" is not a setting. Did you mean `include`, `excludeDirNames`? Correct the name or delete it. \"skipBundledFile\" is not a setting. Did you mean `skipBundledFiles`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [1]
+    },
+    "is": "Codemap config: gates.0: Invalid input: expected object, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "watchSyncTimeoutMs": null
+    },
+    "is": "Codemap config: watchSyncTimeoutMs: Invalid input: expected number, received null.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "churn": {
+        "halfLifeDays": -1,
+        "file": 1
+      }
+    },
+    "is": "Codemap config: churn.halfLifeDays: Too small: expected number to be >0. churn.file: Invalid input: expected string, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "churn": null
+    },
+    "is": "Codemap config: churn: Invalid input: expected object, received null.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": 1,
+          "level": "error",
+          "sql": ""
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.name: Invalid input: expected string, received number. gates.0.sql: Too small: expected string to have >=1 characters.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "clones": {
+        "minTokens": 9007199254740992
+      }
+    },
+    "is": "Codemap config: clones.minTokens: Too big: expected int to be <=9007199254740991.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "clones": {
+        "minTokens": -0.5
+      }
+    },
+    "is": "Codemap config: clones.minTokens: Invalid input: expected int, received number.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "rules": [
+        {
+          "kind": "banned-call",
+          "name": "a",
+          "callee": "x",
+          "z": 1
+        }
+      ],
+      "boundaries": [
+        {
+          "name": "a",
+          "from_glob": "a",
+          "to_glob": "b"
+        },
+        {
+          "name": "a",
+          "from_glob": "a",
+          "to_glob": "b"
+        }
+      ]
+    },
+    "is": "Codemap config: boundaries.1.name: Duplicate boundary rule name \"a\" (also at boundaries.0); names must be unique. \"rules.0.z\" is not a setting. Correct the name or delete it.",
+    "warnings": []
+  },
+  {
+    "config": {},
+    "is": {
+      "database": ".codemap/index.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "include": ["src/", "!gen/", "a/*.ts"],
+      "excludeDirNames": ["x"]
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": ["src/**", "!gen/**", "a/*.ts"],
+      "exclude": ["x"],
+      "excludeTracked": ["x"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "skipBundledFiles": false,
+      "clones": {
+        "enabled": true,
+        "minTokens": 12
+      },
+      "churn": {
+        "halfLifeDays": 30,
+        "since": "v1",
+        "lines": true,
+        "file": "churn.json"
+      },
+      "entryFiles": ["jobs/*"],
+      "databasePath": "tmp/x.db"
+    },
+    "is": {
+      "database": "tmp/x.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": false,
+      "clones": {
+        "enabled": true,
+        "minTokens": 12,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": true,
+          "minTokens": 12,
+          "mode": "strict"
+        },
+        "churnLines": true
+      },
+      "churn": [30, "v1", true, "churn.json"],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": ["jobs/*"]
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "databasePath": "",
+      "tsconfigPath": null
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "boundaries": [
+        {
+          "name": "ui",
+          "from_glob": "ui/*",
+          "to_glob": "db/*"
+        },
+        {
+          "name": "b",
+          "from_glob": "a",
+          "to_glob": "b",
+          "action": "allow"
+        }
+      ],
+      "rules": [
+        {
+          "kind": "banned-import",
+          "name": "no",
+          "source": "lodash"
+        },
+        {
+          "kind": "banned-call",
+          "name": "no",
+          "callee": "eval",
+          "from": "src/*",
+          "message": "never"
+        }
+      ]
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [
+        ["ui", "ui/*", "db/*", "deny"],
+        ["b", "a", "b", "allow"]
+      ],
+      "rules": [
+        ["banned-import", "no", "*", "lodash", null],
+        ["banned-call", "no", "src/*", "eval", "never"]
+      ],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "a",
+          "sql": "SELECT 1",
+          "level": "note"
+        }
+      ],
+      "testReads": [
+        {
+          "test": "a.test.ts",
+          "globs": ["fixtures/*", "[^]a]"]
+        }
+      ],
+      "autoIndex": false,
+      "recipeRecency": false,
+      "watchSyncTimeoutMs": 5,
+      "apply": {
+        "autoApplyRecipes": ["x"]
+      }
+    },
+    "is": {
+      "database": ".codemap/index.db",
+      "include": [
+        "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+        "**/*.{vue,svelte,astro}",
+        "**/*.css",
+        "**/*.{md,mdx,mdc}",
+        "**/*.{json,yml,yaml,toml,prisma}",
+        "**/*.sh",
+        "**/.*rc",
+        "**/Dockerfile*",
+        "**/Makefile",
+        "**/pre-commit",
+        "**/pre-push",
+        "**/commit-msg",
+        "!**/.npmrc",
+        "!**/.netrc",
+        "!**/.pypirc",
+        "!**/.terraformrc",
+        "!**/.curlrc",
+        "!**/.wgetrc",
+        "!**/.envrc",
+        "!**/.*shrc",
+        "!**/credentials.toml",
+        "!**/secrets.toml"
+      ],
+      "exclude": [
+        "node_modules",
+        ".git",
+        "audit-cache",
+        "dist",
+        "build",
+        ".next",
+        ".output",
+        "coverage",
+        "storybook-static",
+        ".turbo",
+        ".cache",
+        ".parcel-cache",
+        "vendor"
+      ],
+      "excludeTracked": ["node_modules", ".git", "audit-cache"],
+      "skipBundledFiles": true,
+      "clones": {
+        "enabled": false,
+        "minTokens": 40,
+        "mode": "strict"
+      },
+      "configured": {
+        "clones": {
+          "enabled": null,
+          "minTokens": 40,
+          "mode": "strict"
+        },
+        "churnLines": null
+      },
+      "churn": [90, null, false, null],
+      "boundaries": [],
+      "rules": [],
+      "entryFiles": []
+    },
+    "warnings": []
+  },
+  {
+    "config": {
+      "tsconfigPath": "none.json"
+    },
+    "is": "Codemap config: tsconfigPath \"none.json\" does not exist (looked for /project/none.json). Fix the path or remove the setting.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": " ",
+          "level": "error"
+        }
+      ]
+    },
+    "is": "Codemap config: gates.0.name: Too small: expected string to have >=1 characters. gates.0.recipe: Specify exactly one of recipe or sql.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "watchSyncTimeoutMs": -3
+    },
+    "is": "Codemap config: watchSyncTimeoutMs: Too small: expected number to be >0.",
+    "warnings": []
+  },
+  {
+    "config": {
+      "gates": [
+        {
+          "name": "a",
+          "level": "error",
+          "sql": "s"
+        },
+        {
+          "name": "a",
+          "level": "error",
+          "sql": "s"
+        },
+        {
+          "name": "a",
+          "level": "error",
+          "recipe": "s"
+        }
+      ]
+    },
+    "is": "Codemap config: gates.1.name (gate \"a\"): Duplicate gate name \"a\" (also at gates.0); names must be unique. gates.2.name (gate \"a\"): Duplicate gate name \"a\" (also at gates.0); names must be unique.",
+    "warnings": []
+  }
+]

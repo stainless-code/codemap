@@ -1,0 +1,2214 @@
+[
+  {
+    "name": "ignored files",
+    "steps": [
+      {
+        "write": {
+          ".gitignore": "secret.md\nlogs/\n*.gen.css\n",
+          "a.md": "# a\n",
+          "secret.md": "x",
+          "logs/x.md": "x",
+          "src/a.gen.css": ".a { color: red; }\n",
+          "src/a.css": ".a { color: red; }\n",
+          "build/tool.sh": "echo # TODO: old\n",
+          "vendor/lib.css": ".a { color: red; }\n",
+          "node_modules/p/a.css": ".a { color: red; }\n",
+          "packages/dist/kept.md": "# kept\n"
+        },
+        "git": ["add", "-f", "build/tool.sh", "packages/dist/kept.md"]
+      },
+      {
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          "new.md": "# new\n",
+          "dist/out.md": "x",
+          "vendor/new.css": ".a { color: red; }\n",
+          "distance/near.md": "x\n",
+          ".next/a.json": "{}",
+          ".husky/pre-commit": "# TODO: not read\n",
+          ".npmrc": "token",
+          ".babelrc": "{}",
+          "Dockerfile.dev": "# TODO: not read\n",
+          "notes.txt": "TODO: no pattern\n",
+          "deps.toml": "# TODO: not read\n"
+        },
+        "delete": ["src/a.css"]
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 4 files (4 total)"
+      ],
+      "rows": [
+        {
+          "table": "css_classes",
+          "row": "[\"vendor/lib.css\",\"a\",0,1]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"a.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"build/tool.sh\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"packages/dist/kept.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"vendor/lib.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\".babelrc\",\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",2,1,\"text\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\".husky/pre-commit\",\"cef6e267954b87824a7995f49479d48fc1d1b449d3fba220232d51212e9df718\",17,2,\"text\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"Dockerfile.dev\",\"cef6e267954b87824a7995f49479d48fc1d1b449d3fba220232d51212e9df718\",17,2,\"text\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"fd99dedae7c3f7532f8a65d60f811a05dc9dc3e1c5936b0c554c98aafdad8c10\",4,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"build/tool.sh\",\"e4c4290569524e4d7248c064b41dc4206eb2a632ef02bfb7cce2ade2076d7a63\",17,2,\"sh\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"deps.toml\",\"cef6e267954b87824a7995f49479d48fc1d1b449d3fba220232d51212e9df718\",17,2,\"toml\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"distance/near.md\",\"73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"new.md\",\"a9e3182e383f2fbe2af283826afb8ba3f572f3c2dabac77b7381198684cc659e\",6,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"packages/dist/kept.md\",\"b49f1c77ffcc6474723e0c25aea5ee3887520144731e9de3da827671c260238a\",7,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"vendor/lib.css\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"build/tool.sh\",1,\"TODO\",\"old\",7,11]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"f65a4644d7f0ef8734e14d5db9668a871b9ad932\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"10\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"f65a4644d7f0ef8734e14d5db9668a871b9ad932\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "include and exclude",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"include\":[\"src/\",\"docs/*.md\",\"!src/old\",\"top.txt\",\"./app/[id]/*.css\"],\"excludeDirNames\":[\"Build\"]}",
+          "src/a.txt": "NOTE: any file\n",
+          "src/Build/b.txt": "x",
+          "src/build/c.txt": "x",
+          "src/old/d.txt": "x",
+          "src/node_modules/e.txt": "x",
+          "docs/a.md": "a",
+          "docs/deep/b.md": "b",
+          "top.txt": "",
+          "other.md": "x",
+          "app/[id]/x.css": ".a { color: red; }\n",
+          "app/i/y.css": ".a { color: red; }\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 6 files (6 total)"
+      ],
+      "rows": [
+        {
+          "table": "css_classes",
+          "row": "[\"app/[id]/x.css\",\"a\",0,1]"
+        },
+        {
+          "table": "css_classes",
+          "row": "[\"app/i/y.css\",\"a\",0,1]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"app/[id]/x.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"app/i/y.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"docs/a.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/a.txt\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/node_modules/e.txt\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"top.txt\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"app/[id]/x.css\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"app/i/y.css\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"docs/a.md\",\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/a.txt\",\"eb108b2a62c29f84009e9a64cf4fd1a7fecd2aa62479041e45de6a8343713c08\",15,2,\"txt\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/node_modules/e.txt\",\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",1,1,\"txt\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"top.txt\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",0,1,\"txt\"]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"src/a.txt\",1,\"NOTE\",\"any file\",0,4]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"2207132b578f50cb59095a2bb17f48655097f223\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"6\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"2207132b578f50cb59095a2bb17f48655097f223\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "no pattern matches",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.ts": "export default { include: ['none/**'] };\n",
+          "a.md": "a"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "The \"include\" patterns (none/**) match no files, so the index is empty and this answer says nothing about the code. Fix the patterns in the Codemap config."
+      ],
+      "rows": [
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"6cfe32681fddf7c84115ce08b1175fa6c8418a8f\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "bundled files",
+    "steps": [
+      {
+        "write": {
+          "src/long.css": [".a{color:red}", 400],
+          "src/long.md": ["word ", 2000],
+          "src/x.min.css": ".a { color: red; }\n",
+          "src/X.MIN.JS": "a\n",
+          ".yarn/releases/yarn.cjs": "a\n",
+          ".pnp.cjs": "a\n",
+          "src/short.css": [".a{color:red}\n", 400]
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "  Left out 5 bundled or minified files. To index them, set skipBundledFiles to false.",
+        "[churn] file_churn populated: 2 files (2 total)"
+      ],
+      "rows": [
+        {
+          "table": "css_classes",
+          "row": "[\"src/short.css\",\"a\",0,1]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/long.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/short.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/long.md\",\"98c8dbe3c8631ff9bb378231dbe86f412f2ad1c4cfd1370375cd9dc3c838ad22\",10000,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/short.css\",\"5faf4836915114a8d957fee1cdb53dc1d57d5249d6a06a1e76c0dbb29524e087\",5600,401,\"css\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"1877b796ad518f15cdf620152fd77f51c8adb219\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"2\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"1877b796ad518f15cdf620152fd77f51c8adb219\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "bundled files are wanted",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"skipBundledFiles\":false}",
+          "src/x.min.css": ".a { color: red; }\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 2 files (2 total)"
+      ],
+      "rows": [
+        {
+          "table": "css_classes",
+          "row": "[\"src/x.min.css\",\"a\",0,1]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\".codemap/config.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/x.min.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\".codemap/config.json\",\"ebcd1ab4384d3d508fc223941f45449849e25415f08325c09c9107649f402f1c\",26,1,\"json\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/x.min.css\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"1dba31fcb7daee81ae6fbacebbf53d0ce31a391e\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"2\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"1dba31fcb7daee81ae6fbacebbf53d0ce31a391e\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "links",
+    "steps": [
+      {
+        "write": {
+          "real/a.md": "# a\n",
+          "real/deep/b.md": "# b\n"
+        },
+        "link": {
+          "file.md": "real/a.md",
+          "folder": "real",
+          "gone.md": "nowhere.md",
+          "real/deep/up": ".."
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 2 files (2 total)"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\"real/a.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"real/deep/b.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"real/a.md\",\"fd99dedae7c3f7532f8a65d60f811a05dc9dc3e1c5936b0c554c98aafdad8c10\",4,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"real/deep/b.md\",\"d872451e4b3cda63d8cd50d1ea4bd9af3fbe0e8255bd3f9a6a16c84fcae54f7f\",4,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"9fed55b42e131e5d7266d3bcd19d460d3866e958\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"2\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"9fed55b42e131e5d7266d3bcd19d460d3866e958\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "a pattern leads through a link",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"include\":[\"folder/deep/*.md\"]}",
+          "real/deep/b.md": "# b\n"
+        },
+        "link": {
+          "folder": "real"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "The \"include\" patterns (folder/deep/*.md) match no files, so the index is empty and this answer says nothing about the code. Fix the patterns in the Codemap config."
+      ],
+      "rows": [
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"af2eedfcb6c215d3d0221bd893cf2d176768fc25\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "special names",
+    "steps": [
+      {
+        "write": {
+          "with space/a b.md": "a",
+          "über/ñ.md": "b",
+          "新/文件 👍.css": ".a { color: red; }\n",
+          "semi;colon.md": "c",
+          "$HOME.md": "d",
+          "(group)/[id]/{x}.md": "e",
+          "-dash.md": "f",
+          "UPPER.CSS": ".a { color: red; }\n",
+          "a.b.c.module.css": ".a { color: red; }\n",
+          ".hidden.md": "g",
+          "!a.md": "h",
+          "#b.md": "i",
+          "ﬀ.md": "j",
+          "𝒳.md": "k"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 14 files (14 total)"
+      ],
+      "rows": [
+        {
+          "table": "css_classes",
+          "row": "[\"UPPER.CSS\",\"a\",0,1]"
+        },
+        {
+          "table": "css_classes",
+          "row": "[\"a.b.c.module.css\",\"a\",1,1]"
+        },
+        {
+          "table": "css_classes",
+          "row": "[\"新/文件 👍.css\",\"a\",0,1]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"!a.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"#b.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"$HOME.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"(group)/[id]/{x}.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"-dash.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\".hidden.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"UPPER.CSS\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"a.b.c.module.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"semi;colon.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"with space/a b.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"über/ñ.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"新/文件 👍.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"ﬀ.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"𝒳.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"!a.md\",\"aaa9402664f1a41f40ebbc52c9993eb66aeb366602958fdfaa283b71e64db123\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"#b.md\",\"de7d1b721a1e0632b7cf04edf5032c8ecffa9f9a08492152b926f1a5a7e765d7\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"$HOME.md\",\"18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"(group)/[id]/{x}.md\",\"3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"-dash.md\",\"252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\".hidden.md\",\"cd0aa9856147b6c5b4ff2b7dfee5da20aa38253099ef1b4a64aced233c9afe29\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"UPPER.CSS\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.b.c.module.css\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"semi;colon.md\",\"2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"with space/a b.md\",\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"über/ñ.md\",\"3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"新/文件 👍.css\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"ﬀ.md\",\"189f40034be7a199f1fa9891668ee3ab6049f82d38c68be70f596eab2e1857b7\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"𝒳.md\",\"8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a\",1,1,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"ccbd69e19c784a92666a7c6857aa3089248dc448\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"14\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"ccbd69e19c784a92666a7c6857aa3089248dc448\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "texts",
+    "steps": [
+      {
+        "write": {
+          "empty.md": "",
+          "one.md": "a",
+          "lf.md": "a\nb\n",
+          "crlf.md": "TODO: a\r\n  FIXME b\r\n",
+          "bom.md": {
+            "hex": "efbbbf4e4f54453a2061"
+          },
+          "invalid.md": {
+            "hex": "544f444f3a20ff20e282206120c3280a"
+          },
+          "nul.json": {
+            "hex": "7b007d0a"
+          },
+          "wide.md": "👍é TODO: wide\n",
+          "quiet.md": "<!-- codemap-ignore-file fan-in -->\n# codemap-ignore-next-line a.b/c\n",
+          "broken.css": "a { color: red\n@keyframes x {",
+          "theme.css": ":root { --a: 1px; --b: var(--a); }\n.dark { --a: 2px }\n@keyframes spin {}\n@import \"x.css\";\n/* TODO: tidy */\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "queries": [
+      ["--json", "SELECT path, size FROM files ORDER BY path LIMIT 2"],
+      [
+        "--json",
+        "SELECT 1.0 AS b, 2 AS \"1\", NULL AS n, 1e21 AS c, 'a\"'||char(10) AS d"
+      ],
+      ["--json", "SELECT * FROM files WHERE 0"],
+      ["SELECT * FROM files WHERE 0"],
+      ["--json", "SELECT * FROM file"],
+      ["SELECT * FROM jsdoc_tags"],
+      ["SELECT nme FROM css_variables"],
+      ["SELECT f.nme FROM files f, css_variables v"],
+      ["SELECT type_name FROM symbols"],
+      ["SELECT * FROM hits"],
+      ["SELECT 1 +"],
+      ["DELETE FROM files"],
+      ["--json", "DELETE FROM files"],
+      ["WITH a AS (SELECT 1) DELETE FROM files"],
+      ["SELECT 1; SELECT 2"],
+      ["--json", "SELECT 1;"],
+      ["--json", "-- a comment\nSELECT 1 AS one"],
+      [],
+      [""],
+      ["SELECT", "1"],
+      ["--nope", "SELECT 1"],
+      ["-- SELECT 1"],
+      ["--json"],
+      ["--json", "PRAGMA user_version"],
+      ["--format", "json", "SELECT 1 AS one"],
+      ["--format=text", "SELECT 1 WHERE 0"],
+      ["--json", "EXPLAIN SELECT 1 WHERE nope"]
+    ],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 11 files (11 total)"
+      ],
+      "rows": [
+        {
+          "table": "css_classes",
+          "row": "[\"theme.css\",\"dark\",0,2]"
+        },
+        {
+          "table": "css_keyframes",
+          "row": "[\"theme.css\",\"spin\",3]"
+        },
+        {
+          "table": "css_variables",
+          "row": "[\"theme.css\",\"--a\",\"1px\",\":root\",1]"
+        },
+        {
+          "table": "css_variables",
+          "row": "[\"theme.css\",\"--a\",\"2px\",\":root\",2]"
+        },
+        {
+          "table": "css_variables",
+          "row": "[\"theme.css\",\"--b\",\"var(--a)\",\":root\",1]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"bom.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"broken.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"crlf.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"empty.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"invalid.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"lf.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"nul.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"one.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"quiet.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"theme.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"wide.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"bom.md\",\"0f0ab4e0f8af8a0f0a9ddfb28ddf507c17fea1171fff4a31ec4b298029ac3d18\",10,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"broken.css\",\"c20a811bcc270b2dfee686a87961b95cc162535b23c5110b550ca6a48ea56f87\",29,2,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"crlf.md\",\"bae730d7579f1dda57af506793ae6fcbd651256c19d0e07d39af662eb8ec90b4\",20,3,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"empty.md\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",0,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"invalid.md\",\"e24d98ce6d47f2396bde3f13015f86dabec2cf018457404e23203dd726c5af6d\",16,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"lf.md\",\"911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2\",4,3,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"nul.json\",\"aca93dc9d656c87c21f8544bd6d1145b9b66ab2589ac1763aa484c5c4e5e6559\",4,2,\"json\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"one.md\",\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\",1,1,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"quiet.md\",\"3b5a411eaf55f79aa88e4325d1650737f0497faa5c01a78894fcdec23ad747bc\",69,3,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"theme.css\",\"f90da52437139e9308bc35b20b6c9734503a87a81cdbb06c08ab56a1d668ca4d\",107,6,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"wide.md\",\"b89b4725c07ddb90876bd8244851d16179cd2406d11485dddbb6e72d2040d2ef\",18,2,\"md\"]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"bom.md\",1,\"NOTE\",\"a\",1,5]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"crlf.md\",1,\"TODO\",\"a\",0,4]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"crlf.md\",2,\"FIXME\",\"b\",2,7]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"invalid.md\",1,\"TODO\",\"� � a �(\",0,4]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"theme.css\",5,\"TODO\",\"tidy */\",3,7]"
+        },
+        {
+          "table": "markers",
+          "row": "[\"wide.md\",1,\"TODO\",\"wide\",4,8]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"f792d2956c84e5e3c069a1f5275302b3f9ac1a66\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"11\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"f792d2956c84e5e3c069a1f5275302b3f9ac1a66\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "suppressions",
+          "row": "[\"quiet.md\",0,\"fan-in\"]"
+        },
+        {
+          "table": "suppressions",
+          "row": "[\"quiet.md\",3,\"a.b/c\"]"
+        }
+      ],
+      "answers": [
+        {
+          "code": 0,
+          "out": "[{\"path\":\"bom.md\",\"size\":10},{\"path\":\"broken.css\",\"size\":29}]\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "[{\"1\":2,\"b\":1,\"n\":null,\"c\":1e+21,\"d\":\"a\\\"\\n\"}]\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "[]\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "(no results)\n",
+          "err": ""
+        },
+        {
+          "code": 1,
+          "out": "{\"error\":\"no such table: file. Did you mean `files`, `file_churn`, `file_metrics`? Use `codemap schema` to list tables.\"}\n",
+          "err": ""
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: no such table: jsdoc_tags. This table was removed: read the tags in `symbols.doc_comment`.\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: no such column: nme. Did you mean `name`? Use `codemap schema` to list columns.\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: no such column: f.nme. Did you mean `name`? Use `codemap schema` to list columns.\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: no such column: type_name. This column was removed: `value_type` has the type as JSON: `\"Repo\"` for `x: Repo`, `[\"Repo\",\"new\"]` for `new Repo()`, `[\"db\",\".Repo\",\"new\"]` for `new db.Repo()`. For a function it is what the function returns.\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: `hits` has the places of a text search, for one query only. Add `--text <text>`, or `texts` to the tool `query`. A recipe declares the parameter `text`.\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: incomplete input\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: DELETE is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\n"
+        },
+        {
+          "code": 1,
+          "out": "{\"error\":\"DELETE is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+          "err": ""
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "Query error: Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.\n"
+        },
+        {
+          "code": 0,
+          "out": "[{\"1\":1}]\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "[{\"one\":1}]\n",
+          "err": ""
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \"<SQL>\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \"<SQL>\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "codemap: unexpected argument \"1\". Put the whole SQL in quotes: codemap query \"<SQL>\".\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "codemap: unknown option \"--nope\". Run codemap query --help for usage.\n"
+        },
+        {
+          "code": 1,
+          "out": "",
+          "err": "codemap: unknown option \"-- SELECT 1\". To pass it as SQL: codemap query -- \"<SQL>\". The SQL after a \"--\" comment starts on a new line.\n"
+        },
+        {
+          "code": 1,
+          "out": "{\"error\":\"codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] \\\"<SQL>\\\" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>\"}\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "[{\"user_version\":0}]\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "[{\"one\":1}]\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "(no results)\n",
+          "err": ""
+        },
+        {
+          "code": 1,
+          "out": "{\"error\":\"no such column: nope. Use `codemap schema` to list columns.\"}\n",
+          "err": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "a stylesheet that is nested too deeply",
+    "steps": [
+      {
+        "write": {
+          "deep.css": ["@media x{\n", 20000],
+          "good.css": ".a { color: red; }\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "  Parse error in deep.css: parser threw: the CSS parser crashed on this file",
+        "Warning: 1 file(s) with parse errors: deep.css",
+        "[churn] file_churn populated: 2 files (2 total)"
+      ],
+      "rows": [
+        {
+          "table": "css_classes",
+          "row": "[\"good.css\",\"a\",0,1]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"deep.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"good.css\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"deep.css\",\"418c947654fabce4d9892ef405e41c57875ca2149e80473958f1059c087e5d87\",200000,20001,\"css\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"good.css\",\"ca6deceda2e01bf50b683fddfa47f00e05dcc0102cf4fb8328b14b46f5a51376\",19,2,\"css\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"9d2f68d3d5da04c958f2119ff4b5d6add01b208b\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"2\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"9d2f68d3d5da04c958f2119ff4b5d6add01b208b\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "parse_errors",
+          "row": "[\"deep.css\",0,0,\"parser threw: the CSS parser crashed on this file\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "without git",
+    "hasNoGit": true,
+    "steps": [
+      {
+        "write": {
+          "a.md": "# a\n",
+          ".gitignore": "b.md\n",
+          "b.md": "# b\n",
+          "dist/c.md": "c"
+        }
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] skipped: not a git repository"
+      ],
+      "rows": [
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"fd99dedae7c3f7532f8a65d60f811a05dc9dc3e1c5936b0c554c98aafdad8c10\",4,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"b.md\",\"d872451e4b3cda63d8cd50d1ea4bd9af3fbe0e8255bd3f9a6a16c84fcae54f7f\",4,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"2\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "a repository without commits",
+    "steps": [
+      {
+        "write": {
+          "a.md": "# a\n"
+        }
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] skipped: git log failed"
+      ],
+      "rows": [
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"fd99dedae7c3f7532f8a65d60f811a05dc9dc3e1c5936b0c554c98aafdad8c10\",4,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "a folder of a repository",
+    "projectFolder": "packages/app",
+    "steps": [
+      {
+        "write": {
+          "packages/app/a.md": "a\n",
+          "packages/app-two/b.md": "b\n",
+          "c.md": "c\n",
+          ".gitignore": "hidden.md\n",
+          "packages/app/hidden.md": "x"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          "packages/app/a.md": "a2\n",
+          "packages/app-two/b.md": "b2\n"
+        },
+        "commitAllAt": "2026-02-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 1 files (1 total)"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\"a.md\",2,1.788,null,null,\"2026-02-01T12:00:00.000Z\",null,\"git\",\"[20454,20485]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"333d36c15ed252b52c66eda5bf9c1ad3e730b6d6eef9401a336db63ccf7558e7\",3,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"4f105e7ab2b962b9e8cd0e64ca855b5ff0644160\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20485\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"4f105e7ab2b962b9e8cd0e64ca855b5ff0644160\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "churn",
+    "steps": [
+      {
+        "write": {
+          "often.md": "1\n",
+          "once.md": "1\n",
+          "old.md": "1\n",
+          "moved.md": "1\n2\n3\n"
+        },
+        "commitAllAt": "2025-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          "old.md": "2\n"
+        },
+        "commitAllAt": "2025-01-03T12:00:00Z"
+      },
+      {
+        "write": {
+          "old.md": "3\n"
+        },
+        "commitAllAt": "2025-01-05T12:00:00Z"
+      },
+      {
+        "write": {
+          "old.md": "4\n"
+        },
+        "commitAllAt": "2025-01-07T12:00:00Z"
+      },
+      {
+        "write": {
+          "often.md": "2\n"
+        },
+        "commitAllAt": "2025-12-01T12:00:00Z"
+      },
+      {
+        "write": {
+          "often.md": "3\n"
+        },
+        "commitAllAt": "2025-12-20T12:00:00Z"
+      },
+      {
+        "write": {
+          "often.md": "4\n"
+        },
+        "commitAllAt": "2025-12-30T12:00:00Z"
+      },
+      {
+        "git": ["mv", "moved.md", "new name.md"]
+      },
+      {
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          "untracked.md": "x\n"
+        }
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 4 files (4 total)"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\"new name.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"often.md\",4,2.744,null,null,\"2025-12-30T12:00:00.000Z\",\"accelerating\",\"git\",\"[20089,20423,20442,20452]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"old.md\",4,0.246,null,null,\"2025-01-07T12:00:00.000Z\",\"cooling\",\"git\",\"[20089,20091,20093,20095]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"once.md\",1,0.06,null,null,\"2025-01-01T12:00:00.000Z\",null,\"git\",\"[20089]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"new name.md\",\"14c5e74c4b96ccef41cd94db73a9ec3348038ac094feca4fd897cecffa07cdae\",6,4,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"often.md\",\"7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"old.md\",\"7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"once.md\",\"4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"untracked.md\",\"73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac\",2,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"873b57ba8f938d78f790daf2dcf7d34494494dc6\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"5\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"873b57ba8f938d78f790daf2dcf7d34494494dc6\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "churn with lines",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"churn\":{\"lines\":true,\"halfLifeDays\":10}}",
+          "a.md": "1\n2\n",
+          "b.json": {
+            "hex": "0001020a"
+          }
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          "a.md": "1\n3\n4\n",
+          "b.json": {
+            "hex": "0001030a"
+          }
+        },
+        "commitAllAt": "2026-01-20T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 3 files (3 total)"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\".codemap/config.json\",1,0.268,1,0,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"a.md\",2,1.268,4,1,\"2026-01-20T12:00:00.000Z\",null,\"git\",\"[20454,20473]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"b.json\",2,1.268,null,null,\"2026-01-20T12:00:00.000Z\",null,\"git\",\"[20454,20473]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\".codemap/config.json\",\"69eed31a854b3fdad2ba4e558c4edc43646fe35894d75380726ed09eae385a06\",42,1,\"json\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"69a174ecc386b1f039587b2b044bfa277db59c87221b9d9ad74f2e666430c520\",6,4,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"b.json\",\"453fc850e7d77f683c05a8238159d0bb8232f31effb678cc82dc0ab082a1bc26\",4,2,\"json\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"10||contents\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"bc198555c3e5a35ab8b501541cf3d460c5e6cead\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20473\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"3\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"bc198555c3e5a35ab8b501541cf3d460c5e6cead\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "churn since a tag",
+    "steps": [
+      {
+        "write": {
+          "a.md": "1\n",
+          "b.md": "1\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "git": ["tag", "v1"]
+      },
+      {
+        "write": {
+          "a.md": "2\n"
+        },
+        "commitAllAt": "2026-01-20T12:00:00Z"
+      }
+    ],
+    "args": ["--full", "--churn-since", "v1"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 1 files (1 total)"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\"a.md\",1,1.0,null,null,\"2026-01-20T12:00:00.000Z\",null,\"git\",\"[20473]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"b.md\",\"4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865\",2,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90|v1|no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"86b3468c89eee4099ede1ec7ab65678aaa0d63e3\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20473\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"2\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"86b3468c89eee4099ede1ec7ab65678aaa0d63e3\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "churn since something unknown",
+    "steps": [
+      {
+        "write": {
+          "a.md": "1\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full", "--churn-since", "nope"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] churn.since \"nope\" was not found, so no Git history is counted from it.",
+        "[churn] skipped: git log failed"
+      ],
+      "rows": [
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865\",2,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"1832779ffaf2c8aafa927fb99f5965c5442bc625\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "churn from a file",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"churn\":{\"file\":\"churn.json\"}}",
+          "a.md": "1\n",
+          "churn.json": "[{\"file_path\":\"./a.md\",\"commit_count\":\"3\",\"weighted_commits\":1.5,\"churn_trend\":\"stable\",\"lines_added\":4},{\"file_path\":\"gone.md\",\"commit_count\":1}]"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn loaded from config churn.file: 1 files"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\"a.md\",3,1.5,4,null,null,\"stable\",\"config\",null]"
+        },
+        {
+          "table": "files",
+          "row": "[\".codemap/config.json\",\"bbb52a0bac7ba89372bcd4f235b62699d69dfcd6965e5d0fd0bf60ee08a04597\",31,1,\"json\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"churn.json\",\"36d5e45910539cfa5353aafb28153d2d937b669e817691ee9b77746eea787e2c\",146,1,\"json\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"json|\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"d53f674dbdd249167e3316029aec028c2f02b411\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"3\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"d53f674dbdd249167e3316029aec028c2f02b411\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "churn from a broken file",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"churn\":{\"file\":\"churn.json\"}}",
+          "a.md": "1\n",
+          "churn.json": "[{\"file_path\":\"a.md\",\"churn_trend\":\"up\"}]"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] churn_trend must be accelerating, stable, or cooling (got up); using Git history instead.",
+        "[churn] file_churn populated: 3 files (3 total)"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\".codemap/config.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"a.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"churn.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\".codemap/config.json\",\"bbb52a0bac7ba89372bcd4f235b62699d69dfcd6965e5d0fd0bf60ee08a04597\",31,1,\"json\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"churn.json\",\"e4880f77b19ff5a910f7049c30c73c3a7ab96fdd8666bd74b6385e1c65b3f92c\",41,1,\"json\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"f6e4b1f47d6ef3ddcecede88dc62a168bb3a4930\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"3\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"f6e4b1f47d6ef3ddcecede88dc62a168bb3a4930\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "churn from a file about others",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{\"churn\":{\"file\":\"churn.json\"}}",
+          "a.md": "1\n",
+          "churn.json": "[{\"file_path\":\"other.md\",\"commit_count\":2}]"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] churn JSON has no rows for indexed files (1 skipped); keeping the churn already in the index."
+      ],
+      "rows": [
+        {
+          "table": "files",
+          "row": "[\".codemap/config.json\",\"bbb52a0bac7ba89372bcd4f235b62699d69dfcd6965e5d0fd0bf60ee08a04597\",31,1,\"json\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865\",2,2,\"md\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"churn.json\",\"2c8e7e60df6c545c91dba5e5fba8d24672814ce077f309bebe5dcd28ccb374be\",43,1,\"json\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"3\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"614a8cb5dcf4775dc8ee0fb3c8d1c8e3310ac79e\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "rules",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.js": "module.exports = { boundaries: [{ name: 'ui', from_glob: 'ui/*', to_glob: 'db/*' }], rules: [{ kind: 'banned-import', name: 'no', source: 'lodash' }, { kind: 'banned-call', name: 'no', callee: 'eval', from: 'src/*', message: 'never' }], entryFiles: ['jobs/*', 'jobs/*'], synthesis: true };\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "Codemap config <root>/.codemap/config.js: \"synthesis\" has no effect any more. Codemap no longer guesses calls, because no command and no recipe used them. Delete it.",
+        "[churn] file_churn populated: 1 files (1 total)"
+      ],
+      "rows": [
+        {
+          "table": "banned_call_rules",
+          "row": "[\"no\",\"src/*\",\"eval\",\"never\"]"
+        },
+        {
+          "table": "banned_import_rules",
+          "row": "[\"no\",\"*\",\"lodash\",null]"
+        },
+        {
+          "table": "boundary_rules",
+          "row": "[\"ui\",\"ui/*\",\"db/*\",\"deny\"]"
+        },
+        {
+          "table": "entry_file_globs",
+          "row": "[\"jobs/*\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\".codemap/config.js\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\".codemap/config.js\",\"55cc65bb0acc0a47ce38102d1656c91df40cab590c021e5647b73cd4e39a6bdc\",290,2,\"js\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"cb6914af4897c460a7d27bcbaeca64d6d535f568\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"cb6914af4897c460a7d27bcbaeca64d6d535f568\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "a repository in a repository",
+    "steps": [
+      {
+        "write": {
+          "a.md": "a\n",
+          "inner/b.md": "b\n"
+        }
+      },
+      {
+        "git": ["init", "-q", "inner"]
+      },
+      {
+        "git": ["add", "a.md"]
+      },
+      {
+        "git": ["commit", "-q", "-m", "a"]
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[churn] file_churn populated: 1 files (1 total)"
+      ],
+      "rows": [
+        {
+          "table": "file_churn",
+          "row": "[\"a.md\",1,1.0,null,null,\"2026-01-01T00:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.md\",\"87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7\",2,2,\"md\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"72a5cbefb15de05c3f263b835b45775b3dd6285d\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"0\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"off\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"72a5cbefb15de05c3f263b835b45775b3dd6285d\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        }
+      ],
+      "answers": []
+    }
+  }
+]

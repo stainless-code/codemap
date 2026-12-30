@@ -1,0 +1,483 @@
+//! What a project sets in `.codemap/config.json`, `config.ts` or `config.js`.
+
+mod check;
+mod text;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+use crate::{Refusal, paths, state};
+
+pub const DEFAULT_INCLUDE: [&str; 22] = [
+    "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+    "**/*.{vue,svelte,astro}",
+    "**/*.css",
+    "**/*.{md,mdx,mdc}",
+    "**/*.{json,yml,yaml,toml,prisma}",
+    "**/*.sh",
+    "**/.*rc",
+    "**/Dockerfile*",
+    "**/Makefile",
+    "**/pre-commit",
+    "**/pre-push",
+    "**/commit-msg",
+    // Tools keep passwords and tokens in these.
+    "!**/.npmrc",
+    "!**/.netrc",
+    "!**/.pypirc",
+    "!**/.terraformrc",
+    "!**/.curlrc",
+    "!**/.wgetrc",
+    "!**/.envrc",
+    "!**/.*shrc",
+    "!**/credentials.toml",
+    "!**/secrets.toml",
+];
+
+const DEFAULT_EXCLUDE: [&str; 13] = [
+    "node_modules",
+    ".git",
+    "audit-cache",
+    "dist",
+    "build",
+    ".next",
+    ".output",
+    "coverage",
+    "storybook-static",
+    ".turbo",
+    ".cache",
+    ".parcel-cache",
+    "vendor",
+];
+
+/// Without a setting, these also leave out files that Git tracks.
+const ALWAYS_EXCLUDE: [&str; 3] = ["node_modules", ".git", "audit-cache"];
+
+const MIN_CLONE_TOKENS: u64 = 40;
+const HALF_LIFE_DAYS: f64 = 90.0;
+
+/// All settings, with the defaults filled in and full paths.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub root: PathBuf,
+    pub state_dir: PathBuf,
+    pub database: PathBuf,
+    pub include: Vec<String>,
+    pub exclude_dir_names: Vec<String>,
+    /// Those that also leave out files that Git tracks.
+    pub exclude_tracked_dir_names: Vec<String>,
+    pub skip_bundled_files: bool,
+    pub tsconfig: Tsconfig,
+    pub clones: Clones,
+    pub churn: Churn,
+    pub boundaries: Vec<Boundary>,
+    pub rules: Vec<Rule>,
+    pub entry_files: Vec<String>,
+    /// What the file says, without the options of the command line.
+    pub configured: Configured,
+    /// When the file was read, in milliseconds since 1970.
+    pub loaded_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tsconfig {
+    /// Each file uses the nearest one.
+    Nearest,
+    One(PathBuf),
+    /// No aliases at all.
+    Off,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Clones {
+    pub enabled: bool,
+    pub min_tokens: u64,
+    pub mode: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Configured {
+    pub clones: ConfiguredClones,
+    pub churn_lines: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfiguredClones {
+    pub enabled: Option<bool>,
+    pub min_tokens: u64,
+    pub mode: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Churn {
+    pub half_life_days: f64,
+    pub since: Option<String>,
+    pub lines: bool,
+    pub file: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Boundary {
+    pub name: String,
+    pub from_glob: String,
+    pub to_glob: String,
+    #[serde(default = "deny")]
+    pub action: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Rule {
+    BannedImport {
+        name: String,
+        #[serde(default = "every_file")]
+        from: String,
+        source: String,
+        message: Option<String>,
+    },
+    BannedCall {
+        name: String,
+        #[serde(default = "every_file")]
+        from: String,
+        callee: String,
+        message: Option<String>,
+    },
+}
+
+fn deny() -> String {
+    "deny".to_owned()
+}
+
+fn every_file() -> String {
+    "*".to_owned()
+}
+
+/// Options of the command line that go before the file.
+#[derive(Clone, Debug, Default)]
+pub struct Overrides {
+    pub clones: bool,
+    pub churn_lines: bool,
+    pub churn_since: Option<String>,
+}
+
+/// Those settings of the file that are used so far. All are checked.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct UserConfig {
+    database_path: Option<String>,
+    include: Option<Vec<String>>,
+    exclude_dir_names: Option<Vec<String>>,
+    skip_bundled_files: Option<bool>,
+    tsconfig_path: TsconfigPath,
+    clones: UserClones,
+    churn: UserChurn,
+    boundaries: Vec<Boundary>,
+    rules: Vec<Rule>,
+    entry_files: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct UserClones {
+    enabled: Option<bool>,
+    min_tokens: Option<f64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct UserChurn {
+    half_life_days: Option<f64>,
+    since: Option<String>,
+    lines: Option<bool>,
+    file: Option<String>,
+}
+
+#[derive(Debug, Default)]
+enum TsconfigPath {
+    #[default]
+    NotSet,
+    Null,
+    Path(String),
+}
+
+impl<'de> Deserialize<'de> for TsconfigPath {
+    fn deserialize<D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
+        Ok(Option::deserialize(value)?.map_or(Self::Null, Self::Path))
+    }
+}
+
+impl Config {
+    /// `file` is the option `--config`. A file that isn't there counts as
+    /// empty. `warn` gets one line for each remark.
+    pub fn load(
+        root: &Path,
+        state_dir: &Path,
+        file: Option<&Path>,
+        overrides: &Overrides,
+        warn: &mut dyn FnMut(&str),
+    ) -> Result<Self, Refusal> {
+        let user = match find_file(state_dir, file)? {
+            Some(file) => read_file(&file, warn)?,
+            None => UserConfig::default(),
+        };
+        Self::from_user(root, state_dir, user, overrides, warn)
+    }
+
+    fn from_user(
+        root: &Path,
+        state_dir: &Path,
+        user: UserConfig,
+        overrides: &Overrides,
+        warn: &mut dyn FnMut(&str),
+    ) -> Result<Self, Refusal> {
+        let is_custom = user.exclude_dir_names.is_some();
+        let exclude = user.exclude_dir_names.unwrap_or_else(|| owned(&DEFAULT_EXCLUDE));
+        let (min_tokens, mode) = (clone_tokens(user.clones.min_tokens), "strict".to_owned());
+        Ok(Self {
+            database: match user.database_path.filter(|path| !path.is_empty()) {
+                Some(path) => paths::resolve(root, path),
+                None => state_dir.join(state::DATABASE),
+            },
+            include: match user.include {
+                Some(patterns) => patterns.iter().map(|one| with_contents(root, one)).collect(),
+                None => owned(&DEFAULT_INCLUDE),
+            },
+            exclude_tracked_dir_names: if is_custom {
+                exclude.clone()
+            } else {
+                owned(&ALWAYS_EXCLUDE)
+            },
+            exclude_dir_names: exclude,
+            skip_bundled_files: user.skip_bundled_files != Some(false),
+            tsconfig: tsconfig(root, user.tsconfig_path)?,
+            configured: Configured {
+                clones: ConfiguredClones {
+                    enabled: user.clones.enabled,
+                    min_tokens,
+                    mode: mode.clone(),
+                },
+                churn_lines: user.churn.lines,
+            },
+            clones: Clones {
+                enabled: overrides.clones || user.clones.enabled == Some(true),
+                min_tokens,
+                mode,
+            },
+            churn: churn(root, user.churn, user.clones.enabled, overrides, warn),
+            boundaries: user.boundaries,
+            rules: user.rules,
+            entry_files: user.entry_files,
+            loaded_at: now(),
+            root: root.to_owned(),
+            state_dir: state_dir.to_owned(),
+        })
+    }
+}
+
+fn owned(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|text| (*text).to_owned()).collect()
+}
+
+/// Milliseconds since 1970.
+fn now() -> i64 {
+    let passed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(passed.as_millis()).unwrap_or(i64::MAX)
+}
+
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be one")]
+fn clone_tokens(setting: Option<f64>) -> u64 {
+    setting.map_or(MIN_CLONE_TOKENS, |tokens| tokens as u64)
+}
+
+fn churn(
+    root: &Path,
+    user: UserChurn,
+    clones: Option<bool>,
+    overrides: &Overrides,
+    warn: &mut dyn FnMut(&str),
+) -> Churn {
+    if overrides.clones && clones == Some(false) {
+        warn("[clones] CLI override: enabled despite config clones.enabled=false");
+    }
+    if overrides.churn_lines && user.lines == Some(false) {
+        warn("[churn] CLI override: enabled despite config churn.lines=false");
+    }
+    let given = overrides.churn_since.as_ref().filter(|since| !since.is_empty());
+    if let (Some(given), Some(configured)) = (given, &user.since)
+        && given != configured
+    {
+        warn(&format!("[churn] CLI override: --churn-since {given} (config churn.since ignored)"));
+    }
+    Churn {
+        half_life_days: user.half_life_days.unwrap_or(HALF_LIFE_DAYS),
+        since: given.cloned().or(user.since),
+        lines: overrides.churn_lines || user.lines == Some(true),
+        file: user.file.map(|file| paths::resolve(root, file)),
+    }
+}
+
+fn tsconfig(root: &Path, setting: TsconfigPath) -> Result<Tsconfig, Refusal> {
+    let setting = match setting {
+        TsconfigPath::NotSet => return Ok(Tsconfig::Nearest),
+        TsconfigPath::Null => return Ok(Tsconfig::Off),
+        TsconfigPath::Path(setting) => setting,
+    };
+    let path = paths::resolve(root, &setting);
+    match fs::metadata(&path) {
+        Err(_) => Err(Refusal(format!(
+            r#"Codemap config: tsconfigPath "{setting}" does not exist (looked for {}). Fix the path or remove the setting."#,
+            path.display()
+        ))),
+        Ok(found) if found.is_dir() => Err(Refusal(format!(
+            r#"Codemap config: tsconfigPath "{setting}" is a folder, not a tsconfig file. Name the tsconfig file or remove the setting."#
+        ))),
+        Ok(_) => Ok(Tsconfig::One(path)),
+    }
+}
+
+/// A pattern that names a folder stands for everything in it.
+fn with_contents(root: &Path, pattern: &str) -> String {
+    let body = pattern.strip_prefix('!').unwrap_or(pattern);
+    if body.ends_with('/') {
+        return format!("{pattern}**");
+    }
+    let literal = body.strip_prefix("./").unwrap_or(body);
+    let is_folder = !literal.contains(['*', '?', '[', ']', '{', '}'])
+        && paths::resolve(root, literal.trim_start_matches('/')).is_dir();
+    if is_folder { format!("{pattern}/**") } else { pattern.to_owned() }
+}
+
+fn find_file(state_dir: &Path, file: Option<&Path>) -> Result<Option<PathBuf>, Refusal> {
+    let candidates = match file {
+        Some(file) => vec![file.to_owned()],
+        None => state::CONFIGS.iter().map(|name| state_dir.join(name)).collect(),
+    };
+    let Some(file) = candidates.into_iter().find(|file| file.exists()) else { return Ok(None) };
+    if file.is_file() {
+        return Ok(Some(file));
+    }
+    Err(Refusal(format!(
+        "Codemap config {} isn't a regular file. Delete it, or put a file in its place.",
+        file.display()
+    )))
+}
+
+fn read_file(file: &Path, warn: &mut dyn FnMut(&str)) -> Result<UserConfig, Refusal> {
+    let name = file.display();
+    let bytes = fs::read(file)
+        .map_err(|error| Refusal(format!("Codemap config {name} can't be read: {error}")))?;
+    let source = String::from_utf8_lossy(&bytes);
+    let is_json = file.extension().is_some_and(|extension| extension == "json");
+    let settings = if is_json {
+        serde_json::from_str(source.strip_prefix('\u{feff}').unwrap_or(&source)).map_err(
+            |error| {
+                Refusal(format!(
+                    "Codemap config {name} isn't plain JSON, where comments aren't allowed: {error}"
+                ))
+            },
+        )?
+    } else {
+        text::read(file, &source)?
+    };
+    if !is_json && !settings.is_object() {
+        return Err(no_default_export(file));
+    }
+    parse(&format!("Codemap config {name}"), settings, warn)
+}
+
+fn no_default_export(file: &Path) -> Refusal {
+    Refusal(format!(
+        r#"Codemap config: {} has no default export. Add one, for example: export default {{ include: ["src/**/*.ts"] }};"#,
+        file.display()
+    ))
+}
+
+fn parse(
+    name: &str,
+    mut settings: Value,
+    warn: &mut dyn FnMut(&str),
+) -> Result<UserConfig, Refusal> {
+    if let Some(settings) = settings.as_object_mut() {
+        for (key, reason) in check::REMOVED {
+            if settings.shift_remove(key).is_some() {
+                warn(&format!(r#"{name}: "{key}" has no effect any more. {reason}. Delete it."#));
+            }
+        }
+    }
+    check::check(&settings).map_err(|problems| Refusal(format!("{name}: {problems}")))?;
+    serde_json::from_value(settings).map_err(|error| Refusal(format!("{name}: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The expected settings come from the TypeScript version, which reads the
+    /// same file in `src/config-cases.test.ts`.
+    #[test]
+    fn reads_every_config_like_the_typescript_version() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../tests/configs.json")).unwrap();
+        let root = Path::new("/project");
+        let mut wrong = Vec::new();
+        for case in cases {
+            let mut warnings = Vec::new();
+            let mut warn = |line: &str| warnings.push(line.to_owned());
+            let is = parse("Codemap config", case["config"].clone(), &mut warn)
+                .and_then(|user| {
+                    let state = root.join(".codemap");
+                    Config::from_user(root, &state, user, &Overrides::default(), &mut warn)
+                })
+                .map_or_else(
+                    |refusal| Value::from(refusal.0),
+                    |config| {
+                        serde_json::json!({
+                            "database": paths::below(root, &config.database),
+                            "include": config.include,
+                            "exclude": config.exclude_dir_names,
+                            "excludeTracked": config.exclude_tracked_dir_names,
+                            "skipBundledFiles": config.skip_bundled_files,
+                            "clones": config.clones,
+                            "configured": config.configured,
+                            "churn": [
+                                config.churn.half_life_days, config.churn.since, config.churn.lines,
+                                config.churn.file.map(|file| paths::below(root, &file)),
+                            ],
+                            "boundaries": config.boundaries.iter().map(|rule| {
+                                [&rule.name, &rule.from_glob, &rule.to_glob, &rule.action]
+                            }).collect::<Vec<_>>(),
+                            "rules": config.rules.iter().map(rule_values).collect::<Vec<_>>(),
+                            "entryFiles": config.entry_files,
+                        })
+                    },
+                );
+            // `90` and `90.0` are the same number, but not for `Value`.
+            let is: Value = serde_json::from_str(&codemap_text::js::stringify(&is)).unwrap();
+            if is != case["is"] || Value::from(warnings.clone()) != case["warnings"] {
+                wrong.push(format!(
+                    "{}\n  is     {is} {warnings:?}\n  should {} {}",
+                    case["config"], case["is"], case["warnings"]
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    fn rule_values(rule: &Rule) -> Value {
+        match rule {
+            Rule::BannedImport { name, from, source, message } => {
+                serde_json::json!(["banned-import", name, from, source, message])
+            }
+            Rule::BannedCall { name, from, callee, message } => {
+                serde_json::json!(["banned-call", name, from, callee, message])
+            }
+        }
+    }
+}
