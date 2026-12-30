@@ -37,7 +37,7 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::scope::ScopeFlags;
 
-use crate::ast::{FunctionValue, Params, declared_name, pattern_span};
+use crate::ast::{FunctionValue, Params, declared_name, pattern_span, type_identifier};
 use crate::behavior::Behavior;
 use crate::body_hash::CanonicalText;
 use crate::calls::Call;
@@ -1096,6 +1096,10 @@ impl<'a> Visit<'a> for Walk<'a> {
     }
 
     fn visit_ts_type_reference(&mut self, it: &TSTypeReference<'a>) {
+        // `as const` names no type, and nothing else can have this name.
+        if type_identifier(&it.type_name) == Some("const") {
+            return;
+        }
         self.references.type_reference(&mut self.cx, it);
         walk::walk_ts_type_reference(self, it);
     }

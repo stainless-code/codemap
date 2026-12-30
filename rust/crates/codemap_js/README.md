@@ -68,6 +68,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **The hash of a body sees the values of objects and elements,** and what a class in it holds. There, `{ x: 1 }` and `{ x: save(all) }` give the same `body_hash`, and so do `<Shop at={1} />` and `<Shop at={load(all)} />`. Names still don't count.
 - **The hash of a body sees operators.** There, `a && b` and `a || b` give the same `body_hash`, and so do `a += 1` and `a -= 1`.
 - **The variable of a loop is one symbol.** There, `for (const x of xs)` gives two symbols `x`, one without the function around it, and `file_metrics` counts both.
+- **`as const` names nothing.** There, `[1] as const` is a reference to a value named `const`, which leads nowhere.
 
 ## Bugs in the TypeScript version
 
@@ -91,8 +92,6 @@ Copied, so that both give the same rows. To be fixed there first.
 1. **`class { get<T>(): T {} }` has no symbol `T`,** because type parameters of a method are only read if it has other parameters.
 
 1. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
-
-1. **`[1] as const` is a reference to a value named `const`.**
 
 1. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
 

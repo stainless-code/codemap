@@ -97,6 +97,14 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "`as const` names nothing",
+    gone: {
+      bindings: ({ reference_id }) =>
+        / const value /.test(String(reference_id)),
+      references: ({ name, kind }) => name === "const" && kind === "value",
+    },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
