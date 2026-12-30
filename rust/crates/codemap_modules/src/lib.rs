@@ -15,6 +15,7 @@ mod libraries;
 mod loading_links;
 mod manifest;
 mod memo;
+mod own_package;
 mod own_packages;
 mod own_source;
 mod packages;
@@ -37,8 +38,10 @@ pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
 pub use import_folders::ImportFolders;
 pub use inputs::{Project, ResolverInputs};
+pub use own_package::OwnPackage;
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
+pub use specifier::package_name;
 pub use tsconfig::Tsconfig;
 
 /// The modules of one project, for one run: it remembers what it read from the

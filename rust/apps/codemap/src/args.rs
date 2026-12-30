@@ -15,6 +15,8 @@ This is the next version of codemap. It has these commands so far:
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
   codemap rule
+  codemap apply <recipe-id> | --rows <file.json>
+  codemap rename <old> <new>
   codemap version
 
 Options:

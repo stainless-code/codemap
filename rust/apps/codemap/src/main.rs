@@ -1,5 +1,6 @@
 mod agents;
 mod aliases;
+mod apply;
 mod args;
 mod explore;
 mod impact;
@@ -76,6 +77,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
                 return Ok(query::run(&Project { args: &args, ..project }));
             }
         }
+        Some("apply" | "rename") => return apply::run(&project),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)

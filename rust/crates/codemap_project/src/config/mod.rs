@@ -81,6 +81,8 @@ pub struct Config {
     pub auto_index: bool,
     /// Whether the index remembers when a recipe ran last.
     pub recipe_recency: bool,
+    /// Those that `codemap apply --yes` may run. Empty means all.
+    pub auto_apply_recipes: Vec<String>,
     /// What the file says, without the options of the command line.
     pub configured: Configured,
     /// When the file was read, in milliseconds since 1970.
@@ -187,6 +189,13 @@ struct UserConfig {
     entry_files: Vec<String>,
     auto_index: Option<bool>,
     recipe_recency: Option<bool>,
+    apply: UserApply,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct UserApply {
+    auto_apply_recipes: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -282,6 +291,7 @@ impl Config {
             entry_files: user.entry_files,
             auto_index: user.auto_index != Some(false),
             recipe_recency: user.recipe_recency != Some(false),
+            auto_apply_recipes: user.apply.auto_apply_recipes,
             loaded_at: now(),
             root: root.to_owned(),
             state_dir: state_dir.to_owned(),
