@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use codemap_db::{beside, delete, rusqlite};
+use codemap_db::{beside, delete, unfinished};
 use codemap_project::{Config, git, paths};
 
 use crate::copy::{Fit, copy, fit};
@@ -18,11 +18,8 @@ struct Nearest {
 /// Puts a copy in the place of an index that is missing or not complete, and
 /// says so. The copy still has to follow the files. Whoever calls this holds
 /// the lock.
-pub(crate) fn start(config: &Config, session: &mut Session) -> Result<bool, Problem> {
-    if holds_recordings(config)? {
-        return Ok(false);
-    }
-    let Some(Nearest { database, fit }) = nearest(config) else { return Ok(false) };
+pub(crate) fn start(config: &Config, session: &mut Session) -> bool {
+    let Some(Nearest { database, fit }) = nearest(config) else { return false };
     let misfit = match fit {
         Fit::Misfit(reason) => Some(reason),
         Fit::Changed(_) => put_in_place(&database, config).err().map(|error| error.to_string()),
@@ -34,36 +31,18 @@ pub(crate) fn start(config: &Config, session: &mut Session) -> Result<bool, Prob
             format!("Making a new index. The one in {from} can't be copied: {reason}.")
         }
     });
-    Ok(misfit.is_none())
+    misfit.is_none()
 }
 
 fn put_in_place(from: &Path, config: &Config) -> Result<(), Problem> {
-    let unfinished = beside(&config.database, ".new");
-    let copied = copy(from, &unfinished).and_then(|()| {
-        delete(&config.database)?;
-        Ok(fs::rename(&unfinished, &config.database)?)
-    });
+    let unfinished = unfinished(&config.database);
+    let copied = copy(from, &unfinished, Some(&config.database))
+        .and_then(|()| Ok(codemap_db::put_in_place(&unfinished, &config.database)?));
     if copied.is_err() {
         // The next run removes what is left.
         drop(delete(&unfinished));
     }
     copied
-}
-
-/// What people saved in an index that isn't complete would be lost.
-fn holds_recordings(config: &Config) -> rusqlite::Result<bool> {
-    if !config.database.exists() {
-        return Ok(false);
-    }
-    let db = codemap_db::open_read_only(&config.database)?;
-    if !db.table_exists(None, "query_baselines")? || !db.table_exists(None, "coverage")? {
-        return Ok(false);
-    }
-    db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM query_baselines) OR EXISTS (SELECT 1 FROM coverage)",
-        [],
-        |row| row.get(0),
-    )
 }
 
 /// The one whose commit differs in the fewest files.

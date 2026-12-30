@@ -92,7 +92,7 @@ pub fn run_full(
     report: &mut dyn FnMut(Line),
 ) -> Result<(), Problem> {
     let started = Instant::now();
-    let mut session = Session::start(&config.state_dir, measures, report)?;
+    let mut session = Session::start(config, measures, report)?;
     if config.database.exists() && codemap_db::is_outdated(&codemap_db::open(&config.database)?)? {
         session.detail(Unusable::Outdated.reason());
     }
@@ -111,10 +111,10 @@ pub fn run_update(
     report: &mut dyn FnMut(Line),
 ) -> Result<(), Problem> {
     let started = Instant::now();
-    let mut session = Session::start(&config.state_dir, measures, report)?;
+    let mut session = Session::start(config, measures, report)?;
     session.phases.enter(Phase::Look);
     if !open::has_all(config)? {
-        worktree::start(config, &mut session)?;
+        worktree::start(config, &mut session);
     }
     let found = find_changes(config)?;
     session.phases.enter(Phase::Other);
@@ -149,7 +149,7 @@ pub fn run_files(
     report: &mut dyn FnMut(Line),
 ) -> Result<(), Problem> {
     let started = Instant::now();
-    let mut session = Session::start(&config.state_dir, false, report)?;
+    let mut session = Session::start(config, false, report)?;
     let indexed = write_files(config, paths, &mut session)?;
     end(config, &indexed, started, session)
 }

@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use codemap_coverage::{Request, Summary, ingest};
+use codemap_index::check_database;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths};
 
@@ -117,6 +118,7 @@ fn answer(project: &Project, path: &str, is_runtime: bool) -> Result<Summary, Re
     if !config.database.exists() {
         return Err(codemap_coverage::no_index(&config.root));
     }
+    check_database(&config).map_err(|problem| Refusal(problem.to_string()))?;
     let sql = |error| Refusal(codemap_db::message(&error));
     let mut db = codemap_db::open(&config.database).map_err(sql)?;
     db.busy_timeout(LONGEST_WAIT).map_err(sql)?;

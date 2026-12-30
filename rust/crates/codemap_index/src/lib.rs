@@ -7,6 +7,7 @@ mod commit;
 mod copies;
 mod copy;
 mod coverage;
+mod database;
 mod files;
 mod fingerprint;
 mod freshness;
@@ -35,6 +36,7 @@ use codemap_project::Config;
 
 pub use commit::{CommitToIndex, index_commit};
 pub use coverage::IndexCoverage;
+pub use database::check_database;
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;

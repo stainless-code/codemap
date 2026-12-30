@@ -18,6 +18,6 @@ Both versions read `tests/configs.json` (`src/config-cases.test.ts`).
 
 ## Differences
 
-- **`index.db.new`, with what SQLite puts beside it, is in the `.gitignore` of the state folder,** which is wanted: a first run that is killed leaves this file until the next one. Where both versions run, each writes its own text again.
+- **`index.db.codemap-new`, with what SQLite puts beside it, is in the `.gitignore` of the state folder,** which is wanted: a first run that is killed leaves this file until the next one. Where both versions run, each writes its own text again.
 - The reason behind `isn't plain JSON` has the words of another parser. Bun and Node differ there too.
 - A pattern that leads out of the project, such as `../other/**`, matches nothing.

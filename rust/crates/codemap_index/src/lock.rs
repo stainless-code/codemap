@@ -117,6 +117,12 @@ impl Lock {
                 held.pid
             )));
         }
+        if !is_own(&path) {
+            return Err(Refusal(format!(
+                "codemap: {} is not a lock of codemap, so it stays. Move it to another place, or choose another folder with `--state-dir`.",
+                path.display()
+            )));
+        }
         match fs::remove_file(&path) {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
@@ -176,6 +182,9 @@ impl Lock {
     }
 
     fn is_left_over(&self) -> bool {
+        if !is_own(&self.path) {
+            return false;
+        }
         let written = fs::metadata(&self.path).and_then(|found| found.modified());
         written.is_ok_and(|written| {
             written
@@ -203,6 +212,13 @@ impl Content {
         // As texts, times in this form have the order of the times.
         !is_alive(self.pid) || self.started_at < js::iso_time(now() - MAX_AGE)
     }
+}
+
+/// Whether codemap wrote this lock, perhaps only the start of it. Every version
+/// begins with the number of the program.
+fn is_own(lock: &Path) -> bool {
+    const START: &[u8] = b"{\"pid\"";
+    fs::read(lock).map_or(true, |text| text.starts_with(START) || START.starts_with(&text))
 }
 
 /// Whether a program with this number is running.

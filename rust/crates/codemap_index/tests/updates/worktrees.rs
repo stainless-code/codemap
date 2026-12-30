@@ -99,15 +99,7 @@ impl Repository {
     /// from nothing. Gives the notes.
     #[track_caller]
     fn update(&self, root: &Path) -> Vec<String> {
-        let mut notes = Vec::new();
-        run_update(&config(root), false, &mut |line| {
-            if let Line::Note(line) = line
-                && !line.contains("Parse error")
-            {
-                notes.push(line);
-            }
-        })
-        .unwrap();
+        let notes = notes_of_update(root);
         let state_dir = self.beside.join("state");
         if let Ok(settings) = fs::read_to_string(root.join(SETTINGS)) {
             write(&state_dir, "config.json", &settings);
@@ -118,6 +110,21 @@ impl Repository {
         assert_same(&is, &should, &format!("{notes:?}"));
         notes
     }
+}
+
+/// Brings the index of a project up to date.
+#[track_caller]
+fn notes_of_update(root: &Path) -> Vec<String> {
+    let mut notes = Vec::new();
+    run_update(&config(root), false, &mut |line| {
+        if let Line::Note(line) = line
+            && !line.contains("Parse error")
+        {
+            notes.push(line);
+        }
+    })
+    .unwrap();
+    notes
 }
 
 fn change(config: &Config, sql: &str) {
@@ -238,17 +245,46 @@ fn an_index_of_a_few_files_is_replaced_by_a_copy() {
     run_files(&config(&worktree), &["a.ts".to_owned()], &mut |_| ()).unwrap();
     assert_eq!(repository.update(&worktree), repository.copied());
 
-    // Unless somebody saved something in it.
-    let worktree = repository.worktree("two", "HEAD");
+    // It keeps what somebody saved there, and gets nothing that was saved in the other.
+    let saved = [
+        ("coverage", "INSERT INTO coverage VALUES ('a.ts', 'a', 1, 50, 1, 2)"),
+        ("recipe_recency", "INSERT INTO recipe_recency VALUES ('fan-out', 2, 2)"),
+        (
+            "query_baselines",
+            "INSERT INTO query_baselines VALUES ('mine', NULL, '', '[]', 0, NULL, 1)",
+        ),
+    ];
+    change(&config(&repository.main), "INSERT INTO recipe_recency VALUES ('fan-in', 1, 1)");
+    for (table, insert) in saved {
+        let worktree = repository.worktree(table, "HEAD");
+        run_files(&config(&worktree), &["a.ts".to_owned()], &mut |_| ()).unwrap();
+        change(&config(&worktree), insert);
+        assert_eq!(notes_of_update(&worktree), repository.copied(), "{table}");
+        let db = open(&config(&worktree));
+        let count = |table: &str| -> i64 {
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0)).unwrap()
+        };
+        let counts = saved.map(|(other, _)| (other, count(other)));
+        assert_eq!(counts, saved.map(|(other, _)| (other, i64::from(other == table))));
+    }
+}
+
+/// It says so, whichever way the new index is made.
+#[test]
+fn what_an_older_version_saved_does_not_fit() {
+    let repository = Repository::small();
+    let worktree = repository.worktree("one", "HEAD");
     run_files(&config(&worktree), &["a.ts".to_owned()], &mut |_| ()).unwrap();
-    change(&config(&worktree), "INSERT INTO coverage VALUES ('a.ts', 'a', 1, 50, 1, 2)");
-    run_update(&config(&worktree), false, &mut |line| {
-        assert!(!matches!(line, Line::Note(_)), "{line:?}");
-    })
-    .unwrap();
-    let kept = "SELECT count(*) FROM coverage";
-    let kept: i64 = open(&config(&worktree)).query_row(kept, [], |row| row.get(0)).unwrap();
-    assert_eq!(kept, 1);
+    change(
+        &config(&worktree),
+        "DROP TABLE recipe_recency; CREATE TABLE recipe_recency (recipe_id TEXT);
+         INSERT INTO recipe_recency VALUES ('fan-in');
+         UPDATE meta SET value = '45' WHERE key = 'schema_version'",
+    );
+    let reason = "what is saved in recipe_recency doesn't fit into the copy";
+    let notes = notes_of_update(&worktree);
+    assert_eq!(notes[..1], repository.not_copied(reason));
+    assert!(notes[1].ends_with("can't read what it had saved in recipe_recency."), "{notes:?}");
 }
 
 #[test]

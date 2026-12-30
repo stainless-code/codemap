@@ -7,6 +7,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_project::{Config, Refusal, find_files};
 
 use crate::coverage::{self, IndexCoverage};
+use crate::database::check_database;
 use crate::fingerprint::modules;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
@@ -78,7 +79,10 @@ fn open_with(
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need, choose);
     }
-    let seen = Seen::now(config, need)?;
+    let seen = Seen::now(config, need).or_else(|error| {
+        check_database(config)?;
+        Err(Problem::from(error))
+    })?;
     if let Some(Seen { state: State::Current, db }) = seen {
         return Ok(Opened { db, freshness: None });
     }
@@ -176,8 +180,8 @@ fn update(
     choose: Option<Choose>,
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
-    let mut session = Session::wait(&config.state_dir, report)?;
-    let has_all = has_all(config)? || worktree::start(config, &mut session)?;
+    let mut session = Session::wait(config, report)?;
+    let has_all = has_all(config)? || worktree::start(config, &mut session);
     if has_all {
         let db = codemap_db::open(&config.database)?;
         db.busy_timeout(Duration::from_secs(1))?;

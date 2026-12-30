@@ -93,7 +93,7 @@ fn rebuild(
     let mut db = codemap_db::open(&config.database)?;
     db.busy_timeout(Duration::from_secs(1))?;
     let config = settings::with_stored(&db, config);
-    if codemap_db::is_outdated(&db)? {
+    if codemap_db::is_outdated(&db)? || codemap_db::is_of_unknown_version(&db)? {
         let Erased { is_gone, lost } = codemap_db::erase(&mut db)?;
         if !lost.is_empty() {
             session.say(Line::Note(format!(
