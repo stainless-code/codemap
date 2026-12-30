@@ -15,7 +15,6 @@ const CLEAR: &str = include_str!("../../../crates/codemap_names/tests/clear.sql"
 /// The TypeScript version creates them after this step.
 const LINK_INDEXES: &str = "
     DROP INDEX idx_bindings_resolved;
-    DROP INDEX idx_bindings_kind;
     DROP INDEX idx_calls_callee_symbol;
     DROP INDEX idx_calls_resolution;";
 

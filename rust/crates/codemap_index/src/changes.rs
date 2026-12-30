@@ -48,6 +48,8 @@ impl Changes {
 pub(crate) struct Look {
     files: Vec<Seen>,
     import_folders: ImportFolders,
+    /// Only on a disk that ignores case.
+    unchanged_folders: FxHashSet<String>,
 }
 
 struct Seen {
@@ -72,12 +74,19 @@ impl Look {
             let found = codemap_disk::symlink_metadata(&config.root.join(path)).ok()?;
             found.is_file().then(|| modified(&found))
         });
+        let unchanged_folders = if DiskSpelling::of(&config.root).is_some() {
+            let listed_at = meta(db, "files_listed_at")?.and_then(|time| time.parse().ok());
+            let files = indexed.iter().map(|(path, _)| path);
+            find_unchanged_folders(config, listed_at.unwrap_or(0), files)
+        } else {
+            FxHashSet::default()
+        };
         let files = indexed
             .into_iter()
             .zip(times)
             .map(|((path, modified), modified_now)| Seen { path, modified, modified_now })
             .collect();
-        Ok(Self { files, import_folders })
+        Ok(Self { files, import_folders, unchanged_folders })
     }
 }
 
@@ -93,8 +102,8 @@ pub(crate) fn find(
     let Some(last_commit) = meta(db, "last_indexed_commit")? else { return Ok(None) };
     let indexed: FxHashSet<&str> = look.files.iter().map(|file| file.path.as_str()).collect();
     let mut included = Included::new(config);
-    let Some(listed) = Listed::read(db, config, tree, &last_commit, &indexed, &mut included)?
-    else {
+    let listed = Listed::read(config, tree, &last_commit, &look, &indexed, &mut included);
+    let Some(listed) = listed else {
         return Ok(None);
     };
     let Listed { files, mut candidates, unwatched } = listed;
@@ -288,39 +297,34 @@ struct Listed {
 }
 
 impl Listed {
+    /// Nothing if Git can't tell what differs from `last_commit`.
     fn read(
-        db: &Connection,
         config: &Config,
         tree: Option<&GitTree>,
         last_commit: &str,
+        look: &Look,
         indexed: &FxHashSet<&str>,
         included: &mut Included,
-    ) -> rusqlite::Result<Option<Self>> {
+    ) -> Option<Self> {
         if last_commit.is_empty() {
             if !git::head(&config.root).is_empty() {
-                return Ok(None);
+                return None;
             }
-            let Ok(found) = find_files(config) else { return Ok(None) };
-            let files: FxHashSet<String> = found.paths.into_iter().collect();
+            let files: FxHashSet<String> = find_files(config).ok()?.paths.into_iter().collect();
             let unwatched = Some(FxHashSet::default());
-            return Ok(Some(Self { candidates: files.clone(), files, unwatched }));
+            return Some(Self { candidates: files.clone(), files, unwatched });
         }
-        let Some(tree) = tree else { return Ok(None) };
+        let tree = tree?;
         let committed = if tree.head == last_commit {
             Vec::new()
         } else {
-            match git::changed_between(&config.root, last_commit, &tree.head) {
-                Some(paths) => paths,
-                None => return Ok(None),
-            }
+            git::changed_between(&config.root, last_commit, &tree.head)?
         };
         let mut differing: Vec<String> = committed.into_iter().chain(tree.dirty.clone()).collect();
         let mut files = tree.files.clone();
         let mut unwatched = tree.unwatched.clone();
         if let Some(spelling) = DiskSpelling::of(&config.root) {
-            let listed_at = meta(db, "files_listed_at")?.and_then(|time| time.parse().ok());
-            let folders = Folders::new(config, listed_at.unwrap_or(0));
-            files = spell(config, files, &spelling, indexed, folders);
+            files = spell(config, files, &spelling, indexed, &look.unchanged_folders);
             for path in &mut differing {
                 *path = spelling.spell(path);
             }
@@ -341,7 +345,7 @@ impl Listed {
                 && included.is_readable(path)
         };
         candidates.extend(files.iter().filter(&mut is_new).cloned());
-        Ok(Some(Self { files, candidates, unwatched }))
+        Some(Self { files, candidates, unwatched })
     }
 }
 
@@ -353,14 +357,14 @@ fn spell(
     files: FxHashSet<String>,
     spelling: &DiskSpelling,
     indexed: &FxHashSet<&str>,
-    mut folders: Folders,
+    unchanged_folders: &FxHashSet<String>,
 ) -> FxHashSet<String> {
     let may_count = IncludedInAnyCase::new(config);
     files
         .into_iter()
         .map(|path| {
             let is_right = if indexed.contains(path.as_str()) {
-                folders.are_unchanged(path.rsplit_once('/').map_or("", |(folder, _)| folder))
+                unchanged_folders.contains(folder_of(&path))
             } else {
                 !may_count.takes(&path)
             };
@@ -369,32 +373,40 @@ fn spell(
         .collect()
 }
 
-/// Whether folders look as they did when the index listed them.
-struct Folders<'a> {
-    config: &'a Config,
+/// The folders of these files that look as they did when the index listed them,
+/// and with them all above.
+fn find_unchanged_folders<'a>(
+    config: &Config,
     listed_at: i64,
-    known: FxHashMap<String, bool>,
+    files: impl Iterator<Item = &'a String>,
+) -> FxHashSet<String> {
+    let mut folders: FxHashSet<&str> = FxHashSet::default();
+    for file in files {
+        let mut folder = folder_of(file);
+        while folders.insert(folder) {
+            folder = folder_of(folder);
+        }
+    }
+    // The ones above come first.
+    let mut folders: Vec<&str> = folders.into_iter().collect();
+    folders.sort_unstable();
+    let are_unchanged = parallel::map(&folders, |folder| {
+        codemap_disk::symlink_metadata(&config.root.join(folder)).is_ok_and(|found| {
+            found.is_dir() && paths::changed_at(&found).is_some_and(|at| at < listed_at - TIME_STEP)
+        })
+    });
+    let mut unchanged = FxHashSet::default();
+    for (folder, is_unchanged) in folders.into_iter().zip(are_unchanged) {
+        if is_unchanged && (folder.is_empty() || unchanged.contains(folder_of(folder))) {
+            unchanged.insert(folder.to_owned());
+        }
+    }
+    unchanged
 }
 
-impl<'a> Folders<'a> {
-    fn new(config: &'a Config, listed_at: i64) -> Self {
-        Self { config, listed_at, known: FxHashMap::default() }
-    }
-
-    /// With all folders above.
-    fn are_unchanged(&mut self, folder: &str) -> bool {
-        if let Some(&known) = self.known.get(folder) {
-            return known;
-        }
-        let found = codemap_disk::symlink_metadata(&self.config.root.join(folder));
-        let is_unchanged = found.is_ok_and(|found| {
-            found.is_dir()
-                && paths::changed_at(&found).is_some_and(|at| at < self.listed_at - TIME_STEP)
-        }) && (folder.is_empty()
-            || self.are_unchanged(folder.rsplit_once('/').map_or("", |(above, _)| above)));
-        self.known.insert(folder.to_owned(), is_unchanged);
-        is_unchanged
-    }
+/// `""` for the project itself.
+fn folder_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
 pub(crate) fn known_hashes(

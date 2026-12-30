@@ -4,8 +4,8 @@ params(symbol_name, kind_filter, max_depth, file_path) AS (
 ),
 start_symbols AS (
   SELECT s.id, s.name, s.kind, s.file_path, s.line_start
-  FROM symbols s
-  CROSS JOIN params p
+  FROM params p
+  CROSS JOIN symbols s
   WHERE s.kind IN ('class', 'interface')
     AND s.name = p.symbol_name
     AND (p.kind_filter IS NULL OR p.kind_filter = '' OR s.kind = p.kind_filter)
