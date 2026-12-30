@@ -1,7 +1,8 @@
 use codemap_text::{js, locale_compare};
 use indexmap::IndexMap;
 use rusqlite::Connection;
-use serde_json::{Value, json};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::libraries::Libraries;
 use crate::resolver::Resolver;
@@ -25,6 +26,41 @@ pub struct Coverage {
     /// The most frequent ones, with their number.
     pub top_unresolved: Vec<(String, u32)>,
     pub top_not_indexed: Vec<(String, u32)>,
+}
+
+/// How many imports lead somewhere.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+pub struct ResolutionCoverage {
+    total: u32,
+    /// They lead to a file of the index.
+    resolved: u32,
+    /// They lead to a package.
+    external: u32,
+    /// They lead to a file that isn't in the index.
+    not_indexed: u32,
+    /// They lead nowhere.
+    unresolved: u32,
+    /// The share of the imports within the project that lead to no file of the
+    /// index.
+    unresolved_ratio: f64,
+    /// The most frequent ones.
+    top_unresolved: Vec<SpecifierCount>,
+    top_not_indexed: Vec<SpecifierCount>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+struct SpecifierCount {
+    /// As the import names it.
+    specifier: String,
+    count: u32,
+}
+
+impl ResolutionCoverage {
+    /// What the last run has counted.
+    pub fn stored(db: &Connection) -> rusqlite::Result<Option<Self>> {
+        let stored = codemap_db::meta(db, KEY)?;
+        Ok(stored.and_then(|text| serde_json::from_str(&text).ok()))
+    }
 }
 
 const IMPORTS: &str = "
@@ -70,28 +106,17 @@ impl Coverage {
 
     /// What an earlier run has counted.
     pub(crate) fn stored(db: &Connection) -> rusqlite::Result<Option<Self>> {
-        let stored = codemap_db::meta(db, KEY)?;
-        let stored = stored.and_then(|text| serde_json::from_str::<Value>(&text).ok());
-        Ok(stored.and_then(|stored| {
-            let count = |name: &str| u32::try_from(stored.get(name)?.as_u64()?).ok();
-            let list = |name: &str| {
-                let entries = stored.get(name)?.as_array()?.iter();
-                entries
-                    .map(|entry| {
-                        let specifier = entry.get("specifier")?.as_str()?.to_owned();
-                        Some((specifier, u32::try_from(entry.get("count")?.as_u64()?).ok()?))
-                    })
-                    .collect::<Option<Vec<(String, u32)>>>()
-            };
-            Some(Self {
-                total: count("total")?,
-                resolved: count("resolved")?,
-                external: count("external")?,
-                not_indexed: count("not_indexed")?,
-                unresolved: count("unresolved")?,
-                top_unresolved: list("top_unresolved")?,
-                top_not_indexed: list("top_not_indexed")?,
-            })
+        let list = |top: Vec<SpecifierCount>| {
+            top.into_iter().map(|SpecifierCount { specifier, count }| (specifier, count)).collect()
+        };
+        Ok(ResolutionCoverage::stored(db)?.map(|stored| Self {
+            total: stored.total,
+            resolved: stored.resolved,
+            external: stored.external,
+            not_indexed: stored.not_indexed,
+            unresolved: stored.unresolved,
+            top_unresolved: list(stored.top_unresolved),
+            top_not_indexed: list(stored.top_not_indexed),
         }))
     }
 
@@ -112,19 +137,22 @@ impl Coverage {
 
     fn json(&self) -> String {
         let list = |top: &[(String, u32)]| {
-            let entry = |(specifier, count): &(String, u32)| json!({ "specifier": specifier, "count": count });
-            top.iter().map(entry).collect::<Value>()
+            let entry = |(specifier, count): &(String, u32)| SpecifierCount {
+                specifier: specifier.clone(),
+                count: *count,
+            };
+            top.iter().map(entry).collect()
         };
-        js::stringify(&json!({
-            "total": self.total,
-            "resolved": self.resolved,
-            "external": self.external,
-            "not_indexed": self.not_indexed,
-            "unresolved": self.unresolved,
-            "unresolved_ratio": self.unresolved_ratio(),
-            "top_unresolved": list(&self.top_unresolved),
-            "top_not_indexed": list(&self.top_not_indexed),
-        }))
+        js::stringify(&ResolutionCoverage {
+            total: self.total,
+            resolved: self.resolved,
+            external: self.external,
+            not_indexed: self.not_indexed,
+            unresolved: self.unresolved,
+            unresolved_ratio: self.unresolved_ratio(),
+            top_unresolved: list(&self.top_unresolved),
+            top_not_indexed: list(&self.top_not_indexed),
+        })
     }
 }
 

@@ -1,12 +1,13 @@
 use codemap_answers::sql;
 use codemap_query::verify::{Citations, Surface, is_signal_id, verify};
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::query::open;
 use super::read;
 use super::search::MOST_HITS;
-use crate::answer::{Answer, Failure, to_json};
+use crate::answer::{Answer, Failure};
 use crate::server::{Call, Server};
 
 const NOTHING_TO_CHECK: &str =
@@ -31,7 +32,7 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     let (catalog, config) = (server.catalog(), &call.config);
     let report = verify(&surface, "", citations, &catalog, &open.db, config, Some(&bounds))
         .map_err(refuse)?;
-    Ok(Answer::json(to_json(&report)).with(open))
+    Ok(Answer::json(js::stringify(&report)).with(open))
 }
 
 impl Args {

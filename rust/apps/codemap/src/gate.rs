@@ -3,19 +3,20 @@
 use std::process::ExitCode;
 
 use codemap_changes::gate::{
-    Format, GateChanges, GateOutcome, GateResult, Limits, STARTER_HINT, StarterGates, Status,
-    init_starters, run_gates,
+    Format, GateChanges, GateOutcome, GateResult, Limits, ListedGate, STARTER_HINT, StarterGates,
+    Status, init_starters, run_gates,
 };
 use codemap_commits::Location;
 use codemap_db::rusqlite::Connection;
 use codemap_index::{Freshness, Need, Opened, has_index};
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal};
-use serde_json::{Value, json};
+use codemap_text::js;
+use serde_json::json;
 
 use crate::args::split_flag;
 use crate::open::{Said, find_index, open_index_again};
-use crate::output::{fail, json, note, print};
+use crate::output::{fail, note, print};
 use crate::{Project, prepare};
 
 const USAGE: &str = include_str!("help/gate.txt");
@@ -200,7 +201,7 @@ impl Request {
         };
         let answer = init_starters(location, self.write, &mut |line| note(line))?;
         if self.is_json {
-            print(json(&answer));
+            print(js::stringify(&answer));
         } else {
             print(describe(&answer));
         }
@@ -210,11 +211,7 @@ impl Request {
 
     fn list(&self, limits: &Limits) {
         if self.is_json {
-            let gates = limits.gates.iter().map(|gate| match &gate.recipe {
-                Some(recipe) => json!({ "name": gate.name, "recipe": recipe }),
-                None => json!({ "name": gate.name, "sql": gate.sql }),
-            });
-            print(gates.collect::<Value>());
+            print(js::stringify(&limits.gates.iter().map(ListedGate::from).collect::<Vec<_>>()));
         } else if limits.gates.is_empty() {
             print(format!("No gates configured. {STARTER_HINT}"));
         } else {
@@ -241,7 +238,7 @@ impl Request {
                 print(text);
             }
         } else if self.is_json {
-            print(json(result));
+            print(js::stringify(result));
         } else {
             print_text(result);
         }

@@ -6,23 +6,25 @@ use std::path::{Path, PathBuf};
 use codemap_commits::Location;
 use codemap_project::config::{Gate, GateLevel, GateScope, UserConfig, find};
 use codemap_project::{Refusal, jsonc, paths, state};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct StarterGate {
     /// The question behind it.
     pub asks: &'static str,
     pub gate: Gate,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct SkippedGate {
     pub name: String,
     pub reason: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "GateInitAnswer")]
 pub struct StarterGates {
     pub config_file: PathBuf,
     /// A `config.ts` is code, which nobody but a person changes.

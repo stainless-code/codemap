@@ -1,11 +1,12 @@
 use std::path::Path;
 
 use codemap_coverage::{Request, ingest};
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::read;
-use crate::answer::{Answer, Failure, to_json};
+use crate::answer::{Answer, Failure};
 use crate::index::to_write;
 use crate::server::{Call, Server};
 
@@ -24,5 +25,5 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     let request = Request { path: Path::new(&path), is_runtime: runtime, is_confined: true };
     let summary =
         ingest(&mut db, &config.root, &request).map_err(|refusal| Failure::new(400, refusal.0))?;
-    Ok(Answer::json(to_json(&summary)).with(open))
+    Ok(Answer::json(js::stringify(&summary)).with(open))
 }

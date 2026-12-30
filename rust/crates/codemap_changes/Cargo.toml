@@ -29,5 +29,6 @@ codemap_text.workspace = true
 indexmap.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

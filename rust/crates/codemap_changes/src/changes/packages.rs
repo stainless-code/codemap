@@ -8,6 +8,7 @@ use codemap_project::paths::is_below;
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::compare::Side;
@@ -16,7 +17,7 @@ use super::unread::{Sought, Unread};
 use super::{Problem, builtin};
 use crate::sql::{list, rows};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct PackageFileChange {
     pub file_path: String,
     /// Such as `dependencies`. Empty if it isn't there.
@@ -24,13 +25,13 @@ pub struct PackageFileChange {
     pub kinds_now: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct MentionPlace {
     pub file_path: String,
     pub line_start: Option<u32>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct ChangedPackage {
     pub name: String,
     pub package_files: Vec<PackageFileChange>,

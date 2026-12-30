@@ -36,7 +36,6 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     let is_json = request.is_json;
     match answer(project, &request) {
         Ok(facts) if is_json => {
-            let facts = serde_json::to_value(facts).expect("plain values");
             print(js::stringify(&facts));
             ExitCode::SUCCESS
         }

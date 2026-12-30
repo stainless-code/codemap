@@ -120,7 +120,9 @@ impl RecordedRow {
 
 fn read_identity(identity: &Value) -> Option<Identity> {
     match identity.get("except") {
-        Some(column) => column.as_str().map(|column| Identity::AllExcept(column.to_owned())),
+        Some(column) => {
+            column.as_str().map(|column| Identity::AllExcept { except: column.to_owned() })
+        }
         None => texts(identity).map(Identity::Columns),
     }
 }
@@ -165,7 +167,7 @@ mod tests {
     #[test]
     fn reads_what_was_written() {
         let surface = Surface::read(&document(), "decision surface").unwrap();
-        assert_eq!(surface.identity, Some(Identity::AllExcept("x".to_owned())));
+        assert_eq!(surface.identity, Some(Identity::AllExcept { except: "x".to_owned() }));
         assert_eq!(surface.evidence()["s"], ("{}", vec!["e"]));
     }
 

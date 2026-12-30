@@ -6,10 +6,11 @@ use std::{fs, path::Path};
 
 use codemap_changes::pr_comment::{Comment, render};
 use codemap_project::{Refusal, TypedPaths};
+use codemap_text::js;
 use serde_json::Value;
 
 use crate::Project;
-use crate::output::{fail, json, print};
+use crate::output::{fail, print};
 
 const USAGE: &str = include_str!("help/pr-comment.txt");
 
@@ -21,7 +22,7 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     }
     let is_json = args.iter().any(|arg| arg == "--json");
     match answer(args, &TypedPaths::new(&project.root)) {
-        Ok(comment) if is_json => print(json(&comment)),
+        Ok(comment) if is_json => print(js::stringify(&comment)),
         Ok(comment) => print(comment.markdown),
         Err(refusal) if is_json => return fail(refusal, true),
         Err(refusal) => return fail(format!("codemap pr-comment: {refusal}"), false),

@@ -12,6 +12,7 @@ use codemap_project::{Config, Refusal, paths};
 use codemap_serve::{
     HttpOptions, Place, WatchOptions, check_host, run_http, run_mcp, run_watch, work_from_server,
 };
+use codemap_text::js;
 
 use crate::args::{split_flag, whole_number};
 use crate::output::{note, print};
@@ -69,7 +70,7 @@ pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
     };
     let Opened { freshness, .. } = opened.map_err(|problem| Refusal(problem.to_string()))?;
     if let Some(run) = freshness.and_then(|freshness| freshness.auto_indexed) {
-        print(serde_json::to_string(&run).expect("plain values"));
+        print(js::stringify(&run));
     }
     Ok(ExitCode::SUCCESS)
 }

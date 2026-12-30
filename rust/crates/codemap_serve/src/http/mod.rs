@@ -14,6 +14,7 @@ use std::thread;
 use access::Access;
 pub use access::check_host;
 use codemap_project::Refusal;
+pub use routes::Health;
 
 use crate::log;
 use crate::server::{Project, Server};

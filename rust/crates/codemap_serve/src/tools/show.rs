@@ -1,10 +1,11 @@
 use codemap_index::Need;
 use codemap_search::show::{Asked, Lookup};
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::read;
-use crate::answer::{Answer, Failure, to_json};
+use crate::answer::{Answer, Failure};
 use crate::server::{Call, Server};
 
 #[derive(Deserialize)]
@@ -30,5 +31,5 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     if source {
         found.add_sources(&open.db, root).map_err(broken)?;
     }
-    Ok(Answer::json(to_json(&found)).with(open))
+    Ok(Answer::json(js::stringify(&found)).with(open))
 }

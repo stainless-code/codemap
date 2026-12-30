@@ -4,66 +4,106 @@
 use std::path::Path;
 use std::{fs, io, process};
 
-use codemap_answers::{Row, errors};
+use codemap_answers::{Row, RowSchema, errors};
 use codemap_db::SCHEMA_VERSION;
 use codemap_db::rusqlite::Connection;
 use codemap_recipes::{Identity, Recipe};
 use codemap_text::js;
-use serde_json::{Value, json};
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::row_key::row_key;
-use crate::signals::{Asked, FileHashes, SURFACE_VERSION, evidence_hash};
+use crate::signals::{Asked, CitedFile, FileHashes, SURFACE_VERSION, evidence_hash};
+
+/// Rows that somebody can cite, and `codemap verify` can check later.
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct DecisionSurface<'a> {
+    /// Of this format.
+    pub version: u32,
+    recipe: SurfaceSource<'a>,
+    /// All as texts.
+    #[schemars(with = "std::collections::BTreeMap<String, String>")]
+    params: &'a Row,
+    param_order: Vec<&'a str>,
+    index: SurfaceIndex<'a>,
+    row_count: usize,
+    rows: Vec<Signal<'a>>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+struct SurfaceSource<'a> {
+    /// `null` for SQL that somebody wrote.
+    id: Option<&'a str>,
+    sql: &'a str,
+    identity: Option<&'a Identity>,
+}
+
+/// The index that the rows come from.
+#[derive(Debug, JsonSchema, Serialize)]
+struct SurfaceIndex<'a> {
+    /// The one that is checked out.
+    commit: &'a str,
+    last_indexed_commit: Option<String>,
+    schema_version: Option<u32>,
+    fingerprint: Option<String>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+struct Signal<'a> {
+    /// To cite the row.
+    #[serde(rename = "signal_id")]
+    id: String,
+    /// Changes when the row or its files say something else.
+    evidence_hash: String,
+    row_key: String,
+    #[schemars(with = "RowSchema")]
+    row: &'a Row,
+    files: Vec<CitedFile>,
+}
 
 /// The content of the file. `commit` is the one that is checked out.
-pub fn surface(
+pub fn surface<'a>(
     db: &Connection,
-    asked: &Asked,
-    recipe: Option<&Recipe>,
-    rows: &[Row],
-    commit: &str,
-) -> Result<Value, String> {
+    asked: &Asked<'a>,
+    recipe: Option<&'a Recipe>,
+    rows: &'a [Row],
+    commit: &'a str,
+) -> Result<DecisionSurface<'a>, String> {
     let identity = recipe.and_then(|recipe| recipe.identity.as_ref());
     let mut files = FileHashes::new(db);
     let signals = rows.iter().map(|row| {
         let key = row_key(row, identity)?;
         let explain = |error| errors::message(&error);
-        Ok(json!({
-            "signal_id": asked.signal_id(&key),
-            "evidence_hash": evidence_hash(row, &mut files).map_err(explain)?,
-            "row_key": key,
-            "row": row,
-            "files": files.of(row).map_err(explain)?,
-        }))
+        Ok(Signal {
+            id: asked.signal_id(&key),
+            evidence_hash: evidence_hash(row, &mut files).map_err(explain)?,
+            row_key: key,
+            row,
+            files: files.of(row).map_err(explain)?,
+        })
     });
-    let signals: Vec<Value> = signals.collect::<Result<_, String>>()?;
+    let signals = signals.collect::<Result<Vec<_>, String>>()?;
     let meta = |key| codemap_db::meta(db, key).map_err(|error| errors::message(&error));
-    let params = recipe.map_or_default(codemap_recipes::Recipe::params);
-    Ok(json!({
-        "version": SURFACE_VERSION,
-        "recipe": {
-            "id": recipe.map(|recipe| &recipe.id),
-            "sql": asked.sql,
-            "identity": identity.map(|identity| match identity {
-                Identity::Columns(columns) => json!(columns),
-                Identity::AllExcept(column) => json!({ "except": column }),
-            }),
+    let params = recipe.map_or_default(Recipe::params);
+    Ok(DecisionSurface {
+        version: SURFACE_VERSION,
+        recipe: SurfaceSource { id: recipe.map(|recipe| &*recipe.id), sql: asked.sql, identity },
+        params: asked.params,
+        param_order: params.iter().map(|param| &*param.name).collect(),
+        index: SurfaceIndex {
+            commit,
+            last_indexed_commit: meta("last_indexed_commit")?,
+            schema_version: SCHEMA_VERSION.parse().ok(),
+            fingerprint: meta("index_fingerprint")?,
         },
-        "params": asked.params,
-        "param_order": params.iter().map(|param| &param.name).collect::<Vec<_>>(),
-        "index": {
-            "commit": commit,
-            "last_indexed_commit": meta("last_indexed_commit")?,
-            "schema_version": SCHEMA_VERSION.parse::<u32>().ok(),
-            "fingerprint": meta("index_fingerprint")?,
-        },
-        "row_count": rows.len(),
-        "rows": signals,
-    }))
+        row_count: rows.len(),
+        rows: signals,
+    })
 }
 
 /// Writes a new file beside it and renames that one, so that nobody reads half
 /// a file.
-pub fn write_surface(path: &Path, surface: &Value) -> io::Result<()> {
+pub fn write_surface(path: &Path, surface: &DecisionSurface) -> io::Result<()> {
     let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
     let folder = folder.unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(folder)?;

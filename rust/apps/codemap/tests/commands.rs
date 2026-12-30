@@ -9,9 +9,11 @@ use std::fs;
 use std::path::Path;
 use std::thread;
 
+use codemap_types::Checker;
 use project::{Answer, codemap};
 use regex::Regex;
 use serde::Deserialize;
+use serde_json::Value;
 
 /// Each command has a file of cases there.
 const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/commands");
@@ -55,15 +57,31 @@ fn commands_print_the_same_as_in_the_typescript_version() {
 }
 
 fn check_file(file: &Path) -> Vec<String> {
+    let types = Checker::default();
     let mut wrong = Vec::new();
     let text = fs::read_to_string(file).unwrap();
     for case in serde_json::from_str::<Vec<Case>>(&text).unwrap() {
-        check(&case, &mut wrong);
+        check(&case, &types, &mut wrong);
     }
     wrong
 }
 
-fn check(case: &Case, wrong: &mut Vec<String>) {
+/// What the published types say about an answer, if it is JSON.
+fn problems_with_the_types(types: &Checker, args: &[&str], out: &str) -> Vec<String> {
+    let (Some(command), Ok(answer)) = (types.command_of(args), serde_json::from_str::<Value>(out))
+    else {
+        return Vec::new();
+    };
+    if answer.is_number() {
+        Vec::new()
+    } else if answer.get("error").is_some() {
+        types.problems_of_part("ErrorAnswer", &answer)
+    } else {
+        types.problems(command, &answer)
+    }
+}
+
+fn check(case: &Case, types: &Checker, wrong: &mut Vec<String>) {
     let (_folder, top) = project::make(!case.has_no_git);
     let root = match &*case.project_folder {
         "" => top.clone(),
@@ -77,6 +95,9 @@ fn check(case: &Case, wrong: &mut Vec<String>) {
         for Run { args, is: should } in &step.runs {
             let is = as_shown(codemap(&root, args), &root);
             let command = args.join(" ");
+            let words: Vec<&str> = args.iter().map(String::as_str).collect();
+            let problems = problems_with_the_types(types, &words, &is.out);
+            wrong.extend(problems.iter().map(|problem| format!("codemap {command}: {problem}")));
             for (part, is, should) in [
                 ("code", &format!("{:?}", is.code), &format!("{:?}", should.code)),
                 ("out", &is.out, &should.out),
