@@ -6,6 +6,7 @@ pub(crate) mod exports;
 pub(crate) mod modules;
 pub(crate) mod skipped;
 mod uses;
+mod words;
 
 use std::path::Path;
 
@@ -94,6 +95,7 @@ pub(crate) struct Site<'a> {
     /// `location_kind`
     pub(crate) kind: &'a str,
     before: &'a str,
+    after: &'a str,
 }
 
 impl<'a> Site<'a> {
@@ -105,6 +107,7 @@ impl<'a> Site<'a> {
             column: number("column_start").unwrap_or_default(),
             kind: text(row, "location_kind").unwrap_or_default(),
             before: text(row, "before_pattern").unwrap_or_default(),
+            after: text(row, "after_pattern").unwrap_or_default(),
         })
     }
 

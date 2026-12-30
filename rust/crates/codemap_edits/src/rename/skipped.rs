@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use codemap_db::unfollowed;
 use codemap_js::{Allocator, Source};
 use codemap_text::{count, js};
+use rayon::prelude::*;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -16,7 +17,7 @@ use super::modules::{Lookup, Module};
 use super::uses::{Question, find_uses};
 use crate::Place;
 use crate::ask::Ask;
-use crate::sources::Sources;
+use crate::sources::{Sources, read_text};
 
 pub(crate) struct Search<'a, 's> {
     pub(crate) ask: &'a Ask<'a>,
@@ -43,6 +44,7 @@ impl Search<'_, '_> {
                 found.add(file, line);
             }
         }
+        self.find_in_docs_of_scripts(&mut found);
         for (file, line) in self.global_uses() {
             found.add(&file, line);
         }
@@ -123,18 +125,58 @@ impl Search<'_, '_> {
             [file, self.old_name],
         );
         let is_type = |line: &str| names_in_docs(line, self.old_name, is_parameter);
-        let has_one =
-            self.sources.text(file).is_some_and(|text| !lines_with(&text, is_type).is_empty());
+        let text = self.sources.text(file);
+        text.map_or_else(Vec::new, |text| self.lines_of_docs(file, &text, is_type))
+    }
+
+    /// Lines in comments of JSDoc.
+    fn lines_of_docs(&self, file: &str, text: &str, is_meant: impl Fn(&str) -> bool) -> Vec<u32> {
+        let has_one = !lines_with(text, &is_meant).is_empty();
         let Some(tree) = has_one.then(|| self.sources.tree(file)).flatten() else {
             return Vec::new();
         };
         let docs = tree.program.comments.iter().filter(|comment| comment.is_jsdoc());
         docs.flat_map(|comment| {
             let first = tree.lines.line(comment.span.start);
-            let lines = lines_with(comment.content_span().source_text(tree.text), is_type);
+            let lines = lines_with(comment.content_span().source_text(tree.text), &is_meant);
             lines.into_iter().map(move |line| first + line - 1)
         })
         .collect()
+    }
+
+    /// `import("./lib").T` in the JSDoc of JavaScript, where it is the only way to
+    /// name a type of another file. The index doesn't read comments.
+    fn find_in_docs_of_scripts(&self, found: &mut Found) {
+        if !self.exports.definitions.iter().any(|file| self.exports.publishes(file)) {
+            return;
+        }
+        let files = self.ask.texts(
+            "SELECT path FROM files WHERE language IN ('js', 'jsx', 'mjs', 'cjs') ORDER BY path",
+            [],
+        );
+        let (root, name) = (self.sources.root(), self.old_name);
+        let with_name = |file: String| {
+            let text = read_text(root, &file)?;
+            (text.contains("import(") && has_name(&text, name)).then_some((file, text))
+        };
+        let texts: Vec<(String, String)> = files.into_par_iter().filter_map(with_name).collect();
+        if texts.is_empty() {
+            return;
+        }
+        let exposed = self.files_that_expose(&|load| {
+            self.lookup.follow(&load.file, &load.source, load.path.as_deref())
+        });
+        for (file, text) in texts {
+            let is_meant = |line: &str| {
+                imports_in_docs(line, self.old_name).any(|specifier| {
+                    let module = self.lookup.resolve(&file, specifier);
+                    module.is_some_and(|module| exposed.leads_to(&module))
+                })
+            };
+            for line in self.lines_of_docs(&file, &text, is_meant) {
+                found.add(&file, line);
+            }
+        }
     }
 
     /// Uses of a name that a file without imports and exports gives to all.
@@ -411,6 +453,18 @@ fn last_part(text: &str) -> &str {
     &text[(0..=start).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0)..]
 }
 
+/// The modules in `import("./lib").T`, for one name after them.
+fn imports_in_docs<'t>(line: &'t str, name: &'t str) -> impl Iterator<Item = &'t str> {
+    static IMPORT: LazyLock<Regex> =
+        LazyLock::new(|| regex(r#"(?-u:\b)import\(\s*(?:"([^"]+)"|'([^']+)')\s*\)\s*\.\s*"#));
+    IMPORT.captures_iter(line).filter_map(move |import| {
+        let rest = &line[import.get(0)?.end()..];
+        let is_named = places_of(rest, name).next() == Some(0);
+        let module = import.get(1).or_else(|| import.get(2))?;
+        is_named.then(|| module.as_str())
+    })
+}
+
 /// Whether JSDoc means a type or a parameter with this name.
 fn names_in_docs(line: &str, name: &str, is_parameter: bool) -> bool {
     static TAG: LazyLock<Regex> =
@@ -457,6 +511,13 @@ mod tests {
         }
         assert!(names_in_docs(" * @param {x} [T=4]", "T", true));
         assert!(names_in_docs(" * @param T", "T", true));
+    }
+
+    #[test]
+    fn docs_import_types() {
+        let found = |line| imports_in_docs(line, "T").collect::<Vec<_>>();
+        assert_eq!(found(" * @type {import('./a').T | import( \"./b\" ) . T<U>}"), ["./a", "./b"]);
+        assert_eq!(found(" * {import('./a').U<T>} {import('./b').Tx} import('./c')"), [""; 0]);
     }
 
     #[test]

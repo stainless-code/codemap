@@ -186,6 +186,48 @@ namespace_member_rows AS (
       OR m.is_optional_member = 1
     )
 ),
+-- `import("./lib").Fn` in a type. The name is no binding, but `type_taken` says
+-- that one is taken, and it is the first name behind the import. The next import
+-- ends the search: `import("./lib")["Fn"]` has no such name.
+import_type_rows AS (
+  SELECT
+    3,
+    r.file_path,
+    r.line_start,
+    r.line_start,
+    r.column_start,
+    'import_type',
+    pub.hops,
+    ''
+  FROM published pub
+  CROSS JOIN dynamic_imports d
+    ON d.resolved_path = pub.file_path AND d.source_kind = 'type'
+  CROSS JOIN params p
+  CROSS JOIN "references" r
+    ON r.file_path = d.file_path
+   AND r.name = p.old_name
+   AND r.scope_local_id = d.scope_local_id
+   AND r.unindexed_scope_local_id = r.scope_local_id
+   AND r.kind != 'member'
+  WHERE (d.type_taken = p.old_name OR substr(d.type_taken, 1, length(p.old_name) + 1) = p.old_name || '.')
+    AND (r.line_start, r.column_start) > (d.line_start, d.column_start)
+    AND NOT EXISTS (
+      SELECT 1
+      FROM dynamic_imports other
+      WHERE other.file_path = d.file_path
+        AND (other.line_start, other.column_start) > (d.line_start, d.column_start)
+        AND (other.line_start, other.column_start) < (r.line_start, r.column_start)
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM "references" before
+      WHERE before.file_path = d.file_path
+        AND before.name = r.name
+        AND before.kind != 'member'
+        AND (before.line_start, before.column_start) > (d.line_start, d.column_start)
+        AND (before.line_start, before.column_start) < (r.line_start, r.column_start)
+    )
+),
 -- `r.name = s.name` keeps aliased bindings alone: `import { fn as g }` renames
 -- the import specifier (`fn`) and leaves every `g` use byte-identical. A use
 -- behind an import follows only when that import is renamed: with
@@ -238,6 +280,8 @@ tokens AS (
     SELECT * FROM re_export_rows
     UNION ALL
     SELECT * FROM namespace_member_rows
+    UNION ALL
+    SELECT * FROM import_type_rows
     UNION ALL
     SELECT * FROM reference_rows
   )
