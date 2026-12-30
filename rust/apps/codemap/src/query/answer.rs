@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use super::args::{Format, Run};
 use super::{args, not_yet};
 use crate::Project;
-use crate::open::open_index;
+use crate::open::{OpenPart, open_for};
 use crate::output::{fail, has_colors, note, print};
 
 pub(super) fn give(project: &Project, run: &Run) -> ExitCode {
@@ -79,7 +79,10 @@ impl Answer<'_> {
             churn: sql::reads_churn(&run.sql),
             no_update: !run.auto_index,
         };
-        let db = open_index(config, &need).map_err(|refusal| refusal.0)?;
+        let needed = recipe.map_or(codemap_part::Question::All, |recipe| {
+            codemap_part::Question::of_recipe(recipe, &values.by_name(recipe.params()))
+        });
+        let OpenPart { db, .. } = open_for(config, &need, &needed).map_err(|refusal| refusal.0)?;
         let question = Question {
             sql: &run.sql,
             recipe,

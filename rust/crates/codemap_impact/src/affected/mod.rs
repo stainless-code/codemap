@@ -12,6 +12,7 @@ use codemap_project::{DiskSpelling, paths};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
+use rustc_hash::FxHashSet;
 use serde::Serialize;
 
 use crate::coverage::ResolutionCoverage;
@@ -21,7 +22,7 @@ use crate::{Problem, glob, in_snapshot};
 use gone::GoneFiles;
 pub use walk::{ReachedFile, walk_with_packages};
 
-const DEFAULT_MAX_DEPTH: u32 = 50;
+pub const DEFAULT_MAX_DEPTH: u32 = 50;
 /// Between the paths that the query gets as one text.
 const SEPARATOR: &str = "\u{1e}";
 
@@ -55,6 +56,16 @@ pub struct AffectedProject<'a> {
     pub root: &'a Path,
     pub modules: &'a Modules,
     pub test_reads: &'a [TestReads],
+    /// Only if the index doesn't hold the whole project.
+    pub part: Option<AffectedPart<'a>>,
+}
+
+/// An index of the files that the question needs.
+#[derive(Clone, Copy)]
+pub struct AffectedPart<'a> {
+    /// All files of the project.
+    pub project_files: &'a FxHashSet<String>,
+    pub coverage: AffectedCoverage,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -127,7 +138,7 @@ pub enum AffectedEnd {
     Exhausted,
 }
 
-/// The index always holds the whole project.
+/// How much of the project the index holds.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct AffectedCoverage {
     pub coverage: &'static str,
@@ -241,7 +252,7 @@ fn answer(
     project: &AffectedProject,
     question: &AffectedQuestion,
 ) -> Result<Affected, Problem> {
-    let AffectedProject { root, modules, test_reads } = *project;
+    let AffectedProject { root, modules, test_reads, part } = *project;
     let AffectedQuestion { changed, filter, .. } = *question;
     let indexed_files = db.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))?;
     if changed.is_empty() {
@@ -286,7 +297,7 @@ fn answer(
         } else {
             AffectedEnd::Unresolved
         },
-        coverage: AffectedCoverage::full(indexed_files),
+        coverage: part.map_or_else(|| AffectedCoverage::full(indexed_files), |part| part.coverage),
         warnings: open_ends.into_iter().chain(reads.warnings).collect(),
     };
     Ok(Affected {
@@ -372,7 +383,12 @@ impl Walk {
         let changed = question.changed;
         let one_more = max_depth.saturating_add(1);
         let followed = walk::importers_of(db, changed, one_more, &gone.importers)?;
-        let packages = PackageDependents::read(project.modules, db)?;
+        let packages = match project.part {
+            None => PackageDependents::read(project.modules, db)?,
+            Some(AffectedPart { project_files, .. }) => {
+                PackageDependents::read_part(project.modules, db, project_files.clone())?
+            }
+        };
         let uses_packages =
             followed.keys().any(|file| !has_test_name(file) && !packages.of_file(file).is_empty());
         let reached = if uses_packages {

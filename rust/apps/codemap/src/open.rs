@@ -1,8 +1,12 @@
+use std::cell::OnceCell;
+
 use codemap_answers::errors;
 use codemap_db::rusqlite::Connection;
-use codemap_index::{Freshness, Line, Need, Opened, open_current};
+use codemap_index::{Freshness, Line, Need, Opened, Part, modules, open_current, open_part};
+use codemap_part::{Choice, Files, Question, choose};
 use codemap_project::{Config, Refusal};
 use codemap_recipes::record_run;
+use rustc_hash::FxHashSet;
 
 use crate::output::note;
 
@@ -16,12 +20,46 @@ pub(crate) fn open_index(config: &Config, need: &Need) -> Result<Connection, Ref
 
 /// Like [`open_index`], for an answer that says itself what the index misses.
 pub(crate) fn find_index(config: &Config, need: &Need) -> Result<Opened, Refusal> {
-    open_current(config, need, &mut |line| {
-        if let Line::Note(line) = line {
-            note(line);
+    open_current(config, need, &mut note_line).map_err(|problem| Refusal(problem.to_string()))
+}
+
+/// An index that may hold only what one question needs.
+pub(crate) struct OpenPart {
+    pub(crate) db: Connection,
+    /// All files of the project, if the index doesn't hold them.
+    pub(crate) project_files: Option<FxHashSet<String>>,
+}
+
+/// Like [`open_index`], for a question that perhaps needs only some files. Without
+/// a complete index, nobody waits for the others.
+pub(crate) fn open_for(
+    config: &Config,
+    need: &Need,
+    question: &Question,
+) -> Result<OpenPart, Refusal> {
+    let project_files = OnceCell::new();
+    let part = || {
+        let Choice { files, project, anchors, .. } = choose(config, &modules(config), question)?;
+        let Files::Only(files) = files else { return Ok(None) };
+        // A name can be in no file. But a path that leads to none is perhaps one
+        // that was deleted, and only a whole index knows what it was.
+        if files.is_empty() && !matches!(question, Question::Mentions(_)) {
+            return Ok(None);
         }
-    })
-    .map_err(|problem| Refusal(problem.to_string()))
+        let project: FxHashSet<String> = project.into_iter().collect();
+        project_files.get_or_init(|| project.clone());
+        Ok(Some(Part { files, anchors, project }))
+    };
+    let Opened { db, freshness } = open_part(config, need, &part, &mut note_line)
+        .map_err(|problem| Refusal(problem.to_string()))?;
+    freshness.iter().flat_map(Freshness::notes).for_each(note);
+    Ok(OpenPart { db, project_files: project_files.into_inner() })
+}
+
+fn note_line(line: Line) {
+    if let Line::Note(line) = line {
+        note(line);
+    }
 }
 
 /// Notes when a recipe ran last. Nobody misses it if that fails.

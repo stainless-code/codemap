@@ -3,12 +3,15 @@
 use std::process::ExitCode;
 
 use codemap_index::Need;
+use codemap_part::Question;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths, paths};
-use codemap_search::show::{Answer, Asked, Invalid, Lookup, Match, read_typed_query};
+use codemap_search::show::{
+    Answer, Asked, Invalid, Lookup, Match, read_typed_query, split_member_name,
+};
 
 use crate::Project;
-use crate::open::open_index;
+use crate::open::{OpenPart, open_for};
 use crate::output::{fail, note, print};
 use crate::removed;
 
@@ -165,7 +168,14 @@ fn answer(project: &Project, options: &Options) -> Result<ExitCode, Refusal> {
         return Ok(ExitCode::SUCCESS);
     }
     let need = Need { reader: "codemap show", churn: false, no_update: false };
-    let db = open_index(&config, &need)?;
+    let needed = match &lookup {
+        Lookup::Name { name, .. } => {
+            let name = split_member_name(name).map_or(&**name, |(_, name)| name);
+            Question::Mentions(vec![name.to_owned()])
+        }
+        Lookup::Query(_) => Question::Names,
+    };
+    let OpenPart { db, .. } = open_for(&config, &need, &needed)?;
     let explain = |error| Refusal(codemap_answers::errors::message(&error));
     let mut answer = lookup.answer(&db).map_err(explain)?;
     if options.has_source {
