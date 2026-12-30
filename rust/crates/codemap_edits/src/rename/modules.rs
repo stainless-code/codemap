@@ -8,6 +8,17 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ask::Ask;
 
+/// The names that a file gives to whole modules: `import * as L from`,
+/// `import L = require()` and `const L = require()`.
+pub(crate) const NAMESPACES: &str = "(
+  SELECT s.file_path, s.local_name, i.source, i.resolved_path
+  FROM import_specifiers s JOIN imports i ON i.id = s.import_id
+  WHERE s.kind = 'namespace'
+  UNION ALL
+  SELECT i.file_path, substr(j.value, 6), i.source, i.resolved_path
+  FROM imports i, json_each(i.specifiers) j
+  WHERE i.kind = 'require' AND j.value LIKE '* as %')";
+
 /// A module that code may hold as an object.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Module {
