@@ -18,8 +18,8 @@ GitHub shows "Run workflow" only for a workflow that is on `main`. The branch `r
 
 ### 2. Let GitHub ask you before anything goes out
 
-- **You press:** [Settings → Environments](https://github.com/stainless-code/codemap/settings/environments) → New environment → `preview` → tick "Required reviewers" → add yourself → Save. Leave "Prevent self-review" off.
-- **You see:** `preview` in the list, with "1 protection rule".
+- **You press:** [Settings → Environments](https://github.com/stainless-code/codemap/settings/environments) → New environment → `npm` → tick "Required reviewers" → add yourself → Save. Leave "Prevent self-review" off.
+- **You see:** `npm` in the list, with "1 protection rule".
 - **Back:** delete the environment.
 
 Don't add this to the environment `release`. Today's releases use it on every push to `main`, and each of them would then wait for you.
@@ -45,7 +45,7 @@ bun npm/claim-names.ts --for-real   # runs them
 
 - **You press:** [Actions → Rust release](https://github.com/stainless-code/codemap/actions/workflows/rust-release.yml) → Run workflow. Branch `feat/any-codebase`, version `0.19.0-next.0`, tick "Publish it". Leave "Also those that are optional" empty.
 - **You see:** the programs are built and started, then installed on six machines with npm, pnpm, Yarn and Bun, over 0.18.1 and back, with the installers, Homebrew and the Action. Only if all of that is green, the run stops at "Publish it to npm as `next`" and waits.
-- **You press:** Review deployments → `preview` → Approve and deploy. **This is the moment in which it goes out.**
+- **You press:** Review deployments → `npm` → Approve and deploy. **This is the moment in which it goes out.**
 - **You see:** the eight packages go to npm, then the main one, then a pre-release on GitHub. At the end, six machines install the preview from npm itself.
 - **If it fails before you approve:** nothing has happened. If it fails after that: "Re-run failed jobs". It goes on where it stopped, and the main package always comes last, so nobody gets half of it.
 

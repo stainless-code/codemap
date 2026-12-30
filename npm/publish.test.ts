@@ -144,7 +144,7 @@ test("only names that npm doesn't know are made, and all get the trust", () => {
   ]);
   for (const { name, trust } of steps) {
     expect(trust.join(" ")).toStartWith(
-      `npm trust github ${name} --file rust-release.yml --repo stainless-code/codemap --env preview --allow-publish`,
+      `npm trust github ${name} --file rust-release.yml --repo stainless-code/codemap --env npm --allow-publish`,
     );
   }
 });

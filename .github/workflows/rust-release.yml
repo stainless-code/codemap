@@ -329,7 +329,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # A person can be asked here. `release` is used on every push to `main`.
-    environment: preview
+    environment: npm
     permissions:
       contents: read
       # npm knows this workflow by it, and gives every package a proof of origin.

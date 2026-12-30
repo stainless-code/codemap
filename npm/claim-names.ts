@@ -20,7 +20,7 @@ import root from "../package.json" with { type: "json" };
 import { PACKAGE, PLATFORMS, packageName } from "./platforms";
 
 const TRUST =
-  "--file rust-release.yml --repo stainless-code/codemap --env preview --allow-publish --yes".split(
+  "--file rust-release.yml --repo stainless-code/codemap --env npm --allow-publish --yes".split(
     " ",
   );
 
