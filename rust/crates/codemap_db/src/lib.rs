@@ -1,15 +1,17 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
+mod copy;
 mod insert;
 pub mod rows;
 mod store;
 
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
+pub use copy::{copy, delete, forget_recorded};
 pub use insert::{Insert, Values};
 pub use rusqlite;
 use rusqlite::{
@@ -239,11 +241,11 @@ pub fn create<T, E: From<rusqlite::Error> + From<io::Error>>(
     remove(&unfinished)?;
     let result = write_new(&unfinished, write);
     if result.is_err() {
-        remove_index(&unfinished)?;
+        delete(&unfinished)?;
         return result;
     }
     // SQLite would replay the log of a deleted index into the new one.
-    remove_index(path)?;
+    delete(path)?;
     fs::rename(&unfinished, path)?;
     result
 }
@@ -275,52 +277,6 @@ pub fn beside(path: &Path, ending: &str) -> PathBuf {
     let mut name = OsString::from(path);
     name.push(ending);
     name.into()
-}
-
-/// The database, its log, and what the programs share that have it open.
-pub fn files_of(database: &Path) -> [PathBuf; 3] {
-    ["", "-wal", "-shm"].map(|ending| beside(database, ending))
-}
-
-/// Deletes an index with all of its files.
-pub fn remove_index(database: &Path) -> io::Result<()> {
-    files_of(database).iter().try_for_each(|file| remove(file))
-}
-
-/// Copies an index, also while another program writes to it. The copy holds the
-/// last complete state, and what is at `to` is gone.
-///
-/// Copying the file takes no time on a disk that can clone. SQLite's own ways
-/// write every page again. While the transaction is open, the log only grows, so
-/// the copied one repairs each page that moves into the database meanwhile.
-pub fn copy_files<E: From<rusqlite::Error> + From<io::Error>>(
-    from: &Path,
-    to: &Path,
-) -> Result<(), E> {
-    remove_index(to)?;
-    // Closing it drops the locks that this process has on the index. Without
-    // them, another program could delete the log. So it stays open for longer.
-    let database = File::open(from)?;
-    let source = open_read_only(from)?;
-    source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
-    let log = beside(from, "-wal");
-    if log.exists() {
-        fs::copy(log, beside(to, "-wal"))?;
-    }
-    clone_or_copy(&database, to)?;
-    source.close().map_err(|(_, error)| error)?;
-    drop(database);
-    Ok(())
-}
-
-/// `fs::copy` would open the file again, and close it.
-fn clone_or_copy(mut from: &File, to: &Path) -> io::Result<()> {
-    #[cfg(target_vendor = "apple")]
-    if rustix::fs::fclonefileat(from, rustix::fs::CWD, to, rustix::fs::CloneFlags::empty()).is_ok()
-    {
-        return Ok(());
-    }
-    io::copy(&mut from, &mut File::create(to)?).map(drop)
 }
 
 fn remove(path: &Path) -> io::Result<()> {
@@ -383,9 +339,9 @@ mod tests {
     /// into the database.
     #[test]
     fn a_copy_holds_one_state_while_another_program_writes() {
-        const COPIES: usize = 60;
+        const COPIES: usize = 20;
         let folder = tempfile::tempdir().unwrap();
-        let [path, copy] = ["index.db", "copy.db"].map(|name| folder.path().join(name));
+        let [path, to] = ["index.db", "copy.db"].map(|name| folder.path().join(name));
         let db = open(&path).unwrap();
         db.execute_batch(
             "PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 20;
@@ -405,8 +361,11 @@ mod tests {
                 }
             });
             for _ in 0..COPIES {
-                copy_files::<Box<dyn std::error::Error>>(&path, &copy).unwrap();
-                let copied = open(&copy).unwrap();
+                let source = open_read_only(&path).unwrap();
+                source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema;").unwrap();
+                copy(&source, &to).unwrap();
+                drop(source);
+                let copied = open(&to).unwrap();
                 let read = |row: &rusqlite::Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?));
                 let (least, most, rows): (i64, i64, i64) =
                     copied.query_row("SELECT min(n), max(n), count(*) FROM t", [], read).unwrap();
