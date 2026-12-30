@@ -1,0 +1,418 @@
+//! The files and the index of another commit, for projects as Git has them.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+
+use codemap_commits::{Base, BaseIndex};
+use codemap_project::Config;
+use codemap_project::config::{Overrides, UserConfig};
+
+use crate::repository::{CODE, NO_FILES, NOTHING, Repository};
+
+impl Repository {
+    fn project(&self, folder: &str, settings: &str) -> Project {
+        let root = if folder.is_empty() { self.top.clone() } else { self.top.join(folder) };
+        let file = self.top.join(".git").join("settings.json");
+        fs::write(&file, settings).unwrap();
+        let user = UserConfig::read(&file, &root, &mut |line| panic!("{line}")).unwrap();
+        let state_dir = root.join(".codemap");
+        let overrides = Overrides::default();
+        let config = Config::resolve(&root, &state_dir, user, &overrides, &mut |_| {}).unwrap();
+        Project { config }
+    }
+}
+
+struct Project {
+    config: Config,
+}
+
+impl Project {
+    fn base<'a>(&'a self, commit: &'a str) -> Base<'a> {
+        Base { config: &self.config, commit, user: &self.config.user, with_all_files: false }
+    }
+
+    fn open(&self, commit: &str) -> BaseIndex {
+        self.base(commit).open().unwrap()
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.config.state_dir.join("audit-cache")
+    }
+
+    fn unfinished(&self) -> Vec<String> {
+        let names = fs::read_dir(self.cache()).unwrap().flatten();
+        let names = names.map(|entry| entry.file_name().to_string_lossy().into_owned());
+        names.filter(|name| name.starts_with(".tmp.")).collect()
+    }
+}
+
+fn indexed(base: &BaseIndex) -> Vec<String> {
+    let mut paths = base.db.prepare("SELECT path FROM files ORDER BY path").unwrap();
+    paths.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
+}
+
+/// When the index was written. Another one has another time.
+fn built_at(base: &BaseIndex) -> std::time::SystemTime {
+    fs::metadata(&base.config.database).unwrap().modified().unwrap()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum State {
+    Contents,
+    Empty,
+    Absent,
+}
+use State::{Absent, Contents, Empty};
+
+fn expect_states(folder: &str, settings: &str, files: &[(&str, &str, State)]) {
+    let written: Vec<_> = files.iter().map(|(path, text, _)| (*path, *text)).collect();
+    let repository = Repository::new(&written);
+    let project = repository.project(folder, settings);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    let base = project.open(&commit);
+    let top = base.config.root.ancestors().nth(Path::new(folder).components().count()).unwrap();
+    for (path, _, state) in files {
+        let found = match fs::symlink_metadata(top.join(path)) {
+            Err(_) => Absent,
+            Ok(found) if found.len() == 0 => Empty,
+            Ok(_) => Contents,
+        };
+        assert_eq!(found, *state, "{path}");
+    }
+}
+
+#[test]
+fn only_files_that_an_index_reads_have_contents() {
+    expect_states(
+        "",
+        "{}",
+        &[
+            ("src/a.ts", CODE, Contents),
+            ("src/a.css", ".a {}", Contents),
+            ("src/A.vue", "<template />", Contents),
+            ("README.md", "# a", Contents),
+            (".github/workflows/ci.yml", "on: push", Contents),
+            ("src/a.scss", "$a: 1;", Empty),
+            ("src/logo.svg", "<svg/>", Empty),
+            ("notes.txt", "text", Empty),
+            (".vscode/logo.png", "png", Empty),
+            ("vendor/jquery.min.js", "var a;", Empty),
+        ],
+    );
+    expect_states(
+        "",
+        r#"{ "include": ["{lib,x}/**/*.ts", "!x/**"] }"#,
+        &[("lib/deep/a.ts", CODE, Contents), ("x/b.ts", CODE, Empty), ("c.ts", CODE, Empty)],
+    );
+    expect_states(
+        "",
+        r#"{ "excludeDirNames": ["generated"], "skipBundledFiles": false }"#,
+        &[
+            ("src/a.ts", CODE, Contents),
+            ("src/generated/b.ts", CODE, Empty),
+            ("vendor/jquery.min.js", "var a;", Contents),
+        ],
+    );
+}
+
+#[test]
+fn manifests_have_contents_also_above_the_project() {
+    expect_states(
+        "app",
+        r#"{ "include": ["**/*.ts"] }"#,
+        &[
+            ("package.json", "{}", Contents),
+            ("pnpm-workspace.yaml", "packages: []", Contents),
+            ("yarn.lock", "# yarn", Contents),
+            ("other/a.ts", CODE, Absent),
+            ("other/package.json", "{}", Contents),
+            ("app/package-lock.json", "{}", Contents),
+            ("app/data.json", "{}", Empty),
+            ("app/a.ts", CODE, Contents),
+        ],
+    );
+}
+
+#[test]
+fn tsconfigs_have_contents_whatever_their_names() {
+    expect_states(
+        "",
+        r#"{ "include": ["**/*.ts"] }"#,
+        &[
+            (
+                "tsconfig.json",
+                r#"{"extends":"./.config/base.json","references":[{"path":"./tsconfig.lib.json"}]}"#,
+                Contents,
+            ),
+            (".config/base.json", r#"{"extends":"../configs/strict"}"#, Contents),
+            (".config/unused.json", "{}", Empty),
+            ("configs/strict.json", "{}", Contents),
+            ("tsconfig.lib.json", "{}", Contents),
+        ],
+    );
+    expect_states(
+        "",
+        r#"{ "include": ["**/*.ts"], "tsconfigPath": "build/ts.paths.json" }"#,
+        &[
+            ("build/ts.paths.json", r#"{"extends":"./ts.base.json"}"#, Contents),
+            ("build/ts.base.json", "{}", Contents),
+            ("build/other.json", "{}", Empty),
+        ],
+    );
+    expect_states(
+        "app",
+        "{}",
+        &[
+            ("tsconfig.base.json", "{}", Contents),
+            ("tsconfig.other.json", "{}", Absent),
+            ("app/tsconfig.json", r#"{"extends":"../tsconfig.base.json"}"#, Contents),
+        ],
+    );
+}
+
+#[test]
+fn all_files_get_their_contents_for_a_search() {
+    let files = [("app/a.ts", CODE), ("app/notes.txt", "text"), ("other.txt", "text")];
+    let repository = Repository::new(&files);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    let project = repository.project("app", "{}");
+    let mut base = project.open(&commit);
+    let notes = base.config.root.join("notes.txt");
+    assert_eq!(fs::read_to_string(&notes).unwrap(), "");
+
+    let paths = base.write_all_files(&project.config, &commit).unwrap();
+    assert_eq!(paths, ["a.ts", "notes.txt"]);
+    assert_eq!(fs::read_to_string(&notes).unwrap(), "text");
+    assert!(!base.config.root.join("../other.txt").exists());
+    assert_eq!(project.unfinished(), NOTHING);
+}
+
+#[test]
+fn a_commit_is_indexed_once() {
+    let repository = Repository::new(&[("src/a.ts", CODE)]);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    repository.write(&[("src/b.ts", CODE)]);
+    let lock = repository.top.join(".git/index.lock");
+    fs::write(&lock, "").unwrap();
+    let index = fs::read(repository.top.join(".git/index")).unwrap();
+    let project = repository.project("", "{}");
+
+    let first = project.open(&commit);
+    assert_eq!(indexed(&first), ["src/a.ts"]);
+    assert_eq!(built_at(&project.open(&commit)), built_at(&first));
+    assert_eq!(project.unfinished(), NOTHING);
+    assert!(!first.config.root.join(".git").exists());
+    assert_eq!(fs::read(repository.top.join(".git/index")).unwrap(), index);
+
+    let other = repository.project("", r#"{ "include": ["**/*.css"] }"#);
+    assert_eq!(indexed(&other.open(&commit)), NOTHING);
+}
+
+#[test]
+fn other_installed_packages_make_another_index() {
+    let repository = Repository::new(&[("a.ts", CODE), (".gitignore", "node_modules")]);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    let project = repository.project("", "{}");
+    let before = built_at(&project.open(&commit));
+
+    repository.write(&[("node_modules/lib/package.json", "{}")]);
+    let with_lib = project.open(&commit);
+    assert_ne!(built_at(&with_lib), before);
+    assert!(with_lib.config.root.join("node_modules/lib/package.json").exists());
+
+    // A hidden folder is the cache of a tool.
+    repository.write(&[("node_modules/.cache/x.bin", "x")]);
+    assert_eq!(built_at(&project.open(&commit)), built_at(&with_lib));
+
+    codemap_commits::tidy_cache(&project.config.state_dir, None);
+    fs::remove_dir_all(project.cache()).unwrap();
+    assert!(repository.top.join("node_modules/lib/package.json").exists());
+}
+
+#[test]
+fn only_leftovers_of_stopped_runs_are_removed() {
+    let repository = Repository::new(&[("a.ts", CODE)]);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    let project = repository.project("", "{}");
+    let mut stopped = Command::new("git").arg("--version").stdout(Stdio::null()).spawn().unwrap();
+    stopped.wait().unwrap();
+    let place = |name: &str| project.cache().join(name);
+    let gone = place(&format!(".tmp.{commit}.{}.1.0", stopped.id()));
+    let running = place(&format!(".tmp.{commit}.{}.1.0", std::process::id()));
+    let (unknown, old) = (place(".tmp.of-something-else"), place(&format!("v1-{commit}")));
+    for folder in [&gone, &running, &unknown, &old] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    project.open(&commit);
+    let stays = [&gone, &running, &unknown, &old].map(|folder| folder.exists());
+    assert_eq!(stays, [false, true, true, false]);
+}
+
+#[test]
+fn two_runs_at_once_both_get_the_index() {
+    let repository = Repository::new(&[("a.ts", CODE)]);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    let project = repository.project("", "{}");
+    thread::scope(|scope| {
+        let runs = [(); 3].map(|()| scope.spawn(|| indexed(&project.open(&commit))));
+        for run in runs {
+            assert_eq!(run.join().unwrap(), ["a.ts"]);
+        }
+    });
+    assert_eq!(project.unfinished(), NOTHING);
+}
+
+#[test]
+fn a_missing_commit_has_a_reason() {
+    let repository = Repository::new(&NO_FILES);
+    let project = repository.project("", "{}");
+    let reason = project.base(&"0".repeat(40)).open().unwrap_err().to_string();
+    assert!(reason.contains("aren't in this clone"), "{reason}");
+    assert_eq!(project.unfinished(), NOTHING);
+}
+
+#[test]
+fn a_project_in_a_folder_of_the_repository() {
+    let repository = Repository::new(&[("other.txt", "other")]);
+    let before = repository.git(&["rev-parse", "HEAD"]);
+    let folder = "packages/app [id] ünïcode";
+    let names = ["src/a.ts", if cfg!(windows) { "src/-b.ts" } else { "src/-line\nbreak.ts" }];
+    repository.write(&names.map(|name| (Path::new(folder).join(name), CODE)));
+    let commit = repository.commit();
+    let project = repository.project(folder, "{}");
+
+    let base = project.open(&commit);
+    assert!(base.config.root.ends_with(folder));
+    assert!(names.iter().all(|name| base.config.root.join(name).exists()));
+    assert_eq!(built_at(&project.open(&commit)), built_at(&base));
+    // The folder didn't exist then.
+    assert_eq!(indexed(&project.open(&before)), NOTHING);
+
+    drop(base);
+    fs::rename(repository.top.join(folder), repository.top.join("packages/web")).unwrap();
+    assert_eq!(indexed(&repository.project("packages/web", "{}").open(&commit)), NOTHING);
+}
+
+#[test]
+fn files_are_as_they_were_committed() {
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:abc123\nsize 999\n";
+    let files = [
+        (".gitattributes", "ignored.ts export-ignore\nid.ts export-subst\n*.json filter=lfs\n"),
+        ("ignored.ts", CODE),
+        ("id.ts", "export const id = \"$Id$\";\n"),
+        ("big.json", pointer),
+        ("drop/d.ts", CODE),
+    ];
+    let repository = Repository::new(&files);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    repository.git(&["config", "filter.lfs.smudge", "echo downloaded"]);
+    repository.git(&["config", "filter.lfs.required", "true"]);
+    repository.git(&["sparse-checkout", "set", "keep"]);
+    assert!(!repository.top.join("drop/d.ts").exists());
+
+    let base = repository.project("", "{}").open(&commit);
+    for (path, text) in &files[1..] {
+        assert_eq!(fs::read_to_string(base.config.root.join(path)).unwrap(), *text, "{path}");
+    }
+}
+
+#[test]
+fn a_submodule_is_an_empty_folder() {
+    let other = Repository::new(&[("s.ts", CODE)]);
+    let repository = Repository::new(&[("a.ts", CODE)]);
+    let source = other.top.to_str().unwrap();
+    repository.git(&["submodule", "add", "-q", source, "vendor/sub"]);
+    let commit = repository.commit();
+    let base = repository.project("", "{}").open(&commit);
+    assert_eq!(indexed(&base), ["a.ts"]);
+    assert_eq!(fs::read_dir(base.config.root.join("vendor/sub")).unwrap().count(), 0);
+}
+
+#[test]
+fn names_that_the_disk_takes_for_the_same() {
+    let repository = Repository::new(&NO_FILES);
+    let commit = repository
+        .commit_entries(&[("100644", "NOTES.txt", "text"), ("100644", "notes.txt", "text")]);
+    let project = repository.project("", "{}");
+    let mut base = project.open(&commit);
+    let paths = base.write_all_files(&project.config, &commit).unwrap();
+    assert_eq!(paths, ["NOTES.txt", "notes.txt"]);
+    assert_eq!(base.unwritten, NOTHING);
+    assert_eq!(fs::read_to_string(base.config.root.join("notes.txt")).unwrap(), "text");
+}
+
+#[cfg(unix)]
+mod links {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use super::*;
+
+    #[test]
+    fn a_link_stays_one_and_its_target_can_be_read() {
+        let files = [
+            ("configs/ts.json", r#"{"compilerOptions":{}}"#),
+            ("assets/logo.png", "png"),
+            ("assets/other.png", "png"),
+        ];
+        let repository = Repository::new(&files);
+        symlink("configs/ts.json", repository.top.join("tsconfig.json")).unwrap();
+        symlink("assets/logo.png", repository.top.join("logo.png")).unwrap();
+        let commit = repository.commit();
+        let base = repository.project("", r#"{ "include": ["**/*.ts"] }"#).open(&commit);
+        let read = |path: &str| fs::read_to_string(base.config.root.join(path)).unwrap();
+        assert_eq!(read("tsconfig.json"), files[0].1);
+        assert_eq!(read("logo.png"), "png");
+        assert_eq!(read("assets/other.png"), "");
+        assert!(base.config.root.join("logo.png").is_symlink());
+    }
+
+    #[test]
+    fn nothing_is_written_through_a_link_out_of_the_cache() {
+        let outside = tempfile::tempdir().unwrap();
+        let repository = Repository::new(&NO_FILES);
+        let commit = repository.commit_entries(&[
+            ("100644", "Tsconfig.json/x.txt", "text"),
+            ("100644", "Tsconfig.json/deep/y.txt", "text"),
+            ("100644", "a.ts", CODE),
+            ("120000", "tsconfig.json", outside.path().to_str().unwrap()),
+        ]);
+        let project = repository.project("", "{}");
+        let mut base = project.open(&commit);
+        base.write_all_files(&project.config, &commit).unwrap();
+        assert_eq!(base.unwritten, NOTHING);
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn packages_outside_the_project_stay_when_the_cache_goes() {
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("keep.txt"), "keep").unwrap();
+        let repository = Repository::new(&[("a.ts", CODE)]);
+        let commit = repository.git(&["rev-parse", "HEAD"]);
+        fs::create_dir(repository.top.join("node_modules")).unwrap();
+        symlink(outside.path(), repository.top.join("node_modules/lib")).unwrap();
+        let project = repository.project("", "{}");
+        let base = project.open(&commit);
+        assert!(base.config.root.join("node_modules/lib/keep.txt").exists());
+        fs::remove_dir_all(project.cache()).unwrap();
+        assert!(outside.path().join("keep.txt").exists());
+    }
+
+    #[test]
+    fn a_state_folder_that_nobody_can_write_to_has_a_reason() {
+        let repository = Repository::new(&[("a.ts", CODE)]);
+        let commit = repository.git(&["rev-parse", "HEAD"]);
+        let project = repository.project("", "{}");
+        let state_dir = &project.config.state_dir;
+        fs::create_dir(state_dir).unwrap();
+        fs::set_permissions(state_dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let opened = project.base(&commit).open();
+        fs::set_permissions(state_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        // Root may write anywhere.
+        if let Err(reason) = opened {
+            assert!(reason.to_string().contains("codemap can't write to"), "{reason}");
+        }
+    }
+}
