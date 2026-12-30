@@ -1,0 +1,174 @@
+{
+  "variables": [
+    {
+      "name": "--twice",
+      "value": "1",
+      "scope": ":root",
+      "line_number": 24
+    },
+    {
+      "name": "--url",
+      "value": "",
+      "scope": ":root",
+      "line_number": 2
+    },
+    {
+      "name": "--other-url",
+      "value": "",
+      "scope": ":root",
+      "line_number": 3
+    },
+    {
+      "name": "--angle",
+      "value": "",
+      "scope": ":root",
+      "line_number": 4
+    },
+    {
+      "name": "--time",
+      "value": "",
+      "scope": ":root",
+      "line_number": 5
+    },
+    {
+      "name": "--calc",
+      "value": "",
+      "scope": ":root",
+      "line_number": 6
+    },
+    {
+      "name": "--gradient",
+      "value": "",
+      "scope": ":root",
+      "line_number": 7
+    },
+    {
+      "name": "--name",
+      "value": "",
+      "scope": ":root",
+      "line_number": 11
+    },
+    {
+      "name": "--oklch",
+      "value": "{\"type\":\"oklch\",\"l\":0.699999988079071,\"c\":0.10000000149011612,\"h\":200,\"alpha\":1}",
+      "scope": ":root",
+      "line_number": 12
+    },
+    {
+      "name": "--lab",
+      "value": "{\"type\":\"lab\",\"l\":50,\"a\":10,\"b\":20,\"alpha\":1}",
+      "scope": ":root",
+      "line_number": 13
+    },
+    {
+      "name": "--both",
+      "value": "{\"type\":\"light-dark\",\"light\":{\"type\":\"rgb\",\"r\":255,\"g\":255,\"b\":255,\"alpha\":1},\"dark\":{\"type\":\"rgb\",\"r\":0,\"g\":0,\"b\":0,\"alpha\":1}}",
+      "scope": ":root",
+      "line_number": 14
+    },
+    {
+      "name": "--clear",
+      "value": "rgb(0, 0, 0)",
+      "scope": ":root",
+      "line_number": 15
+    },
+    {
+      "name": "--or",
+      "value": "var(--space)",
+      "scope": ":root",
+      "line_number": 16
+    },
+    {
+      "name": "--parts",
+      "value": "1px   2px",
+      "scope": ":root",
+      "line_number": 17
+    },
+    {
+      "name": "--list",
+      "value": "a ,   b",
+      "scope": ":root",
+      "line_number": 18
+    },
+    {
+      "name": "--percent",
+      "value": "0.10000000149011612",
+      "scope": ":root",
+      "line_number": 19
+    },
+    {
+      "name": "--comment",
+      "value": "1px    ;    2px",
+      "scope": ":root",
+      "line_number": 20
+    },
+    {
+      "name": "--text",
+      "value": "\"a;  }b\"",
+      "scope": ":root",
+      "line_number": 21
+    },
+    {
+      "name": "--block",
+      "value": "   a    b    c    d   ",
+      "scope": ":root",
+      "line_number": 22
+    },
+    {
+      "name": "--nothing",
+      "value": "",
+      "scope": ":root",
+      "line_number": 23
+    },
+    {
+      "name": "--twice",
+      "value": "2",
+      "scope": ":root",
+      "line_number": 24
+    },
+    {
+      "name": "--a",
+      "value": "1.5rem",
+      "scope": ":root",
+      "line_number": 1
+    },
+    {
+      "name": "--x",
+      "value": "",
+      "scope": ":root",
+      "line_number": 28
+    },
+    {
+      "name": "--x",
+      "value": "",
+      "scope": ":root",
+      "line_number": 29
+    },
+    {
+      "name": "--size",
+      "value": "1.5rem",
+      "scope": "@theme",
+      "line_number": 32
+    },
+    {
+      "name": "--size",
+      "value": "1.5rem",
+      "scope": ":root",
+      "line_number": 32
+    }
+  ],
+  "classes": [
+    {
+      "name": "outer",
+      "is_module": false,
+      "line_number": 27
+    },
+    {
+      "name": "inner",
+      "is_module": false,
+      "line_number": 28
+    }
+  ],
+  "keyframes": [],
+  "imports": []
+}

@@ -74,7 +74,7 @@ fn script_in(line: &str) -> Option<(usize, &str)> {
     }
     let keys = ["run:", "command:", "entrypoint:"];
     let value = keys.iter().find_map(|key| line[column..].strip_prefix(key))?;
-    (!value.contains(is_line_break)).then_some((column, value))
+    Some((column, value))
 }
 
 fn is_deeper(line: &str, column: usize) -> bool {

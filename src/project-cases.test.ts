@@ -2,6 +2,15 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ScopeNames } from "../rust/tasks/scope-names";
+import {
+  differencesOf,
+  Findings,
+  inOrderOfRules,
+  KEYS,
+  show,
+} from "../rust/tasks/wanted";
+import type { Row } from "../rust/tasks/wanted";
 import {
   createProjects,
   hasLinks,
@@ -17,6 +26,12 @@ interface ProjectCase {
   args: string[];
   queries?: string[][];
   is?: Result;
+  better?: Record<"before" | "after", StoredRow | undefined>[];
+}
+
+interface StoredRow {
+  table: string;
+  row: string;
 }
 
 interface Result {
@@ -72,3 +87,78 @@ test.each(cases)(
   },
   30_000,
 );
+
+const LINKS: Record<string, string> = {
+  element_id: "jsx_elements",
+  import_id: "imports",
+  parent_element_id: "jsx_elements",
+  parent_suite_id: "test_suites",
+  reference_id: "references",
+};
+
+function tablesOf(stored: readonly StoredRow[]): Map<string, Row[]> {
+  const tables = Map.groupBy(stored, ({ table }) => table);
+  const rows = new Map(
+    [...tables].map(([table, rows]) => [table, rows.map(withColumns)]),
+  );
+  const placeOf = (table: string, id: unknown) => {
+    const row = rows.get(table)!.find((row) => row["id"] === id)!;
+    const columns =
+      KEYS[table] ?? Object.keys(row).filter((key) => key !== "id");
+    return columns.map((column) => String(row[column])).join(" ");
+  };
+  const withPlaces = (row: Row): Row =>
+    Object.fromEntries(
+      Object.entries(row)
+        .filter(([column]) => column !== "id")
+        .map(([column, value]) => {
+          const target = column.endsWith("symbol_id")
+            ? "symbols"
+            : LINKS[column];
+          const isLink = target !== undefined && value !== null;
+          return [column, isLink ? placeOf(target, value) : value];
+        }),
+    );
+  const byNumber = (rows.get("scopes") ?? []).toSorted(
+    (a, b) => Number(a["local_id"]) - Number(b["local_id"]),
+  );
+  const scopes = new ScopeNames(byNumber);
+  return new Map(
+    [...rows].map(([table, rows]) => [
+      table,
+      rows.map((row) => scopes.put(table, withPlaces(row))),
+    ]),
+  );
+}
+
+function withColumns({ table, row }: StoredRow): Row {
+  const line = ROWS.split("\n").find((line) =>
+    line.includes(`FROM "${table}"`),
+  );
+  const columns = /json_array\((.*)\) (?:AS|FROM)/.exec(line!)![1]!;
+  const names = [...columns.matchAll(/"([^"]+)"/g)].map(([, name]) => name!);
+  const values = JSON.parse(row) as unknown[];
+  return Object.fromEntries(names.map((name, at) => [name, values[at]]));
+}
+
+test("only what is better on purpose differs", () => {
+  const findings = new Findings("cases");
+  for (const { is, better } of cases) {
+    if (better === undefined) continue;
+    const before = is!.rows as StoredRow[];
+    const [gone, added] = (["before", "after"] as const).map((side) =>
+      better.flatMap((pair) => pair[side] ?? []),
+    ) as [StoredRow[], StoredRow[]];
+    const isGone = ({ table, row }: StoredRow) =>
+      gone.some((one) => one.table === table && one.row === row);
+    const should = tablesOf(before);
+    const after = tablesOf([...before.filter((row) => !isGone(row)), ...added]);
+    const tables = new Set([...should.keys(), ...after.keys()]);
+    for (const table of inOrderOfRules(tables)) {
+      findings.add(
+        differencesOf(table, should.get(table) ?? [], after.get(table) ?? []),
+      );
+    }
+  }
+  expect(findings.unknown.map(show)).toEqual([]);
+});

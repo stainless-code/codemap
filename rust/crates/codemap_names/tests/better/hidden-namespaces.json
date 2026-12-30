@@ -1,0 +1,14 @@
+{
+  "gone": [
+    "api.load() at b.ts:7:6 is unresolved",
+    "api.load() at b.ts:10:6 is unresolved",
+    "api.load() at b.ts:14:6 is unresolved",
+    "api.none() at b.ts:15:6 is unresolved"
+  ],
+  "new": [
+    "api.load() at b.ts:7:6 is unknown",
+    "api.load() at b.ts:10:6 is same-file, #3 method load at b.ts:3:2, on #2 class Own at b.ts:2:6",
+    "api.load() at b.ts:14:6 is same-file, #3 method load at b.ts:3:2, on #2 class Own at b.ts:2:6",
+    "api.none() at b.ts:15:6 is unknown"
+  ]
+}
