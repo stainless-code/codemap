@@ -493,11 +493,12 @@ Columns: `id`, `file_path`, `name`, `line_number`
 
 Blocks of code that stand in several places. Empty until the [setting `clones`](/reference/config) is on.
 
-Columns: `id`, `mode`, `token_length`, `instance_count`
+Columns: `id`, `mode`, `token_length`, `instance_count`, `is_imports`
 
 | Column | Meaning |
 | --- | --- |
 | `token_length` | Length in words and signs of the code |
+| `is_imports` | 1 if the block is only a list of imports. The recipes leave these out |
 
 ### clone_instances
 

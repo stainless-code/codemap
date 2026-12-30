@@ -1,6 +1,7 @@
 //! What an answer doesn't know, or doesn't show. Without a word about it, an
 //! empty list would look like good news.
 
+mod copied_imports;
 mod cut;
 mod member_calls;
 mod missing;
@@ -73,6 +74,7 @@ impl Prepared<'_> {
         messages.extend(unread::crowded_folder(question, db)?);
         messages.extend(unclear::exports(question, db)?);
         messages.extend(untied::uses(question, db)?);
+        messages.extend(copied_imports::find(question, db)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
         }
