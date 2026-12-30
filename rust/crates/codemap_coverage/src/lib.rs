@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use codemap_db::rusqlite::Connection;
 use codemap_project::Refusal;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use sources::Source;
@@ -28,7 +29,8 @@ pub struct Request<'a> {
     pub is_confined: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "IngestCoverageAnswer")]
 pub struct Summary {
     pub ingested: Counts,
     pub skipped: Skipped,
@@ -39,20 +41,23 @@ pub struct Summary {
     pub source: PathBuf,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "IngestedCoverage")]
 pub struct Counts {
     pub symbols: usize,
     pub files: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SkippedCoverage")]
 pub struct Skipped {
     /// Files that aren't in the index, also those outside of the project.
     pub unmatched_files: usize,
     pub outside_root: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
+#[schemars(rename = "CoverageFormat")]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Istanbul,

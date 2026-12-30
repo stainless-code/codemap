@@ -9,13 +9,14 @@ use codemap_project::Config;
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxBuildHasher, FxHashMap};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::sql::{list, rows};
 
 const MAX_IMPORTS: u32 = 50;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 pub struct NearestTest {
     pub file_path: String,
     pub imports: u32,
@@ -24,7 +25,9 @@ pub struct NearestTest {
 }
 
 /// Which test comes next to code that no test uses.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, JsonSchema, Serialize)]
+#[serde(untagged)]
+#[schemars(with = "Option<NearestTest>")]
 pub enum Nearest {
     /// A test uses it, or it is a type.
     #[default]
@@ -37,15 +40,6 @@ pub enum Nearest {
 impl Nearest {
     pub(crate) fn is_unasked(&self) -> bool {
         *self == Self::Unasked
-    }
-}
-
-impl Serialize for Nearest {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Unasked | Self::None => serializer.serialize_none(),
-            Self::Test(test) => test.serialize(serializer),
-        }
     }
 }
 

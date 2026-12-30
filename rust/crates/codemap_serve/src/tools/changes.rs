@@ -5,11 +5,12 @@ use codemap_commits::{Base, Location};
 use codemap_index::Need;
 use codemap_project::Config;
 use codemap_project::config::Overrides;
+use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::{Opened, read};
-use crate::answer::{Answer, Failure, PLAIN, to_json};
+use crate::answer::{Answer, Failure, PLAIN};
 use crate::log;
 use crate::server::{Call, Server};
 
@@ -55,7 +56,7 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     let found = find_facts(question, open, warn);
     let facts = opened.found(found)?;
     let answer = match format {
-        Format::Json => Answer::json(to_json(&facts)),
+        Format::Json => Answer::json(js::stringify(&facts)),
         Format::Markdown => Answer::text(render(&facts), PLAIN),
     };
     Ok(opened.describe(answer))

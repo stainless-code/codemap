@@ -10,7 +10,7 @@ use codemap_search::file;
 use codemap_text::{js, removed_message};
 use serde_json::{Value, json};
 
-use crate::answer::Failure;
+use crate::answer::{Failure, with_member};
 use crate::server::{Call, Server};
 
 pub(crate) const START: &str = "codemap://";
@@ -149,11 +149,13 @@ fn file(server: &'static Server, encoded: &str, call: &Call) -> Result<Option<Re
     let open = server.index.open(&call.config, &need, call)?;
     let path = paths::in_project(&call.config.root, &path);
     let found = file::describe(&open.db, &path).map_err(|error| Failure::of_index(&error))?;
-    Ok(found.map(|mut found| {
+    Ok(found.map(|found| {
+        let mut text = js::stringify(&found);
         if open.has_news && open.freshness.warning.is_some() {
-            found["index_freshness"] = json!(open.freshness);
+            let freshness = js::stringify(&open.freshness);
+            text = with_member(&text, "index_freshness", &freshness).unwrap_or(text);
         }
-        Resource { content_type: JSON, text: js::stringify(&found) }
+        Resource { content_type: JSON, text }
     }))
 }
 
@@ -188,7 +190,7 @@ fn recipes(catalog: &Catalog) -> Resource {
         let params: Value = params.collect();
         json!({ "id": recipe.id, "description": recipe.title(), "params": params })
     });
-    Resource { content_type: JSON, text: js::stringify(&entries.collect()) }
+    Resource { content_type: JSON, text: js::stringify(&entries.collect::<Vec<_>>()) }
 }
 
 fn recipe(server: &Server, id: &str, call: &Call) -> Result<Option<Resource>, Failure> {
@@ -197,12 +199,9 @@ fn recipe(server: &Server, id: &str, call: &Call) -> Result<Option<Resource>, Fa
         let problem = catalog.problem(id).map(|problem| Failure::new(404, problem));
         return problem.map_or(Ok(None), Err);
     };
-    let mut entry = recipe.to_json();
     let runs = open_read_only(&call.config.database).and_then(|db| read_recency(&db));
     let recency = runs.ok().and_then(|runs| runs.get(id).copied()).unwrap_or_default();
-    entry["last_run_at"] = recency.last_run_at.into();
-    entry["run_count"] = recency.run_count.into();
-    Ok(Some(Resource { content_type: JSON, text: js::stringify(&entry) }))
+    Ok(Some(Resource { content_type: JSON, text: js::stringify(&recipe.entry(recency)) }))
 }
 
 fn schema(server: &'static Server, call: &Call) -> Result<Resource, Failure> {

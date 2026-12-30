@@ -1,16 +1,36 @@
 //! What a run of the gates says, as `codemap gate --json` writes it and
 //! `codemap pr-comment` reads it.
 
-use codemap_project::config::GateLevel;
-use codemap_recipes::Action;
+use codemap_answers::RowSchema;
+use codemap_project::config::{Gate, GateLevel};
+use codemap_recipes::{Action, ActionSchema};
 use indexmap::IndexMap;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::changes::GateChanges;
 use crate::cycles::GrownCycle;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// A gate of the config.
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+pub struct ListedGate<'a> {
+    name: &'a str,
+    /// Its id, unless the gate has its own SQL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recipe: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sql: Option<&'a str>,
+}
+
+impl<'a> From<&'a Gate> for ListedGate<'a> {
+    fn from(Gate { name, recipe, sql, .. }: &'a Gate) -> Self {
+        Self { name, recipe: recipe.as_deref(), sql: sql.as_deref() }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "GateAnswer")]
 pub struct GateResult {
     pub status: Status,
     #[serde(rename = "generalWarning", skip_serializing_if = "Option::is_none")]
@@ -21,7 +41,8 @@ pub struct GateResult {
     pub gates: Vec<GateOutcome>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "GateStatus")]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Pass,
@@ -40,7 +61,7 @@ impl Status {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(untagged)]
 pub enum GateOutcome {
     Broken(BrokenGate),
@@ -49,7 +70,7 @@ pub enum GateOutcome {
 
 /// A gate that can't run, such as one with a broken query. The result is
 /// `fail`, whatever its level.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct BrokenGate {
     pub name: String,
     pub level: GateLevel,
@@ -57,7 +78,7 @@ pub struct BrokenGate {
     pub error: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct CountedGate {
     pub name: String,
     pub level: GateLevel,
@@ -79,7 +100,9 @@ pub struct CountedGate {
     pub warnings: Vec<String>,
     /// What to do with a row, from the recipe.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<ActionSchema>")]
     pub actions: Vec<Action>,
+    #[schemars(with = "Vec<RowSchema>")]
     pub rows: Vec<Map<String, Value>>,
 }
 

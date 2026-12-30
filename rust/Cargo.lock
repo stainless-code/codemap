@@ -176,8 +176,10 @@ dependencies = [
  "codemap_search",
  "codemap_serve",
  "codemap_text",
+ "codemap_types",
  "dunce",
  "regex",
+ "rustc-hash",
  "serde",
  "serde_json",
  "tempfile",
@@ -205,6 +207,8 @@ dependencies = [
  "codemap_db",
  "codemap_text",
  "regex",
+ "schemars",
+ "serde",
  "serde_json",
  "unicode-width",
 ]
@@ -228,6 +232,7 @@ dependencies = [
  "indexmap",
  "regex",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
 ]
@@ -274,6 +279,7 @@ dependencies = [
  "dunce",
  "percent-encoding",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -320,6 +326,7 @@ dependencies = [
  "rusqlite",
  "rustc-hash",
  "rustix",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -342,12 +349,14 @@ dependencies = [
  "codemap_modules",
  "codemap_names",
  "codemap_project",
+ "codemap_recipes",
  "codemap_text",
  "dunce",
  "indexmap",
  "regex",
  "rusqlite",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",
@@ -373,6 +382,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "rustix",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -426,6 +436,7 @@ dependencies = [
  "regress",
  "rusqlite",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",
@@ -474,6 +485,7 @@ dependencies = [
  "rayon",
  "regex",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -490,6 +502,7 @@ dependencies = [
  "oxc",
  "regex",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -530,6 +543,7 @@ dependencies = [
  "indexmap",
  "regex",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",
@@ -545,6 +559,7 @@ dependencies = [
  "codemap_text",
  "regex",
  "rustc-hash",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -554,15 +569,16 @@ dependencies = [
 name = "codemap_search"
 version = "0.0.0"
 dependencies = [
- "codemap_answers",
  "codemap_db",
  "codemap_glob",
  "codemap_index",
  "codemap_js",
+ "codemap_modules",
  "codemap_project",
  "codemap_python",
  "codemap_recipes",
  "codemap_text",
+ "indexmap",
  "memchr",
  "oxc",
  "rayon",
@@ -571,6 +587,7 @@ dependencies = [
  "regex-syntax",
  "rustc-hash",
  "rustix",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -598,6 +615,7 @@ dependencies = [
  "codemap_watch",
  "httparse",
  "rustix",
+ "schemars",
  "serde",
  "serde_json",
  "signal-hook",
@@ -615,6 +633,26 @@ dependencies = [
  "serde_json",
  "sha2",
  "unicode-normalization",
+]
+
+[[package]]
+name = "codemap_types"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_changes",
+ "codemap_coverage",
+ "codemap_edits",
+ "codemap_impact",
+ "codemap_plan",
+ "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
+ "codemap_search",
+ "codemap_serve",
+ "codemap_text",
+ "schemars",
+ "serde_json",
 ]
 
 [[package]]
@@ -833,6 +871,12 @@ name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+
+[[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "either"
@@ -2314,6 +2358,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "schemars"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
+dependencies = [
+ "dyn-clone",
+ "indexmap",
+ "ref-cast",
+ "schemars_derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 3.0.12",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2364,6 +2434,17 @@ name = "serde_derive"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.12",
+]
+
+[[package]]
+name = "serde_derive_internals"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
 dependencies = [
  "proc-macro2",
  "quote",

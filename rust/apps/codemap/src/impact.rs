@@ -6,11 +6,12 @@ use codemap_impact::{Directions, Impact, ImpactQuestion, Via, find_impact};
 use codemap_index::{Freshness, Need, Opened};
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths, paths};
+use codemap_text::js;
 
 use crate::Project;
 use crate::args::whole_number;
 use crate::open::find_index;
-use crate::output::{fail, json, note, print};
+use crate::output::{fail, note, print};
 
 const USAGE: &str = include_str!("help/impact.txt");
 
@@ -40,7 +41,7 @@ pub(crate) fn run(project: &Project) -> ExitCode {
         }
     };
     match answer(project, &request) {
-        Ok(impact) if request.is_json => print(json(&impact)),
+        Ok(impact) if request.is_json => print(js::stringify(&impact)),
         Ok(impact) => print(impact),
         Err(refusal) => return fail(refusal, request.is_json),
     }

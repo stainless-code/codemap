@@ -2,11 +2,13 @@ use std::path::Path;
 
 use codemap_text::{did_you_mean, locale_compare};
 use rustc_hash::FxHashSet;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::frontmatter::text_of;
-use crate::recipe::{Param, ParamKind, Recipe};
+use crate::recency::Recency;
+use crate::recipe::{ActionSchema, Param, ParamKind, Recipe};
 
 /// The id, the SQL and the text of each recipe that codemap brings.
 const BUNDLED: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
@@ -136,19 +138,33 @@ fn ids_in(folder: &Path) -> Vec<String> {
     ids
 }
 
+/// Who brings a recipe.
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[schemars(rename = "RecipeSource")]
+enum Source {
+    Bundled,
+    Project,
+}
+
 /// A recipe in the list that `codemap recipes --json` prints.
-#[derive(Debug, Serialize)]
-struct Entry<'a> {
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "RecipeEntry")]
+pub struct Entry<'a> {
     id: &'a str,
+    /// The first line of its text.
     description: &'a str,
     category: &'a str,
+    /// A command that runs it.
     example: String,
     sql: &'a str,
     anchor: crate::Anchor,
-    source: &'static str,
+    source: Source,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// Its text, as Markdown.
     body: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<ActionSchema>")]
     actions: Option<&'a [crate::Action]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     params: Option<&'a [Param]>,
@@ -158,8 +174,11 @@ struct Entry<'a> {
     measure: Option<&'a crate::Measure>,
     #[serde(skip_serializing_if = "Option::is_none")]
     group: Option<&'a crate::Group>,
+    /// It takes the place of a recipe of codemap.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     shadows: bool,
+    #[serde(flatten)]
+    recency: Recency,
 }
 
 impl Recipe {
@@ -188,16 +207,16 @@ impl Recipe {
         command
     }
 
-    /// For the list of recipes.
-    pub fn to_json(&self) -> Value {
-        let entry = Entry {
+    /// For the list of recipes. `recency` is when it ran last.
+    pub fn entry(&self, recency: Recency) -> Entry<'_> {
+        Entry {
             id: &self.id,
             description: self.title(),
             category: self.category(),
             example: self.example(),
             sql: &self.sql,
             anchor: self.anchor(),
-            source: if self.is_own { "project" } else { "bundled" },
+            source: if self.is_own { Source::Project } else { Source::Bundled },
             body: self.body.as_deref(),
             actions: self.actions.as_deref(),
             params: self.params.as_deref(),
@@ -205,8 +224,8 @@ impl Recipe {
             measure: self.measure.as_ref(),
             group: self.group.as_ref(),
             shadows: self.shadows,
-        };
-        serde_json::to_value(entry).expect("all keys are texts")
+            recency,
+        }
     }
 
     /// Lines about its parameters, for a person.

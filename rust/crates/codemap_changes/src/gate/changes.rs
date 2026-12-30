@@ -2,10 +2,11 @@
 //! count.
 
 use codemap_text::js;
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(untagged)]
 pub enum GateChanges {
     /// Why nobody can tell.
@@ -18,7 +19,7 @@ pub enum GateChanges {
     },
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct GateChange {
     pub name: String,
     pub change: Change,
@@ -30,7 +31,8 @@ pub struct GateChange {
     pub after_merge: Option<Trial>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "GateChangeKind")]
 #[serde(rename_all = "lowercase")]
 pub enum Change {
     Added,
@@ -40,7 +42,8 @@ pub enum Change {
 
 /// Without `from` and `to` for a text or SQL: the diff shows these better.
 /// `null` is a setting that isn't there.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "GateSettingChange")]
 pub struct SettingChange {
     pub setting: String,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
@@ -53,7 +56,8 @@ fn present<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Value>, D::Erro
     Value::deserialize(value).map(Some)
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[schemars(rename = "GateTrial")]
 #[serde(untagged)]
 pub enum Trial {
     Broken {

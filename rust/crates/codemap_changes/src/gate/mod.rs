@@ -11,7 +11,7 @@ mod starter;
 pub use changes::{Change, GateChange, GateChanges, SettingChange, Trial};
 pub use format::Format;
 pub use limits::Limits;
-pub use result::{BrokenGate, CountedGate, GateOutcome, GateResult, Status};
+pub use result::{BrokenGate, CountedGate, GateOutcome, GateResult, ListedGate, Status};
 pub use run::{STARTER_HINT, run_gates};
 pub use starter::{SkippedGate, StarterGate, StarterGates, init_starters};
 

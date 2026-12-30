@@ -4,13 +4,14 @@ use std::sync::LazyLock;
 
 use indexmap::IndexSet;
 use rusqlite::Connection;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::module_objects::find_module_object_uses;
 use crate::place::Place;
 use crate::sql::{NOT_IMPORT_OR_EXPORT, json, rows};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub enum PropertyKind {
     #[serde(rename = "property")]
     Property,

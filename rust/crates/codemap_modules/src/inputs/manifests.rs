@@ -43,7 +43,7 @@ pub(super) fn read_manifest(path: &Path) -> (Option<String>, Option<Object>) {
     };
     let field = |name: &str| fields.as_ref().and_then(|fields| fields.get(name)).cloned();
     let counted = FIELDS.iter().map(|name| field(name).unwrap_or_default());
-    (Some(hash(&js::stringify(&counted.collect()))), fields)
+    (Some(hash(&js::stringify(&counted.collect::<Value>()))), fields)
 }
 
 /// All manifests and tsconfigs, in no particular order.

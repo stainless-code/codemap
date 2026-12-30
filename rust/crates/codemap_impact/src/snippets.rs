@@ -8,6 +8,7 @@ use codemap_project::paths::{self, LinkFree};
 use codemap_text::js::{first_units, utf16_len};
 use indexmap::IndexMap;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::line_code::hash_of;
@@ -16,7 +17,7 @@ use crate::sql::{is_false, rows};
 use crate::walk::looks_like_directory;
 
 /// A definition.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct SymbolMatch {
     pub name: String,
     pub kind: String,
@@ -35,7 +36,7 @@ pub struct SymbolMatch {
 }
 
 /// A definition with its code.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct Snippet {
     #[serde(flatten)]
     pub symbol: SymbolMatch,

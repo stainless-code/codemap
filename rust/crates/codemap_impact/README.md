@@ -61,6 +61,9 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 - **The order of the fields in JSON.** Rows of `matches` have one order here; in the TypeScript version it depends on the kind of the row.
+- `trace` prints the six fields of a hop, also when a project has its own recipe
+  `call-path`. TypeScript prints every column of that recipe, which no published
+  type could name.
 
 ## Not better yet
 

@@ -9,6 +9,8 @@ use codemap_recipes::{Identity, Param, Resolved, is_list_limit};
 use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashMap;
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -84,6 +86,14 @@ pub fn evidence_hash(row: &Row, files: &mut FileHashes) -> rusqlite::Result<Stri
     Ok(hash(&stable(&json!({ "v": SURFACE_VERSION, "row": cited, "files": files }))))
 }
 
+/// A file that a row names.
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+pub struct CitedFile {
+    path: String,
+    /// `null` if the index doesn't have it.
+    content_hash: Option<String>,
+}
+
 /// The hashes of the files that rows name, from the index.
 pub struct FileHashes<'db> {
     db: &'db Connection,
@@ -95,8 +105,8 @@ impl<'db> FileHashes<'db> {
         Self { db, known: FxHashMap::default() }
     }
 
-    /// `[{ path, content_hash }]`, in the order of the paths.
-    pub fn of(&mut self, row: &Row) -> rusqlite::Result<Vec<Value>> {
+    /// In the order of the paths.
+    pub fn of(&mut self, row: &Row) -> rusqlite::Result<Vec<CitedFile>> {
         static FILE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new("(?i)^(?:file|path|.*_file_path|.*_path)$").expect("a valid pattern")
         });
@@ -115,7 +125,7 @@ impl<'db> FileHashes<'db> {
                     .optional()?;
                 self.known.insert(path.to_owned(), hash);
             }
-            files.push(json!({ "path": path, "content_hash": self.known[path] }));
+            files.push(CitedFile { path: path.to_owned(), content_hash: self.known[path].clone() });
         }
         Ok(files)
     }
