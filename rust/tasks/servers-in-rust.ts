@@ -28,6 +28,7 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import * as httpServer from "../../src/application/http-server";
 import * as mcpServer from "../../src/application/mcp-server";
 import * as config from "../../src/config";
+import { noteStart } from "./note-start";
 
 interface Options {
   root: string;
@@ -108,8 +109,10 @@ export function useServersOf(program: string, version: string): void {
         async connect(transport: Transport) {
           client = transport;
           child = start(program, argsFor(options, ["mcp"]), options.env);
-          transport.onmessage = (message) =>
-            void child.stdin!.write(`${JSON.stringify(message)}\n`);
+          transport.onmessage = (message) => {
+            noteStart();
+            child.stdin!.write(`${JSON.stringify(message)}\n`);
+          };
           createInterface({ input: child.stdout! }).on("line", (line) => {
             void transport.send(JSON.parse(line) as JSONRPCMessage);
           });
@@ -144,6 +147,7 @@ export function useServersOf(program: string, version: string): void {
       answer: ServerResponse,
       options: Options,
     ) {
+      noteStart();
       const port = await portOf(options);
       const from = `:${incoming.socket.localPort}`;
       const headers = { ...incoming.headers };

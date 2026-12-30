@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import * as comments from "../../src/application/pr-comment-engine";
 import * as handlers from "../../src/application/tool-handlers";
 import type { ChangesArgs } from "../../src/application/tool-handlers";
+import { noteStart } from "./note-start";
 
 /**
  * Tests that call `handleChanges` or `renderReports` get the answer of the Rust
@@ -20,6 +21,7 @@ const program = resolve(
 async function handleChanges(args: ChangesArgs, root: string) {
   const { base, limit, format } = args;
   const isJson = format === "json";
+  noteStart();
   const { status, stdout, stderr } = spawnSync(
     program,
     ["--root", root, "changes"].concat(
@@ -43,6 +45,7 @@ mock.module("../../src/application/tool-handlers", () => ({
 }));
 
 function renderReports(reports: readonly unknown[]) {
+  noteStart();
   const folder = mkdtempSync(join(tmpdir(), "codemap-reports-"));
   try {
     const files = reports.map((report, at) => {
