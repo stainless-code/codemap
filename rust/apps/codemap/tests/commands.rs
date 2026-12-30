@@ -113,8 +113,7 @@ fn check(case: &Case, types: &Checker, wrong: &mut Vec<String>) {
     let (_folder, top) = project::make(!case.has_no_git);
     let root = match &*case.project_folder {
         "" => top.clone(),
-        // With the separator of this system, as the answers have it.
-        folder => top.join(folder).components().collect(),
+        folder => top.join(folder),
     };
     for step in &case.steps {
         step.change.apply(&top);
