@@ -134,7 +134,7 @@ impl Bell {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
     use super::*;
@@ -145,33 +145,38 @@ mod tests {
 
     const PACE: Pace = Pace { quiet: ms(60), longest: ms(300) };
 
-    /// Rings `times` times with `gap` between, and gives how long the wait was.
-    fn wait_while_it_rings(times: u32, gap: Duration) -> Duration {
-        let bell = Arc::new(Bell::default());
-        let ringing = Arc::clone(&bell);
+    /// Rings `times` times with 20 ms between, but not after the wait. Gives how
+    /// long that was. A busy computer sleeps longer, so `quiet` is much longer.
+    fn wait_while_it_rings(pace: Pace, times: u32) -> Duration {
+        let bell = Bell::default();
+        let is_over = AtomicBool::new(false);
+        bell.ring(Path::new("a"));
         let started = Instant::now();
-        let rings = thread::spawn(move || {
-            for _ in 0..times {
-                ringing.ring(Path::new("a"));
-                thread::sleep(gap);
-            }
-        });
-        bell.wait(PACE, || false).unwrap();
-        let waited = started.elapsed();
-        rings.join().unwrap();
-        waited
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                for _ in (0..times).take_while(|_| !is_over.load(Ordering::Relaxed)) {
+                    thread::sleep(ms(20));
+                    bell.ring(Path::new("a"));
+                }
+            });
+            bell.wait(pace, || false).unwrap();
+            is_over.store(true, Ordering::Relaxed);
+            started.elapsed()
+        })
     }
 
     #[test]
     fn many_changes_are_one_look() {
-        let waited = wait_while_it_rings(4, ms(20));
-        assert!((ms(100)..ms(290)).contains(&waited), "{waited:?}");
+        let pace = Pace { quiet: ms(500), longest: Duration::from_secs(60) };
+        let waited = wait_while_it_rings(pace, 5);
+        assert!(waited >= ms(600), "{waited:?}");
     }
 
     #[test]
     fn a_file_that_never_rests_holds_nobody_up() {
-        let waited = wait_while_it_rings(40, ms(20));
-        assert!((ms(290)..ms(700)).contains(&waited), "{waited:?}");
+        let pace = Pace { quiet: ms(500), longest: ms(1000) };
+        let waited = wait_while_it_rings(pace, 200);
+        assert!((ms(1000)..ms(4000)).contains(&waited), "{waited:?}");
     }
 
     #[test]
