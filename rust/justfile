@@ -40,6 +40,10 @@ hygiene:
 cases:
   cd .. && UPDATE_CASES=1 bun test src/*-cases.test.ts && bunx oxfmt rust/apps rust/crates
 
+# Tests of the TypeScript version that start codemap as a program, with this one
+outside *files: fast
+  cd .. && bun test --preload ./rust/tasks/against-rust.ts {{files}}
+
 # A build for comparing and measuring by hand
 fast:
   cargo build --profile fast --locked
@@ -48,3 +52,9 @@ fast:
 clean:
   -du -sh target
   cargo clean
+
+# Before a pause, or when the disk gets full: old builds go, the latest stays
+tidy:
+  -du -sh target
+  rm -rf target/release target/profiling target/doc target/*/incremental
+  -du -sh target
