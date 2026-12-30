@@ -72,6 +72,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A rest parameter has its type:** `...names: string[]`. There it has no `type_text`, and the signature is `...names`.
 - **A parameter stands at its name, not at its decorator.** There, `@Query() page?: string` stands at `@`, and its reference too, also when the name is on another line.
 - **A method without parameters has its type parameters.** There, `get<T>(): T` has no symbol `T`, and the `T` behind it leads nowhere, or to another `T` outside.
+- **`await promise` waits for a variable.** There, the name `promise` is taken for the step `"promise"` in a path, so `(await promise).open()` finds no method.
 
 ## Bugs in the TypeScript version
 
@@ -80,8 +81,6 @@ Copied, so that both give the same rows. To be fixed there first.
 1. **`Omit<Child, "m">` and `Pick<Child, "m">` are stored as `Child`,** so a variable of this type still has the method `m`. Not worth a fix: code that compiles never calls it. With `m` left out, no call changed in three projects that use the two types 1,009 times. `Omit<Child, "m"> & { m(): void }` is right.
 
 1. **The members of `export default class {}` aren't symbols.** Their calls have a caller without a symbol.
-
-1. **`await promise` counts as `promise`,** if the variable has exactly this name: it is taken for the step `"promise"` in the path.
 
 1. **A member named `0` is missing** in `type A = { 0: string; 1: string }`.
 

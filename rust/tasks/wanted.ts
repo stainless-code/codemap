@@ -95,6 +95,10 @@ const leadsToMoved: Column = (before, after) =>
 
 const isTypeParam = (key: unknown) => String(key).includes(" type-param ");
 
+/** `["promise"]` is the variable, and `["promise","await"]` its result. */
+const waitsForPromise: Column = (before, after) =>
+  String(after).replaceAll('["promise","await"', '["promise"') === before;
+
 export const WANTED: readonly Wanted[] = [
   {
     name: "Types are complete",
@@ -172,6 +176,13 @@ export const WANTED: readonly Wanted[] = [
       "bindings.resolved_symbol_id": (_, after) => isTypeParam(after),
     },
     added: { symbols: ({ kind }) => kind === "type-param" },
+  },
+  {
+    name: "`await promise` waits for a variable",
+    columns: {
+      "calls.receiver_type": waitsForPromise,
+      "symbols.value_type": waitsForPromise,
+    },
   },
   {
     name: "The hash of a body sees values and operators",
