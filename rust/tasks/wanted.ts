@@ -105,6 +105,17 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A rest parameter has its type",
+    columns: {
+      "function_params.type_text": (before, after, { is_rest }) =>
+        before === null && after !== null && Boolean(is_rest),
+      "symbols.signature": (before, after, { kind, name }) =>
+        kind === "param" &&
+        before === `...${String(name)}` &&
+        String(after).startsWith(`${before}: `),
+    },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },

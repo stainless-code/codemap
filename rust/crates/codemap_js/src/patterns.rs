@@ -70,7 +70,8 @@ impl<'a> Pattern<'a> {
                 }
             }
             Self::Param(Param::Rest(parameter)) => {
-                let rest = Binding { is_rest: true, path: None, ..whole };
+                let type_annotation = annotation(parameter.type_annotation.as_deref());
+                let rest = Binding { is_rest: true, type_annotation, path: None, ..whole };
                 collect(cx, &parameter.rest.argument, rest, &mut found);
             }
             Self::Variable(variable) => {
