@@ -1,0 +1,260 @@
+[
+  {
+    "name": "nothing is read or written outside of the project",
+    "projectFolder": "app",
+    "steps": [
+      {
+        "write": {
+          "app/package.json": "{}",
+          "app/src/a.ts": "export const secret = 1;\n",
+          "outside/b.ts": "export const secret = 2;\n",
+          "outside/nested/c.ts": "export const secret = 3;\n",
+          "application/d.ts": "export const secret = 4;\n",
+          "app/.codemap/config.json": "{\"autoIndex\": false}",
+          "app/rows.json": "[{\"file_path\": \"src/file.ts\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"src/folder/nested/c.ts\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"src/broken.ts\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"../outside/b.ts\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"../application/d.ts\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"src/../../outside/b.ts\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"src/a.ts\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}]"
+        },
+        "link": {
+          "app/src/file.ts": "../../outside/b.ts",
+          "app/src/folder": "../../outside",
+          "app/src/broken.ts": "nowhere.ts",
+          "app/src/inside.ts": "a.ts"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "SELECT path FROM files ORDER BY path"],
+            "is": {
+              "code": 0,
+              "out": "[{\"path\":\".codemap/config.json\"},{\"path\":\"package.json\"},{\"path\":\"rows.json\"},{\"path\":\"src/a.ts\"}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "secret"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"secret\".\ncode: 1 line in 1 file\nsrc/a.ts\n  1: export const secret = 1;\n\nother files: 1 line in 1 file\nrows.json\n  1: …s\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"src/folder/nested/c.ts\", \"line_start\": 1…\n\nNot searched: 2 links out of the project (src/file.ts, src/folder).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret"],
+            "is": {
+              "code": 0,
+              "out": "src/a.ts:1-1\n  const secret\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["impact", "secret", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"answer\":\"`secret` is a constant, so nothing calls it. codemap knows of no use of it.\",\"target\":{\"kind\":\"symbol\",\"name\":\"secret\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/file.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Ffile.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret", "--in", "src/file.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"secret\" (filters: in = \"src/file.ts\"). Try `codemap show --query 'name:secret'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%secret%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["search", "secret", "--in", "src/file.ts"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"secret\" in src/file.ts. Searched 0 text files, case-sensitive.\nA text built from parts isn't found as a whole: try a shorter part.\n\nNot searched: 1 link out of the project (src/file.ts).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/folder/nested/c.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Ffolder%2Fnested%2Fc.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret", "--in", "src/folder/nested/c.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"secret\" (filters: in = \"src/folder/nested/c.ts\"). Try `codemap show --query 'name:secret'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%secret%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["search", "secret", "--in", "src/folder/nested/c.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: No files in \"src/folder/nested/c.ts\".\n"
+            }
+          },
+          {
+            "args": ["file", "src/broken.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fbroken.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret", "--in", "src/broken.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"secret\" (filters: in = \"src/broken.ts\"). Try `codemap show --query 'name:secret'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%secret%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["search", "secret", "--in", "src/broken.ts"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"secret\" in src/broken.ts. Searched 0 text files, case-sensitive.\nA text built from parts isn't found as a whole: try a shorter part.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/inside.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Finside.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret", "--in", "src/inside.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"secret\" (filters: in = \"src/inside.ts\"). Try `codemap show --query 'name:secret'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%secret%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["search", "secret", "--in", "src/inside.ts"],
+            "is": {
+              "code": 0,
+              "out": "No line contains \"secret\" in src/inside.ts. Searched 0 text files, case-sensitive.\nA text built from parts isn't found as a whole: try a shorter part.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "../outside/b.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/..%2Foutside%2Fb.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret", "--in", "../outside/b.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"secret\" (filters: in = \"../outside/b.ts\"). Try `codemap show --query 'name:secret'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%secret%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["search", "secret", "--in", "../outside/b.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: No files in \"../outside/b.ts\".\n"
+            }
+          },
+          {
+            "args": ["file", "../application/d.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/..%2Fapplication%2Fd.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret", "--in", "../application/d.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"secret\" (filters: in = \"../application/d.ts\"). Try `codemap show --query 'name:secret'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%secret%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["search", "secret", "--in", "../application/d.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: No files in \"../application/d.ts\".\n"
+            }
+          },
+          {
+            "args": ["file", "src/../../outside/b.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2F..%2F..%2Foutside%2Fb.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "secret", "--in", "src/../../outside/b.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"secret\" (filters: in = \"../outside/b.ts\"). Try `codemap show --query 'name:secret'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%secret%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["search", "secret", "--in", "src/../../outside/b.ts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap search: No files in \"src/../../outside/b.ts\".\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["apply", "--rows", "rows.json", "--yes", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"mode\":\"apply\",\"applied\":false,\"files\":[],\"conflicts\":[{\"file_path\":\"src/file.ts\",\"line_start\":1,\"before_pattern\":\"secret\",\"actual_at_line\":\"\",\"reason\":\"path escapes project root\"},{\"file_path\":\"src/folder/nested/c.ts\",\"line_start\":1,\"before_pattern\":\"secret\",\"actual_at_line\":\"\",\"reason\":\"path escapes project root\"},{\"file_path\":\"src/broken.ts\",\"line_start\":1,\"before_pattern\":\"secret\",\"actual_at_line\":\"\",\"reason\":\"path escapes project root\"},{\"file_path\":\"../outside/b.ts\",\"line_start\":1,\"before_pattern\":\"secret\",\"actual_at_line\":\"\",\"reason\":\"path escapes project root\"},{\"file_path\":\"../application/d.ts\",\"line_start\":1,\"before_pattern\":\"secret\",\"actual_at_line\":\"\",\"reason\":\"path escapes project root\"},{\"file_path\":\"src/../../outside/b.ts\",\"line_start\":1,\"before_pattern\":\"secret\",\"actual_at_line\":\"\",\"reason\":\"path escapes project root\"}],\"summary\":{\"files\":7,\"files_modified\":0,\"rows\":7,\"rows_applied\":0,\"conflicts\":6,\"files_with_conflicts\":6}}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["search", "secret"],
+            "is": {
+              "code": 0,
+              "out": "2 lines in 2 files contain \"secret\".\ncode: 1 line in 1 file\nsrc/a.ts\n  1: export const secret = 1;\n\nother files: 1 line in 1 file\nrows.json\n  1: …s\", \"line_start\": 1, \"before_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"src/folder/nested/c.ts\", \"line_start\": 1…\n\nNot searched: 2 links out of the project (src/file.ts, src/folder).\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["search", "open"],
+            "is": {
+              "code": 0,
+              "out": "1 line in 1 file contains \"open\".\nother files\nrows.json\n  1: …e_pattern\": \"secret\", \"after_pattern\": \"open\"}, {\"file_path\": \"src/folder/nested/c.ts\", \"line_start\": 1, \"before_pattern\": \"secret…\n\nNot searched: 2 links out of the project (src/file.ts, src/folder).\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
