@@ -67,6 +67,35 @@ pub fn in_project(root: &Path, path: &str) -> String {
     }
 }
 
+/// A path that somebody typed may count from the current folder or from the
+/// project. The one that leads to more of what is there is meant.
+pub fn typed(root: &Path, here: &Path, typed: &str) -> String {
+    let is_pattern = || {
+        let first = typed.split(['/', '\\']).next().unwrap_or_default();
+        first.contains(['*', '?', '[', '{'])
+    };
+    let missing = |path: &str| {
+        let is_there = |part: &&Path| root.join(part).exists();
+        Path::new(path).ancestors().take_while(|part| !is_there(part)).count()
+    };
+    let is_inside = |path: &str| path != ".." && !path.starts_with("../");
+    if typed.is_empty() || Path::new(typed).is_absolute() || canonical(root) == canonical(here) {
+        return typed.to_owned();
+    }
+    let path = in_project(root, &resolve(here, typed).to_string_lossy());
+    if !is_inside(&path) {
+        return typed.to_owned();
+    }
+    let from_here = missing(&path);
+    let is_folder = !path.is_empty() && typed.ends_with(['/', '\\']);
+    let path = if is_folder { format!("{path}/") } else { path };
+    if from_here > 0 && is_pattern() {
+        return typed.to_owned();
+    }
+    let from_root = in_project(root, typed);
+    if !is_inside(&from_root) || from_here <= missing(&from_root) { path } else { typed.to_owned() }
+}
+
 /// `path.posix.normalize` of Node, without a slash at the end.
 fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
