@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -19,6 +20,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
@@ -55,12 +57,20 @@ mock.module("../../src/config", () => ({
 let files = 0;
 
 /**
- * Whether the server has the same settings from the file of the project, as for
- * people. Some tests turn `autoIndex` off without writing that down.
+ * Whether the server finds what a test has set in the file of the project, as
+ * for people. Some tests change that file later, and `--config` would hide it.
  */
 function findsSettings(root: string, given: string): boolean {
-  const isOff = JSON.parse(given).autoIndex === false;
-  return !isOff && existsSync(join(root, ".codemap", "config.json"));
+  const file = join(root, ".codemap", "config.json");
+  if (!existsSync(file)) return false;
+  const written = JSON.parse(readFileSync(file, "utf8"));
+  // It is on without being named.
+  const wanted = Object.entries(JSON.parse(given)).filter(
+    ([name, value]) => name !== "autoIndex" || value !== true,
+  );
+  return wanted.every(([name, value]) =>
+    isDeepStrictEqual(written[name], value),
+  );
 }
 
 function argsFor({ root, stateDir }: Options, command: string[]): string[] {
