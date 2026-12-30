@@ -11,6 +11,7 @@ mod query;
 mod rows;
 mod search;
 mod show;
+mod verify;
 
 use std::env;
 use std::sync::LazyLock;
@@ -85,7 +86,7 @@ impl Tool {
     pub(crate) fn is_about_a_change(&self, args: &Value) -> bool {
         match self.name() {
             "changes" => true,
-            "gate" => args.get("base").is_some(),
+            "gate" | "query_recipe" => args.get("base").is_some(),
             _ => false,
         }
     }
@@ -141,10 +142,8 @@ pub(crate) fn answer(
         "search" => search::answer(args, call),
         "show" => show::answer(server, args, call),
         "trace" => graph::answer_trace(server, args, call),
-        name => Err(Failure::new(
-            501,
-            format!("This version of codemap doesn't have the tool `{name}` yet."),
-        )),
+        "verify" => verify::answer(server, args, call),
+        name => Err(Failure::new(500, format!("nothing answers the tool `{name}`."))),
     }
 }
 
