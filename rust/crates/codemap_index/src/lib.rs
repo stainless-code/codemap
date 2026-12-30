@@ -4,6 +4,7 @@
 mod changes;
 mod churn;
 mod copies;
+mod copy;
 mod coverage;
 mod files;
 mod fingerprint;
@@ -24,6 +25,7 @@ mod run;
 mod session;
 mod settings;
 mod update;
+mod worktree;
 
 use std::time::SystemTime;
 

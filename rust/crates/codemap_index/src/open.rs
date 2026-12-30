@@ -14,7 +14,7 @@ use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
 use crate::update::{Plan, write_changes, write_part};
-use crate::{Line, settings};
+use crate::{Line, settings, worktree};
 
 const ABSENT: &str = "There is no index. Run `codemap --full`.";
 const OUTDATED: &str = "The index is from an older build. Run `codemap --full`.";
@@ -149,25 +149,22 @@ fn update(
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
     let mut session = Session::wait(&config.state_dir, report)?;
-    let mut has_all = false;
-    if config.database.exists() {
+    let has_all = has_all(config)? || worktree::start(config, &mut session)?;
+    if has_all {
         let db = codemap_db::open(&config.database)?;
         db.busy_timeout(Duration::from_secs(1))?;
-        has_all = is_complete(&db)?;
-        if has_all {
-            let config = settings::with_stored(&db, config);
-            let state = match seen {
-                Some(seen) if seen.is_still_true(&db)? => seen.state,
-                _ => inspect(&db, &config, need.churn)?,
-            };
-            match state {
-                State::Current => return Ok(None),
-                State::Unusable => {}
-                State::Behind(snapshot) => {
-                    let plan = Plan::new(*snapshot, !need.churn);
-                    let indexed = write_changes(db, &config, plan, &mut session)?;
-                    return Ok(Some((indexed.mode, indexed.files)));
-                }
+        let config = settings::with_stored(&db, config);
+        let state = match seen {
+            Some(seen) if seen.is_still_true(&db)? => seen.state,
+            _ => inspect(&db, &config, need.churn)?,
+        };
+        match state {
+            State::Current => return Ok(None),
+            State::Unusable => {}
+            State::Behind(snapshot) => {
+                let plan = Plan::new(*snapshot, !need.churn);
+                let indexed = write_changes(db, &config, plan, &mut session)?;
+                return Ok(Some((indexed.mode, indexed.files)));
             }
         }
     }
@@ -179,6 +176,11 @@ fn update(
     }
     let Indexed { mode, files, .. } = write_new(config, &[], &mut session)?;
     Ok(Some((mode, files)))
+}
+
+/// Whether the index holds the whole project, as it was at some time.
+pub(crate) fn has_all(config: &Config) -> rusqlite::Result<bool> {
+    Ok(config.database.exists() && is_complete(&codemap_db::open_read_only(&config.database)?)?)
 }
 
 fn is_complete(db: &Connection) -> rusqlite::Result<bool> {

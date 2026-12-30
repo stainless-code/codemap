@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod rows;
+mod worktrees;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
