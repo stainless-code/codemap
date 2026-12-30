@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { differencesOf, Findings, show } from "../rust/tasks/wanted";
+import type { Row } from "../rust/tasks/wanted";
 import {
   createProjects,
   hasLinks,
@@ -17,6 +19,12 @@ interface ProjectCase {
   args: string[];
   queries?: string[][];
   is?: Result;
+  better?: Record<"before" | "after", StoredRow | undefined>[];
+}
+
+interface StoredRow {
+  table: string;
+  row: string;
 }
 
 interface Result {
@@ -72,3 +80,31 @@ test.each(cases)(
   },
   30_000,
 );
+
+function withColumns({ table, row }: StoredRow): Row {
+  const line = ROWS.split("\n").find((line) =>
+    line.includes(`FROM "${table}"`),
+  );
+  const columns = /json_array\((.*)\) (?:AS|FROM)/.exec(line!)![1]!;
+  const names = [...columns.matchAll(/"([^"]+)"/g)].map(([, name]) => name!);
+  const values = JSON.parse(row) as unknown[];
+  const fields = names.map((name, at) => [name, values[at]] as const);
+  return Object.fromEntries(fields.filter(([name]) => name !== "id"));
+}
+
+test("only what is better on purpose differs", () => {
+  const findings = new Findings();
+  for (const { better = [] } of cases) {
+    const rows = better.flatMap(({ before, after }) => [before, after]);
+    for (const table of new Set(rows.flatMap((row) => row?.table ?? []))) {
+      const [should, is] = (["before", "after"] as const).map((side) =>
+        better
+          .map((pair) => pair[side])
+          .filter((row) => row?.table === table)
+          .map((row) => withColumns(row!)),
+      ) as [Row[], Row[]];
+      findings.add(differencesOf(table, should, is));
+    }
+  }
+  expect(findings.unknown.map(show)).toEqual([]);
+});
