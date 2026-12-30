@@ -93,7 +93,7 @@ fn extract_and<'a, T>(
         let more = read_more(parsed, &walk.cx.lines);
         (finish(walk.cx), more)
     };
-    with_stack(source, || read(&parse::parse(arena, source, lang)))
+    with_stack(source, lang, || read(&parse::parse(arena, source, lang)))
         .unwrap_or_else(|| read(&Parsed::too_deep(arena, lang)))
 }
 
@@ -116,7 +116,7 @@ pub fn extract_script_parts<'a>(
         walk.visit_program(parsed.program);
         walk.cx.rows
     };
-    let mut rows = with_stack(code, || read(&parse::parse(arena, code, script.lang)))
+    let mut rows = with_stack(code, script.lang, || read(&parse::parse(arena, code, script.lang)))
         .unwrap_or_else(|| read(&Parsed::too_deep(arena, script.lang)));
     rows.exports.retain(|row| row.is_re_export);
     rows.dynamic_imports.retain(|row| row.source_kind == SourceKind::Literal);
