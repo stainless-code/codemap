@@ -42,7 +42,7 @@ pub const DEFAULT_INCLUDE: [&str; 22] = [
     "!**/secrets.toml",
 ];
 
-const DEFAULT_EXCLUDE: [&str; 13] = [
+pub const DEFAULT_EXCLUDE: [&str; 13] = [
     "node_modules",
     ".git",
     "audit-cache",
@@ -81,6 +81,7 @@ pub struct Config {
     pub boundaries: Vec<Boundary>,
     pub rules: Vec<Rule>,
     pub entry_files: Vec<String>,
+    pub test_reads: Vec<TestReads>,
     /// Whether a question brings the index up to date first.
     pub auto_index: bool,
     /// Whether the index remembers when a recipe ran last.
@@ -133,6 +134,14 @@ pub struct Churn {
     pub since: Option<String>,
     pub lines: bool,
     pub file: Option<PathBuf>,
+}
+
+/// A test that reads files instead of importing them.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TestReads {
+    pub test: String,
+    /// Patterns for `GLOB` in SQLite.
+    pub globs: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -202,6 +211,16 @@ pub enum GateLevel {
     Note,
 }
 
+impl GateLevel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Note => "note",
+        }
+    }
+}
+
 fn trimmed<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
     String::deserialize(value).map(|text| js::trim(&text).to_owned())
 }
@@ -247,6 +266,7 @@ pub struct UserConfig {
     boundaries: Vec<Boundary>,
     rules: Vec<Rule>,
     entry_files: Vec<String>,
+    test_reads: Vec<TestReads>,
     auto_index: Option<bool>,
     recipe_recency: Option<bool>,
     apply: UserApply,
@@ -313,6 +333,7 @@ impl Config {
         overrides: &Overrides,
         warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
+        let state_dir = &paths::canonical(state_dir);
         let settings = user.clone();
         let is_custom = user.exclude_dir_names.is_some();
         let exclude = user.exclude_dir_names.unwrap_or_else(|| owned(&DEFAULT_EXCLUDE));
@@ -353,6 +374,7 @@ impl Config {
             boundaries: user.boundaries,
             rules: user.rules,
             entry_files: user.entry_files,
+            test_reads: user.test_reads,
             auto_index: user.auto_index != Some(false),
             recipe_recency: user.recipe_recency != Some(false),
             auto_apply_recipes: user.apply.auto_apply_recipes,

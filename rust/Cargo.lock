@@ -186,6 +186,7 @@ dependencies = [
  "codemap_js",
  "codemap_modules",
  "codemap_project",
+ "codemap_query",
  "codemap_recipes",
  "codemap_text",
  "indexmap",
@@ -202,6 +203,7 @@ dependencies = [
  "codemap_db",
  "codemap_js",
  "codemap_text",
+ "rayon",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -350,6 +352,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_mentions"
+version = "0.0.0"
+dependencies = [
+ "codemap_glob",
+ "codemap_js",
+ "codemap_modules",
+ "codemap_project",
+ "codemap_search",
+ "codemap_text",
+ "rayon",
+ "regex",
+ "regress",
+ "rusqlite",
+ "rustc-hash",
+]
+
+[[package]]
 name = "codemap_modules"
 version = "0.0.0"
 dependencies = [
@@ -401,6 +420,10 @@ version = "0.0.0"
 dependencies = [
  "codemap_answers",
  "codemap_db",
+ "codemap_impact",
+ "codemap_index",
+ "codemap_js",
+ "codemap_mentions",
  "codemap_modules",
  "codemap_project",
  "codemap_recipes",

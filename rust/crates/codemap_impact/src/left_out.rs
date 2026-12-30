@@ -14,10 +14,12 @@ use crate::words::with_commas;
 /// Their scripts are read, unless `include` leaves them out.
 const SCRIPT_PARTS: [&str; 4] = ["astro", "mdx", "svelte", "vue"];
 
-/// Says which files could hold a call that the index doesn't know.
-pub(crate) fn missing_calls_note(
+/// Says which files could hold a use that the index doesn't know, and that
+/// therefore a list is unsafe.
+pub fn left_out_note(
     db: &Connection,
     config: &Config,
+    effect: &str,
 ) -> Result<Option<String>, Problem> {
     if config.include == DEFAULT_INCLUDE {
         return Ok(None);
@@ -42,7 +44,7 @@ pub(crate) fn missing_calls_note(
     }
     let (verb, them) = if left_out.len() == 1 { ("isn't", "it") } else { ("aren't", "them") };
     Ok(Some(format!(
-        "This list is unsafe: {} {verb} read, so calls in them are missing. `include` in the Codemap config leaves {them} out.",
+        "This list is unsafe: {} {verb} read, {effect}. `include` in the Codemap config leaves {them} out.",
         in_a_row(&kinds)
     )))
 }

@@ -5,8 +5,8 @@
 //! disk before it gets the name, so a power cut leaves the old or the new text.
 
 #[cfg(unix)]
-use std::fs::File;
-use std::fs::{self, Metadata};
+use std::collections::BTreeSet;
+use std::fs::{self, File, Metadata};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -14,8 +14,6 @@ use std::time::Duration;
 
 use codemap_project::paths;
 use rayon::prelude::*;
-#[cfg(unix)]
-use rustc_hash::FxHashSet;
 #[cfg(unix)]
 use rustix::io::Errno;
 use tempfile::TempPath;
@@ -57,7 +55,7 @@ pub(crate) fn replace_all<'a>(texts: &'a [NewText<'a>]) -> Result<Vec<Late<'a>>,
     let written: Vec<_> =
         texts.par_iter().map(|text| write_beside(&text.path, &text.after)).collect();
     let late: Vec<_> = texts.iter().filter_map(find_change).collect();
-    if !late.is_empty() {
+    if !late.is_empty() || texts.is_empty() {
         return Ok(late);
     }
     let written = texts
@@ -65,8 +63,10 @@ pub(crate) fn replace_all<'a>(texts: &'a [NewText<'a>]) -> Result<Vec<Late<'a>>,
         .zip(written)
         .map(|(text, written)| written.map_err(|error| not_written(text.name, &error)))
         .collect::<Result<Vec<_>, _>>()?;
+    empty_cache(texts).map_err(|error| not_written(texts[0].name, &error))?;
     let done = rename_all(texts, &written);
-    sync_folders(texts);
+    // If this fails, the files are still whole, with the old or the new text.
+    drop(sync_folders(texts).and_then(|()| empty_cache(texts)));
     done
 }
 
@@ -144,8 +144,20 @@ fn write_beside(path: &Path, text: &str) -> io::Result<TempPath> {
     new.write_all(text.as_bytes())?;
     keep_owner(new.path(), &old);
     fs::set_permissions(new.path(), old.permissions())?;
-    new.as_file().sync_all().or_else(only_if_it_can)?;
+    sync(new.as_file())?;
     Ok(new.into_temp_path())
+}
+
+/// macOS only hands the text to the disk here, which keeps it in its cache. To
+/// empty that takes milliseconds, so [`empty_cache`] does it once for all files,
+/// as Git does.
+/// <https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsyncMethod>
+fn sync(file: &File) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    let done = rustix::fs::fsync(file).map_err(io::Error::from);
+    #[cfg(not(target_vendor = "apple"))]
+    let done = file.sync_all();
+    done.or_else(only_if_it_can)
 }
 
 /// Some disks, for example in a network, can't say when a file is safe.
@@ -160,19 +172,44 @@ fn only_if_it_can(error: io::Error) -> io::Result<()> {
     if can_not { Ok(()) } else { Err(error) }
 }
 
-/// The new names are in the folders. If that fails, the files are still whole,
-/// with the old or the new text.
+/// A project may lie on several disks.
+#[cfg(target_vendor = "apple")]
+fn empty_cache(texts: &[NewText]) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let mut disks = BTreeSet::new();
+    for folder in folders_of(texts) {
+        let folder = File::open(folder)?;
+        if disks.insert(folder.metadata()?.dev()) {
+            folder.sync_all().or_else(only_if_it_can)?;
+        }
+    }
+    Ok(())
+}
+
+/// Other systems do it with each file.
+#[cfg(not(target_vendor = "apple"))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on macOS")]
+fn empty_cache(_: &[NewText]) -> io::Result<()> {
+    Ok(())
+}
+
+/// The new names are in the folders.
 #[cfg(unix)]
-fn sync_folders(texts: &[NewText]) {
-    let folders: FxHashSet<&Path> = texts.iter().filter_map(|text| text.path.parent()).collect();
-    folders.par_iter().for_each(|folder| {
-        drop(File::open(folder).and_then(|folder| folder.sync_all()));
-    });
+fn sync_folders(texts: &[NewText]) -> io::Result<()> {
+    folders_of(texts).par_iter().try_for_each(|folder| sync(&File::open(folder)?))
 }
 
 /// Windows has no such call. NTFS writes names to its own log.
 #[cfg(not(unix))]
-fn sync_folders(_: &[NewText]) {}
+#[expect(clippy::unnecessary_wraps, reason = "it can fail elsewhere")]
+fn sync_folders(_: &[NewText]) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn folders_of<'a>(texts: &'a [NewText]) -> BTreeSet<&'a Path> {
+    texts.iter().filter_map(|text| text.path.parent()).collect()
+}
 
 /// Before the permissions, because a new owner takes some of them away. Only
 /// root may give a file to somebody else, everybody else keeps it.
@@ -209,8 +246,6 @@ fn is_in_use(error: &io::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::Permissions;
-
     use super::*;
 
     fn new_text<'a>(folder: &Path, name: &'a str) -> NewText<'a> {
@@ -297,12 +332,12 @@ mod tests {
         fs::create_dir(&sub).unwrap();
         fs::write(folder.path().join("a"), "old").unwrap();
         fs::write(sub.join("b"), "old").unwrap();
-        fs::set_permissions(&sub, Permissions::from_mode(0o555)).unwrap();
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o555)).unwrap();
 
         let new = ["a", "sub/b"].map(|name| new_text(folder.path(), name));
         let failed = replace_all(&new).map(|late| late.len());
 
-        fs::set_permissions(&sub, Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
         // Root may write everywhere.
         if let Err(problem) = failed {
             assert!(problem.to_string().contains("sub/b can't be written: "), "{problem}");
@@ -318,7 +353,7 @@ mod tests {
         for (name, mode) in [("run", 0o755), ("read", 0o444), ("own", 0o600)] {
             let path = folder.path().join(name);
             fs::write(&path, "old").unwrap();
-            fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
             assert!(replace_all(&[new_text(folder.path(), name)]).unwrap().is_empty());
             assert_eq!(fs::read_to_string(&path).unwrap(), "new");
             assert_eq!(path.metadata().unwrap().permissions().mode() & 0o7777, mode);

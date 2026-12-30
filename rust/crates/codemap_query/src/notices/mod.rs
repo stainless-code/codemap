@@ -4,16 +4,21 @@
 mod cut;
 mod member_calls;
 mod missing;
+mod unclear;
 mod unread;
+mod unsafe_list;
 
 use codemap_answers::errors;
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_impact::Problem;
 use codemap_project::Config;
 
 use crate::Question;
+use crate::tables::add_tables;
 
 pub use missing::why_no_base;
+pub use unsafe_list::UnsafeLists;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notices {
@@ -37,8 +42,24 @@ impl Question<'_> {
         config: &Config,
         gaps: &[String],
     ) -> Result<Notices, String> {
-        self.find_notices(db, config, gaps)
-            .map_err(|error| errors::explain(&error, db, self.sql, self.recipe.is_none()))
+        let mut notices = self.notices_without_cut(db, config, gaps)?;
+        notices.messages.extend(self.cut_notice(db, None));
+        Ok(notices)
+    }
+
+    /// For somebody who asks for the [`Self::cut_notice`] with the rows at hand.
+    pub fn notices_without_cut(
+        &self,
+        db: &Connection,
+        config: &Config,
+        gaps: &[String],
+    ) -> Result<Notices, String> {
+        // Some notices ask the question again.
+        add_tables(db, config, self.sql)?;
+        self.find_notices(db, config, gaps).map_err(|problem| match problem {
+            Problem::Refused(reason) => reason,
+            Problem::Index(error) => errors::explain(&error, db, self.sql, self.recipe.is_none()),
+        })
     }
 
     fn find_notices(
@@ -46,20 +67,20 @@ impl Question<'_> {
         db: &Connection,
         config: &Config,
         gaps: &[String],
-    ) -> rusqlite::Result<Notices> {
+    ) -> Result<Notices, Problem> {
         let missing = missing::find(self, db, config)?;
         let mut notices = Notices {
             not_measured: missing.iter().find(|one| one.is_blind).map(|one| one.message.clone()),
             messages: missing.into_iter().map(|one| one.message).collect(),
         };
         let messages = &mut notices.messages;
-        messages.extend(unread::old_ignore_comments(self, db)?);
+        messages.extend(UnsafeLists::new(db, config).notices(self.recipe_id())?);
         messages.extend(unread::crowded_folder(self, db)?);
+        messages.extend(unclear::exports(self, db, config)?);
         if self.recipe.is_none() {
             messages.extend(member_calls::find(db, self.sql)?);
         }
         messages.extend_from_slice(gaps);
-        messages.extend(cut::find(self, db, None));
         Ok(notices)
     }
 

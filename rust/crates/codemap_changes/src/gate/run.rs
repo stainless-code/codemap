@@ -1,0 +1,351 @@
+//! Asks the gates.
+
+use std::cell::OnceCell;
+
+use codemap_answers::Row;
+use codemap_commits::{
+    Base, BaseIndex, Place, changed_since, changed_to_working_tree, moved_paths,
+};
+use codemap_db::rusqlite::Connection;
+use codemap_project::config::{Gate, GateLevel, GateScope};
+use codemap_project::{Config, Refusal, state};
+use codemap_query::signals::{Asked, FileHashes, params_as_text};
+use codemap_query::{Findings, Question, introduced_rows, path_columns, why_no_base};
+use codemap_recipes::{Catalog, Recipe, Resolved, is_list_limit, no_limits};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::changes::{GateChanges, Trial};
+use super::limits::{Limits, refuse_committed_index};
+use super::result::{BrokenGate, CountedGate, GateOutcome, GateResult, Status};
+use crate::cycles::{CycleRow, GrownCycle, compare_cycles};
+
+pub const STARTER_HINT: &str = "`codemap gate --init` shows gates to start with.";
+
+/// `open` gives the index of the project. It only runs if there is a gate to
+/// ask.
+pub fn run_gates(
+    limits: &Limits,
+    config: &Config,
+    open: impl FnOnce() -> Result<Connection, Refusal>,
+) -> Result<GateResult, Refusal> {
+    if limits.base.is_some() {
+        refuse_committed_index(config)?;
+    }
+    let is_free = limits.all().next().is_none();
+    let nothing_counts = limits.base.as_ref().filter(|_| limits.gates.is_empty()).map(|base| {
+        let short = base.commit.get(..10).unwrap_or(&base.commit);
+        format!("No gates are configured at the merge base {short}, so nothing counted.")
+    });
+    if is_free {
+        let none = nothing_counts.unwrap_or_else(|| {
+            let places = state::CONFIGS
+                .iter()
+                .map(|name| config.state_dir.join(name).display().to_string())
+                .collect::<Vec<_>>();
+            format!("No gates are configured (looked in {}).", places.join(", "))
+        });
+        return Ok(GateResult {
+            status: Status::Pass,
+            general_warning: Some(format!("{none} {STARTER_HINT}")),
+            changes: limits.base.as_ref().map(|base| base.changes.clone()),
+            gates: Vec::new(),
+        });
+    }
+
+    let run = Run::prepare(limits, config, open)?;
+    let gates: Vec<GateOutcome> =
+        limits.gates.iter().map(|gate| run.ask(gate, &limits.recipes)).collect();
+    Ok(GateResult {
+        status: status_of(&gates),
+        general_warning: nothing_counts,
+        changes: run.try_new_gates(),
+        gates,
+    })
+}
+
+fn status_of(gates: &[GateOutcome]) -> Status {
+    let mut failed = gates.iter().filter(|gate| gate.is_failed()).peekable();
+    if failed.peek().is_none() {
+        return Status::Pass;
+    }
+    let blocks = |gate: &GateOutcome| {
+        matches!(gate, GateOutcome::Broken(_)) || gate.level() == GateLevel::Error
+    };
+    if failed.any(blocks) { Status::Fail } else { Status::Warn }
+}
+
+/// What the scopes need, or why it can't be had.
+type Known<T> = Option<Result<T, String>>;
+
+struct Run<'a> {
+    limits: &'a Limits,
+    config: &'a Config,
+    db: Connection,
+    /// For gates with the scope `introduced`.
+    base: Known<BaseIndex>,
+    /// For gates with the scope `changed`.
+    changed_files: Known<FxHashSet<String>>,
+    moved: OnceCell<Result<FxHashMap<String, String>, String>>,
+}
+
+impl<'a> Run<'a> {
+    fn prepare(
+        limits: &'a Limits,
+        config: &'a Config,
+        open: impl FnOnce() -> Result<Connection, Refusal>,
+    ) -> Result<Self, Refusal> {
+        let has = |scope| limits.all().find(|gate| gate.scope == Some(scope));
+        let (introduced, changed) = (has(GateScope::Introduced), has(GateScope::Changed));
+        if let Some(gate) = introduced.or(changed).filter(|_| limits.base.is_none()) {
+            let scope = if introduced.is_some() { "introduced" } else { "changed" };
+            return Err(Refusal(format!(
+                "Gate \"{}\" scope \"{scope}\" requires --base <ref>.",
+                gate.name
+            )));
+        }
+        let base = limits.base.as_ref();
+        let changed_files = base.filter(|_| changed.is_some()).map(|base| {
+            changed_since(place_of(config), &base.commit, false)
+                .map_err(|Refusal(reason)| reason.replacen("--changed-since", "--base", 1))
+        });
+        let index = base.filter(|_| introduced.is_some()).map(|base| {
+            Base { config, commit: &base.commit, user: &base.user, with_all_files: false }
+                .open()
+                .map_err(|reason| format!("--base: {reason}"))
+        });
+        // Last, so that it shows what was there when all else was read.
+        let db = open()?;
+        Ok(Self { limits, config, db, base: index, changed_files, moved: OnceCell::new() })
+    }
+
+    fn ask(&self, gate: &Gate, recipes: &Catalog) -> GateOutcome {
+        let Gate { name, level, .. } = gate;
+        self.count(gate, recipes).map_or_else(
+            |error| {
+                GateOutcome::Broken(BrokenGate {
+                    name: name.clone(),
+                    level: *level,
+                    status: Status::Fail,
+                    error,
+                })
+            },
+            GateOutcome::Counted,
+        )
+    }
+
+    fn try_new_gates(&self) -> Option<GateChanges> {
+        let base = self.limits.base.as_ref()?;
+        let mut changes = base.changes.clone();
+        if let GateChanges::Read { gates, .. } = &mut changes {
+            for change in gates {
+                let gate = base.new_gates.iter().find(|gate| gate.name == change.name);
+                change.after_merge = gate.map(|gate| match self.ask(gate, &base.new_recipes) {
+                    GateOutcome::Broken(gate) => Trial::Broken { error: gate.error },
+                    GateOutcome::Counted(gate) => Trial::Counted {
+                        count: gate.count,
+                        counted: gate.counted,
+                        max: gate.max,
+                        warnings: gate.warnings,
+                    },
+                });
+            }
+        }
+        Some(changes)
+    }
+
+    fn count(&self, gate: &Gate, recipes: &Catalog) -> Result<CountedGate, String> {
+        let scope = match gate.scope.unwrap_or_default() {
+            GateScope::All => Scope::All,
+            GateScope::Changed => Scope::Changed(known(self.changed_files.as_ref())?),
+            GateScope::Introduced => Scope::Introduced(known(self.base.as_ref())?),
+        };
+        let recipe = gate.recipe.as_ref().map(|id| find_recipe(recipes, id)).transpose()?;
+        let recipe = recipe.as_ref();
+        let source = if recipe.is_some() { "recipe" } else { "sql" };
+        let from_source = |reason: String| format!("{source}: {reason}");
+
+        let given = gate.params.clone().unwrap_or_default();
+        let values = match recipe {
+            Some(recipe) => {
+                let mut values = no_limits(recipe.params());
+                values.retain(|name, _| is_list_limit(name));
+                values.extend(given.clone());
+                recipe
+                    .resolve(&values, Some(&self.config.root))
+                    .map_err(|reason| format!("params: {reason}"))?
+            }
+            None => Resolved(Vec::new()),
+        };
+        let sql = recipe.map(|recipe| &recipe.sql).or(gate.sql.as_ref());
+        let question = Question {
+            sql: sql.ok_or("it has no query.")?,
+            recipe,
+            values: &values.0,
+            changed_files: None,
+        };
+        let Found { rows, warnings, grown } = self.find(question, scope)?.map_err(from_source)?;
+        let rows = self.with_signals(rows, question, &values).map_err(from_source)?;
+
+        let group = recipe.and_then(|recipe| recipe.group.as_ref());
+        let findings = Findings::count(&rows, group).map_err(from_source)?;
+        let has_own_actions = rows.first().is_none_or(|row| row.contains_key("actions"));
+        let actions = recipe.filter(|_| !has_own_actions).map(|recipe| recipe.actions_for(&given));
+        let (count, max) = (findings.count as u64, gate.max.unwrap_or(0));
+        Ok(CountedGate {
+            name: gate.name.clone(),
+            level: gate.level,
+            message: gate.message.clone(),
+            status: if count > max { Status::Fail } else { Status::Pass },
+            count,
+            counted: group.map(|_| findings.in_words),
+            max,
+            grown_cycles: grown,
+            warnings,
+            actions: actions.unwrap_or_default(),
+            rows,
+        })
+    }
+
+    /// The outer error is about the scope, the inner one about the query.
+    fn find(&self, question: Question, scope: Scope) -> Result<Result<Found, String>, String> {
+        if let Scope::Introduced(_) = scope
+            && let Some(reason) = why_no_base(question.sql)
+        {
+            return Err(format!(
+                "scope \"introduced\": {reason}, so there is nothing to compare with. Use scope \"changed\" or \"all\"."
+            ));
+        }
+        Ok(self.find_rows(question, scope))
+    }
+
+    fn find_rows(&self, question: Question, scope: Scope) -> Result<Found, String> {
+        let mut rows = question.rows(&self.db, self.config)?.to_objects();
+        let notices = question.notices_without_cut(&self.db, self.config, &[])?;
+        if let Some(reason) = notices.not_measured {
+            return Err(reason);
+        }
+        let mut warnings = notices.messages;
+        let mut grown = Vec::new();
+        let cut = match scope {
+            Scope::All => question.cut_notice(&self.db, Some(&rows)),
+            Scope::Changed(files) => {
+                rows.retain(|row| is_about(row, files));
+                let question = Question { changed_files: Some(files), ..question };
+                question.cut_notice(&self.db, Some(&rows))
+            }
+            Scope::Introduced(base) => {
+                // Files are read as they were then.
+                let config = Config { root: base.root.clone(), ..self.config.clone() };
+                let missing = question.notices_without_cut(&base.db, &config, &[])?;
+                if let Some(reason) = missing.not_measured {
+                    return Err(format!(
+                        "the merge base can't be compared. {reason} Or use scope \"changed\" or \"all\"."
+                    ));
+                }
+                let before = question.rows(&base.db, &config)?.to_objects();
+                let cut = question.cut_notice(&self.db, Some(&rows)).or_else(|| {
+                    let cut = question.cut_notice(&base.db, Some(&before))?;
+                    Some(format!("At the merge base, {cut}"))
+                });
+                let unwritten: FxHashSet<String> = base.unwritten.iter().cloned().collect();
+                rows.retain(|row| !is_about(row, &unwritten));
+                (rows, grown) = self.introduced(&before, rows, question.recipe)?;
+                cut
+            }
+        };
+        warnings.extend(cut);
+        Ok(Found { rows, warnings, grown })
+    }
+
+    fn introduced(
+        &self,
+        before: &[Row],
+        mut now: Vec<Row>,
+        recipe: Option<&Recipe>,
+    ) -> Result<(Vec<Row>, Vec<GrownCycle>), String> {
+        let cycles = |rows: &[Row]| rows.iter().map(CycleRow::from_row).collect::<Option<Vec<_>>>();
+        if recipe.is_some_and(|recipe| recipe.id == "circular-imports")
+            && let (Some(before), Some(current)) = (cycles(before), cycles(&now))
+        {
+            let compared = compare_cycles(&before, &current, || self.moved().cloned())?;
+            let added: FxHashSet<usize> = compared.added.into_iter().collect();
+            let mut at = 0..;
+            now.retain(|_| at.next().is_some_and(|at| added.contains(&at)));
+            return Ok((now, compared.grown));
+        }
+        let mut problem = None;
+        let added = introduced_rows(before, &now, recipe, || {
+            self.moved().cloned().unwrap_or_else(|reason| {
+                problem = Some(reason);
+                FxHashMap::default()
+            })
+        })?;
+        problem.map_or(Ok((added, Vec::new())), Err)
+    }
+
+    /// The path now for the path at the base.
+    fn moved(&self) -> Result<&FxHashMap<String, String>, String> {
+        let find = || {
+            let base = self.limits.base.as_ref().ok_or("There is no base.")?;
+            changed_to_working_tree(place_of(self.config), &base.commit)
+                .map(|changed| moved_paths(&changed.files))
+                .map_err(|Refusal(reason)| reason)
+        };
+        self.moved.get_or_init(find).as_ref().map_err(Clone::clone)
+    }
+
+    fn with_signals(
+        &self,
+        mut rows: Vec<Row>,
+        Question { sql, recipe, .. }: Question,
+        values: &Resolved,
+    ) -> Result<Vec<Row>, String> {
+        let params = recipe.map(|recipe| params_as_text(recipe.params(), values));
+        let asked = Asked {
+            recipe: recipe.map(|recipe| &*recipe.id),
+            sql,
+            params: &params.unwrap_or_default(),
+        };
+        let identity = recipe.and_then(|recipe| recipe.identity.as_ref());
+        asked.add_signals(&mut rows, identity, &mut FileHashes::new(&self.db))?;
+        Ok(rows)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Scope<'a> {
+    All,
+    Changed(&'a FxHashSet<String>),
+    Introduced(&'a BaseIndex),
+}
+
+struct Found {
+    rows: Vec<Row>,
+    warnings: Vec<String>,
+    grown: Vec<GrownCycle>,
+}
+
+fn known<T>(known: Option<&Result<T, String>>) -> Result<&T, String> {
+    known.ok_or("it needs a base.")?.as_ref().map_err(Clone::clone)
+}
+
+fn place_of(config: &Config) -> Place<'_> {
+    Place { root: &config.root, state_dir: &config.state_dir }
+}
+
+fn find_recipe(recipes: &Catalog, id: &str) -> Result<Recipe, String> {
+    recipes.find(id).ok_or_else(|| {
+        if recipes.problem_of(id).is_some() || codemap_recipes::new_name(id).is_some() {
+            recipes.unknown(id, "recipe")
+        } else {
+            format!("recipe: unknown recipe \"{id}\".")
+        }
+    })
+}
+
+/// A row without a path isn't about any file.
+fn is_about(row: &Row, files: &FxHashSet<String>) -> bool {
+    path_columns(None).iter().any(|column| {
+        row.get(*column).and_then(|path| path.as_str()).is_some_and(|path| files.contains(path))
+    })
+}

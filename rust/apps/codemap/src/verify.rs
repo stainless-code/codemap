@@ -119,7 +119,7 @@ impl<'a> Request<'a> {
         };
         let db = open_index(&config, &need).map_err(|refusal| refusal.0)?;
         let catalog = Catalog::load(&config.state_dir);
-        codemap_query::verify::verify(&surface, self.surface, citations, &catalog, &db)
+        codemap_query::verify::verify(&surface, self.surface, citations, &catalog, &db, &config)
     }
 
     fn read_surface(&self, typed: &TypedPaths) -> Result<Surface, String> {

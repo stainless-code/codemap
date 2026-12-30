@@ -4,12 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+use codemap_project::jsonc::{self, Key};
 use codemap_project::{Refusal, paths};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::files::{self, Change};
-use crate::jsonc::{self, Key};
 use crate::parts::{self, Markers};
 
 #[derive(Debug)]

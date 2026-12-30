@@ -12,7 +12,7 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 
 ## Still missing
 
-- The tables that exist for one query: `hits`, `file_mentions`, `module_object_uses`.
+- The table `hits`, which exists for one query with a text to search for.
 - The edit rows of `unused-imports` and `migrate-import-source`, and the formats `diff` and `diff-json`.
-- Notices about imports of the project's own packages and aliases that nobody can follow, about files that `include` or a sparse checkout leaves out, about unclear exports, and those of `find-symbol-references` and `rename-preview`.
+- The notices of `find-symbol-references` and `rename-preview`.
 - `--text`, `--ephemeral`, `--position`, `--base`, `--print-plan`, `query batch`, and an index of some files only.

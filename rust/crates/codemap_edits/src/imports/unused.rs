@@ -160,7 +160,7 @@ impl UnusedImports {
         Some(Change { line, before, after })
     }
 
-    /// One change for each line. Nothing if the result can't be read.
+    /// One change for each line. Nothing if the result has a syntax error.
     fn cut_statement(&self, first: u64, last: u64, removed: &[&str]) -> Option<Vec<Change<'_>>> {
         let arena = Allocator::default();
         let source = Source::read(&arena, &self.path, &self.text)?;
@@ -204,8 +204,7 @@ impl UnusedImports {
         let is_readable = {
             let after = with_lines(&self.text, &changes);
             let arena = Allocator::default();
-            Source::read(&arena, &self.path, &after)
-                .is_some_and(|after| after.has_errors == source.has_errors)
+            Source::read(&arena, &self.path, &after).is_some_and(|after| !after.has_errors)
         };
         (is_readable && !cuts.is_empty()).then_some(changes)
     }
@@ -250,11 +249,15 @@ fn with_lines(text: &str, changes: &[Change]) -> String {
 }
 
 /// The import on exactly these lines, with nothing else and no comment there.
+/// In a file with a syntax error, nobody knows what is used.
 fn find_statement<'s, 'a>(
     source: &'s Source<'a>,
     first: u64,
     last: u64,
 ) -> Option<&'s ImportDeclaration<'a>> {
+    if source.has_errors {
+        return None;
+    }
     let line = |offset| u64::from(source.lines.line(offset));
     let mut imports = source.program.body.iter().filter_map(|statement| match statement {
         Statement::ImportDeclaration(import) => Some(&**import),

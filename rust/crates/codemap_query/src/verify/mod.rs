@@ -6,6 +6,7 @@ mod recorded;
 
 pub use citations::{Citations, is_signal_id};
 use codemap_db::rusqlite::Connection;
+use codemap_project::Config;
 use codemap_recipes::{Catalog, Recipe, Resolved};
 pub use recorded::Surface;
 use serde::Serialize;
@@ -83,10 +84,11 @@ pub fn verify(
     citations: Citations,
     catalog: &Catalog,
     db: &Connection,
+    config: &Config,
 ) -> Result<Report, String> {
     let recipe = surface.recipe_id.as_ref().and_then(|id| catalog.find(id));
     let values = values_for(surface, recipe.as_ref())?;
-    let now = ask_again(surface, recipe.as_ref(), &values, db).map_err(|reason| {
+    let now = ask_again(surface, recipe.as_ref(), &values, db, config).map_err(|reason| {
         format!("codemap verify: re-running the surface's recipe failed: {reason}")
     })?;
     let recorded = surface.evidence();
@@ -130,13 +132,14 @@ fn ask_again(
     recipe: Option<&Recipe>,
     values: &Resolved,
     db: &Connection,
+    config: &Config,
 ) -> Result<Evidence, String> {
     let question = Question { sql: &surface.sql, recipe, values: &values.0, changed_files: None };
     let asked =
         Asked { recipe: surface.recipe_id.as_deref(), sql: &surface.sql, params: &surface.params };
     let mut files = FileHashes::new(db);
     let mut evidence = Evidence::new();
-    for row in question.rows(db)?.to_objects() {
+    for row in question.rows(db, config)?.to_objects() {
         let id = asked.signal_id(&row_key(&row, surface.identity.as_ref())?);
         let hash = evidence_hash(&row, &mut files).map_err(|error| codemap_db::message(&error))?;
         evidence.entry(id).or_default().push(hash);

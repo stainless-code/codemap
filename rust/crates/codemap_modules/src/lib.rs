@@ -3,10 +3,12 @@
 mod barrels;
 mod coverage;
 mod cycles;
+mod dependents;
 mod disk_spelling;
 mod disk_state;
 mod export_graph;
 mod fingerprint;
+mod gone;
 mod import_folders;
 mod imports;
 mod inputs;
@@ -32,11 +34,14 @@ mod workspaces;
 use std::path::{Path, PathBuf};
 
 use codemap_db::set_meta;
+use codemap_text::js;
 use rusqlite::Connection;
 
-pub use coverage::Coverage;
+pub use coverage::{Coverage, most_frequent};
+pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
+pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
 pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
 pub use moved::Moved;
@@ -44,7 +49,7 @@ pub use own_package::OwnPackage;
 pub use packages::imported_name;
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
-pub use specifier::package_name;
+pub use specifier::{is_built_in, package_name};
 pub use tsconfig::{Jsx, Tsconfig};
 pub use workspaces::workspace_folders;
 
@@ -79,6 +84,22 @@ impl Modules {
     /// Whether an import that leads to no file belongs to a library.
     pub fn is_library(&self, file: &str, specifier: &str) -> bool {
         self.libraries.has(&self.resolver, file, specifier)
+    }
+
+    /// Whether `paths` of a tsconfig lead an import into the project, also if no
+    /// file is there.
+    pub fn has_alias_into_project(&self, file: &str, specifier: &str) -> bool {
+        self.resolver.tsconfigs().has_alias_into_project(&self.root.join(file), specifier)
+    }
+
+    /// What the tsconfigs of these files extend or refer to, if it is missing.
+    pub fn missing_tsconfigs(&self, files: &[&str]) -> Vec<String> {
+        let files = files.iter().map(|file| self.root.join(file));
+        let missing = self.resolver.tsconfigs().missing_inputs_for(files);
+        let mut missing: Vec<_> =
+            missing.iter().map(|path| paths::relative(&self.root, path)).collect();
+        missing.sort_unstable_by(|a, b| js::compare(a, b));
+        missing
     }
 
     /// How JSX in a file is compiled.

@@ -3,7 +3,8 @@
 
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
-    Boundary, ChurnSettings, Fingerprint, Project, ResolverInputs, Rule, Settings, Tsconfig,
+    Boundary, ChurnSettings, Fingerprint, Modules, Project, ResolverInputs, Rule, Settings,
+    Tsconfig,
 };
 use codemap_project::Config;
 use codemap_project::config;
@@ -31,6 +32,11 @@ pub fn settings_of(config: &Config, commit: &str) -> String {
         "{}{clones}",
         with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
     )
+}
+
+/// To ask where an import leads, by the settings of the project.
+pub fn modules(config: &Config) -> Modules {
+    Modules::new(&config.root, tsconfig(config))
 }
 
 /// `manifests` are those of the project if somebody has already looked.
