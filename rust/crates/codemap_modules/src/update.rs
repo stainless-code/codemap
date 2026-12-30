@@ -150,8 +150,11 @@ impl Modules {
         moves: &Moves,
         is_indexed: &impl Fn(&Option<String>) -> bool,
     ) -> rusqlite::Result<Vec<Import>> {
-        let new_places: FxHashSet<&str> = moves.added.iter().map(|path| folder_of(path)).collect();
-        let looks_at_folders = !new_places.is_empty() || moves.import_folders.have_changed();
+        // A file that is gone can matter to an import that didn't lead to it, for
+        // example if it left open which of two sources is meant.
+        let places: FxHashSet<&str> =
+            moves.added.iter().chain(moves.removed).map(|path| folder_of(path)).collect();
+        let looks_at_folders = !places.is_empty() || moves.import_folders.have_changed();
         let finder = Finder::new(&self.resolver);
         let can_move = |import: &Import| {
             let Import { file, source, target, .. } = import;
@@ -178,7 +181,7 @@ impl Modules {
                 &mut folders,
             );
             folders.iter().any(|folder| {
-                new_places.contains(folder.as_str()) || moves.import_folders.is_changed(folder)
+                places.contains(folder.as_str()) || moves.import_folders.is_changed(folder)
             })
         };
         let mut movable = Vec::new();

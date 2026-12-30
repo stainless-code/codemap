@@ -14,6 +14,8 @@ use tempfile::TempDir;
 
 use crate::{NEED, Random, assert_same, each_at_once, open, rows, variants};
 
+const SETTINGS: &str = ".codemap/config.json";
+
 struct Repository {
     main: PathBuf,
     /// For the worktrees, and for indexes to compare with.
@@ -106,7 +108,11 @@ impl Repository {
             }
         })
         .unwrap();
-        let new = config_at(root, &self.beside.join("state"));
+        let state_dir = self.beside.join("state");
+        if let Ok(settings) = fs::read_to_string(root.join(SETTINGS)) {
+            write(&state_dir, "config.json", &settings);
+        }
+        let new = config_at(root, &state_dir);
         run_full(&new, false, &mut |_| ()).unwrap();
         let [is, should] = [config(root), new].map(|config| rows::read(&open(&config)));
         assert_same(&is, &should, &format!("{notes:?}"));
@@ -379,4 +385,29 @@ fn a_project_is_moved_with_its_index() {
     let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
     assert_eq!(count("SELECT count(*) FROM recipe_recency"), 1);
     assert_eq!(count("SELECT count(resolved_path) FROM imports"), 0);
+}
+
+/// Some clones leave out the contents of old files, so nobody can count lines.
+#[test]
+fn a_file_without_old_contents_ends_the_count_of_lines_for_all() {
+    let repository = Repository::new();
+    repository.commit(&[("a.ts", "export const a = 1;\n"), ("b.ts", "export const b = 1;\n")]);
+    let source = format!("file://{}", repository.main.display());
+    let clone = repository.beside.join("clone");
+    let into = clone.to_str().unwrap();
+    git(&repository.main, &["config", "uploadpack.allowFilter", "true"]);
+    git(&repository.main, &["clone", "-q", &source, into]);
+    write(&clone, SETTINGS, r#"{"churn":{"lines":true}}"#);
+    run_full(&config(&clone), false, &mut |_| ()).unwrap();
+    let lines = "SELECT count(lines_added) FROM file_churn";
+    let count = || open(&config(&clone)).query_row(lines, [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(count(), 2);
+
+    repository.commit(&[("b.ts", "export const b = 2;\n")]);
+    repository.commit(&[("b.ts", "export const b = 3;\n")]);
+    git(&clone, &["fetch", "-q", "--filter=blob:none", "origin"]);
+    git(&clone, &["merge", "-q", "FETCH_HEAD"]);
+    git(&clone, &["remote", "remove", "origin"]);
+    repository.update(&clone);
+    assert_eq!(count(), 0);
 }

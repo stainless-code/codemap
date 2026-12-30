@@ -102,6 +102,21 @@ const changeLine = (path: string, change: (line: string) => string) => {
 };
 const NAME = /\bexport (?:const|function|class|interface|type) (\w+)/g;
 
+const PACKAGES = ["@w/core", "@w/ui", "@w/new", "@w/core/a"];
+/** A folder that has a manifest, or gets one. */
+const pickPackage = () => {
+  const manifests = files().filter((path) => /(^|\/)package\.json$/.test(path));
+  const isNew = manifests.length === 0 || next(4) === 0;
+  return dirname(pick(isNew ? codeFiles() : manifests));
+};
+const readJson = (path: string): Record<string, unknown> => {
+  try {
+    return Object(JSON.parse(read(path)));
+  } catch {
+    return {};
+  }
+};
+
 let made = 0;
 const STEPS: Record<string, () => string> = {
   "add a function": () => {
@@ -193,6 +208,95 @@ const STEPS: Record<string, () => string> = {
     write(path, `export const made0 = 1;\nexport default 2;\n`);
     return path;
   },
+  "edit a manifest": () => {
+    const folder = pickPackage();
+    const path = join(folder, "package.json");
+    const manifest = readJson(path);
+    const built = `./dist/${pick(["index", "main", "a/b"])}`;
+    const source = pathTo(path, pick(codeFiles()));
+    const [field, value] = pick<[string, unknown]>([
+      ["name", pick(PACKAGES)],
+      ["main", pick([`${built}.js`, source, `${source}.ts`])],
+      ["types", `${built}.d.ts`],
+      ["source", `${source}.ts`],
+      ["exports", { ".": `${built}.js`, "./*": "./dist/*.js" }],
+      ["exports", { ".": { types: `${built}.d.ts`, default: `${source}.ts` } }],
+      ["imports", { "#inner/*": pick(["./dist/*.js", "./src/*.ts"]) }],
+      ["workspaces", pick([["packages/*"], ["*"], []])],
+      [pick(["main", "types", "source", "exports", "name"]), undefined],
+    ]);
+    write(path, JSON.stringify({ ...manifest, [field]: value }, null, 2));
+    return `${path} ${field}: ${JSON.stringify(value)}`;
+  },
+  "edit a tsconfig": () => {
+    const path = join(pickPackage(), "tsconfig.json");
+    const config = readJson(path);
+    const target = dirname(pathTo(path, pick(codeFiles())));
+    const [field, value] = pick<[string, unknown]>([
+      ["paths", { "~/*": [`${target}/*`], "@w/core": [`${target}/index`] }],
+      ["paths", undefined],
+      ["rootDir", pick(["src", "code", "."])],
+      ["outDir", pick(["dist", "build"])],
+      ["baseUrl", pick([".", "src", undefined])],
+    ]);
+    const compilerOptions = { ...Object(config["compilerOptions"]) };
+    compilerOptions[field] = value;
+    write(path, JSON.stringify({ ...config, compilerOptions }, null, 2));
+    return `${path} ${field}: ${JSON.stringify(value)}`;
+  },
+  "import a package": () => {
+    const path = pick(codeFiles());
+    const inner = pick(["", "", "/a/b", "/index", "/src/index"]);
+    const source = pick([
+      `${pick(PACKAGES)}${inner}`,
+      "~/index",
+      "#inner/index",
+    ]);
+    const how = pick(["import * as own from", "export * from", "import"]);
+    write(path, `${how} "${source}";\n${read(path)}`);
+    return `${path} ${how} ${source}`;
+  },
+  // Git ignores them, or they are new. Either way the index leaves them out.
+  "build, move or delete a folder": () => {
+    const folder = pickPackage();
+    const [dist, other] = [join(folder, "dist"), join(folder, "build")];
+    const how = next(3);
+    if (how === 0 && existsSync(at(dist))) {
+      rmSync(at(dist), { recursive: true });
+      return `delete ${dist}`;
+    }
+    if (how === 1 && existsSync(at(dist)) && !existsSync(at(other))) {
+      renameSync(at(dist), at(other));
+      return `${dist} -> ${other}`;
+    }
+    const path = join(
+      dist,
+      pick(["index", "main", "a/b"]) + pick([".js", ".d.ts"]),
+    );
+    write(path, "export const made0 = 1;\n");
+    return `build ${path}`;
+  },
+  "add a package that is built": () => {
+    const [name, folder] = [pick(PACKAGES), `packages/built${next(3)}`];
+    const main = pick(["./dist/index.js", "dist/main.js", "./dist/a/b.js"]);
+    write(join(folder, "package.json"), JSON.stringify({ name, main }));
+    const source = main.replace(/^(\.\/)?dist/, "src").replace(/js$/, "ts");
+    write(join(folder, source), "export const made0 = 1;\n");
+    const user = pick(codeFiles());
+    write(user, `import { made0 } from "${name}";\n${read(user)}`);
+    return `${folder} ${name} ${main} for ${user}`;
+  },
+  // Two of them leave open which is meant, and without one that is clear again.
+  "add or delete a twin": () => {
+    const sources = codeFiles().filter((path) => path.includes("/src/"));
+    const isSource = sources.length > 0 && next(3) > 0;
+    const path = pick(isSource ? sources : codeFiles());
+    const ending = pick([".ts", ".tsx", ".js", ".mts"]);
+    const twin = path.replace(/(\.d)?\.[^./]+$/, ending);
+    if (existsSync(at(twin))) rmSync(at(twin));
+    else write(twin, "export const made0 = 1;\n");
+    return twin;
+  },
   "write a file as it was": () => {
     const path = pick(files());
     const now = new Date();
@@ -225,6 +329,11 @@ if (isSmall) {
   };
   const others = Object.keys(STEPS);
   for (const name of others) STEPS[`${name} `] = STEPS[name]!;
+  // What a manifest names has to fit together, so they come more often.
+  for (const name of ["add a package that is built", "add or delete a twin"]) {
+    for (let more = 0; more < 5; more++)
+      STEPS[`${name} ${more}`] = STEPS[name]!;
+  }
   for (let more = 0; more < 12; more++) {
     STEPS[`take another variant ${more}`] = STEPS["take another variant"]!;
   }

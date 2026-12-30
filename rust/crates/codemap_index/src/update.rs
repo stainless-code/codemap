@@ -94,6 +94,7 @@ fn write(
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, changes } =
         snapshot;
 
+    let texts = copies::texts_of(db, config, changes.paths())?;
     let mut names = NameChanges::new(db);
     let Replaced { read, added, deleted, files, links } =
         replace_files(db, config, &changes, &mut names, session)?;
@@ -120,6 +121,7 @@ fn write(
     };
     link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
     if !read.is_empty() || !deleted.is_empty() {
+        copies::read_shared(db, config, &texts)?;
         copies::find(db, &config.clones, session)?;
     }
 

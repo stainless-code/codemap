@@ -41,8 +41,8 @@ fn add(
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<bool>, Problem> {
     let (root, since) = (&config.root, since_of(config));
-    let detail = Detail::of(root, config.churn.lines).name();
-    let settings = settings_of(config.churn.half_life_days, since, detail);
+    let detail = Detail::of(root, config.churn.lines);
+    let settings = settings_of(config.churn.half_life_days, since, detail.name());
     let is_only_from_git: bool = db.query_row(
         "SELECT EXISTS (SELECT 1 FROM file_churn)
            AND NOT EXISTS (SELECT 1 FROM file_churn WHERE source <> 'git')",
@@ -77,6 +77,10 @@ fn add(
     else {
         return Ok(Some(false));
     };
+    if history.detail != detail {
+        // Git lacks something that the other files were counted with.
+        return Ok(None);
+    }
     let list = files.iter().map(String::as_str).collect::<serde_json::Value>().to_string();
     db.execute(
         "DELETE FROM file_churn WHERE file_path IN (SELECT value FROM json_each(?))",
