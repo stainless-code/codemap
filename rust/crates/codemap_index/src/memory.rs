@@ -74,7 +74,7 @@ impl Memory {
         if let Some(moment) = known
             && moment.config == settings
             && (moment.churn || !need.churn)
-            && let Some(db) = moment.recall(config)?
+            && let Some(db) = moment.recall(config)
         {
             return Ok(Some((db, moment.commit.clone())));
         }
@@ -87,12 +87,15 @@ impl Memory {
         let places = clock.ok().and_then(|clock| Remembered::of(notes, clock));
         let has_same_names =
             names_in_state_dir == state::names_of_others(&config.root, &config.state_dir);
-        if let Some(places) = places.filter(|_| has_same_names) {
+        // A damaged index is for whoever reads it to notice.
+        if let Some(places) = places.filter(|_| has_same_names)
+            && let Ok(index) = Index::of(db)
+        {
             let moment = Moment {
                 config: settings,
                 churn: need.churn,
                 commit: commit.clone(),
-                index: Index::of(db)?,
+                index,
                 names_in_state_dir,
                 places,
             };
@@ -104,12 +107,12 @@ impl Memory {
 
 impl Moment {
     /// The index, if it and everything it depends on is as it was.
-    fn recall(&self, config: &Config) -> rusqlite::Result<Option<Connection>> {
+    fn recall(&self, config: &Config) -> Option<Connection> {
         // From here on, the index stays as it is for this connection.
-        let Ok(db) = open(&config.database) else { return Ok(None) };
-        let is_same = Index::of(&db)? == self.index
+        let db = open(&config.database).ok()?;
+        let is_same = Index::of(&db).ok()? == self.index
             && state::names_of_others(&config.root, &config.state_dir) == self.names_in_state_dir
             && self.places.is_same();
-        Ok(is_same.then_some(db))
+        is_same.then_some(db)
     }
 }
