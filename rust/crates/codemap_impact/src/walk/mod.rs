@@ -23,7 +23,7 @@ pub(crate) use callers::CallerWalk;
 pub(crate) use definitions::CallSite;
 use definitions::Definition;
 pub use target::Target;
-pub(crate) use target::{defining_files, not_defined, resolve_target};
+pub(crate) use target::{defining_files, looks_like_directory, not_defined, resolve_target};
 
 const DEFAULT_DEPTH: u32 = 3;
 const DEFAULT_LIMIT: usize = 500;

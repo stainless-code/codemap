@@ -16,6 +16,8 @@ reported=$("$@" --version)
 
 project=$(mktemp -d "${TMPDIR:-/tmp}/codemap-smoke.XXXXXX")
 trap 'rm -rf "${project:?}"' EXIT
+# External: a program for Windows doesn't know the folders of Git Bash.
+if command -v cygpath >/dev/null; then project=$(cygpath -m "$project"); fi
 mkdir "$project/src"
 printf 'export function f1() { return 1; }\n' >"$project/src/f1.ts"
 i=2

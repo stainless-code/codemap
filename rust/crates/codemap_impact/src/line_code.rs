@@ -91,12 +91,18 @@ impl OpenFile {
 
     fn has_indexed_content(&mut self) -> bool {
         *self.has_indexed_content.get_or_insert_with(|| {
-            let text = String::from_utf8_lossy(&self.bytes);
-            let hash = Sha256::digest(text.as_bytes());
-            let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-            hash == self.indexed_hash
+            hash_of(&String::from_utf8_lossy(&self.bytes)) == self.indexed_hash
         })
     }
+}
+
+/// As in `files.content_hash`.
+pub(crate) fn hash_of(text: &str) -> String {
+    let digits = b"0123456789abcdef";
+    let hash = Sha256::digest(text.as_bytes());
+    let digits =
+        hash.iter().flat_map(|byte| [byte >> 4, byte & 15]).map(|half| digits[usize::from(half)]);
+    digits.map(char::from).collect()
 }
 
 /// Nothing behind the last line.

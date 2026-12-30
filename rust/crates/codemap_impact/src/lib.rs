@@ -5,6 +5,7 @@ mod aliases;
 mod answer;
 mod class_members;
 mod coverage;
+mod explore;
 mod folders;
 mod left_out;
 mod line_code;
@@ -14,10 +15,12 @@ mod object_functions;
 mod place;
 mod possible_calls;
 mod properties;
+mod snippets;
 mod sql;
 mod subtypes;
 mod target_kind;
 mod test_files;
+mod trace;
 mod walk;
 mod words;
 
@@ -30,11 +33,17 @@ pub use answer::{
     Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
 };
 pub use class_members::{ClassMembers, Member, Replaced};
-pub use module_objects::{ModuleObjectUses, NamedUse, Use, find_module_object_uses};
+pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
+pub use module_objects::{
+    ModuleObjectUse, ModuleObjectUses, NamedUse, Use, all_module_object_uses,
+    find_module_object_uses,
+};
 pub use place::Place;
 pub use possible_calls::{NotChecked, PossibleCallPlace, PossibleCalls};
+pub use snippets::{Snippet, SourceReader, SymbolMatch, find_symbols};
 pub use sql::{CALLS_ON_UNKNOWN_CLASS, ENTRY_NAME, NAMESPACES, NOT_IMPORT_OR_EXPORT, OFFERS};
 pub use target_kind::PropertyKind;
+pub use trace::{Hop, PathVia, Trace, TraceQuestion, TraceTruncation, trace};
 pub use walk::{
     Backend, BaseMember, Direction, Directions, Edge, Kind, SkippedBackend, Target, Termination,
     Via,
