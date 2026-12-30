@@ -1655,10 +1655,6 @@ Key covering indexes:
 | `idx_imports_source`        | `source, file_path`                                                                            | "Who imports X?" queries                            |
 | `idx_imports_resolved`      | `resolved_path, file_path`                                                                     | Resolved path lookups                               |
 | `idx_exports_name`          | `name, file_path, kind, is_default`                                                            | Export lookup by name                               |
-| `idx_components_name`       | `name, file_path, props_type, hooks_used`                                                      | Component search by name                            |
 | `idx_components_file`       | `file_path, name`                                                                              | Components in a directory                           |
 | `idx_dependencies_to`       | `to_path, from_path`                                                                           | Reverse dependency lookups                          |
 | `idx_markers_kind`          | `kind, file_path, line_number, content`                                                        | Marker listing by kind                              |
-| `idx_css_variables_name`    | `name, value, scope, file_path`                                                                | CSS token lookup by name                            |
-| `idx_css_classes_name`      | `name, file_path, is_module`                                                                   | CSS class lookup                                    |
-| `idx_css_keyframes_name`    | `name, file_path`                                                                              | Keyframe lookup                                     |
