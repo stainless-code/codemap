@@ -36,7 +36,7 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 ## The watcher
 
-`watch.rs` keeps the index up to date while nobody asks, for the servers and for `codemap watch`. It has the same run made that a question would have made, see [`codemap_watch`](../codemap_watch/README.md) for when. **No answer trusts it:** each question still looks at the files, so an answer is right however late the system reports a change.
+`watch.rs` keeps the index up to date while nobody asks, for the servers and for `codemap watch`. It has the same run made that a question would have made, see [`codemap_watch`](../codemap_watch/README.md) for when. **No answer trusts it:** each question still looks at the files, or compares their times with those of the last look (see "A question to a server" in [`codemap_index`](../codemap_index/README.md)). So an answer is right however late the system reports a change.
 
 - **`watch_active`** says that it is at work. `pending_sync`, `pending_paths` and `reindex_in_flight` are for `/health`, and for answers with `"autoIndex": false`. An answer that has looked itself has nothing pending.
 - **It never runs a `config.ts`.** Nobody has asked, and the branch that was just checked out may be somebody else's. The next question runs it, as a command would.

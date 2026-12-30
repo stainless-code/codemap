@@ -97,8 +97,7 @@ impl Installs {
             for (name, owners) in &owners {
                 let first = name.split('/').next().unwrap_or(name);
                 let path = path.join(name);
-                if !names.iter().any(|name| name == first)
-                    || codemap_disk::symlink_metadata(&path).is_err()
+                if !names.iter().any(|name| name == first) || codemap_disk::own_kind(&path).is_err()
                 {
                     continue;
                 }

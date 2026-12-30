@@ -9,9 +9,11 @@ use codemap_disk::{doubt, exists, read_to_string};
 
 use crate::git;
 
-/// Looks at all of it, so that whoever notes it can see later whether something
-/// of it has changed. That includes files that aren't there yet.
-pub fn look_at_rules_of_git(folder: &Path) {
+/// Looks at the files that everybody has, also at those that aren't there yet.
+///
+/// Whoever notes it can see later whether something has changed. Call it before Git
+/// works and after it, so that none of them came or went meanwhile.
+pub fn look_at_files_of_git(folder: &Path) {
     let (Some(git_dir), Some(common)) =
         (git::folder_of_repository(folder), git::common_folder(folder))
     else {
@@ -28,7 +30,26 @@ pub fn look_at_rules_of_git(folder: &Path) {
     for above in folder.ancestors().take_while(|above| above.starts_with(&top)) {
         exists(&above.join(".gitignore"));
     }
-    look_at_settings(folder, &top);
+    let usual = usual_settings();
+    for file in &usual {
+        exists(file);
+    }
+}
+
+fn usual_settings() -> Vec<PathBuf> {
+    let given = |name| env::var_os(name).filter(|given| !given.is_empty()).map(PathBuf::from);
+    let home = env::home_dir();
+    let own = given("XDG_CONFIG_HOME").or_else(|| Some(home.as_ref()?.join(".config")));
+    let own = own.map(|own| own.join("git"));
+    let usual = [
+        given("GIT_CONFIG_SYSTEM"),
+        given("GIT_CONFIG_GLOBAL"),
+        home.map(|home| home.join(".gitconfig")),
+        own.as_ref().map(|own| own.join("config")),
+        own.map(|own| own.join("ignore")),
+        Some(PathBuf::from("/etc/gitconfig")),
+    ];
+    usual.into_iter().flatten().collect()
 }
 
 /// `HEAD`, and the branch that it names.
@@ -45,23 +66,14 @@ fn look_at_head(git_dir: &Path, common: &Path) {
     doubt();
 }
 
-fn look_at_settings(folder: &Path, top: &Path) {
-    let home = env::home_dir();
-    let own = env::var_os("XDG_CONFIG_HOME").filter(|given| !given.is_empty()).map(PathBuf::from);
-    let own = own.or_else(|| Some(home.as_ref()?.join(".config"))).map(|own| own.join("git"));
-    let system = env::var_os("GIT_CONFIG_SYSTEM").map(PathBuf::from);
-    let global = env::var_os("GIT_CONFIG_GLOBAL").map(PathBuf::from);
-    let usual = [
-        system,
-        global,
-        home.as_ref().map(|home| home.join(".gitconfig")),
-        own.as_ref().map(|own| own.join("config")),
-        own.map(|own| own.join("ignore")),
-        Some(PathBuf::from("/etc/gitconfig")),
-    ];
-    for file in usual.into_iter().flatten() {
-        exists(&file);
+/// The settings that only Git can name: those of this installation, and what the
+/// others include.
+pub fn look_at_settings_of_git(folder: &Path) {
+    if git::folder_of_repository(folder).is_none() {
+        return;
     }
+    let top = git::find_top(folder).unwrap_or_else(|| folder.to_owned());
+    let home = env::home_dir();
     let [listed, place] = thread::scope(|scope| {
         let ask = |args: &'static [&'static str]| {
             scope.spawn(move || git::command(folder).args(args).output().ok())

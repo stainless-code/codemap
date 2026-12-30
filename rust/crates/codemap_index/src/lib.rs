@@ -18,6 +18,7 @@ mod imports_only;
 mod inspect;
 mod languages;
 mod lock;
+mod memory;
 mod open;
 mod parallel;
 mod part;
@@ -53,6 +54,7 @@ pub use full::index_in_memory;
 pub use imports_only::read_imports;
 pub use inspect::has_current_files;
 pub use lock::{Lock, Running, is_alive};
+pub use memory::Memory;
 pub use open::{
     Need, Opened, count_files, has_index, has_whole_index, open_current, open_if_current,
     open_imports, open_only_imports, open_part,
