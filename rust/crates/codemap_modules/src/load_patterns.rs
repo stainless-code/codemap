@@ -18,10 +18,10 @@ pub struct PatternLoads {
 pub struct PatternLoad {
     pub file_path: String,
     pub line_start: u32,
-    /// It may load fewer files than its pattern takes.
-    pub is_open: bool,
-    /// One for each pattern.
+    /// What it certainly loads.
     globs: Vec<Globs>,
+    /// What it may load: a part of the pattern, or where it starts, isn't known.
+    guesses: Vec<Globs>,
     is_named: Option<NameTest>,
 }
 
@@ -55,40 +55,45 @@ impl PatternLoads {
         let read = |(file_path, line_start, text): (String, u32, String)| {
             let pattern: LoadPattern = serde_json::from_str(&text).ok()?;
             let package = package_of(&file_path, |folder| packages.contains(folder));
-            let globs = places_of(&pattern, &file_path, package)
-                .into_iter()
-                .filter_map(|places| {
-                    let mut places = places.iter().map(|globs| Globs::new(globs, &[]));
-                    // Only an alias, or a path from the top, has several.
-                    let first = places.next()?;
-                    let has_file = |globs: &Globs| files.iter().any(|path| globs.takes(path));
-                    if places.len() == 0 || has_file(&first) {
-                        return Some(first);
-                    }
-                    Some(places.find(has_file).unwrap_or(first))
-                })
-                .collect();
+            let has_file = |globs: &Globs| files.iter().any(|path| globs.takes(path));
+            let (mut globs, mut guesses) = (Vec::new(), Vec::new());
+            for places in places_to_load(&pattern, &file_path, package) {
+                let mut places: Vec<(Globs, bool)> = places
+                    .iter()
+                    .map(|(place, is_certain)| (Globs::new(place, &[]), *is_certain))
+                    .collect();
+                // Only an alias, or a path from the top, has several.
+                let at = match places.len() {
+                    0 => continue,
+                    1 => 0,
+                    _ => places.iter().position(|(globs, _)| has_file(globs)).unwrap_or(0),
+                };
+                let (place, is_certain) = places.swap_remove(at);
+                let list = if is_certain && !pattern.is_open { &mut globs } else { &mut guesses };
+                list.push(place);
+            }
             let is_named = NameTest::of(&pattern, &file_path);
-            Some(PatternLoad { file_path, line_start, is_open: pattern.is_open, globs, is_named })
+            Some(PatternLoad { file_path, line_start, globs, guesses, is_named })
         };
         Ok(Self { loads: calls.into_iter().filter_map(read).collect() })
     }
 
-    /// The calls that load this file, or may do it.
-    pub fn of<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a PatternLoad> {
-        self.loads.iter().filter(move |load| load.takes(path))
+    /// The calls that may load this file, though nobody can say it for certain.
+    pub fn possible_of<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a PatternLoad> {
+        let is_possible =
+            |load: &&PatternLoad| load.takes(&load.guesses, path) && !load.takes(&load.globs, path);
+        self.loads.iter().filter(is_possible)
     }
 
     /// The files that certainly load this one, each once.
     pub fn importers_of<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a str> {
         let mut last = "";
-        self.of(path).filter(|load| !load.is_open).map(|load| &*load.file_path).filter(
-            move |file| {
-                let is_new = *file != last;
-                last = file;
-                is_new
-            },
-        )
+        let importers = self.loads.iter().filter(|load| load.takes(&load.globs, path));
+        importers.map(|load| &*load.file_path).filter(move |file| {
+            let is_new = *file != last;
+            last = file;
+            is_new
+        })
     }
 
     /// The files of `all` that `importer` certainly loads.
@@ -98,8 +103,9 @@ impl PatternLoads {
         all: &'a [String],
     ) -> impl Iterator<Item = &'a str> {
         let loads: Vec<&PatternLoad> =
-            self.loads.iter().filter(|load| !load.is_open && load.file_path == importer).collect();
-        let is_loaded = move |path: &&String| loads.iter().any(|load| load.takes(path));
+            self.loads.iter().filter(|load| load.file_path == importer).collect();
+        let is_loaded =
+            move |path: &&String| loads.iter().any(|load| load.takes(&load.globs, path));
         all.iter().filter(is_loaded).map(String::as_str)
     }
 
@@ -109,9 +115,9 @@ impl PatternLoads {
 }
 
 impl PatternLoad {
-    fn takes(&self, path: &str) -> bool {
+    fn takes(&self, globs: &[Globs], path: &str) -> bool {
         path != self.file_path
-            && self.globs.iter().any(|globs| globs.takes(path))
+            && globs.iter().any(|globs| globs.takes(path))
             && self.is_named.as_ref().is_none_or(|is_named| is_named.takes(path))
     }
 }
@@ -161,6 +167,51 @@ pub fn places_of(pattern: &LoadPattern, file: &str, package: &str) -> Vec<Vec<Ve
     patterns.into_iter().map(|glob| places(glob).collect()).collect()
 }
 
+/// The same for an answer that has to say how certain it is: each place comes
+/// with whether the pattern certainly leads there, if it has files.
+fn places_to_load(
+    pattern: &LoadPattern,
+    file: &str,
+    package: &str,
+) -> Vec<Vec<(Vec<String>, bool)>> {
+    let places = |glob: &str| match alias_of(glob) {
+        Some(("", _)) => {
+            let places = places(glob, file, package).into_iter().enumerate();
+            places.map(|(at, place)| (place, at < 2)).collect()
+        }
+        // Settings of a build tool say where it leads. Mostly to a folder of
+        // that name.
+        Some((name, rest)) => [
+            join(&escaped_glob(package), &format!("**/{name}{rest}")),
+            format!("**/{name}{rest}"),
+            format!("**{rest}"),
+        ]
+        .map(|place| (place, false))
+        .to_vec(),
+        None => places(glob, file, package).into_iter().map(|place| (place, true)).collect(),
+    };
+    let left_out: Vec<String> = pattern
+        .patterns
+        .iter()
+        .filter_map(|glob| glob.strip_prefix('!'))
+        .flat_map(|glob| places(glob).into_iter().take(2))
+        .map(|(place, _)| format!("!{place}"))
+        .collect();
+    let with_left_out = |(place, is_certain): (String, bool)| {
+        ([vec![place], left_out.clone()].concat(), is_certain)
+    };
+    let wanted = pattern.patterns.iter().filter(|glob| !glob.starts_with('!'));
+    wanted.map(|glob| places(glob).into_iter().map(with_left_out).collect()).collect()
+}
+
+/// `("pages", "/*.ts")` for `@pages/*.ts`.
+fn alias_of(glob: &str) -> Option<(&str, &str)> {
+    let plain = glob.strip_prefix('\\').unwrap_or(glob);
+    let alias = plain.strip_prefix(['@', '~', '#', '$'])?;
+    let slash = alias.find('/').filter(|slash| alias.len() > slash + 1)?;
+    Some(alias.split_at(slash))
+}
+
 /// A `/` in front means the package, `@/` often its `src`.
 pub fn places(glob: &str, file: &str, package: &str) -> Vec<String> {
     let package = escaped_glob(package);
@@ -173,12 +224,7 @@ pub fn places(glob: &str, file: &str, package: &str) -> Vec<String> {
     if glob.starts_with("**") {
         return vec![glob.to_owned()];
     }
-    let plain = glob.strip_prefix('\\').unwrap_or(glob);
-    let is_alias = plain.starts_with(['@', '~', '#', '$']);
-    match plain.find('/').filter(|slash| is_alias && plain.len() > slash + 1) {
-        Some(slash) => {
-            ["src", "", "**"].map(|start| join(&join(&package, start), &plain[slash..])).to_vec()
-        }
-        None => Vec::new(),
-    }
+    alias_of(glob).map_or_else(Vec::new, |(_, rest)| {
+        ["src", "", "**"].map(|start| join(&join(&package, start), rest)).to_vec()
+    })
 }

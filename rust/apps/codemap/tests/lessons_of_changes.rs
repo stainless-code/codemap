@@ -531,6 +531,25 @@ mod loaded_by_pattern {
     }
 
     #[test]
+    fn where_an_alias_with_a_name_leads_is_a_guess() {
+        for (pattern, takes_others) in [("@pages/*.ts", false), ("@views/*.ts", true)] {
+            let project =
+                project(&format!("export const pages = import.meta.glob({pattern:?});\n"));
+            for (path, is_open) in [("pages/a.ts", true), ("other.ts", takes_others)] {
+                let answer = project.codemap(&["affected", path, "--json", "--with-summary"]);
+                assert!(
+                    answer.out.contains(r#""matches":[]"#),
+                    "{pattern}, {path}: {}",
+                    answer.out
+                );
+                let end = if is_open { "unresolved" } else { "exhausted" };
+                assert!(answer.out.contains(end), "{pattern}, {path}: {}", answer.out);
+                assert_eq!(answer.notes.contains("`load.ts:1`"), is_open, "{pattern}, {path}");
+            }
+        }
+    }
+
+    #[test]
     fn a_component_can_have_one() {
         let project = project("");
         project.write(&[

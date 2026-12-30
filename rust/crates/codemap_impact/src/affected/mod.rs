@@ -462,8 +462,7 @@ pub(crate) fn possible_loads_of(
 ) -> rusqlite::Result<Vec<(String, Place)>> {
     let mut found = find_loads(db, files)?;
     for file in files {
-        let open = loads.of(file).filter(|load| load.is_open);
-        found.extend(open.map(|load| {
+        found.extend(loads.possible_of(file).map(|load| {
             let place = Place { file_path: load.file_path.clone(), line_start: load.line_start };
             ((*file).to_owned(), place)
         }));
