@@ -581,3 +581,17 @@ it("keeps a percentage as a fraction", () => {
     ["--width", "0.5"],
   ]);
 });
+
+it("names the variable that a value refers to", () => {
+  const { variables } = extractCssData(
+    "/proj/styles.css",
+    ":root { --a: var(--b, 1px); --c: env(safe-area-inset-top); --d: env(--e); --f: env(other); }",
+    "styles.css",
+  );
+  expect(variables.map(({ value }) => value)).toEqual([
+    "var(--b)",
+    "env(safe-area-inset-top)",
+    "env(--e)",
+    "env(other)",
+  ]);
+});
