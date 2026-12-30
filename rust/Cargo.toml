@@ -13,8 +13,10 @@ publish = false
 [workspace.dependencies]
 codemap_agents = { path = "crates/codemap_agents" }
 codemap_answers = { path = "crates/codemap_answers" }
+codemap_changes = { path = "crates/codemap_changes" }
 codemap_clones = { path = "crates/codemap_clones" }
 codemap_coverage = { path = "crates/codemap_coverage" }
+codemap_commits = { path = "crates/codemap_commits" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_edits = { path = "crates/codemap_edits" }
@@ -37,6 +39,7 @@ fancy-regex = "0.22"
 fast-glob = "1"
 httparse = "1"
 indexmap = "2"
+junction = "2"
 # The version that lightningcss 1.33.0 on npm is built from. Raise both together.
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = [
   "serde",

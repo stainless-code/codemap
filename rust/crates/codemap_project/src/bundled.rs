@@ -25,17 +25,17 @@ pub(crate) fn is_bundled(root: &Path, path: &str) -> bool {
         File::open(root.join(path))?.take(HEAD as u64).read_to_end(&mut head)?;
         io::Result::Ok(head)
     };
-    is_bundled_by_name(path)
+    has_bundled_name(path)
         || (MAY_BE_MINIFIED.is_match(path) && head().is_ok_and(|head| has_very_long_lines(&head)))
 }
 
 /// The same for a file that was read already.
 pub fn is_bundled_text(path: &str, bytes: &[u8]) -> bool {
-    is_bundled_by_name(path)
+    has_bundled_name(path)
         || (MAY_BE_MINIFIED.is_match(path) && has_very_long_lines(&bytes[..bytes.len().min(HEAD)]))
 }
 
-fn is_bundled_by_name(path: &str) -> bool {
+pub(crate) fn has_bundled_name(path: &str) -> bool {
     NAME.is_match(&path.replace('\\', "/"))
 }
 

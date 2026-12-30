@@ -24,6 +24,8 @@ This is the next version of codemap. It has these commands so far:
   codemap query [--json] --recipe <id>
   codemap recipes [<term>] [--json]   # browse or search recipes
   codemap schema [--compact]          # tables and columns of the index
+  codemap changes [--base <ref>] [--limit <N>] [--json]
+  codemap pr-comment <report>... [--json]
   codemap version
 
 Short names for some recipes (they take the flags of query):
@@ -147,4 +149,12 @@ pub(crate) fn whole_number(text: &str) -> Option<u32> {
         reason = "too large is as good as the largest"
     )]
     Some(number as u32)
+}
+
+/// `--base=main` is one argument, `--base main` are two.
+pub(crate) fn split_flag(arg: &str) -> (&str, Option<&str>) {
+    match arg.split_once('=') {
+        Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
+        _ => (arg, None),
+    }
 }
