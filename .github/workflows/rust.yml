@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - feat/any-codebase
     paths: &paths
       - rust/**
       - src/*-cases.test.ts
@@ -88,4 +89,4 @@ jobs:
           workspaces: rust
           save-if: ${{ github.ref_name == 'main' }}
 
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast

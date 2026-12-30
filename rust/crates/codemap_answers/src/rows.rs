@@ -6,6 +6,9 @@ use codemap_text::js;
 
 use crate::table;
 
+/// A row as a JSON object, for all that looks at single values.
+pub type Row = serde_json::Map<String, serde_json::Value>;
+
 /// The rows of an answer, with the columns in the order of a JavaScript object.
 #[derive(Clone, Debug, Default)]
 pub struct Rows {
@@ -37,6 +40,13 @@ impl Rows {
             rows.push(cells.collect::<rusqlite::Result<_>>()?);
         }
         Ok(Self { columns, rows })
+    }
+
+    pub fn to_objects(&self) -> Vec<Row> {
+        let object = |row: &Vec<Value>| {
+            self.columns.iter().cloned().zip(row.iter().map(value_of_json)).collect()
+        };
+        self.rows.iter().map(object).collect()
     }
 
     /// As `JSON.stringify` writes it.
@@ -75,6 +85,30 @@ fn owned(value: ValueRef) -> Value {
     }
 }
 
+/// Numbers are those of JavaScript, so a whole one has no fraction.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "a number of JavaScript"
+)]
+fn value_of_json(value: &Value) -> serde_json::Value {
+    const LARGEST_WHOLE: f64 = 9_007_199_254_740_992.0;
+    let number = |number: f64| {
+        if number.fract() == 0.0 && number.abs() <= LARGEST_WHOLE {
+            (number as i64).into()
+        } else {
+            number.into()
+        }
+    };
+    match value {
+        Value::Null => serde_json::Value::Null,
+        Value::Integer(whole) => number(*whole as f64),
+        Value::Real(real) => number(*real),
+        Value::Text(text) => text.as_str().into(),
+        Value::Blob(bytes) => serde_json::json!({ "type": "Buffer", "data": bytes }),
+    }
+}
+
 /// Names that are whole numbers come first, in their order. Of two columns with
 /// one name, the place of the first and the value of the last count.
 fn in_order_of_an_object(names: Vec<String>) -> Vec<(String, usize)> {
@@ -110,7 +144,7 @@ fn value_as_json(value: &Value) -> String {
         Value::Real(number) if !number.is_finite() => "null".to_owned(),
         Value::Integer(_) | Value::Real(_) => number(value.into()).expect("it is a number"),
         Value::Text(text) => serde_json::Value::from(text.as_str()).to_string(),
-        Value::Blob(bytes) => serde_json::json!({ "type": "Buffer", "data": bytes }).to_string(),
+        Value::Blob(_) => value_of_json(value).to_string(),
     }
 }
 
@@ -128,5 +162,14 @@ mod tests {
             rows.to_json(),
             r#"[{"9":null,"10":3,"b":4,"a":2,"c":1e+21,"d":"a\"\n\u0007","e":{"type":"Buffer","data":[104,105]},"f":null}]"#
         );
+        let objects = rows.to_objects().into_iter().map(serde_json::Value::Object).collect();
+        assert_eq!(js::stringify(&objects), rows.to_json());
+    }
+
+    #[test]
+    fn sqlite_can_calculate() {
+        let db = Connection::open_in_memory().unwrap();
+        let rows = Rows::read(&db, "SELECT POWER(2, 3) + SQRT(4) AS n", &[]).unwrap();
+        assert_eq!(rows.to_json(), r#"[{"n":10}]"#);
     }
 }

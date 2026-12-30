@@ -16,6 +16,7 @@
     "src/**/*.ts",
     "tsdown.config.ts",
     "scripts/**/*.ts",
+    "npm/**/*.ts",
     "rust/tasks/**/*.ts"
   ]
 }

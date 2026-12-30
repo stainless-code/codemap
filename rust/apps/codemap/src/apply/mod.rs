@@ -14,9 +14,9 @@ use codemap_edits::{
     Answer, Consent, Mode, Problem, Recipe, Request, StoppedBy, apply_recipe, apply_rows,
     apply_until_empty, commit, read_rows,
 };
-use codemap_index::run_full;
+use codemap_index::Need;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal};
+use codemap_project::{Config, Refusal, TypedPaths};
 use codemap_text::js;
 
 use crate::Project;
@@ -102,8 +102,8 @@ fn run_recipe(config: &Config, options: &Options, id: &str) -> Result<Option<Ans
         commits: options.commit.is_some(),
     };
     if !is_settled {
-        let index = open_index(config, READER, true)?;
-        let preview = codemap_edits::preview_recipe(&index.db, &request)?;
+        let db = open(config)?;
+        let preview = codemap_edits::preview_recipe(&db, &request)?;
         if !preview.conflicts.is_empty() || preview.files.is_empty() {
             return Ok(Some(preview));
         }
@@ -118,9 +118,9 @@ fn run_recipe(config: &Config, options: &Options, id: &str) -> Result<Option<Ans
         request.consent = Consent::Person;
     }
     let answer = if options.until_empty {
-        apply_until_empty(&request, options.max_passes, &mut |changed| reopen(config, changed))?
+        apply_until_empty(&request, options.max_passes, &mut |_| open(config))?
     } else {
-        apply_recipe(&open_index(config, READER, true)?.db, &request)?
+        apply_recipe(&open(config)?, &request)?
     };
     if let Some(message) = &options.commit {
         commit(&config.root, message, &answer)?;
@@ -128,13 +128,10 @@ fn run_recipe(config: &Config, options: &Options, id: &str) -> Result<Option<Ans
     Ok(Some(answer))
 }
 
-/// This version can't update an index yet, so it makes a new one.
-fn reopen(config: &Config, changed: &[String]) -> Result<Connection, Problem> {
-    if !changed.is_empty() {
-        run_full(config, false, &mut |_| {})
-            .map_err(|problem| Problem::Refused(problem.to_string()))?;
-    }
-    Ok(open_index(config, READER, true)?.db)
+/// With what the files say now, so also after each pass.
+fn open(config: &Config) -> Result<Connection, Problem> {
+    let need = Need { reader: READER, churn: false, no_update: false };
+    Ok(open_index(config, &need)?)
 }
 
 fn ask() -> Result<bool, Problem> {
@@ -168,9 +165,8 @@ fn run_rows(
     }
     let rows = read_rows(rows)?;
     let has_index = config.database.exists();
-    let index = has_index.then(|| open_index(config, READER, true)).transpose()?;
-    let db = index.as_ref().map(|index| &index.db);
-    apply_rows(db, &config.root, &rows, mode_of(options)).map(Some)
+    let db = has_index.then(|| open(config)).transpose()?;
+    apply_rows(db.as_ref(), &config.root, &rows, mode_of(options)).map(Some)
 }
 
 fn read_input(project: &Project, path: &str) -> Result<String, Problem> {
@@ -179,7 +175,7 @@ fn read_input(project: &Project, path: &str) -> Result<String, Problem> {
         let mut bytes = Vec::new();
         io::stdin().lock().read_to_end(&mut bytes).map(|_| bytes)
     } else {
-        fs::read(project.to_open(path))
+        fs::read(TypedPaths::new(&project.root).to_open(path))
     };
     let name = if is_stdin { "stdin" } else { path };
     let bytes =

@@ -46,8 +46,7 @@ pub(super) fn read_manifest(path: &Path) -> (Option<String>, Option<Object>) {
     (Some(hash(&js::stringify(&counted.collect()))), fields)
 }
 
-/// All manifests and tsconfigs, first those that Git lists, in its order. An
-/// update sees them in this order too, and the one of the disk is by chance.
+/// All manifests and tsconfigs, in no particular order.
 pub(super) fn find_manifests(
     root: &Path,
     project: &Project,
@@ -76,8 +75,6 @@ pub(super) fn find_manifests(
             }
         }
     }
-    paths.sort_by_cached_key(|path| (!git_files.contains(path), path.clone()));
-    paths.dedup();
     paths
 }
 

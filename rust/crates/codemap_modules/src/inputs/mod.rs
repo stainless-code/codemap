@@ -48,10 +48,18 @@ pub struct ResolverInputs {
 
 impl ResolverInputs {
     /// `git_files` are the paths that Git tracks, and new ones that it doesn't
-    /// ignore. Empty without a repository.
-    pub fn read(project: &Project, git_files: &FxHashSet<String>) -> Self {
+    /// ignore. Empty without a repository. `manifests` are those of the project
+    /// if somebody has already looked for them.
+    pub fn read(
+        project: &Project,
+        git_files: &FxHashSet<String>,
+        manifests: Option<Vec<String>>,
+    ) -> Self {
         let root = &real_path(project.root);
-        let paths = find_manifests(root, project, git_files);
+        let mut paths = manifests.unwrap_or_else(|| find_manifests(root, project, git_files));
+        // First those that Git lists. The order of the disk is by chance.
+        paths.sort_by_cached_key(|path| (!git_files.contains(path), path.clone()));
+        paths.dedup();
         let above: Vec<&Path> = root.ancestors().skip(1).collect();
 
         // Each with its path, or with a name for what is no single file.

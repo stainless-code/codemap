@@ -4,3 +4,8 @@ lint = "clippy --workspace --all-targets --all-features --locked"
 
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+# Recipes and people's queries use `POWER`, `SQRT` and so on, which the SQLite
+# of Node and Bun has too.
+LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_MATH_FUNCTIONS"

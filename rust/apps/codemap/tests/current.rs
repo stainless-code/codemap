@@ -1,0 +1,209 @@
+//! An answer comes from an index that is up to date, whatever has happened to
+//! the files since the last one.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tempfile::TempDir;
+
+struct Project {
+    _folder: TempDir,
+    root: PathBuf,
+}
+
+struct Answer {
+    out: String,
+    notes: String,
+}
+
+fn run(program: &str, root: &Path, args: &[&str]) -> Answer {
+    let mut command = Command::new(program);
+    for (name, _) in std::env::vars_os() {
+        let name = name.to_string_lossy().into_owned();
+        if name.starts_with("GIT_") || name.starts_with("CODEMAP_") {
+            command.env_remove(name);
+        }
+    }
+    let output = command.current_dir(root).args(args).output().unwrap();
+    Answer {
+        out: String::from_utf8(output.stdout).unwrap(),
+        notes: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+impl Project {
+    /// With a commit and an index.
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let project = Self { root: dunce::canonicalize(folder.path()).unwrap(), _folder: folder };
+        project.git(&["init", "-q"]);
+        project.write("a.css", ".a {}");
+        project.write("lib/b.css", ".b {}");
+        project.commit();
+        project.codemap(&["--full"]);
+        project
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn delete(&self, path: &str) {
+        fs::remove_file(self.root.join(path)).unwrap();
+    }
+
+    fn git(&self, args: &[&str]) {
+        let me = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        run("git", &self.root, &[&me, args].concat());
+    }
+
+    fn commit(&self) {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "-m", "change"]);
+    }
+
+    fn codemap(&self, args: &[&str]) -> Answer {
+        run(env!("CARGO_BIN_EXE_codemap"), &self.root, args)
+    }
+
+    /// The classes with their files, and whether the index was behind.
+    fn classes(&self) -> (String, bool) {
+        let sql =
+            "SELECT group_concat(file_path || ' ' || name, ', ' ORDER BY file_path, name) AS c
+                   FROM css_classes";
+        let Answer { out, notes } = self.codemap(&["query", "--json", sql]);
+        let rows: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let classes = rows[0]["c"].as_str().unwrap_or_default().to_owned();
+        (classes, notes.contains("Auto-indexed ("))
+    }
+
+    #[track_caller]
+    fn assert_classes(&self, expected: &str) {
+        assert_eq!(self.classes(), (expected.to_owned(), true));
+        assert_eq!(self.classes(), (expected.to_owned(), false), "the second time");
+    }
+}
+
+#[test]
+fn a_file_is_edited_added_moved_and_deleted() {
+    let project = Project::new();
+    assert_eq!(project.classes(), ("a.css a, lib/b.css b".to_owned(), false));
+
+    project.write("a.css", ".changed {}");
+    project.assert_classes("a.css changed, lib/b.css b");
+    project.write("lib/c.css", ".c {}");
+    project.assert_classes("a.css changed, lib/b.css b, lib/c.css c");
+    fs::rename(project.root.join("lib"), project.root.join("moved")).unwrap();
+    project.assert_classes("a.css changed, moved/b.css b, moved/c.css c");
+    project.delete("a.css");
+    project.assert_classes("moved/b.css b, moved/c.css c");
+}
+
+#[test]
+fn git_switches_ignores_and_commits() {
+    let project = Project::new();
+    project.git(&["switch", "-q", "-c", "other"]);
+    project.write("a.css", ".other {}");
+    project.write("new.css", ".new {}");
+    project.commit();
+    project.assert_classes("a.css other, lib/b.css b, new.css new");
+    project.git(&["switch", "-q", "-"]);
+    project.assert_classes("a.css a, lib/b.css b");
+
+    project.write("ignored.css", ".ignored {}");
+    project.write(".gitignore", "ignored.css\n");
+    assert_eq!(project.classes(), ("a.css a, lib/b.css b".to_owned(), false));
+    project.delete(".gitignore");
+    project.assert_classes("a.css a, ignored.css ignored, lib/b.css b");
+}
+
+#[test]
+fn a_file_that_git_does_not_look_at_is_edited() {
+    let project = Project::new();
+    project.git(&["update-index", "--assume-unchanged", "a.css"]);
+    project.write("a.css", ".hidden {}");
+    project.assert_classes("a.css hidden, lib/b.css b");
+}
+
+#[test]
+fn a_file_is_written_again_as_it_was() {
+    let project = Project::new();
+    project.write("a.css", ".a {}");
+    assert_eq!(project.classes(), ("a.css a, lib/b.css b".to_owned(), false));
+}
+
+#[test]
+fn there_is_no_repository() {
+    let project = Project::new();
+    fs::remove_dir_all(project.root.join(".git")).unwrap();
+    project.codemap(&["--full"]);
+    project.write("a.css", ".changed {}");
+    project.write("lib/c.css", ".c {}");
+    project.delete("lib/b.css");
+    project.assert_classes("a.css changed, lib/c.css c");
+}
+
+#[test]
+fn the_config_changes() {
+    let project = Project::new();
+    project.write(".codemap/config.json", r#"{"include":["lib/**"]}"#);
+    project.assert_classes("lib/b.css b");
+}
+
+#[test]
+fn there_is_no_index_or_an_old_one() {
+    let project = Project::new();
+    let index = project.root.join(".codemap/index.db");
+    fs::remove_file(&index).unwrap();
+    project.assert_classes("a.css a, lib/b.css b");
+
+    let db = codemap_db::open(&index).unwrap();
+    codemap_db::set_meta(&db, "schema_version", "12").unwrap();
+    drop(db);
+    project.assert_classes("a.css a, lib/b.css b");
+}
+
+#[test]
+fn the_project_is_moved() {
+    let project = Project::new();
+    let moved = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(moved.path()).unwrap().join("moved");
+    fs::rename(&project.root, &root).unwrap();
+    let project = Project { _folder: moved, root };
+    project.assert_classes("a.css a, lib/b.css b");
+}
+
+#[test]
+fn nobody_wants_an_update() {
+    let project = Project::new();
+    project.write("a.css", ".changed {}");
+    let sql = "SELECT name FROM css_classes WHERE file_path = 'a.css'";
+    let old = "[{\"name\":\"a\"}]\n";
+
+    let Answer { out, notes } = project.codemap(&["query", "--json", "--no-auto-index", sql]);
+    assert_eq!((&*out, &*notes), (old, ""));
+    project.commit();
+    let Answer { out, notes } = project.codemap(&["query", "--json", "--no-auto-index", sql]);
+    assert_eq!(out, old);
+    assert!(notes.starts_with("Index was built at "), "{notes}");
+    assert!(notes.ends_with("; run `codemap` to catch up.\n"), "{notes}");
+
+    fs::remove_file(project.root.join(".codemap/index.db")).unwrap();
+    let Answer { out, .. } = project.codemap(&["query", "--json", "--no-auto-index", sql]);
+    assert_eq!(out, "{\"error\":\"There is no index. Run `codemap --full`.\"}\n");
+}
+
+/// A run that is just writing has the lock.
+#[test]
+fn an_answer_from_a_current_index_waits_for_nobody() {
+    let project = Project::new();
+    let lock =
+        serde_json::json!({ "pid": std::process::id(), "started_at": "2999-01-01T00:00:00.000Z" });
+    project.write(".codemap/index.lock", &lock.to_string());
+    assert_eq!(project.classes(), ("a.css a, lib/b.css b".to_owned(), false));
+}
