@@ -17,6 +17,12 @@ pub trait Modules {
     fn brings_module(&self, package: &str, name: &str) -> bool;
 }
 
+impl<M: Modules> Modules for Option<M> {
+    fn brings_module(&self, package: &str, name: &str) -> bool {
+        self.as_ref().is_some_and(|modules| modules.brings_module(package, name))
+    }
+}
+
 /// For a file without a project: nothing is known.
 pub struct NoModules;
 

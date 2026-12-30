@@ -14,6 +14,7 @@ use oxc_resolver::{ResolveOptions, Resolver};
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
+use crate::json::text_list;
 use crate::memo::Memo;
 use crate::moved::{Moved, follow};
 use crate::paths::{ends_with_one, real_path, resolve, text};
@@ -211,6 +212,37 @@ impl Tsconfigs {
             .map(|config| self.merged_of(config))
             .find(|merged| merged.options.speak_of_type_imports())
             .is_some_and(|merged| merged.options.keep_type_imports())
+    }
+
+    /// Whether a tsconfig for files in this folder has `moduleSuffixes`.
+    pub(crate) fn has_suffixes(&self, folder: &Path) -> bool {
+        let nearest = match &self.setting {
+            Tsconfig::None => None,
+            Tsconfig::File(path) => Some(path.clone()),
+            Tsconfig::Nearest => self.nearest_to(folder),
+        };
+        nearest.is_some_and(|nearest| {
+            let projects = self.projects_from(&nearest);
+            let configs = projects.iter().map(|project| project.path.clone());
+            configs.chain(self.with_siblings(&nearest)).any(|config| {
+                self.merged_of(&config)
+                    .options
+                    .module_suffixes
+                    .as_ref()
+                    .is_some_and(Value::is_array)
+            })
+        })
+    }
+
+    /// `moduleSuffixes`, if they say anything.
+    pub(crate) fn suffixes_for(&self, file: &Path) -> Option<Rc<[String]>> {
+        let configs = self.configs_for(file);
+        let said = configs.iter().find_map(|config| {
+            self.merged_of(config).options.module_suffixes.as_ref().map(text_list)
+        });
+        said.flatten()
+            .filter(|suffixes| suffixes.iter().any(|suffix| !suffix.is_empty()))
+            .map(Into::into)
     }
 
     /// How JSX in the file is compiled.

@@ -6,6 +6,8 @@ mod files;
 pub mod git;
 pub mod jsonc;
 pub mod paths;
+pub mod program;
+mod repositories;
 mod root;
 mod scripts;
 mod spelling;
@@ -21,6 +23,7 @@ pub use files::{
     Files, Included, IncludedInAnyCase, find_files, find_files_of_commit, no_match_message,
     pick_files,
 };
+pub use repositories::repositories_left_out;
 pub use root::{ProjectRoot, choose_root};
 pub use spelling::{DiskSpelling, fold};
 pub use tree::GitTree;

@@ -35,6 +35,10 @@ With `"autoIndex": false` nothing is read, and a partial index answers only if i
 
 It becomes a whole run if the settings have changed, or if a file of the index still exists but doesn't belong to the project any more.
 
+### The code of a symbol
+
+`SymbolReader` gives the lines of a symbol, for `show`, `explore`, `trace` and `context`. An index that isn't updated knows old lines, and they can belong to another function by now. So if the file has changed, it parses that file again, in memory, and looks for a symbol with the same name, kind and parent. If there is exactly one, it gives its code and its lines of now. Otherwise there is no code, but a `note` that says why.
+
 ### An answer that only follows imports
 
 `open_imports` doesn't make an index if there is no complete one. A server uses `open_only_imports`, which can be stopped on the way. It reads the imports, exports and tests of all files into memory with `read_imports`, which takes about a fifth of the CPU time of a whole index: 15 s instead of 76 s for the 38,000 files of n8n. `affected` uses it.
@@ -52,6 +56,23 @@ After each one, the index has the same rows as a new one. Only the numbers of th
 A new index is made if another version wrote the old one, if settings, manifests or tsconfigs count differently, if Git doesn't know the commit of the index, or if so many files have changed that it is faster.
 
 All of it is one transaction, so an update that is killed leaves the index as it was.
+
+### Reading ahead
+
+The rows of one file lie together, but their entries in the indexes by name are all over `index.db`. If the system doesn't have the file in memory, for example because other programs needed the room, an update waits for thousands of small reads, one after the other. So from ten changed files on, a thread reads all of it once while the update begins (`read_ahead.rs`).
+
+Median of six switches of a branch and back, on a Mac Studio that had other work (load 16 to 50):
+
+| Files that differ        | n8n, 4.9 GB | with it | vscode, 6.0 GB | with it |
+| ------------------------ | ----------- | ------- | -------------- | ------- |
+| 10, index not in memory  | 5.5 s       | 3.1 s   | 6.7 s          | 3.0 s   |
+| 20, index not in memory  | 8.2 s       | 2.9 s   | 9.7 s          | 3.4 s   |
+| 150, index not in memory | 18.3 s      | 5.9 s   | 24.1 s         | 9.2 s   |
+| 150, index in memory     | 3.9 s       | 3.5 s   | 8.6 s          | 5.4 s   |
+
+- **It stops at once if the file is in memory.** A hundred samples tell: each takes 1 µs from memory, and 115 µs from the disk of that Mac. Without this look, the large reads got in the way of the small ones: 0.5 s with 20 files.
+- **It needs twice the size of the file as free memory,** and counts the limit of a container.
+- **It never closes the file.** On Unix, a program that closes a file loses all locks that it has on it, also those of SQLite, and another program could remove the log of an update that is going on. `the_locks_of_the_update_stay` holds that.
 
 `open_current` looks without a lock first. That look still counts once it has the lock, but only if it got it at once and nobody has written since.
 
@@ -134,6 +155,12 @@ From `codemap_modules`: `index_fingerprint`, `tsconfig_files`, `tracked_manifest
 - **A dead lock goes to one run only.** After a crash, or when an editor starts several servers again, two programs can find the same `index.lock` of a run that is gone. In the TypeScript version both delete it, and the second one deletes the lock that the first has just taken. Then both write. Here one of them has to wait. Together with a TypeScript version on the same index, that still can happen.
 - **`--files` says `Targeted reindex: 1 files`,** without `(setup 3ms)`, and `can't be read (not a directory)` instead of `(ENOTDIR)`.
 - **`--performance` has the phase `look`,** the search for what has changed. In the TypeScript version it is in no phase. And a phase can need less than the 20 MB of memory that Bun starts with.
+- **A changed file never shows the code of something else.** With `"autoIndex": false`, somebody adds a line at the top of `a.ts`. Then `codemap show save --source` shows `save` as it is now, at its new lines, and still says `[STALE]`, because the rest of the answer comes from the index. The TypeScript version shows what stands in the old lines: here all of `save` but its end, and after a larger edit another function. If `save` is gone, the answer is a note in the place of the code:
+
+  ```text
+  a.ts has changed since the last index, and has no function `save` any more.
+  ```
+
 - **With `"autoIndex": false`, `show` answers from a partial index** if that holds every file with the name, as recipes do. The TypeScript version refuses. If such a file has changed since, both `show` and a server refuse, instead of answering with the old lines.
 - **A database of somebody else stays as it is.** With `databasePath: "../app.db"`, the TypeScript version writes its tables beside those of the other program, and replaces the ones with the same name. Here every command refuses.
 - **A folder that can't be written to doesn't matter** as long as its index is up to date. The TypeScript version refuses to answer.

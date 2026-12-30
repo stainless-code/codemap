@@ -37,6 +37,7 @@ pub(super) struct Options {
     pub(super) declaration_dir: Option<Value>,
     verbatim_module_syntax: Option<Value>,
     imports_not_used_as_values: Option<Value>,
+    pub(super) module_suffixes: Option<Value>,
     pub(super) jsx: Option<Value>,
     pub(super) jsx_factory: Option<Value>,
     pub(super) jsx_fragment_factory: Option<Value>,
@@ -141,6 +142,7 @@ impl Options {
             declaration_dir: option("declarationDir"),
             verbatim_module_syntax: option("verbatimModuleSyntax"),
             imports_not_used_as_values: option("importsNotUsedAsValues"),
+            module_suffixes: option("moduleSuffixes"),
             jsx: option("jsx"),
             jsx_factory: option("jsxFactory"),
             jsx_fragment_factory: option("jsxFragmentFactory"),
@@ -173,6 +175,7 @@ impl Options {
             imports_not_used_as_values: self
                 .imports_not_used_as_values
                 .or(base.imports_not_used_as_values),
+            module_suffixes: self.module_suffixes.or(base.module_suffixes),
             jsx: self.jsx.or(base.jsx),
             jsx_factory: self.jsx_factory.or(base.jsx_factory),
             jsx_fragment_factory: self.jsx_fragment_factory.or(base.jsx_fragment_factory),

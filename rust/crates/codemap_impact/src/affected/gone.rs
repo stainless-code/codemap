@@ -37,6 +37,10 @@ const PYTHON: &str = "
     WHERE f.language = 'python'
     ORDER BY 1, 2";
 
+/// `./a` that leads to `a.json`, which is tried last. So it led to a deleted
+/// `a.ts`.
+const IMPLIED: &str = "resolved_path LIKE '%.json' AND source NOT LIKE '%.json'";
+
 /// Of `changed`, only those that are gone count.
 pub fn find_gone_files(
     db: &Connection,
@@ -81,7 +85,8 @@ pub fn find_gone_files(
     ];
     for (query, loads) in queries {
         let sql = format!(
-            "SELECT file_path, source FROM ({query}) WHERE (resolved_path IS NULL OR ({BARE}))
+            "SELECT file_path, source FROM ({query})
+             WHERE (resolved_path IS NULL OR ({BARE}) OR ({IMPLIED}))
                AND file_path NOT IN {OTHER_LANGUAGES}"
         );
         let imports: Vec<(String, String)> =

@@ -1,6 +1,7 @@
 //! The shortest way from one function to another.
 
 use codemap_db::unfollowed::language_of;
+use codemap_index::SymbolReader;
 use codemap_project::Config;
 use codemap_recipes::{Catalog, Resolved, Values};
 use indexmap::{IndexMap, IndexSet};
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::coverage::ResolutionCoverage;
 use crate::place::Place;
 use crate::snippets::{
-    Snippet, SourceReader, SymbolMatch, find_symbols, snippet_budget, within_source_budget,
+    Snippet, SymbolMatch, find_symbols, read_code, snippet_budget, within_source_budget,
 };
 use crate::sql::{has_rows, json, rows};
 use crate::walk::{
@@ -129,10 +130,10 @@ fn answer(
         Some(budget) => budget,
         None => snippet_budget(db)?,
     };
-    let mut reader = SourceReader::new(db, &project.root);
+    let mut reader = SymbolReader::new(db, &project.root);
     let mut snippets = Vec::new();
     for symbol in definitions_on(db, &path)? {
-        snippets.push(reader.read(symbol)?);
+        snippets.push(read_code(&mut reader, symbol)?);
     }
     let (snippets, truncated) = within_source_budget(snippets, budget);
     let snippets_skipped_reason = if !has_path || !snippets.is_empty() {

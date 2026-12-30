@@ -28,6 +28,7 @@ mod python;
 mod re_export_chains;
 mod resolver;
 mod specifier;
+mod suffixes;
 mod tsconfig;
 mod update;
 mod version_range;

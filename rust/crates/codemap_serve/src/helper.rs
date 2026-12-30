@@ -6,14 +6,14 @@
 use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{self, Child, ChildStdin, Command, Stdio};
+use std::process::{self, Child, ChildStdin, Stdio};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use codemap_index::Part;
 use codemap_project::config::UserConfig;
-use codemap_project::{Config, Refusal};
+use codemap_project::{Config, Refusal, program};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -124,7 +124,7 @@ impl Helper {
         }
         let Work { command, config, part } = work;
         let started = env::current_exe().and_then(|program| {
-            Command::new(program)
+            program::command(program)
                 .args([Path::new("--root"), &config.root])
                 .args([Path::new("--state-dir"), &config.state_dir])
                 .args(command)

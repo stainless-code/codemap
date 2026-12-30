@@ -1,0 +1,44 @@
+{
+  "resolution_coverage": {"total":13,"resolved":12,"external":0,"not_indexed":0,"unresolved":1,"unresolved_ratio":0.077,"top_unresolved":[{"specifier":"./Theme","count":1}],"top_not_indexed":[]},
+  "imports": [
+    [1,"src/app.tsx","./Widget","import",0,"src/Widget/index.tsx"],
+    [2,"src/app.tsx","./Data","import",0,"src/Data/index.ts"],
+    [3,"src/app.tsx","./Only","import",0,"src/Only.json"],
+    [4,"src/app.tsx","./Theme","import",0,null],
+    [5,"src/app.tsx","./Both","import",0,"src/Both.ts"],
+    [6,"src/app.tsx","./Widget.css","import",0,"src/Widget.css"],
+    [7,"src/app.tsx","./Data.json","import",0,"src/Data.json"],
+    [8,"src/app.tsx","@/Widget","import",0,"src/Widget/index.tsx"],
+    [9,"src/app.tsx","./JsonFolder","import",0,"src/JsonFolder/index.json"],
+    [10,"src/new.js","./Widget","import",0,"src/Widget/index.tsx"],
+    [11,"src/new.js","./Data","import",0,"src/Data/index.ts"],
+    [12,"src/old.cjs","./Data","require",0,"src/Data.json"],
+    [13,"src/old.cjs","./Widget","require",0,"src/Widget/index.tsx"]
+  ],
+  "exports": [
+    [1,"src/Both.ts","Both",0,0,null,null,null],
+    [2,"src/Both/index.ts","Both",0,0,null,null,null],
+    [3,"src/Data/index.ts","default",0,0,null,null,null],
+    [4,"src/Widget/index.tsx","Widget",0,0,null,null,null],
+    [5,"src/app.tsx","Again",1,0,"./Widget","Widget","src/Widget/index.tsx"]
+  ],
+  "dynamic_imports": [
+    [1,"src/app.tsx","literal","./Widget","src/Widget/index.tsx"]
+  ],
+  "dependencies": [
+    ["src/app.tsx","src/Both.ts","static"],
+    ["src/app.tsx","src/Data.json","static"],
+    ["src/app.tsx","src/Data/index.ts","static"],
+    ["src/app.tsx","src/JsonFolder/index.json","static"],
+    ["src/app.tsx","src/Only.json","static"],
+    ["src/app.tsx","src/Widget.css","static"],
+    ["src/app.tsx","src/Widget/index.tsx","static"],
+    ["src/new.js","src/Data/index.ts","static"],
+    ["src/new.js","src/Widget/index.tsx","static"],
+    ["src/old.cjs","src/Data.json","static"],
+    ["src/old.cjs","src/Widget/index.tsx","static"]
+  ],
+  "re_export_chains": [
+    ["src/app.tsx","Again","src/Widget/index.tsx","Widget",1,0]
+  ]
+}

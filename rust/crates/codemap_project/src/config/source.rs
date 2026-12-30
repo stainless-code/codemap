@@ -2,12 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde_json::Value;
 
 use super::{UserConfig, check, text};
-use crate::{PINNED, Refusal, state};
+use crate::{PINNED, Refusal, program, state};
 
 /// Where settings come from, for the messages.
 #[derive(Clone, Copy, Debug)]
@@ -160,7 +160,7 @@ fn run(file: &Path, here: &Path) -> Result<Value, String> {
     fs::write(&script, SCRIPT).map_err(|error| format!("The config can't be run: {error}"))?;
     let mut first = None;
     for runtime in RUNTIMES {
-        let ended = Command::new(runtime)
+        let ended = program::command(runtime)
             .args([&script, file, &answer])
             .current_dir(here)
             .env_remove(PINNED)

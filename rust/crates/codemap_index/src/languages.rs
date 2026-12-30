@@ -31,7 +31,7 @@ pub(crate) struct SourceFile<'a> {
     pub(crate) path: &'a str,
     pub(crate) source: &'a str,
     pub(crate) wants_clone_tokens: bool,
-    /// With the setting `python`.
+    /// With the setting `python`. Without it, only what the file says itself.
     pub(crate) python: Option<&'a PythonProject>,
     /// Adds its row in `files`, which has to be the first one.
     pub(crate) add_to: &'a dyn Fn(&mut Rows, HasSideEffects) -> Cell,
@@ -39,7 +39,7 @@ pub(crate) struct SourceFile<'a> {
 
 impl SourceFile<'_> {
     fn modules(&self) -> impl codemap_python::Modules {
-        self.python.map(|project| project.seen_from(self.path)).expect("Python is on")
+        self.python.map(|project| project.seen_from(self.path))
     }
 }
 

@@ -7,7 +7,7 @@ use codemap_coverage::OUTDATED_FILES;
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_project::config::is_default_include;
-use codemap_project::{Config, no_match_message};
+use codemap_project::{Config, no_match_message, repositories_left_out};
 use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
@@ -139,6 +139,9 @@ pub(super) fn find(
     }
     if reads(&["package_mentions"]) {
         not_installed(db)?.into_iter().for_each(&mut remark);
+    }
+    if question.recipe_id() == "index-summary" {
+        repositories_left_out(config, None).into_iter().for_each(&mut remark);
     }
     if !is_default_include(&config.include) && !has_rows(db, "SELECT 1 FROM files")? {
         missing.push(Missing { message: no_match_message(&config.include), is_blind: true });

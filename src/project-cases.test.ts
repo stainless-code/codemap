@@ -27,6 +27,7 @@ interface ProjectCase {
   queries?: string[][];
   is?: Result;
   better?: Record<"before" | "after", StoredRow | undefined>[];
+  alsoSays?: string[];
 }
 
 interface StoredRow {

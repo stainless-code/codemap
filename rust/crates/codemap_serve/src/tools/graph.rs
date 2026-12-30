@@ -152,6 +152,7 @@ pub(super) fn answer_affected(
 ) -> Result<Answer, Failure> {
     let AffectedArgs { paths, changed_since, test_glob, max_depth, test_glob_only } = read(args)?;
     let config = &call.config;
+    let are_typed = paths.is_some();
     let written = match paths {
         Some(paths) => paths,
         None => files_changed_since(changed_since.as_deref().unwrap_or("HEAD"), config)
@@ -184,7 +185,7 @@ pub(super) fn answer_affected(
         test_reads: &config.test_reads,
     };
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: test_glob_only };
-    let question = AffectedQuestion { changed: &changed, filter, max_depth };
+    let question = AffectedQuestion { changed: &changed, are_typed, filter, max_depth };
     let found = affected(&open.db, &project, &question).map_err(failure)?;
     Ok(answer_of_affected(found).with(open))
 }

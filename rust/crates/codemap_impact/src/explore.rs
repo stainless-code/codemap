@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use codemap_db::unfollowed::{FileCounts, language_of};
+use codemap_index::SymbolReader;
 use codemap_project::Config;
 use codemap_search::show::where_written;
 use codemap_text::cut_end;
@@ -14,8 +15,8 @@ use serde::Serialize;
 
 use crate::member_name::why_no_member;
 use crate::snippets::{
-    Snippet, SourceReader, SymbolMatch, cut_to_json_length, find_symbols, json_length,
-    snippet_budget, within_budget,
+    Snippet, SymbolMatch, cut_to_json_length, find_symbols, json_length, read_code, snippet_budget,
+    within_budget,
 };
 use crate::sql::{is_false, json, rows};
 use crate::walk::{
@@ -157,8 +158,8 @@ fn answer(
         .collect();
     let symbols = unique(interleave([own, definitions_of(db, &listed)?]));
     let total_snippets = symbols.len();
-    let mut reader = SourceReader::new(db, &project.root);
-    let snippets = symbols.into_iter().map(|symbol| reader.read(symbol));
+    let mut reader = SymbolReader::new(db, &project.root);
+    let snippets = symbols.into_iter().map(|symbol| read_code(&mut reader, symbol));
     let snippets = take_snippets(snippets, budget - listed_chars)?;
 
     let mut warnings = Vec::new();
