@@ -238,7 +238,7 @@ pub fn create<T, E: From<rusqlite::Error> + From<io::Error>>(
     write: impl FnOnce(&Transaction) -> Result<T, E>,
 ) -> Result<T, E> {
     let unfinished = beside(path, ".new");
-    remove(&unfinished)?;
+    delete(&unfinished)?;
     let result = write_new(&unfinished, write);
     if result.is_err() {
         delete(&unfinished)?;
