@@ -46,6 +46,8 @@ codemap_db::rebuild(&mut db, |db| {
 
 `ModuleLinks` before and after an edit, and `can_type_links_change`, tell whether the cycles have to be found again.
 
+`module_cycles.path` holds the shortest way around from each file. In a ring of thousands of files that import each other one after the other, that is a way through all of them for each, so its size grows with the square.
+
 ## The fingerprint
 
 Seven hashes with `:` between them. The next run compares them with its own.

@@ -37,9 +37,16 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`rename/check.rs`** refuses names that aren't valid, class members and other symbols of which codemap can't see all uses.
 - **`rename/collisions.rs`** refuses a new name that already means something at one of the places.
 - **`rename/skipped.rs`** and **`uses.rs`** list places that may mean the symbol and that no row changes, such as `(await import("./lib")).fn()`. They follow module objects through the tree of the file.
+- **`rename/taken_out.rs`** decides about `const { fn } = require("./lib")`, where a variable has the name only because it comes out of its module.
+- **`rename/words.rs`** refuses a new name that is a word of the language at one of the places, such as `async` in `for (async of list)`. For these 26 names it parses each changed file again before anything is written.
 
 ## Differences
 
+- **`const { fn } = require("./lib")`** and `await import("./lib")` become `{ go }` when `./lib` is certain to have the symbol. If codemap can't say, as in `{ fn } = lib` or `require("./nowhere")`, it leaves the variable alone and lists it. The TypeScript version writes `{ fn: go }`, and `go` is `undefined`. With `--define-in`, both versions only list these places.
+- **`export { fn as fn }`** becomes `export { go as go }`. The TypeScript version writes `export { go as fn }` and `go` into the files that import it.
+- **`import lib = require("./lib")`** counts as a module object: `lib.fn()`, `const { fn } = lib` and `import inner = lib.fn` are listed. The TypeScript version says nothing.
+- **A new name that is a word only in some places** is refused where it would not compile or mean something else: `async` in `for (async of list)`, a type `readonly` or `keyof`. The TypeScript version writes it.
+- **`import("./lib").T` in the JSDoc of a JavaScript file** is listed, also if nothing else in the file changes. The TypeScript version lists it only in edited files.
 - **All files or none.** If somebody saves a file while `apply` runs, the TypeScript version writes the other files and exits with 1. Here nothing is written. Only `--until-empty` keeps what earlier passes wrote, and says so.
 - **A file that can't be written** changes nothing either. The TypeScript version keeps the files before it.
 - **A later pass of `--until-empty` that is refused** always names the files that are written already, not only with `--commit`.

@@ -2929,5 +2929,5227 @@
       "tokens": [],
       "lines": []
     }
+  },
+  {
+    "path": "a.ts",
+    "source": "export const a = 1;\n",
+    "is": {
+      "tokens": [
+        "export",
+        "f:declaration",
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const width = 0x10;\nconst label = 'hello';\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:width",
+        "/",
+        "f:init",
+        "lit:n:0x10",
+        "/",
+        "/",
+        "var:const",
+        "f:id",
+        "id:label",
+        "/",
+        "f:init",
+        "lit:s:8I8Uu9nQ1iv",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "// a comment that must not become tokens\nexport function pick(rows) {\n  if (rows.length > 0) {\n    return rows.filter((row) => row.total);\n  }\n  return [];\n}\n",
+    "is": {
+      "tokens": [
+        "export",
+        "f:declaration",
+        "fn",
+        "f:id",
+        "id:pick",
+        "/",
+        "f:params",
+        "id:rows",
+        "/",
+        "f:body",
+        "if",
+        "f:test",
+        "bin:>",
+        "f:left",
+        "member",
+        "f:object",
+        "id:rows",
+        "/",
+        "f:property",
+        "id:length",
+        "/",
+        "/",
+        "f:right",
+        "lit:n:0",
+        "/",
+        "/",
+        "f:consequent",
+        "return",
+        "call",
+        "f:callee",
+        "member",
+        "f:object",
+        "id:rows",
+        "/",
+        "f:property",
+        "id:filter",
+        "/",
+        "/",
+        "f:arguments",
+        "fn:arrow",
+        "f:params",
+        "id:row",
+        "/",
+        "f:body",
+        "member",
+        "f:object",
+        "id:row",
+        "/",
+        "f:property",
+        "id:total",
+        "/",
+        "/",
+        "/",
+        "/",
+        "/",
+        "/",
+        "return",
+        "array",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+        3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+        4, 4, 4, 4, 4, 4, 4, 5, 6, 6, 6, 6, 7, 7
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a = 1;\n\nconst b = 2;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/",
+        "var:const",
+        "f:id",
+        "id:b",
+        "/",
+        "f:init",
+        "lit:n:2",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const re = /ab+c/gi;\nconst tpl = `x ${re.source} y`;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:re",
+        "/",
+        "f:init",
+        "lit:re:P_FfvECeMzH",
+        "/",
+        "/",
+        "var:const",
+        "f:id",
+        "id:tpl",
+        "/",
+        "f:init",
+        "f:quasis",
+        "tpl:cxGAbBUCVwo",
+        "/",
+        "tpl:YKh_VsN2J3t",
+        "/",
+        "f:expressions",
+        "member",
+        "f:object",
+        "id:re",
+        "/",
+        "f:property",
+        "id:source",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+        2, 2, 2, 2
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "f(g(x), y);\n",
+    "is": {
+      "tokens": [
+        "call",
+        "f:callee",
+        "id:f",
+        "/",
+        "f:arguments",
+        "call",
+        "f:callee",
+        "id:g",
+        "/",
+        "f:arguments",
+        "id:x",
+        "/",
+        "/",
+        "id:y",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "f(g(x, y));\n",
+    "is": {
+      "tokens": [
+        "call",
+        "f:callee",
+        "id:f",
+        "/",
+        "f:arguments",
+        "call",
+        "f:callee",
+        "id:g",
+        "/",
+        "f:arguments",
+        "id:x",
+        "/",
+        "id:y",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a = 1; // trailing comment\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a=1;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h() { return 1; }\n",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:body",
+        "return",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "async function h() { return 1; }\n",
+    "is": {
+      "tokens": [
+        "fn:async",
+        "f:id",
+        "id:h",
+        "/",
+        "f:body",
+        "return",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function* h() { yield 1; }\n",
+    "is": {
+      "tokens": [
+        "fn:generator",
+        "f:id",
+        "id:h",
+        "/",
+        "f:body",
+        "yield",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "async function* h() { yield 1; }\n",
+    "is": {
+      "tokens": [
+        "fn:async:generator",
+        "f:id",
+        "id:h",
+        "/",
+        "f:body",
+        "yield",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "++value;\n",
+    "is": {
+      "tokens": ["upd:++:pre", "id:value", "/", "/"],
+      "lines": [1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "value++;\n",
+    "is": {
+      "tokens": ["upd:++:post", "id:value", "/", "/"],
+      "lines": [1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "--value;\n",
+    "is": {
+      "tokens": ["upd:--:pre", "id:value", "/", "/"],
+      "lines": [1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "value--;\n",
+    "is": {
+      "tokens": ["upd:--:post", "id:value", "/", "/"],
+      "lines": [1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>Hello</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:khzwltMFbVX",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>Bye</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:WcLbdjmGjEs",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>\n</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p></p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>\n  Hello\n  World\n</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:H_pzkdOKNAL",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1, 4, 4, 4, 4, 4]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>Hello World</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:H_pzkdOKNAL",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p> Hello </p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:QSYuHThmK6w",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f = (a: number): number => a;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:number",
+        "/",
+        "f:body",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f = (a: string): string => a;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:string",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:string",
+        "/",
+        "f:body",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "interface A { x: number }\n",
+    "is": {
+      "tokens": [
+        "ts:interface",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "ts:prop",
+        "f:key",
+        "id:x",
+        "/",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "interface A { x: string }\n",
+    "is": {
+      "tokens": [
+        "ts:interface",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "ts:prop",
+        "f:key",
+        "id:x",
+        "/",
+        "f:typeAnnotation",
+        "ts:string",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = 'a' | 'b';\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:union",
+        "ts:literal",
+        "lit:s:lV09V6xyQBv",
+        "/",
+        "/",
+        "ts:literal",
+        "lit:s:oAz5HzQdGHg",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = 'a' & 'b';\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:intersection",
+        "ts:literal",
+        "lit:s:lV09V6xyQBv",
+        "/",
+        "/",
+        "ts:literal",
+        "lit:s:oAz5HzQdGHg",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "import type { A } from 'm';\n",
+    "is": {
+      "tokens": [
+        "import:type",
+        "f:specifiers",
+        "import:spec",
+        "f:imported",
+        "id:A",
+        "/",
+        "f:local",
+        "id:A",
+        "/",
+        "/",
+        "f:source",
+        "lit:s:h3X82bPet4i",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "import { A } from 'm';\n",
+    "is": {
+      "tokens": [
+        "import",
+        "f:specifiers",
+        "import:spec",
+        "f:imported",
+        "id:A",
+        "/",
+        "f:local",
+        "id:A",
+        "/",
+        "/",
+        "f:source",
+        "lit:s:h3X82bPet4i",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "export type { A } from 'm';\n",
+    "is": {
+      "tokens": [
+        "export:type",
+        "f:specifiers",
+        "export:spec",
+        "f:local",
+        "id:A",
+        "/",
+        "f:exported",
+        "id:A",
+        "/",
+        "/",
+        "f:source",
+        "lit:s:h3X82bPet4i",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "export { A } from 'm';\n",
+    "is": {
+      "tokens": [
+        "export",
+        "f:specifiers",
+        "export:spec",
+        "f:local",
+        "id:A",
+        "/",
+        "f:exported",
+        "id:A",
+        "/",
+        "/",
+        "f:source",
+        "lit:s:h3X82bPet4i",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = any;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:any",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = unknown;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:unknown",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = null;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:null",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = undefined;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:undefined",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = void;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:void",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = never;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:never",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = symbol;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:symbol",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = object;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:object",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = bigint;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:bigint",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = number[];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:array",
+        "ts:number",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = string[];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:array",
+        "ts:string",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = [number, string];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:tuple",
+        "ts:number",
+        "/",
+        "ts:string",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = [string, number];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:tuple",
+        "ts:string",
+        "/",
+        "ts:number",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = Array<number>;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:Array",
+        "/",
+        "f:typeArguments",
+        "ts:type-args",
+        "ts:number",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = Array<string>;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:Array",
+        "/",
+        "f:typeArguments",
+        "ts:type-args",
+        "ts:string",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = Array;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:Array",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T<U extends string> = U;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeParameters",
+        "ts:type-params",
+        "ts:type-param",
+        "f:name",
+        "id:U",
+        "/",
+        "f:constraint",
+        "ts:string",
+        "/",
+        "/",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T<U extends number> = U;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeParameters",
+        "ts:type-params",
+        "ts:type-param",
+        "f:name",
+        "id:U",
+        "/",
+        "f:constraint",
+        "ts:number",
+        "/",
+        "/",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T<U = string> = U;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeParameters",
+        "ts:type-params",
+        "ts:type-param",
+        "f:name",
+        "id:U",
+        "/",
+        "f:default",
+        "ts:string",
+        "/",
+        "/",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T<U> = U;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeParameters",
+        "ts:type-params",
+        "ts:type-param",
+        "f:name",
+        "id:U",
+        "/",
+        "/",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T<in U> = U;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeParameters",
+        "ts:type-params",
+        "ts:type-param:in",
+        "f:name",
+        "id:U",
+        "/",
+        "/",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type F = (a: number) => void;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:F",
+        "/",
+        "f:typeAnnotation",
+        "ts:function-type",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:void",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type F = (a: string) => void;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:F",
+        "/",
+        "f:typeAnnotation",
+        "ts:function-type",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:string",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:void",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type F = new (a: number) => object;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:F",
+        "/",
+        "f:typeAnnotation",
+        "ts:ctor",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:object",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h<T>(a: T): T { return a; }\n",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:typeParameters",
+        "ts:type-params",
+        "ts:type-param",
+        "f:name",
+        "id:T",
+        "/",
+        "/",
+        "/",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:T",
+        "/",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:ref",
+        "f:typeName",
+        "id:T",
+        "/",
+        "/",
+        "f:body",
+        "return",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(a: unknown): unknown { return a; }\n",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:unknown",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:unknown",
+        "/",
+        "f:body",
+        "return",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = 'a';\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:literal",
+        "lit:s:lV09V6xyQBv",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = 'b';\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:literal",
+        "lit:s:oAz5HzQdGHg",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = true;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:literal",
+        "lit:b:true",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = false;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:literal",
+        "lit:b:false",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = 1;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:literal",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = 2;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:literal",
+        "lit:n:2",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = keyof U;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:keyof",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = typeof x;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:typeof",
+        "f:exprName",
+        "id:x",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = readonly string[];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:readonly",
+        "ts:array",
+        "ts:string",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = unique symbol;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:unique",
+        "ts:symbol",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = x;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:ref",
+        "f:typeName",
+        "id:x",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = U[K];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:indexed-access",
+        "f:objectType",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "f:indexType",
+        "ts:ref",
+        "f:typeName",
+        "id:K",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = U & K;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:intersection",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "ts:ref",
+        "f:typeName",
+        "id:K",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = U extends V ? W : Z;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:conditional",
+        "f:checkType",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "f:extendsType",
+        "ts:ref",
+        "f:typeName",
+        "id:V",
+        "/",
+        "/",
+        "f:trueType",
+        "ts:ref",
+        "f:typeName",
+        "id:W",
+        "/",
+        "/",
+        "f:falseType",
+        "ts:ref",
+        "f:typeName",
+        "id:Z",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = U | V | W | Z;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:union",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "ts:ref",
+        "f:typeName",
+        "id:V",
+        "/",
+        "/",
+        "ts:ref",
+        "f:typeName",
+        "id:W",
+        "/",
+        "/",
+        "ts:ref",
+        "f:typeName",
+        "id:Z",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = { [K in keyof U]?: string };\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:mapped:optional",
+        "f:key",
+        "id:K",
+        "/",
+        "f:constraint",
+        "ts:keyof",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/",
+        "f:typeAnnotation",
+        "ts:string",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = { [K in keyof U]: string };\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:mapped",
+        "f:key",
+        "id:K",
+        "/",
+        "f:constraint",
+        "ts:keyof",
+        "ts:ref",
+        "f:typeName",
+        "id:U",
+        "/",
+        "/",
+        "/",
+        "f:typeAnnotation",
+        "ts:string",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type F = (x: any) => x is string;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:F",
+        "/",
+        "f:typeAnnotation",
+        "ts:function-type",
+        "f:params",
+        "id:x",
+        "f:typeAnnotation",
+        "ts:any",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:predicate",
+        "f:parameterName",
+        "id:x",
+        "/",
+        "f:typeAnnotation",
+        "ts:string",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type F = (x: any) => boolean;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:F",
+        "/",
+        "f:typeAnnotation",
+        "ts:function-type",
+        "f:params",
+        "id:x",
+        "f:typeAnnotation",
+        "ts:any",
+        "/",
+        "/",
+        "f:returnType",
+        "ts:boolean",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = { x?: number };\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:type-literal",
+        "ts:prop:optional",
+        "f:key",
+        "id:x",
+        "/",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = { x: number };\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:type-literal",
+        "ts:prop",
+        "f:key",
+        "id:x",
+        "/",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = { readonly x: number };\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:type-literal",
+        "ts:prop:readonly",
+        "f:key",
+        "id:x",
+        "/",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(a?: number) {}\n",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:params",
+        "id:a:optional",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(a: number) {}\n",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:params",
+        "id:a",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A { private x = 1; }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "field:private",
+        "f:key",
+        "id:x",
+        "/",
+        "f:value",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A { x = 1; }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "field",
+        "f:key",
+        "id:x",
+        "/",
+        "f:value",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "abstract class A {}\n",
+    "is": {
+      "tokens": ["class:abstract", "f:id", "id:A", "/", "/"],
+      "lines": [1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A {}\n",
+    "is": {
+      "tokens": ["class", "f:id", "id:A", "/", "/"],
+      "lines": [1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A extends B { override m() {} }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:superClass",
+        "id:B",
+        "/",
+        "f:body",
+        "method:method:override",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:expr",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A extends B { m() {} }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:superClass",
+        "id:B",
+        "/",
+        "f:body",
+        "method:method",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:expr",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "declare const x: number;\n",
+    "is": {
+      "tokens": [
+        "var:const:declare",
+        "f:id",
+        "id:x",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const x: number;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:x",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A { static m() {} }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "method:method:static",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:expr",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A { m() {} }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "method:method",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:expr",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A { constructor(private x: number) {} }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "method:constructor",
+        "f:key",
+        "id:constructor",
+        "/",
+        "f:value",
+        "fn:expr",
+        "f:params",
+        "ts:param-prop:private",
+        "f:parameter",
+        "id:x",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A { constructor(x: number) {} }\n",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "method:constructor",
+        "f:key",
+        "id:constructor",
+        "/",
+        "f:value",
+        "fn:expr",
+        "f:params",
+        "id:x",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "declare function h(): void;\n",
+    "is": {
+      "tokens": [
+        "fn:declare",
+        "f:id",
+        "id:h",
+        "/",
+        "f:returnType",
+        "ts:void",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(): void {}\n",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:returnType",
+        "ts:void",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "abstract class A { abstract m(): void; }\n",
+    "is": {
+      "tokens": [
+        "class:abstract",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "method:method:abstract",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:empty",
+        "f:returnType",
+        "ts:void",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "abstract class A { m(): void {} }\n",
+    "is": {
+      "tokens": [
+        "class:abstract",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "method:method",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:expr",
+        "f:returnType",
+        "ts:void",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "enum E { [K] = 1 }\n",
+    "is": {
+      "tokens": [],
+      "lines": []
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "enum E { K = 1 }\n",
+    "is": {
+      "tokens": [
+        "ts:enum",
+        "f:id",
+        "id:E",
+        "/",
+        "f:body",
+        "ts:enum-member",
+        "f:id",
+        "id:K",
+        "/",
+        "f:initializer",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<img src='a' />",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open:self",
+        "f:name",
+        "jsx:img",
+        "/",
+        "f:attributes",
+        "jsx:attr",
+        "f:name",
+        "jsx:src",
+        "/",
+        "f:value",
+        "lit:s:lV09V6xyQBv",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<img src='a'></img>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:img",
+        "/",
+        "f:attributes",
+        "jsx:attr",
+        "f:name",
+        "jsx:src",
+        "/",
+        "f:value",
+        "lit:s:lV09V6xyQBv",
+        "/",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:img",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>x</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:X_sHcuTbK00",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<>x</>",
+    "is": {
+      "tokens": [
+        "jsx:fragment",
+        "f:openingFragment",
+        "jsx:fragment:open",
+        "/",
+        "f:children",
+        "lit:jsx:X_sHcuTbK00",
+        "/",
+        "f:closingFragment",
+        "jsx:fragment:close",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<svg:rect />",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open:self",
+        "f:name",
+        "jsx:ns-name",
+        "f:namespace",
+        "jsx:svg",
+        "/",
+        "f:name",
+        "jsx:rect",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<rect />",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open:self",
+        "f:name",
+        "jsx:rect",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?.b.c;",
+    "is": {
+      "tokens": [
+        "chain",
+        "member",
+        "f:object",
+        "member:optional",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:b",
+        "/",
+        "/",
+        "f:property",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a.b?.c;",
+    "is": {
+      "tokens": [
+        "chain",
+        "member:optional",
+        "f:object",
+        "member",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:b",
+        "/",
+        "/",
+        "f:property",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?.b[c];",
+    "is": {
+      "tokens": [
+        "chain",
+        "member[]",
+        "f:object",
+        "member:optional",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:b",
+        "/",
+        "/",
+        "f:property",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a.b?.[c];",
+    "is": {
+      "tokens": [
+        "chain",
+        "member[]:optional",
+        "f:object",
+        "member",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:b",
+        "/",
+        "/",
+        "f:property",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?.b();",
+    "is": {
+      "tokens": [
+        "chain",
+        "call",
+        "f:callee",
+        "member:optional",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a.b?.();",
+    "is": {
+      "tokens": [
+        "chain",
+        "call:optional",
+        "f:callee",
+        "member",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?.f?.();",
+    "is": {
+      "tokens": [
+        "chain",
+        "call:optional",
+        "f:callee",
+        "member:optional",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:f",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?.f();",
+    "is": {
+      "tokens": [
+        "chain",
+        "call",
+        "f:callee",
+        "member:optional",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:f",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = [a?: string];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:tuple",
+        "ts:named-tuple-member:optional",
+        "f:label",
+        "id:a",
+        "/",
+        "f:elementType",
+        "ts:string",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = [a: string];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:tuple",
+        "ts:named-tuple-member",
+        "f:label",
+        "id:a",
+        "/",
+        "f:elementType",
+        "ts:string",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<div></div>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:div",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:div",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<div>{/* n */}</div>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:div",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:div",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>x{/* c */}</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:X_sHcuTbK00",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<div>{value}</div>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:div",
+        "/",
+        "/",
+        "f:children",
+        "jsx:expr",
+        "id:value",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:div",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a){b();}else{c();}",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "f:alternate",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a){b();c();}",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let a, b;",
+    "is": {
+      "tokens": ["var:let", "f:id", "id:a", "/", "f:id", "id:b", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let a = b;",
+    "is": {
+      "tokens": ["var:let", "f:id", "id:a", "/", "f:init", "id:b", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(a();;){c();}",
+    "is": {
+      "tokens": [
+        "for",
+        "f:init",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:body",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(;a();){c();}",
+    "is": {
+      "tokens": [
+        "for",
+        "f:test",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:body",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(;;a()){c();}",
+    "is": {
+      "tokens": [
+        "for",
+        "f:update",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:body",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f=(a,b)=>c;",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "f:body",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f=(a)=>{b;c;};",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "/",
+        "f:body",
+        "block",
+        "id:b",
+        "/",
+        "id:c",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const x=[,a];",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:x",
+        "/",
+        "f:init",
+        "array",
+        "hole",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const x=[a];",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:x",
+        "/",
+        "f:init",
+        "array",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){default: b();}",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){case b(): }",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:test",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a) b(); else c();",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "f:alternate",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a) b();",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(let i=0;i<3;i++){}",
+    "is": {
+      "tokens": [
+        "for",
+        "f:init",
+        "var:let",
+        "f:id",
+        "id:i",
+        "/",
+        "f:init",
+        "lit:n:0",
+        "/",
+        "/",
+        "f:test",
+        "bin:<",
+        "f:left",
+        "id:i",
+        "/",
+        "f:right",
+        "lit:n:3",
+        "/",
+        "/",
+        "f:update",
+        "upd:++:post",
+        "id:i",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(let i=0;;i++){}",
+    "is": {
+      "tokens": [
+        "for",
+        "f:init",
+        "var:let",
+        "f:id",
+        "id:i",
+        "/",
+        "f:init",
+        "lit:n:0",
+        "/",
+        "/",
+        "f:update",
+        "upd:++:post",
+        "id:i",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let a = 1;",
+    "is": {
+      "tokens": ["var:let", "f:id", "id:a", "/", "f:init", "lit:n:1", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let a;",
+    "is": {
+      "tokens": ["var:let", "f:id", "id:a", "/", "/"],
+      "lines": [1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let a, b = 2;",
+    "is": {
+      "tokens": [
+        "var:let",
+        "f:id",
+        "id:a",
+        "/",
+        "f:id",
+        "id:b",
+        "/",
+        "f:init",
+        "lit:n:2",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(a,b){}",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:params",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(a){}",
+    "is": {
+      "tokens": ["fn", "f:id", "id:h", "/", "f:params", "id:a", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(a){return a;}",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:params",
+        "id:a",
+        "/",
+        "f:body",
+        "return",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const x=[a,b];",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:x",
+        "/",
+        "f:init",
+        "array",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let [a,b]=c;",
+    "is": {
+      "tokens": [
+        "var:let",
+        "f:id",
+        "pattern:array",
+        "f:elements",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "/",
+        "f:init",
+        "id:c",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let [a]=c;",
+    "is": {
+      "tokens": [
+        "var:let",
+        "f:id",
+        "pattern:array",
+        "f:elements",
+        "id:a",
+        "/",
+        "/",
+        "f:init",
+        "id:c",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const o={a:1,b:2};",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:o",
+        "/",
+        "f:init",
+        "object",
+        "prop:init",
+        "f:key",
+        "id:a",
+        "/",
+        "f:value",
+        "lit:n:1",
+        "/",
+        "/",
+        "prop:init",
+        "f:key",
+        "id:b",
+        "/",
+        "f:value",
+        "lit:n:2",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const o={a:1};",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:o",
+        "/",
+        "f:init",
+        "object",
+        "prop:init",
+        "f:key",
+        "id:a",
+        "/",
+        "f:value",
+        "lit:n:1",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let {a,b}=c;",
+    "is": {
+      "tokens": [
+        "var:let",
+        "f:id",
+        "pattern:object",
+        "f:properties",
+        "prop:init:shorthand",
+        "f:key",
+        "id:a",
+        "/",
+        "f:value",
+        "id:a",
+        "/",
+        "/",
+        "prop:init:shorthand",
+        "f:key",
+        "id:b",
+        "/",
+        "f:value",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "f:init",
+        "id:c",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let {a}=c;",
+    "is": {
+      "tokens": [
+        "var:let",
+        "f:id",
+        "pattern:object",
+        "f:properties",
+        "prop:init:shorthand",
+        "f:key",
+        "id:a",
+        "/",
+        "f:value",
+        "id:a",
+        "/",
+        "/",
+        "/",
+        "f:init",
+        "id:c",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "f(a,b);",
+    "is": {
+      "tokens": [
+        "call",
+        "f:callee",
+        "id:f",
+        "/",
+        "f:arguments",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "f(a);",
+    "is": {
+      "tokens": [
+        "call",
+        "f:callee",
+        "id:f",
+        "/",
+        "f:arguments",
+        "id:a",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "new Foo(a,b);",
+    "is": {
+      "tokens": [
+        "new",
+        "f:callee",
+        "id:Foo",
+        "/",
+        "f:arguments",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "new Foo(a);",
+    "is": {
+      "tokens": [
+        "new",
+        "f:callee",
+        "id:Foo",
+        "/",
+        "f:arguments",
+        "id:a",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "f(b,a);",
+    "is": {
+      "tokens": [
+        "call",
+        "f:callee",
+        "id:f",
+        "/",
+        "f:arguments",
+        "id:b",
+        "/",
+        "id:a",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a.b;",
+    "is": {
+      "tokens": [
+        "member",
+        "f:object",
+        "id:a",
+        "/",
+        "f:property",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "b.a;",
+    "is": {
+      "tokens": [
+        "member",
+        "f:object",
+        "id:b",
+        "/",
+        "f:property",
+        "id:a",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a+b;",
+    "is": {
+      "tokens": ["bin:+", "f:left", "id:a", "/", "f:right", "id:b", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "b+a;",
+    "is": {
+      "tokens": ["bin:+", "f:left", "id:b", "/", "f:right", "id:a", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a&&b;",
+    "is": {
+      "tokens": [
+        "logic:&&",
+        "f:left",
+        "id:a",
+        "/",
+        "f:right",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "b&&a;",
+    "is": {
+      "tokens": [
+        "logic:&&",
+        "f:left",
+        "id:b",
+        "/",
+        "f:right",
+        "id:a",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?b:c;",
+    "is": {
+      "tokens": [
+        "cond",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "id:b",
+        "/",
+        "f:alternate",
+        "id:c",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?c:b;",
+    "is": {
+      "tokens": [
+        "cond",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "id:c",
+        "/",
+        "f:alternate",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a?b:1;",
+    "is": {
+      "tokens": [
+        "cond",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "id:b",
+        "/",
+        "f:alternate",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a=b;",
+    "is": {
+      "tokens": [
+        "assign:=",
+        "f:left",
+        "id:a",
+        "/",
+        "f:right",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "b=a;",
+    "is": {
+      "tokens": [
+        "assign:=",
+        "f:left",
+        "id:b",
+        "/",
+        "f:right",
+        "id:a",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "++a;",
+    "is": {
+      "tokens": ["upd:++:pre", "id:a", "/", "/"],
+      "lines": [1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a++;",
+    "is": {
+      "tokens": ["upd:++:post", "id:a", "/", "/"],
+      "lines": [1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a,b;",
+    "is": {
+      "tokens": ["seq", "id:a", "/", "id:b", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "a;",
+    "is": {
+      "tokens": ["id:a", "/"],
+      "lines": [1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(const k in o){}",
+    "is": {
+      "tokens": [
+        "for-in",
+        "f:left",
+        "var:const",
+        "f:id",
+        "id:k",
+        "/",
+        "/",
+        "f:right",
+        "id:o",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(const k in o);",
+    "is": {
+      "tokens": [
+        "for-in",
+        "f:left",
+        "var:const",
+        "f:id",
+        "id:k",
+        "/",
+        "/",
+        "f:right",
+        "id:o",
+        "/",
+        "f:body",
+        "empty",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(const v of arr){}",
+    "is": {
+      "tokens": [
+        "for-of",
+        "f:left",
+        "var:const",
+        "f:id",
+        "id:v",
+        "/",
+        "/",
+        "f:right",
+        "id:arr",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(const v of (arr,c)){}",
+    "is": {
+      "tokens": [
+        "for-of",
+        "f:left",
+        "var:const",
+        "f:id",
+        "id:v",
+        "/",
+        "/",
+        "f:right",
+        "seq",
+        "id:arr",
+        "/",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){case b: c(); break;}",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:test",
+        "id:b",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "break",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){case b: break;}",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:test",
+        "id:b",
+        "/",
+        "f:consequent",
+        "break",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){case b: c();}",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:test",
+        "id:b",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){case b:;}",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:test",
+        "id:b",
+        "/",
+        "f:consequent",
+        "empty",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "try{a();}catch(e){b();}",
+    "is": {
+      "tokens": [
+        "try",
+        "f:block",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:handler",
+        "catch",
+        "f:param",
+        "id:e",
+        "/",
+        "f:body",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "try{a();}finally{c();}",
+    "is": {
+      "tokens": [
+        "try",
+        "f:block",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:finalizer",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "try{a();}catch{b();}",
+    "is": {
+      "tokens": [
+        "try",
+        "f:block",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:handler",
+        "catch",
+        "f:body",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "try{}catch(e){}finally{a();}",
+    "is": {
+      "tokens": [
+        "try",
+        "f:handler",
+        "catch",
+        "f:param",
+        "id:e",
+        "/",
+        "/",
+        "f:finalizer",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "try{}catch(e){}",
+    "is": {
+      "tokens": ["try", "f:handler", "catch", "f:param", "id:e", "/", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A extends B {}",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:superClass",
+        "id:B",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A {}",
+    "is": {
+      "tokens": ["class", "f:id", "id:A", "/", "/"],
+      "lines": [1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A extends B { m(){} }",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:superClass",
+        "id:B",
+        "/",
+        "f:body",
+        "method:method",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:expr",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A { m(){} }",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "method:method",
+        "f:key",
+        "id:m",
+        "/",
+        "f:value",
+        "fn:expr",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>{a}{b}</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "jsx:expr",
+        "id:a",
+        "/",
+        "/",
+        "jsx:expr",
+        "id:b",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>{a}</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "jsx:expr",
+        "id:a",
+        "/",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "export {a,b};",
+    "is": {
+      "tokens": [
+        "export",
+        "f:specifiers",
+        "export:spec",
+        "f:local",
+        "id:a",
+        "/",
+        "f:exported",
+        "id:a",
+        "/",
+        "/",
+        "export:spec",
+        "f:local",
+        "id:b",
+        "/",
+        "f:exported",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "export {a};",
+    "is": {
+      "tokens": [
+        "export",
+        "f:specifiers",
+        "export:spec",
+        "f:local",
+        "id:a",
+        "/",
+        "f:exported",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "import {a,b} from 'm';",
+    "is": {
+      "tokens": [
+        "import",
+        "f:specifiers",
+        "import:spec",
+        "f:imported",
+        "id:a",
+        "/",
+        "f:local",
+        "id:a",
+        "/",
+        "/",
+        "import:spec",
+        "f:imported",
+        "id:b",
+        "/",
+        "f:local",
+        "id:b",
+        "/",
+        "/",
+        "f:source",
+        "lit:s:h3X82bPet4i",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "import {a} from 'm';",
+    "is": {
+      "tokens": [
+        "import",
+        "f:specifiers",
+        "import:spec",
+        "f:imported",
+        "id:a",
+        "/",
+        "f:local",
+        "id:a",
+        "/",
+        "/",
+        "f:source",
+        "lit:s:h3X82bPet4i",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(){return a;}",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:h",
+        "/",
+        "f:body",
+        "return",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function h(){return;}",
+    "is": {
+      "tokens": ["fn", "f:id", "id:h", "/", "f:body", "return", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function* g(){yield a;}",
+    "is": {
+      "tokens": [
+        "fn:generator",
+        "f:id",
+        "id:g",
+        "/",
+        "f:body",
+        "yield",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function* g(){yield;}",
+    "is": {
+      "tokens": [
+        "fn:generator",
+        "f:id",
+        "id:g",
+        "/",
+        "f:body",
+        "yield",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A{x=1;}",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "field",
+        "f:key",
+        "id:x",
+        "/",
+        "f:value",
+        "lit:n:1",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A{x;}",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "field",
+        "f:key",
+        "id:x",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "class A{x=1;y=2;}",
+    "is": {
+      "tokens": [
+        "class",
+        "f:id",
+        "id:A",
+        "/",
+        "f:body",
+        "field",
+        "f:key",
+        "id:x",
+        "/",
+        "f:value",
+        "lit:n:1",
+        "/",
+        "/",
+        "field",
+        "f:key",
+        "id:y",
+        "/",
+        "f:value",
+        "lit:n:2",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if (a) b();\n",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if (a) { b(); }\n",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(;;) b();\n",
+    "is": {
+      "tokens": ["for", "f:body", "call", "f:callee", "id:b", "/", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "for(;;) { b(); }\n",
+    "is": {
+      "tokens": ["for", "f:body", "call", "f:callee", "id:b", "/", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f = a => a;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "/",
+        "f:body",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f = a => { a; };\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "/",
+        "f:body",
+        "block",
+        "id:a",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f = a => { b; };\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "/",
+        "f:body",
+        "block",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const f = a => b;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:f",
+        "/",
+        "f:init",
+        "fn:arrow",
+        "f:params",
+        "id:a",
+        "/",
+        "f:body",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "let a;\n",
+    "is": {
+      "tokens": ["var:let", "f:id", "id:a", "/", "/"],
+      "lines": [1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "{ let a; }\n",
+    "is": {
+      "tokens": ["block", "var:let", "f:id", "id:a", "/", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "b(); b();\n",
+    "is": {
+      "tokens": [
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "{ b(); } b();\n",
+    "is": {
+      "tokens": [
+        "block",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){default: a;}\n",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:consequent",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "switch(a){default: { a; }}\n",
+    "is": {
+      "tokens": [
+        "switch",
+        "f:discriminant",
+        "id:a",
+        "/",
+        "f:cases",
+        "case",
+        "f:consequent",
+        "block",
+        "id:a",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function f(){ { a; } }\n",
+    "is": {
+      "tokens": [
+        "fn",
+        "f:id",
+        "id:f",
+        "/",
+        "f:body",
+        "block",
+        "id:a",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "function f(){ a; }\n",
+    "is": {
+      "tokens": ["fn", "f:id", "id:f", "/", "f:body", "id:a", "/", "/"],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "while(a) b();\n",
+    "is": {
+      "tokens": [
+        "while",
+        "f:test",
+        "id:a",
+        "/",
+        "f:body",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "while(a) { b(); }\n",
+    "is": {
+      "tokens": [
+        "while",
+        "f:test",
+        "id:a",
+        "/",
+        "f:body",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a) b(); else c();\n",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "f:alternate",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a) { b(); } else { c(); }\n",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "f:alternate",
+        "call",
+        "f:callee",
+        "id:c",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a){b();}else{}\n",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "if(a){b();}\n",
+    "is": {
+      "tokens": [
+        "if",
+        "f:test",
+        "id:a",
+        "/",
+        "f:consequent",
+        "call",
+        "f:callee",
+        "id:b",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "try{a();}catch(e){}finally{}\n",
+    "is": {
+      "tokens": [
+        "try",
+        "f:block",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:handler",
+        "catch",
+        "f:param",
+        "id:e",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "try{a();}catch(e){}\n",
+    "is": {
+      "tokens": [
+        "try",
+        "f:block",
+        "call",
+        "f:callee",
+        "id:a",
+        "/",
+        "/",
+        "f:handler",
+        "catch",
+        "f:param",
+        "id:e",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = [\n  number,\n  string,\n];\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:tuple",
+        "ts:number",
+        "/",
+        "ts:string",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = /* comment */ number;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = number;\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a = (1);\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a = 1;\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "type T = (number);\n",
+    "is": {
+      "tokens": [
+        "ts:type",
+        "f:id",
+        "id:T",
+        "/",
+        "f:typeAnnotation",
+        "ts:number",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p>\n  Hello World\n</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:H_pzkdOKNAL",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 3, 3, 3, 3, 3]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a=1",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a=1;",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a=[1,2].map(x=>x)",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "call",
+        "f:callee",
+        "member",
+        "f:object",
+        "array",
+        "lit:n:1",
+        "/",
+        "lit:n:2",
+        "/",
+        "/",
+        "f:property",
+        "id:map",
+        "/",
+        "/",
+        "f:arguments",
+        "fn:arrow",
+        "f:params",
+        "id:x",
+        "/",
+        "f:body",
+        "id:x",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a=[1,2,].map(x => x)",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "call",
+        "f:callee",
+        "member",
+        "f:object",
+        "array",
+        "lit:n:1",
+        "/",
+        "lit:n:2",
+        "/",
+        "/",
+        "f:property",
+        "id:map",
+        "/",
+        "/",
+        "f:arguments",
+        "fn:arrow",
+        "f:params",
+        "id:x",
+        "/",
+        "f:body",
+        "id:x",
+        "/",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1
+      ]
+    }
+  },
+  {
+    "path": "a.ts",
+    "source": "const a=1; // comment\n",
+    "is": {
+      "tokens": [
+        "var:const",
+        "f:id",
+        "id:a",
+        "/",
+        "f:init",
+        "lit:n:1",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1]
+    }
+  },
+  {
+    "path": "a.tsx",
+    "source": "<p> a</p>",
+    "is": {
+      "tokens": [
+        "jsx",
+        "f:openingElement",
+        "jsx:open",
+        "f:name",
+        "jsx:p",
+        "/",
+        "/",
+        "f:children",
+        "lit:jsx:On7xst3699z",
+        "/",
+        "f:closingElement",
+        "jsx:close",
+        "jsx:p",
+        "/",
+        "/",
+        "/"
+      ],
+      "lines": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
   }
 ]

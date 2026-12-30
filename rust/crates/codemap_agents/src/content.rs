@@ -238,6 +238,7 @@ mod tests {
         let schema = text("schema");
         assert!(schema.contains("\n\n### `files`\n\n```sql\nCREATE TABLE files ("), "{schema}");
         assert!(schema.contains("### `hits`\n\n```sql\nCREATE TEMP TABLE hits ("), "{schema}");
+        assert!(schema.contains("CREATE VIEW package_imports AS"), "{schema}");
         assert!(schema.ends_with("STRICT\n```\n"), "{schema}");
     }
 }

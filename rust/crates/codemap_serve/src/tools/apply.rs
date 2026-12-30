@@ -1,9 +1,8 @@
-use codemap_db::rusqlite::Connection;
 use codemap_edits::{
     Consent, Mode, Problem, Recipe, Request, apply_recipe, apply_rows, apply_until_empty, commit,
     read_rows,
 };
-use codemap_index::Need;
+use codemap_index::{Freshness, Need};
 use codemap_recipes::Values;
 use codemap_text::js;
 use serde::Deserialize;
@@ -11,6 +10,7 @@ use serde_json::Value;
 
 use super::{read, whole_number};
 use crate::answer::{Answer, Failure};
+use crate::index::Open;
 use crate::server::{Call, Server};
 
 const MOST_PASSES: u32 = 10;
@@ -86,9 +86,16 @@ fn failure_of(problem: &Problem) -> Failure {
     Failure::new(status, problem.to_string())
 }
 
-fn open(server: &'static Server, call: &Call) -> Result<Connection, Failure> {
+fn open(server: &'static Server, call: &Call) -> Result<Open, Failure> {
     let need = Need { reader: "This apply", churn: false, no_update: false };
-    server.index.open(&call.config, &need, call).map(|open| open.db)
+    server.index.open(&call.config, &need, call)
+}
+
+/// With the state of the index that the rows come from, before the edits.
+fn answer_from(done: &codemap_edits::Answer, news: Option<(Freshness, bool)>) -> Answer {
+    let has_news = news.as_ref().is_some_and(|(_, has_news)| *has_news);
+    let freshness = news.map(|(freshness, _)| freshness);
+    Answer { freshness, has_news, ..Answer::json(js::stringify(done)) }
 }
 
 fn run_recipe(
@@ -119,22 +126,27 @@ fn run_recipe(
         is_forced: args.force == Some(true),
         commits: args.commit_message.is_some(),
     };
+    let mut news = None;
+    let mut open = |call: &Call| {
+        let Open { db, freshness, has_news } = open(server, call)?;
+        news = Some((freshness, has_news));
+        Ok(db)
+    };
     let done = if args.until_empty == Some(true) {
         let most = args.max_passes.unwrap_or(MOST_PASSES);
-        let mut open = |_: &[String]| {
-            // Each pass may wait as long as a call.
-            let call = call.anew();
-            open(server, &call).map_err(|failure| Problem::Refused(failure.message))
+        // Each pass may wait as long as a call.
+        let mut open_again = |_: &[String]| {
+            open(&call.anew()).map_err(|failure: Failure| Problem::Refused(failure.message))
         };
-        apply_until_empty(&request, most, &mut open)
+        apply_until_empty(&request, most, &mut open_again)
     } else {
-        apply_recipe(&open(server, call)?, &request)
+        apply_recipe(&open(call)?, &request)
     };
     let done = done.map_err(|problem| failure_of(&problem))?;
     if let Some(message) = &args.commit_message {
         commit(&config.root, message, &done).map_err(|problem| failure_of(&problem))?;
     }
-    Ok(Answer::json(js::stringify(&done)))
+    Ok(answer_from(&done, news))
 }
 
 fn run_rows(
@@ -146,8 +158,8 @@ fn run_rows(
     let config = &call.config;
     let rows = read_rows(rows).map_err(|problem| failure_of(&problem))?;
     // Rows alone don't need an index, but one that is there is asked.
-    let db = config.database.exists().then(|| open(server, call)).transpose()?;
-    let done = apply_rows(db.as_ref(), &config.root, &rows, mode)
-        .map_err(|problem| failure_of(&problem))?;
-    Ok(Answer::json(js::stringify(&done)))
+    let index = config.database.exists().then(|| open(server, call)).transpose()?;
+    let db = index.as_ref().map(|index| &index.db);
+    let done = apply_rows(db, &config.root, &rows, mode).map_err(|problem| failure_of(&problem))?;
+    Ok(answer_from(&done, index.map(|index| (index.freshness, index.has_news))))
 }

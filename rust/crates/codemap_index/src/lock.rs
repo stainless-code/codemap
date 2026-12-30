@@ -395,6 +395,17 @@ mod tests {
     }
 
     #[test]
+    fn knows_which_programs_run() {
+        assert!(is_alive(process::id()));
+        for gone in [0, 999_999_999, u32::MAX] {
+            assert!(!is_alive(gone), "{gone}");
+        }
+        // It belongs to somebody else.
+        #[cfg(unix)]
+        assert!(is_alive(1));
+    }
+
+    #[test]
     fn a_lock_without_a_run_is_removed() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("index.lock");
