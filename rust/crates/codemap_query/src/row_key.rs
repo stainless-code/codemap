@@ -43,7 +43,7 @@ pub fn row_key(row: &Row, identity: Option<&Identity>) -> Result<String, String>
         })?;
         fields.insert(column.clone(), value.clone());
     }
-    let key = js::stringify(&fields.into());
+    let key = js::stringify(&fields);
     Ok(NUMBER.replace_all(&key, "$1").into_owned())
 }
 

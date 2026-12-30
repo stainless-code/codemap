@@ -214,7 +214,7 @@ impl Answer<'_> {
         let text = match self.run.format {
             Format::Json => {
                 let is_used = self.shape().needs_actions(&rows);
-                print(js::stringify(&rows.into_iter().collect()));
+                print(js::stringify(&rows));
                 self.note_actions(is_used);
                 return Ok(has_rows);
             }
@@ -374,8 +374,7 @@ impl Answer<'_> {
     /// list of rows and nothing else.
     fn note_actions(&self, is_used: bool) {
         if is_used && !self.actions.is_empty() {
-            let actions = self.actions.iter().cloned().collect();
-            note(format!("@codemap/actions {}", js::stringify(&actions)));
+            note(format!("@codemap/actions {}", js::stringify(&self.actions)));
         }
     }
 }

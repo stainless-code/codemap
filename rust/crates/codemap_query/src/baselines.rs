@@ -6,7 +6,6 @@ use codemap_db::rusqlite::{self, Connection, OptionalExtension, params};
 use codemap_recipes::Recipe;
 use codemap_text::js;
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::diff::{Difference, diff_rows};
 use crate::row_key::row_key;
@@ -31,7 +30,7 @@ pub fn save_baseline(
     rows: Vec<Row>,
 ) -> rusqlite::Result<()> {
     let Baseline { name, recipe_id, row_count, git_ref, created_at } = baseline;
-    let rows = js::stringify(&rows.into_iter().collect());
+    let rows = js::stringify(&rows);
     db.execute(
         "INSERT INTO query_baselines
            (name, recipe_id, sql, rows_json, row_count, git_ref, created_at)
@@ -87,7 +86,7 @@ pub fn compare_with_baseline(
     let identity = recipe.and_then(|recipe| recipe.identity.as_ref());
     let key = |row: &Row| match identity {
         Some(_) => row_key(row, identity),
-        None => Ok(js::stringify(&Value::Object(row.clone()))),
+        None => Ok(js::stringify(row)),
     };
     let difference = diff_rows(&before, now, key).map_err(|problem| {
         let (of, option) = recipe.map_or_default(|Recipe { id, .. }| {

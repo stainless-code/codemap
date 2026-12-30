@@ -196,7 +196,7 @@ mod tests {
             rows.to_json(),
             r#"[{"9":null,"10":3,"b":4,"a":2,"c":1e+21,"d":"a\"\n\u0007","e":{"type":"Buffer","data":[104,105]},"f":null}]"#
         );
-        let objects = rows.to_objects().into_iter().map(serde_json::Value::Object).collect();
+        let objects = rows.to_objects();
         assert_eq!(js::stringify(&objects), rows.to_json());
     }
 

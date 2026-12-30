@@ -160,7 +160,7 @@ fn recipes(catalog: &Catalog) -> Resource {
         let params: Value = params.collect();
         json!({ "id": recipe.id, "description": recipe.title(), "params": params })
     });
-    Resource { content_type: JSON, text: js::stringify(&entries.collect()) }
+    Resource { content_type: JSON, text: js::stringify(&entries.collect::<Vec<_>>()) }
 }
 
 fn recipe(server: &Server, id: &str, call: &Call) -> Result<Option<Resource>, Failure> {

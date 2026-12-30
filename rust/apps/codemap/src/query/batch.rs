@@ -169,5 +169,5 @@ fn answer(project: &Project, request: Request) -> Result<(), Refusal> {
 }
 
 fn pretty(json: &str) -> String {
-    js::stringify_pretty(&serde_json::from_str(json).expect("an answer is JSON"))
+    js::stringify_pretty(&serde_json::from_str::<Value>(json).expect("an answer is JSON"))
 }
