@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
+codemap_js = { path = "crates/codemap_js" }
 codemap_text = { path = "crates/codemap_text" }
 
 cssparser = "0.37"
@@ -21,12 +22,18 @@ lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features
   "serde",
   "visitor",
 ] }
+# The version that oxc-parser 0.155.0 on npm is built from. Raise them together.
+oxc = { version = "=0.155.0", features = ["ast_visit", "serialize"] }
+oxc_data_structures = { version = "=0.155.0", features = ["code_buffer"] }
+oxc_estree = { version = "=0.155.0", features = ["serialize"] }
+rayon = "1"
 regex = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustc-hash = "2"
 ryu-js = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
 
 [workspace.lints.rust]
 absolute_paths_not_starting_with_crate = "warn"
