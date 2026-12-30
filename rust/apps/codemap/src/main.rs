@@ -13,6 +13,12 @@ use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, choose_root, paths, state};
 use output::{note, print};
 
+/// A release sets the version of its packages when it builds.
+const VERSION: &str = match option_env!("CODEMAP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 fn main() -> ExitCode {
     let args: Vec<String> =
         env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
@@ -43,7 +49,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     let project = Project { args, root: root.path };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
-        Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
+        Some("--version" | "-V" | "version") => print(VERSION),
         Some("query") => return Ok(query::run(&project)),
         _ => return index::run(&project),
     }
