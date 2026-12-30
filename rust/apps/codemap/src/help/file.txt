@@ -1,0 +1,17 @@
+Usage: codemap file <path> [--compact]
+
+Symbols, imports, exports and coverage of one file. Same JSON as MCP
+resource `codemap://files/{path}` / HTTP `GET /resources/...`.
+
+Args:
+  <path>                File path: relative to the current folder, project-relative,
+                      repository-relative (when the project is a folder in its
+                      repository), or absolute inside the project.
+
+Flags:
+  --compact             Minify JSON (default: pretty-printed).
+  --help, -h            Show this help.
+
+Examples:
+  codemap file src/db.ts
+  codemap file src/parser.ts --compact

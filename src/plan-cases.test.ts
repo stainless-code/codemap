@@ -18,21 +18,22 @@ import { tempDirs } from "./test-helpers/temp-dirs";
 
 const FILE = join(
   import.meta.dir,
-  "../rust/crates/codemap_part/tests/cases.json",
+  "../rust/crates/codemap_plan/tests/cases.json",
 );
 
-interface PartCase {
+interface PlanCase {
   name: string;
   write: Record<string, string>;
   link?: Record<string, string>;
   ask: Pick<BuildQueryPlanOpts, "anchor" | "params" | "plan">;
   is?: { files: string[] | string; notes: string[][] };
+  here?: { files: string[]; why: string };
 }
 
 const makeFolder = tempDirs();
 
-function choose({ write, link = {}, ask }: PartCase): PartCase["is"] {
-  const top = realpathSync(makeFolder("codemap-part-case-"));
+function choose({ write, link = {}, ask }: PlanCase): PlanCase["is"] {
+  const top = realpathSync(makeFolder("codemap-plan-case-"));
   const placeFor = (path: string): string => {
     mkdirSync(dirname(join(top, path)), { recursive: true });
     return join(top, path);
@@ -51,7 +52,7 @@ function choose({ write, link = {}, ask }: PartCase): PartCase["is"] {
   const plan = buildQueryPlan({
     ...(JSON.parse(
       JSON.stringify(ask).replaceAll("<top>", top),
-    ) as PartCase["ask"]),
+    ) as PlanCase["ask"]),
     mentionsOnly: true,
     root,
     databasePath: join(root, "state", "index.db"),
@@ -65,7 +66,7 @@ function choose({ write, link = {}, ask }: PartCase): PartCase["is"] {
   };
 }
 
-const cases = JSON.parse(readFileSync(FILE, "utf8")) as PartCase[];
+const cases = JSON.parse(readFileSync(FILE, "utf8")) as PlanCase[];
 if (process.env["UPDATE_CASES"]) {
   for (const one of cases) one.is = choose(one);
   writeFileSync(FILE, `${JSON.stringify(cases, null, 2)}\n`);

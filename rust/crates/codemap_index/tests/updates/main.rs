@@ -13,8 +13,8 @@ use std::{fs, thread};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::FromSql;
 use codemap_index::{
-    Freshness, Mode, Need, Opened, Part, open_current, open_links, open_part, run_files, run_full,
-    run_update,
+    Freshness, Mode, Need, Opened, Part, open_current, open_imports, open_part, run_files,
+    run_full, run_update,
 };
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal};
@@ -635,13 +635,13 @@ fn a_question_about_imports_needs_no_index() {
     project.write("late.ts", "export const load = () => import(\"./early\");");
     project.write("early.test.ts", "describe(\"early\", () => {});");
     project.write("early.ts", "");
-    let Opened { db, freshness } = open_links(&project.updated, &NEED, &mut |_| ()).unwrap();
-    assert_eq!(freshness.unwrap().auto_indexed.unwrap().mode, Mode::Links);
+    let Opened { db, freshness } = open_imports(&project.updated, &NEED, &mut |_| ()).unwrap();
+    assert_eq!(freshness.unwrap().auto_indexed.unwrap().mode, Mode::Imports);
     assert!(!project.updated.database.exists());
     let links = rows::read(&db);
 
     run_full(&project.new, false, &mut |_| ()).unwrap();
-    let Opened { db, freshness } = open_links(&project.new, &NEED, &mut |_| ()).unwrap();
+    let Opened { db, freshness } = open_imports(&project.new, &NEED, &mut |_| ()).unwrap();
     assert!(freshness.is_none());
     let all = rows::read(&db);
     for table in ["imports", "exports", "dynamic_imports", "test_suites", "dependencies"] {

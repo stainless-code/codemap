@@ -27,7 +27,7 @@ codemap_js = { path = "crates/codemap_js" }
 codemap_mentions = { path = "crates/codemap_mentions" }
 codemap_modules = { path = "crates/codemap_modules" }
 codemap_names = { path = "crates/codemap_names" }
-codemap_part = { path = "crates/codemap_part" }
+codemap_plan = { path = "crates/codemap_plan" }
 codemap_project = { path = "crates/codemap_project" }
 codemap_serve = { path = "crates/codemap_serve" }
 codemap_query = { path = "crates/codemap_query" }

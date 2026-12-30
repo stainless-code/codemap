@@ -143,11 +143,12 @@ Flags:
                           --params min_crap=15,min_complexity=5
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
                           With --position, the SQL of the whole calculation, ready to run.
-  --print-plan            With --recipe and --params: print the project files that this run would
-                          index first in a project without an index, or "full" if it needs all.
-                          Found in the text of the files, also if there is an index; never
-                          indexes and never runs the query. With --json:
-                          {anchor, mode: "scoped" | "full", files: [...]}. Writes nothing.
+  --print-plan            With --recipe and --params: print the project files a scoped index would
+                          need for this run (symbol/file anchors) or "full" (global recipes).
+                          Reads the existing index when present, otherwise text-scans the include
+                          set (a file-anchored importer closure is walked on disk, through
+                          barrels); never indexes and never runs the query. With --json:
+                          {anchor, mode: "scoped" | "full", files: [...]}. No DB writes.
   --help, -h              Show this help.
 
 Browse recipes with `codemap recipes`. Run `codemap recipes <term>` to search and see params and examples;

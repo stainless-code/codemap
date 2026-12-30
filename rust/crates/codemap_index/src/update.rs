@@ -54,13 +54,6 @@ enum Scope {
     },
 }
 
-impl Scope {
-    /// `files` are the ones to hold, with those from before.
-    fn of_part(part: &Part, files: Vec<String>) -> Self {
-        Self::Part { files, anchors: part.anchors.clone(), included: part.project.len() }
-    }
-}
-
 impl Plan {
     pub(crate) fn new(snapshot: Snapshot, skips_churn: bool) -> Self {
         Self { snapshot, skips_churn, scope: Scope::Project, moved: Vec::new() }
@@ -308,33 +301,16 @@ pub(crate) fn write_part(
         return Ok(None);
     }
     let files = [part.files.clone(), held].concat();
-    let scope = Scope::of_part(part, files.clone());
+    let scope = Scope::Part {
+        files: files.clone(),
+        anchors: part.anchors.clone(),
+        included: part.project.len(),
+    };
     let indexed = write_some(config, &files, Some(scope), session)?;
     Ok(Some(match indexed.mode {
         Mode::Full => indexed,
         _ => Indexed { mode: Mode::Scoped, files: files.len(), ..indexed },
     }))
-}
-
-/// A new index of these files alone.
-pub(crate) fn write_part_alone(
-    db: &Connection,
-    config: &Config,
-    part: &Part,
-    session: &mut Session,
-) -> Result<Indexed, Problem> {
-    create_empty(db, config)?;
-    let snapshot = look_at(db, config, &part.files, now())?.expect("a new index fits the config");
-    let scope = Scope::of_part(part, part.files.clone());
-    write(db, config, Plan { snapshot, skips_churn: false, scope, moved: Vec::new() }, session)
-}
-
-fn create_empty(db: &Connection, config: &Config) -> rusqlite::Result<()> {
-    codemap_db::create_tables(db)?;
-    codemap_db::create_indexes(db)?;
-    codemap_db::create_link_indexes(db)?;
-    set_meta(db, "schema_version", codemap_db::SCHEMA_VERSION)?;
-    settings::store(db, config)
 }
 
 /// The files of an index that may lack others.
@@ -367,7 +343,13 @@ fn write_some(
         return write_new(config, paths, session);
     }
     if is_new || !db.table_exists(None, "files")? {
-        codemap_db::update(&mut db, 0, |db| -> rusqlite::Result<()> { create_empty(db, config) })?;
+        codemap_db::update(&mut db, 0, |db| -> rusqlite::Result<()> {
+            codemap_db::create_tables(db)?;
+            codemap_db::create_indexes(db)?;
+            codemap_db::create_link_indexes(db)?;
+            set_meta(db, "schema_version", codemap_db::SCHEMA_VERSION)?;
+            settings::store(db, config)
+        })?;
     }
     let Some(snapshot) = look_at(&db, config, paths, listed_at)? else {
         drop(db);

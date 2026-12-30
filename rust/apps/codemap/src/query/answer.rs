@@ -8,7 +8,6 @@ use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
 use codemap_changes::base_values;
 use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
-use codemap_part::Question as Needed;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, git};
 use codemap_query::signals::{Asked, params_as_text};
@@ -23,7 +22,7 @@ use serde_json::{Value, json};
 
 use super::args;
 use super::args::{Format, Run};
-use crate::open::{index_in_memory, open_for};
+use crate::open::{self, index_in_memory, open_index, open_index_for};
 use crate::output::{fail, has_colors, note, print};
 use crate::{Location, Project};
 
@@ -104,11 +103,15 @@ impl Answer<'_> {
             churn: sql::reads_churn(&run.sql),
             no_update: !run.auto_index,
         };
-        let needed = recipe.filter(|_| measured.is_none()).map_or(Needed::All, |recipe| {
-            Needed::of_recipe(recipe, &values.by_name(recipe.params()))
-        });
-        let open = if run.ephemeral { index_in_memory } else { open_for };
-        let db = open(config, &need, &needed).map_err(|refusal| refusal.0)?;
+        // A position needs all others to compare with.
+        let asked = recipe.filter(|_| measured.is_none());
+        let asked = asked.map(|recipe| open::Asked { recipe, values: &values });
+        let db = match asked {
+            _ if run.ephemeral => index_in_memory(config, &need, asked),
+            Some(asked) => open_index_for(config, &need, asked),
+            None => open_index(config, &need),
+        }
+        .map_err(|refusal| refusal.0)?;
         let question = Question {
             rows_sql: measured_sql.as_deref().map(|sql| (sql, &*base_values)),
             ..question

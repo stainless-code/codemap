@@ -102,7 +102,7 @@ pub(crate) fn threads() -> usize {
     wanted.map_or_else(|| available.clamp(2, MAX_THREADS), |count: usize| count.min(32))
 }
 
-pub(crate) fn content_of(
+fn content_of(
     root: &Path,
     path: &str,
     finished: Finished<Result<Content, Unreadable>>,

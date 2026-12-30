@@ -8,8 +8,10 @@ use crate::recipe::{
     Action, Anchor, Group, Identity, Measure, Param, ParamKind, Plan, Recipe, Scope,
 };
 
+/// Parameters that name a symbol.
 pub const SYMBOL_PARAMS: [&str; 6] =
     ["name", "symbol", "symbol_name", "callee", "component_name", "imported_name"];
+/// Parameters that name files.
 pub const FILE_PARAMS: [&str; 5] = ["file", "file_path", "path", "in_file", "changed_files"];
 
 const ANCHORS: [(&str, Anchor); 3] =

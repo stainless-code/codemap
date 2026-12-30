@@ -33,6 +33,16 @@
         "src/page.test.ts"
       ],
       "notes": []
+    },
+    "here": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts"
+      ],
+      "why": "`vi.mock` without `importActual` loads nothing. The index has no row for it."
     }
   },
   {
@@ -201,6 +211,15 @@
         "src/page.test.ts"
       ],
       "notes": []
+    },
+    "here": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts"
+      ],
+      "why": "`vi.mock` without `importActual` loads nothing. The index has no row for it."
     }
   },
   {
@@ -279,6 +298,17 @@
         "src/page.ts"
       ],
       "notes": []
+    },
+    "here": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.ts"
+      ],
+      "why": "`vi.mock` without `importActual` loads nothing. The index has no row for it."
     }
   },
   {
@@ -430,48 +460,6 @@
     }
   },
   {
-    "name": "importers, steps as a text",
-    "write": {
-      "project/package.json": "{\"name\":\"app\"}",
-      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
-      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
-      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
-      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
-      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
-      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
-      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
-      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
-      "project/src/main.css": "@import url(./theme.css);\n",
-      "project/src/theme.css": ".save { color: red }\n",
-      "project/src/text.md": "save it with `save()`\n",
-      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
-      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
-    },
-    "ask": {
-      "anchor": "file",
-      "params": {
-        "target": "src/lib/helpers.ts",
-        "max_depth": "2"
-      },
-      "plan": {
-        "scope": "importers",
-        "depthParam": "max_depth",
-        "prefixParams": []
-      }
-    },
-    "is": {
-      "files": [
-        "src/alias.ts",
-        "src/lazy.ts",
-        "src/lib/helpers.ts",
-        "src/lib/index.ts",
-        "src/lib/save.ts",
-        "src/page.test.ts"
-      ],
-      "notes": []
-    }
-  },
-  {
     "name": "a file and a folder",
     "write": {
       "project/package.json": "{\"name\":\"app\"}",
@@ -612,35 +600,6 @@
     "is": {
       "files": "no-anchor-value",
       "notes": []
-    }
-  },
-  {
-    "name": "null",
-    "write": {
-      "project/package.json": "{\"name\":\"app\"}",
-      "project/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"#/*\":[\"./src/*\"]}}}",
-      "project/src/lib/save.ts": "import { helper } from \"./helpers\";\nexport const save = () => helper();\n",
-      "project/src/lib/helpers.ts": "export const helper = () => 1;\n",
-      "project/src/lib/index.ts": "export { save } from \"./save\";\n",
-      "project/src/page.ts": "import { save } from \"./lib\";\nsave();\n",
-      "project/src/alias.ts": "import { save } from \"#/lib/save\";\nsave();\n",
-      "project/src/lazy.ts": "export const load = () => import(\"./lib/save\");\nconst old = require(\"./lib/helpers.js\");\n",
-      "project/src/page.test.ts": "import \"./page\";\nvi.mock(\"./lib/save\");\n",
-      "project/src/main.css": "@import url(./theme.css);\n",
-      "project/src/theme.css": ".save { color: red }\n",
-      "project/src/text.md": "save it with `save()`\n",
-      "project/src/saved.ts": "export const saved = 1, $save = 2;\n",
-      "project/src/escaped.ts": "export const s\\u0061ve = 1;\n"
-    },
-    "ask": {
-      "anchor": "file",
-      "params": {
-        "file": null
-      }
-    },
-    "is": {
-      "files": "anchors-rejected",
-      "notes": [["missing", "null"]]
     }
   },
   {
@@ -801,6 +760,10 @@
         "src/page.test.ts"
       ],
       "notes": [["missing", "src/lib/save.ts"]]
+    },
+    "here": {
+      "files": ["src/alias.ts", "src/lazy.ts", "src/lib/index.ts"],
+      "why": "`vi.mock` without `importActual` loads nothing. The index has no row for it."
     }
   },
   {
@@ -988,6 +951,10 @@
     "is": {
       "files": ["src/page.ts"],
       "notes": []
+    },
+    "here": {
+      "files": [],
+      "why": "The file isn't in the index, so nobody asks what it imports."
     }
   },
   {
@@ -1029,6 +996,17 @@
         "src/page.ts"
       ],
       "notes": []
+    },
+    "here": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.ts"
+      ],
+      "why": "`vi.mock` without `importActual` loads nothing. The index has no row for it."
     }
   },
   {
@@ -1070,6 +1048,17 @@
         "src/page.ts"
       ],
       "notes": []
+    },
+    "here": {
+      "files": [
+        "src/alias.ts",
+        "src/lazy.ts",
+        "src/lib/helpers.ts",
+        "src/lib/index.ts",
+        "src/lib/save.ts",
+        "src/page.ts"
+      ],
+      "why": "`vi.mock` without `importActual` loads nothing. The index has no row for it."
     }
   },
   {
@@ -1108,6 +1097,10 @@
         "src/page.ts"
       ],
       "notes": []
+    },
+    "here": {
+      "files": ["src/lib/index.ts", "src/page.test.ts", "src/page.ts"],
+      "why": "`vi.mock` without `importActual` loads nothing. The index has no row for it."
     }
   },
   {
