@@ -323,7 +323,7 @@ fn claim_places<'a>(
 }
 
 /// `claims` are in order and don't overlap.
-fn with_edits(text: &str, claims: &[Claim]) -> String {
+pub fn with_edits(text: &str, claims: &[Claim]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     for Claim { place, after } in claims {

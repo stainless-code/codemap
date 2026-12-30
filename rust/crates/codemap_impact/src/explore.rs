@@ -137,7 +137,7 @@ fn answer(
         found.iter().filter(|each| !each.files.is_empty()).map(|each| each.file_count).sum();
     let mut all = calls;
     all.extend(interleave(found.iter_mut().map(|each| std::mem::take(&mut each.files))));
-    let (mut listed, listed_chars) = within_budget(all, budget * 2.0 / 3.0);
+    let (mut listed, listed_chars) = within_budget(all.into_iter().map(Ok), budget * 2.0 / 3.0)?;
     let shown_calls = listed.len().min(all_calls);
     let shown_files = listed.len() - shown_calls;
 
@@ -148,13 +148,11 @@ fn answer(
         .filter(|(_, each)| !each.is_defined)
         .map(|(name, _)| format!("\"{name}\""))
         .collect();
+    let symbols = unique(interleave([own, definitions_of(db, &listed)?]));
+    let total_snippets = symbols.len();
     let mut reader = SourceReader::new(db, &project.root);
-    let mut all_snippets = Vec::new();
-    for symbol in unique(interleave([own, definitions_of(db, &listed)?])) {
-        all_snippets.push(reader.read(symbol)?);
-    }
-    let total_snippets = all_snippets.len();
-    let snippets = take_snippets(all_snippets, budget - listed_chars);
+    let snippets = symbols.into_iter().map(|symbol| reader.read(symbol));
+    let snippets = take_snippets(snippets, budget - listed_chars)?;
 
     let mut warnings = Vec::new();
     if !missing.is_empty() {
@@ -365,19 +363,22 @@ fn unique(symbols: Vec<SymbolMatch>) -> Vec<SymbolMatch> {
 }
 
 /// The first one gets half of the room if it is too long for all of it.
-fn take_snippets(mut snippets: Vec<Snippet>, room: f64) -> Vec<Snippet> {
-    let Some(first) = snippets.first_mut() else { return snippets };
-    if json_length(first) >= room
+fn take_snippets(
+    mut snippets: impl Iterator<Item = rusqlite::Result<Snippet>>,
+    room: f64,
+) -> rusqlite::Result<Vec<Snippet>> {
+    let Some(mut first) = snippets.next().transpose()? else { return Ok(Vec::new()) };
+    if json_length(&first) >= room
         && let Some(source) = first.source.replace(String::new())
     {
         first.source_truncated = true;
-        let cut = cut_to_json_length(&source, room / 2.0 - json_length(first));
+        let cut = cut_to_json_length(&source, room / 2.0 - json_length(&first));
         if cut.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         first.source = Some(cut);
     }
-    within_budget(snippets, room).0
+    Ok(within_budget(std::iter::once(Ok(first)).chain(snippets), room)?.0)
 }
 
 /// How many are shown, and how many there are.

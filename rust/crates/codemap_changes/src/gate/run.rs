@@ -26,7 +26,8 @@ pub const STARTER_HINT: &str = "`codemap gate --init` shows gates to start with.
 pub fn run_gates(
     limits: &Limits,
     config: &Config,
-    open: impl Fn() -> Result<Connection, Refusal>,
+    open: impl FnMut() -> Result<Connection, Refusal>,
+    warn: &mut dyn FnMut(&str),
 ) -> Result<GateResult, Refusal> {
     if limits.base.is_some() {
         refuse_committed_index(config)?;
@@ -52,7 +53,7 @@ pub fn run_gates(
         });
     }
 
-    let run = Run::prepare(limits, config, open)?;
+    let run = Run::prepare(limits, config, open, warn)?;
     let gates: Vec<GateOutcome> =
         limits.gates.iter().map(|gate| run.ask(gate, &limits.recipes)).collect();
     Ok(GateResult {
@@ -82,17 +83,52 @@ struct Run<'a> {
     config: &'a Config,
     db: Connection,
     /// For gates with the scope `introduced`.
-    base: Known<BaseIndex>,
+    base: Known<Then>,
     /// For gates with the scope `changed`.
     changed_files: Known<FxHashSet<String>>,
     moved: OnceCell<Result<FxHashMap<String, String>, String>>,
+}
+
+/// The project at the merge base.
+struct Then {
+    index: BaseIndex,
+    /// All files, if a gate reads those that the index doesn't have.
+    files: Option<Vec<String>>,
+}
+
+impl Then {
+    /// Together with the index of the project.
+    fn open<T>(
+        config: &Config,
+        limits: &Limits,
+        base: &BaseLimits,
+        open: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<(T, Result<Self, Refusal>), Refusal> {
+        let BaseLimits { commit, user, .. } = base;
+        let mut introduced = limits.all().filter(|gate| gate.scope == Some(GateScope::Introduced));
+        let reads_all_files = |sql: &str| Question { sql, ..Question::default() }.reads_all_files();
+        let needs_all = introduced.any(|gate| {
+            let id = gate.recipe.as_deref().unwrap_or_default();
+            let recipes = [&limits.recipes, &base.new_recipes].map(|recipes| recipes.find(id));
+            recipes.iter().flatten().any(|recipe| reads_all_files(&recipe.sql))
+                || gate.sql.as_deref().is_some_and(reads_all_files)
+        });
+        let (now, index) =
+            Base { config, commit, user, with_all_files: needs_all }.open_with(open)?;
+        let then = index.and_then(|mut index| {
+            let files = needs_all.then(|| index.write_all_files(config, commit)).transpose()?;
+            Ok(Self { index, files })
+        });
+        Ok((now, then))
+    }
 }
 
 impl<'a> Run<'a> {
     fn prepare(
         limits: &'a Limits,
         config: &'a Config,
-        open: impl Fn() -> Result<Connection, Refusal>,
+        mut open: impl FnMut() -> Result<Connection, Refusal>,
+        warn: &mut dyn FnMut(&str),
     ) -> Result<Self, Refusal> {
         let has = |scope| limits.all().find(|gate| gate.scope == Some(scope));
         let (introduced, changed) = (has(GateScope::Introduced), has(GateScope::Changed));
@@ -110,12 +146,14 @@ impl<'a> Run<'a> {
         });
         let (db, index) = match base.filter(|_| introduced.is_some()) {
             None => (open()?, None),
-            Some(BaseLimits { commit, user, .. }) => {
-                let base = Base { config, commit, user, with_all_files: false };
-                let (db, index) = base.open_with(open)?;
-                (db, Some(index.map_err(|reason| format!("--base: {reason}"))))
+            Some(base) => {
+                let (db, then) = Then::open(config, limits, base, open)?;
+                (db, Some(then.map_err(|reason| format!("--base: {reason}"))))
             }
         };
+        if let Some(warning) = index.iter().flatten().find_map(|then| then.index.warning()) {
+            warn(&warning);
+        }
         Ok(Self { limits, config, db, base: index, changed_files, moved: OnceCell::new() })
     }
 
@@ -182,7 +220,7 @@ impl<'a> Run<'a> {
             sql: sql.ok_or("it has no query.")?,
             recipe,
             values: &values.0,
-            changed_files: None,
+            ..Question::default()
         };
         let Found { rows, warnings, grown } = self.find(question, scope)?.map_err(from_source)?;
         let rows = self.with_signals(rows, question, &values).map_err(from_source)?;
@@ -220,33 +258,41 @@ impl<'a> Run<'a> {
     }
 
     fn find_rows(&self, question: Question, scope: Scope) -> Result<Found, String> {
-        let mut rows = question.rows(&self.db, self.config)?.to_objects();
-        let notices = question.notices_without_cut(&self.db, self.config, &[])?;
+        // Without a file to search, there is nothing to complain about.
+        let question = Question { may_have_no_files: true, ..question };
+        let now = question.prepare(&self.db, self.config)?;
+        let mut rows = now.rows()?.into_objects();
+        let notices = now.notices_without_cut()?;
         if let Some(reason) = notices.not_measured {
             return Err(reason);
         }
         let mut warnings = notices.messages;
         let mut grown = Vec::new();
         let cut = match scope {
-            Scope::All => question.cut_notice(&self.db, Some(&rows)),
+            Scope::All => now.cut_notice(Some(&rows)),
             Scope::Changed(files) => {
                 rows.retain(|row| is_about(row, files));
-                let question = Question { changed_files: Some(files), ..question };
-                question.cut_notice(&self.db, Some(&rows))
+                now.only(files).cut_notice(Some(&rows))
             }
             Scope::Introduced(base) => {
-                let missing = question.notices_without_cut(&base.db, &base.config, &[])?;
-                if let Some(reason) = missing.not_measured {
+                let Then { index, files } = base;
+                let then = Question { files: files.as_deref(), ..question }
+                    .prepare(&index.db, &index.config)?;
+                if let Some(reason) = then.why_not_measured()? {
                     return Err(format!(
                         "the merge base can't be compared. {reason} Or use scope \"changed\" or \"all\"."
                     ));
                 }
-                let before = question.rows(&base.db, &base.config)?.to_objects();
-                let cut = question.cut_notice(&self.db, Some(&rows)).or_else(|| {
-                    let cut = question.cut_notice(&base.db, Some(&before))?;
+                let before = then.rows()?.into_objects();
+                let cut = now.cut_notice(Some(&rows)).or_else(|| {
+                    let cut = then.cut_notice(Some(&before))?;
                     Some(format!("At the merge base, {cut}"))
                 });
-                let unwritten: FxHashSet<String> = base.unwritten.iter().cloned().collect();
+                let new_gaps = then.gaps().iter().filter(|gap| !warnings.contains(gap));
+                let new_gaps: Vec<String> =
+                    new_gaps.map(|gap| format!("At the merge base: {gap}")).collect();
+                warnings.extend(new_gaps);
+                let unwritten: FxHashSet<String> = index.unwritten.iter().cloned().collect();
                 rows.retain(|row| !is_about(row, &unwritten));
                 (rows, grown) = self.introduced(&before, rows, question.recipe)?;
                 cut
@@ -315,7 +361,7 @@ impl<'a> Run<'a> {
 enum Scope<'a> {
     All,
     Changed(&'a FxHashSet<String>),
-    Introduced(&'a BaseIndex),
+    Introduced(&'a Then),
 }
 
 struct Found {

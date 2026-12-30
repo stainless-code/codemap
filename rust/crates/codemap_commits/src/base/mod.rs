@@ -63,6 +63,11 @@ struct Found {
 }
 
 impl Base<'_> {
+    /// Whether `open` finds an index, and need not make it.
+    pub fn is_there(&self) -> bool {
+        self.find(&self.entry()).is_some()
+    }
+
     pub fn open(&self) -> Result<BaseIndex, Refusal> {
         let entry = self.entry();
         let found = match self.find(&entry) {
@@ -77,7 +82,7 @@ impl Base<'_> {
     /// before, and again after that: files may have changed meanwhile.
     pub fn open_with<T>(
         &self,
-        open: impl Fn() -> Result<T, Refusal>,
+        mut open: impl FnMut() -> Result<T, Refusal>,
     ) -> Result<(T, Result<BaseIndex, Refusal>), Refusal> {
         let entry = self.entry();
         let base = if let Some(found) = self.find(&entry) {

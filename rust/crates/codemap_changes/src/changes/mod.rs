@@ -108,7 +108,7 @@ pub fn find_base(root: &Path, name: &str) -> Result<BaseCommit, Refusal> {
 /// index is as new as it can be.
 pub fn find_facts(
     question: Question,
-    open: impl Fn() -> Result<Connection, Refusal>,
+    open: impl FnMut() -> Result<Connection, Refusal>,
     warn: &mut dyn FnMut(&str),
 ) -> Result<ChangeFacts, Problem> {
     let Question { config, base, settings, limit } = question;

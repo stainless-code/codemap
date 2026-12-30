@@ -152,8 +152,12 @@ impl Request {
             return Ok(ExitCode::SUCCESS);
         }
         let said = Said::default();
-        let result =
-            run_gates(&limits, &config, || self.open(&config, limits.need_churn(), &said))?;
+        let result = run_gates(
+            &limits,
+            &config,
+            || self.open(&config, limits.need_churn(), &said),
+            &mut warn,
+        )?;
         self.print(&result);
         let has_failed = result.status == Status::Fail;
         Ok(if has_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS })

@@ -2,15 +2,20 @@
 
 mod apply;
 mod arguments;
-mod impact;
+mod changes;
+mod coverage;
+mod graph;
 mod query;
+mod rows;
+mod search;
 
 use std::env;
 use std::sync::LazyLock;
 
 pub(crate) use arguments::check;
 use codemap_text::{js, removed_message};
-use serde::Deserialize;
+pub use query::read_batch;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Failure};
@@ -69,6 +74,15 @@ impl Tool {
         Value::Object(summary)
     }
 
+    /// Whether it compares the project with another commit.
+    pub(crate) fn is_about_a_change(&self, args: &Value) -> bool {
+        match self.name() {
+            "changes" => true,
+            "gate" => args.get("base").is_some(),
+            _ => false,
+        }
+    }
+
     pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
 
     /// Surfaces are large, so `verify` takes more over HTTP.
@@ -102,11 +116,21 @@ pub(crate) fn answer(
     call: &Call,
 ) -> Result<Answer, Failure> {
     match tool.name() {
+        "affected" => graph::answer_affected(server, args, call),
         "apply" => apply::answer(server, args, call),
-        "impact" => impact::answer(server, args, call),
+        "changes" => changes::answer(server, args, call),
+        "decision_surface" => rows::decision_surface(server, args, call),
+        "drop_baseline" => rows::drop(server, args, call),
+        "explore" => graph::answer_explore(server, args, call),
+        "impact" => graph::answer_impact(server, args, call),
+        "ingest_coverage" => coverage::answer(server, args, call),
+        "list_baselines" => rows::list(server, call),
         "query" => query::one(server, args, call),
         "query_batch" => query::batch(server, args, call),
         "query_recipe" => query::recipe(server, args, call),
+        "save_baseline" => rows::save(server, args, call),
+        "search" => search::answer(args, call),
+        "trace" => graph::answer_trace(server, args, call),
         name => Err(Failure::new(
             501,
             format!("This version of codemap doesn't have the tool `{name}` yet."),
@@ -121,6 +145,12 @@ enum Format {
     #[default]
     Text,
     Json,
+}
+
+/// JavaScript counts further than this, but no answer has that many steps.
+fn whole_number<'de, D: Deserializer<'de>>(value: D) -> Result<Option<u32>, D::Error> {
+    let number: Option<u64> = Option::deserialize(value)?;
+    Ok(number.map(|number| u32::try_from(number).unwrap_or(u32::MAX)))
 }
 
 /// The arguments in the type that a tool reads. They were checked, so an error
