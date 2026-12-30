@@ -13,6 +13,7 @@ crates/codemap_coverage test coverage, from the report of a test runner
 crates/codemap_css      stylesheets
 crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
 crates/codemap_edits    apply and rename: the only part that changes files of other people
+crates/codemap_disk     notes what a look at the project depended on
 crates/codemap_glob     finds files by patterns
 crates/codemap_impact   who calls what, the way from one function to another, what is around a symbol
 crates/codemap_index    a full run: reads all files and fills the index

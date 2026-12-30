@@ -61,10 +61,10 @@ fn git_knows_every_file_that_was_there() {
     check(&root, &[("here.ts", Known), ("gone.ts", Unclear)]);
     commit(&library);
     run(&root, &["submodule", "--quiet", "add", library.to_str().unwrap(), "library"]);
-    let mut names =
-        vec!["gone.ts", "año.ts", "[id]/(a)/*.ts", ":top.ts", "old/deep/a.ts", "app/a.ts"];
+    let mut names = vec!["gone.ts", "año.ts", "[id]/(a)/b.ts", "old/deep/a.ts", "app/a.ts"];
+    // Windows has no such names.
     if cfg!(not(windows)) {
-        names.extend(["a\tb.ts", "a\nb.ts", "say \"hi\".ts"]);
+        names.extend(["[id]/(a)/*.ts", ":top.ts", "a\tb.ts", "a\nb.ts", "say \"hi\".ts"]);
     }
     had(&root, &names);
 

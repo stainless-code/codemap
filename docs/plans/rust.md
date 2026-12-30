@@ -236,7 +236,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **A default class without a name has members,** and calls in it have a caller.
 - **`as const` is no longer a use of a name `const`.**
 - **Types in JSDoc of JavaScript are uses:** `@type {import("./types").Doc}` and `@import { Doc } from "./types"`. Such a type was listed as unused.
-- **`declare module "x"` says what a module has.** An import from `"x"` leads to the declaration in it, if a package around the file has one, the nearest first. In `declare module "./events"`, a type of that module needs no import, so it's no longer listed as unused.
+- **`declare module "x"` says what a module has.** An import from `"x"` leads to the declaration in it, if a package around the file has one, the nearest first. In `declare module "./events"`, a type of that module needs no import, so it's no longer listed as unused. Behind `export = name`, the members of the namespace `name` are found too, and `rename` refuses such a name if another file imports it: it used to change only the declaration.
 
 **Symbols and types**
 
@@ -257,9 +257,11 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **Projects and files**
 
+- **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.
 - **A `package.json` may begin with a byte order mark,** and `pnpm-workspace.yaml` may say `packages: ["packages/*"]`. The packages of such a project weren't found.
 - **`$$` in an import of an own package means `$$`.**
 - **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
+- **A Vue, Svelte or Astro page may have thousands of unclosed tags.** One of 700 KB took a minute or hit the time limit, and takes 10 ms now.
 
 ### What depends on the TypeScript version
 
@@ -276,7 +278,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 | Homebrew                                             | Is rewritten: the archive instead of the npm package, no Node                                                             | platforms: formula finished, not tried on macOS, not connected to `update-homebrew-tap.sh` |
 | GitHub Action                                        | Stays: it goes through npm. It needs Node only for its own scripts                                                        | **Not tried** with the new packages                                                        |
 | `.codemap/version`                                   | Stays                                                                                                                     | servers: finished (`codemap_pin`)                                                          |
-| The index of a project                               | Stays at `.codemap/index.db`. Its schema gets a higher number, so it is built anew once. Baselines and coverage stay      | Done: 55, and 0.18.1 has 54                                                                |
+| The index of a project                               | Stays at `.codemap/index.db`. Its schema gets a higher number, so it is built anew once. Baselines and coverage stay      | Done: 56, and 0.18.1 has 54                                                                |
 | Agents that were set up earlier                      | Stay: the entry runs `codemap mcp`, often with `@latest`. Those get the new version at the next start, without a question | A test with entries that 0.18.1 has written                                                |
 | `config.ts` with code in it, and gates with `--base` | Stay. Node or Bun runs them, if one is there                                                                              | A message for people who installed without npm and have neither                            |
 

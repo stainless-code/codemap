@@ -30,7 +30,7 @@ impl Manifest {
     pub(crate) fn read(root: &Path, folder: &str) -> Found {
         let file = paths::join(folder, "package.json");
         let path = root.join(&file);
-        match path.metadata() {
+        match codemap_disk::metadata(&path) {
             Ok(meta) if !meta.is_file() => return Found::Nothing,
             Ok(_) => {}
             Err(error) => {
@@ -43,7 +43,7 @@ impl Manifest {
         if is_outside(root, &file) {
             return Found::Nothing;
         }
-        let bytes = std::fs::read(path).ok();
+        let bytes = codemap_disk::read(&path).ok();
         let Some(value) = bytes.and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes)))
         else {
             return Found::Unreadable;

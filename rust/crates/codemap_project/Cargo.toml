@@ -14,6 +14,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_disk.workspace = true
 codemap_glob.workspace = true
 codemap_text.workspace = true
 dunce.workspace = true

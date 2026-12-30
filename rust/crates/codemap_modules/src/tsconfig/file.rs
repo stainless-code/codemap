@@ -46,7 +46,7 @@ pub(super) struct Options {
 
 impl TsconfigFile {
     pub(super) fn read(path: &Path) -> Option<Self> {
-        let bytes = std::fs::read(path).ok()?;
+        let bytes = codemap_disk::read(path).ok()?;
         let text = json::without_comments_and_trailing_commas(&String::from_utf8_lossy(&bytes));
         let config = json::parse_object(&text)?;
         let none = Object::new();

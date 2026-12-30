@@ -252,7 +252,7 @@ impl Build {
     fn of(dependents: &PackageDependents, package: &OwnPackage) -> Self {
         let folder = package.folder();
         let mut folders = vec![folder.to_owned()];
-        let entries = std::fs::read_dir(dependents.modules.root.join(folder));
+        let entries = codemap_disk::read_dir(&dependents.modules.root.join(folder));
         for entry in entries.into_iter().flatten().flatten() {
             let name = entry.file_name();
             let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());

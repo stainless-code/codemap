@@ -33,6 +33,7 @@ It never ends the process: the stack is made large enough before a file is read.
 | `calls.rs`, `value_types.rs`, `value_type.rs`           | calls, and what their receivers are                        |
 | `scopes.rs`, `this_class.rs`                            | scopes, and which class `this` is                          |
 | `module_record.rs`, `requires.rs`, `dynamic_imports.rs` | imports and exports                                        |
+| `load_patterns.rs`                                      | `import.meta.glob` and `require.context`                   |
 | `body_hash.rs`                                          | the hash of a function: oxc writes ESTree, but in our text |
 | `parse.rs`, `depth.rs`                                  | parsing like the npm package, and the stack for it         |
 | `script_parts/`, `imports_walk.rs`                      | the scripts in other files                                 |
@@ -84,6 +85,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **JSDoc of JavaScript names types of other files.** `@type {import("./types").Doc}` and `@import { Doc } from "./types"` are rows in `dynamic_imports`, as in TypeScript code. There, comments are not read, so `Doc` counts as unused.
 - **`declare module "./events"` takes names from its module.** In a file with an import or export, it adds to that module, so a name that nothing around it declares is one of the module's: a row in `dynamic_imports`, like `import("./events").Entity`. There, `Entity` counts as unused. And `export = rule` in such a block makes `rule` its default export.
 - **A signature says `declare`** for a variable, a class or an enum, as it does for a namespace: `declare const VERSION`. There, it looks like one that the file defines. `unreached-files` leaves out files that only declare something.
+- **A pattern that loads files is in the index:** `import.meta.glob("./pages/*.ts")` and `require.context("./pages", true, /\.ts$/)` are rows of `dynamic_imports` with the `source_kind` `pattern`. `source_text` holds a `LoadPattern` of `codemap_text` as JSON: the patterns from the folder of the file, with constants filled in, and `"open": true` if a part is only known when the code runs. There, nothing is stored.
 
 ## Bugs in the TypeScript version
 

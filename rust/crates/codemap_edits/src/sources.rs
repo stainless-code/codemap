@@ -6,7 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use codemap_js::oxc::ast::AstKind;
-use codemap_js::oxc::ast::ast::{Statement, VariableDeclarationKind};
+use codemap_js::oxc::ast::ast::Statement;
 use codemap_js::oxc::ast_visit::Visit;
 use codemap_js::oxc::span::{GetSpan, Span};
 use codemap_js::{Allocator, Source};
@@ -82,9 +82,6 @@ pub(crate) const fn is_module_statement(statement: &Statement) -> bool {
 /// What is around a declaration, which the index doesn't know.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Around {
-    /// The braces, the `switch` or the `for` that a `let` ends with. The index
-    /// has only the scopes of functions.
-    pub(crate) block: Option<Span>,
     /// `constructor(private name)` also declares a property.
     pub(crate) is_property: bool,
     pub(crate) is_global: bool,
@@ -95,18 +92,14 @@ pub(crate) fn around(source: &Source, line: u32, column: u32) -> Around {
     let Some(at) = source.lines.offset(source.text, line, column) else {
         return Around::default();
     };
-    let mut look = Look { at, found: Around::default(), is_var: false };
+    let mut look = Look { at, found: Around::default() };
     source.walk(|program| look.visit_program(program));
-    if look.is_var {
-        look.found.block = None;
-    }
     look.found
 }
 
 struct Look {
     at: u32,
     found: Around,
-    is_var: bool,
 }
 
 impl<'a> Visit<'a> for Look {
@@ -116,17 +109,6 @@ impl<'a> Visit<'a> for Look {
             return;
         }
         match kind {
-            AstKind::FunctionBody(_)
-            | AstKind::BlockStatement(_)
-            | AstKind::StaticBlock(_)
-            | AstKind::SwitchStatement(_)
-            | AstKind::ForStatement(_) => self.found.block = Some(span),
-            AstKind::VariableDeclaration(variables) => {
-                let mut names = variables.declarations.iter().map(|variable| variable.id.span());
-                if names.any(|name| contains(name, self.at)) {
-                    self.is_var = variables.kind == VariableDeclarationKind::Var;
-                }
-            }
             AstKind::FormalParameter(parameter) => {
                 self.found.is_property |=
                     parameter.has_modifier() && parameter.pattern.span().start == self.at;
@@ -145,40 +127,22 @@ pub(crate) const fn contains(span: Span, at: u32) -> bool {
 mod tests {
     use super::*;
 
-    fn look(code: &str) -> (Option<String>, Around) {
+    fn look(code: &str) -> Around {
         let (before, after) = code.split_once('|').unwrap();
         let line = codemap_text::count(before.matches('\n').count()) + 1;
         let column = codemap_text::js::utf16_len(before.rsplit('\n').next().unwrap());
         let text = format!("{before}{after}");
         let arena = Allocator::default();
         let source = Source::read(&arena, "a.ts", &text).unwrap();
-        let found = around(&source, line, column);
-        (found.block.map(|block| block.source_text(&text).to_owned()), found)
-    }
-
-    #[test]
-    fn finds_the_block_of_a_name() {
-        for (code, block) in [
-            ("const |a = 1;", None),
-            ("function f() { let é; let |a; }", Some("{ let é; let a; }")),
-            ("if (x) { const |a = 1; }", Some("{ const a = 1; }")),
-            ("if (x) { var |a = 1; }", None),
-            ("var f = () => { let |a; };", Some("{ let a; }")),
-            ("for (let |i = 0;;) {}", Some("for (let i = 0;;) {}")),
-            ("switch (x) { case 1: let |a; }", Some("switch (x) { case 1: let a; }")),
-            ("class A { static { let |a; } }", Some("static { let a; }")),
-            ("{ const { |a } = b; }", Some("{ const { a } = b; }")),
-        ] {
-            assert_eq!(look(code).0.as_deref(), block, "{code}");
-        }
+        around(&source, line, column)
     }
 
     #[test]
     fn knows_properties_and_global_names() {
-        assert!(look("class A { constructor(private |a = 1) {} }").1.is_property);
-        assert!(!look("class A { constructor(private a = |b) {} }").1.is_property);
-        assert!(!look("class A { constructor(|a) {} }").1.is_property);
-        assert!(look("declare global { interface |A {} }").1.is_global);
-        assert!(!look("declare module 'x' { interface |A {} }").1.is_global);
+        assert!(look("class A { constructor(private |a = 1) {} }").is_property);
+        assert!(!look("class A { constructor(private a = |b) {} }").is_property);
+        assert!(!look("class A { constructor(|a) {} }").is_property);
+        assert!(look("declare global { interface |A {} }").is_global);
+        assert!(!look("declare module 'x' { interface |A {} }").is_global);
     }
 }

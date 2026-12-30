@@ -166,9 +166,10 @@ impl GonePaths<'_> {
 
     fn private_imports(&self, folder: &str) -> Option<Rc<PrivateImports>> {
         self.private.get(folder, || {
-            let folder = folders_up_from(folder)
-                .take_while(|folder| *folder != "/")
-                .find(|folder| self.modules.root.join(folder).join("package.json").exists())?;
+            let folder =
+                folders_up_from(folder).take_while(|folder| *folder != "/").find(|folder| {
+                    codemap_disk::exists(&self.modules.root.join(folder).join("package.json"))
+                })?;
             let imports = self.read_manifest(folder).and_then(|mut manifest| {
                 match manifest.shift_remove("imports") {
                     Some(Value::Object(imports)) => Some(imports),
@@ -181,7 +182,8 @@ impl GonePaths<'_> {
 
     /// With comments and trailing commas, because nobody else has to like it.
     fn read_manifest(&self, folder: &str) -> Option<Object> {
-        let bytes = std::fs::read(self.modules.root.join(folder).join("package.json")).ok()?;
+        let bytes =
+            codemap_disk::read(&self.modules.root.join(folder).join("package.json")).ok()?;
         let text = String::from_utf8_lossy(&bytes);
         json::parse_object(&json::without_comments_and_trailing_commas(&text))
     }
@@ -218,7 +220,7 @@ impl GonePaths<'_> {
             let root = &self.modules.root;
             let mut open = vec![String::new()];
             while let Some(folder) = open.pop() {
-                let Ok(entries) = std::fs::read_dir(root.join(&folder)) else { continue };
+                let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else { continue };
                 for entry in entries.flatten() {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
@@ -244,7 +246,7 @@ impl GonePaths<'_> {
     }
 
     fn is_on_disk(&self, path: &str) -> bool {
-        let is_there = |path: &str| self.modules.root.join(path).exists();
+        let is_there = |path: &str| codemap_disk::exists(&self.modules.root.join(path));
         is_there(path)
             || EXTENSIONS.iter().any(|end| {
                 is_there(&format!("{path}{end}")) || is_there(&format!("{path}/index{end}"))
@@ -352,7 +354,7 @@ fn without_extension(path: &str) -> &str {
 
 /// Folders and links, which may lead to one.
 fn folder_names(folder: &Path) -> Vec<String> {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let entries = codemap_disk::read_dir(folder).into_iter().flatten().flatten();
     entries
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir() || kind.is_symlink()))
         .map(|entry| entry.file_name().to_string_lossy().into_owned())

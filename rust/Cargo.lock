@@ -310,6 +310,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_disk"
+version = "0.0.0"
+dependencies = [
+ "dunce",
+ "rustc-hash",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_edits"
 version = "0.0.0"
 dependencies = [
@@ -337,6 +346,7 @@ dependencies = [
 name = "codemap_glob"
 version = "0.0.0"
 dependencies = [
+ "codemap_disk",
  "fancy-regex",
  "serde_json",
 ]
@@ -372,6 +382,7 @@ dependencies = [
  "codemap_clones",
  "codemap_css",
  "codemap_db",
+ "codemap_disk",
  "codemap_js",
  "codemap_modules",
  "codemap_names",
@@ -421,7 +432,6 @@ dependencies = [
  "codemap_text",
  "rayon",
  "regex",
- "regress",
  "rusqlite",
  "rustc-hash",
 ]
@@ -431,6 +441,8 @@ name = "codemap_modules"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
+ "codemap_disk",
+ "codemap_glob",
  "codemap_text",
  "dunce",
  "fast-glob",
@@ -480,6 +492,7 @@ dependencies = [
  "codemap_db",
  "codemap_impact",
  "codemap_index",
+ "codemap_modules",
  "codemap_project",
  "codemap_recipes",
  "codemap_text",
@@ -498,6 +511,7 @@ dependencies = [
 name = "codemap_project"
 version = "0.0.0"
 dependencies = [
+ "codemap_disk",
  "codemap_glob",
  "codemap_text",
  "dunce",

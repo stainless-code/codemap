@@ -1,7 +1,5 @@
 //! Whether the index still says what the files say.
 
-use std::thread;
-
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{Fingerprint, ResolverInputs};
@@ -9,7 +7,7 @@ use codemap_project::{Config, GitTree, git};
 use rustc_hash::FxHashSet;
 
 use crate::changes::{self, Changes, Look};
-use crate::{fingerprint, now, settings};
+use crate::{fingerprint, now, parallel, settings};
 
 #[derive(Debug)]
 pub(crate) enum State {
@@ -142,11 +140,10 @@ pub(crate) fn look(
     };
     let commit = tree.as_ref().map_or_else(|| git::head(&config.root), |tree| tree.head.clone());
     let is_moved = is_moved(db, config)?;
-    let ((inputs, fingerprint), changes) = thread::scope(|scope| {
-        let read = scope.spawn(|| fingerprint::read(config, known_to_git, manifests, &commit));
-        let changes = changes::find(db, config, tree.as_ref(), seen, is_moved);
-        (read.join().expect("reading the inputs doesn't panic"), changes)
-    });
+    let ((inputs, fingerprint), changes) = parallel::beside(
+        || fingerprint::read(config, known_to_git, manifests, &commit),
+        || changes::find(db, config, tree.as_ref(), seen, is_moved),
+    );
     let is_usable = if is_moved {
         stored.settings == fingerprint.settings
     } else {

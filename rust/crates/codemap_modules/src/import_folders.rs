@@ -65,7 +65,8 @@ impl ImportFolders {
             .filter(|(folder, known)| state_of(&root.join(folder)).as_ref() != Some(&known.state))
             .map(|(folder, _)| {
                 let path = root.join(folder);
-                let state = path.exists().then(|| or_changed(state_before(&path, now)));
+                let state =
+                    codemap_disk::exists(&path).then(|| or_changed(state_before(&path, now)));
                 (folder.clone(), state)
             })
             .collect();
@@ -169,7 +170,7 @@ fn or_changed(text: Option<String>) -> String {
 /// All names that aren't in the index, as one hash.
 fn other_names(path: &Path, folder: &str, is_indexed: &dyn Fn(&str) -> bool) -> Option<String> {
     let mut names = Vec::new();
-    for entry in path.read_dir().ok()? {
+    for entry in codemap_disk::read_dir(path).ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let below = if folder == "." { name.clone() } else { format!("{folder}/{name}") };
@@ -180,7 +181,7 @@ fn other_names(path: &Path, folder: &str, is_indexed: &dyn Fn(&str) -> bool) -> 
         names.push(if kind.is_dir() {
             format!("{name}/")
         } else if kind.is_symlink() {
-            format!("{name}>{}", entry.path().read_link().ok()?.to_string_lossy())
+            format!("{name}>{}", codemap_disk::read_link(&entry.path()).ok()?.to_string_lossy())
         } else {
             name
         });
@@ -286,14 +287,16 @@ impl<'a> Finder<'a> {
         self.nearest.get(path, || {
             let absolute = resolve(self.resolver.root(), path);
             match absolute.parent().map(|above| self.relative(above)) {
-                Some(above) if above != path && !absolute.is_dir() => self.nearest_folder(&above),
+                Some(above) if above != path && !codemap_disk::is_dir(&absolute) => {
+                    self.nearest_folder(&above)
+                }
                 _ => path.to_owned(),
             }
         })
     }
 
     fn is_folder(&self, path: &str) -> bool {
-        resolve(self.resolver.root(), path).is_dir()
+        codemap_disk::is_dir(&resolve(self.resolver.root(), path))
     }
 
     fn relative(&self, path: &Path) -> String {

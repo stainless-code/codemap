@@ -1,6 +1,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use codemap_disk::Notes;
+
 /// With fewer, starting the threads takes longer than the work.
 const WORTH_THREADS: usize = 64;
 const AT_ONCE: usize = 32;
@@ -23,20 +25,77 @@ pub(crate) fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) 
             done.push((start, results));
         }
     };
-    let mut pieces: Vec<(usize, Vec<R>)> = thread::scope(|scope| {
+    let is_noting = codemap_disk::is_noting();
+    let work = || noting_if(is_noting, work);
+    let results: Vec<_> = thread::scope(|scope| {
         #[expect(
             clippy::needless_collect,
             reason = "all of them start before the first one is awaited"
         )]
         let running: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-        running.into_iter().flat_map(|one| one.join().expect("looking doesn't panic")).collect()
+        running.into_iter().map(|one| one.join().expect("looking doesn't panic")).collect()
     });
+    let mut pieces: Vec<(usize, Vec<R>)> = Vec::new();
+    for (done, notes) in results {
+        pieces.extend(done);
+        codemap_disk::add(notes);
+    }
     pieces.sort_unstable_by_key(|&(start, _)| start);
     pieces.into_iter().flat_map(|(_, results)| results).collect()
 }
 
+/// Two looks at once, `first` on a thread of its own.
+pub(crate) fn beside<A: Send, B>(
+    first: impl FnOnce() -> A + Send,
+    second: impl FnOnce() -> B,
+) -> (A, B) {
+    let is_noting = codemap_disk::is_noting();
+    let ((first, notes), second) = thread::scope(|scope| {
+        let first = scope.spawn(move || noting_if(is_noting, first));
+        let second = second();
+        (first.join().expect("looking doesn't panic"), second)
+    });
+    codemap_disk::add(notes);
+    (first, second)
+}
+
+/// Each thread notes for itself what it looks at on the disk.
+fn noting_if<T>(is_noting: bool, look: impl FnOnce() -> T) -> (T, Notes) {
+    if is_noting { codemap_disk::noting(look) } else { (look(), Notes::default()) }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+    use std::{fs, thread};
+
+    use codemap_disk::{Clock, Remembered, exists, noting};
+
+    /// A server that misses one keeps an old answer.
+    #[test]
+    fn what_each_thread_looks_at_is_noted() {
+        for changed in ["first", "0", "99"] {
+            let folder = tempfile::tempdir().unwrap();
+            let project = folder.path().join("project");
+            fs::create_dir(&project).unwrap();
+            // Some disks have a slow clock.
+            thread::sleep(Duration::from_millis(20));
+            let clock = Clock::read(&folder.path().join("clock")).unwrap();
+            let paths: Vec<_> = (0..100).map(|index| project.join(index.to_string())).collect();
+            let (_, notes) = noting(|| {
+                super::beside(
+                    || exists(&project.join("first")),
+                    || super::map(&paths, |path| exists(path)),
+                )
+            });
+            let remembered = Remembered::of(notes, clock);
+            #[cfg(unix)]
+            assert!(remembered.is_some());
+            fs::write(project.join(changed), "").unwrap();
+            assert!(remembered.is_none_or(|remembered| !remembered.is_same()), "{changed}");
+        }
+    }
+
     #[test]
     fn results_keep_the_order_of_the_items() {
         for count in [0, 1, 63, 64, 1000] {

@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexSet;
-use oxc_resolver::{ResolveOptions, Resolver};
+use oxc_resolver::ResolveOptions;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
+use crate::door::Resolver;
 use crate::json::text_list;
 use crate::memo::Memo;
 use crate::moved::{Moved, follow};
@@ -331,7 +332,7 @@ impl Tsconfigs {
             Tsconfig::Nearest => files.filter_map(|file| self.nearest_to(folder(&file))).collect(),
         };
         let mut inputs = self.inputs_of(configs.into_iter().collect());
-        inputs.retain(|input| !input.is_file());
+        inputs.retain(|input| !codemap_disk::is_file(input));
         inputs
     }
 
@@ -352,7 +353,11 @@ impl Tsconfigs {
                 return Some(path);
             }
             let with_json = PathBuf::from(format!("{}.json", text(&path)));
-            return Some(if !with_json.is_file() && path.is_file() { path } else { with_json });
+            return Some(if !codemap_disk::is_file(&with_json) && codemap_disk::is_file(&path) {
+                path
+            } else {
+                with_json
+            });
         }
         self.package_bases.get(&(folder.to_owned(), specifier.clone()), || {
             let resolver = self.package_resolver.get_or_init(|| {
@@ -451,7 +456,11 @@ impl Tsconfigs {
     pub(crate) fn nearest_to(&self, folder: &Path) -> Option<PathBuf> {
         self.nearest.get(folder, || {
             let path = folder.join("tsconfig.json");
-            if path.is_file() { Some(path) } else { self.nearest_to(folder.parent()?) }
+            if codemap_disk::is_file(&path) {
+                Some(path)
+            } else {
+                self.nearest_to(folder.parent()?)
+            }
         })
     }
 
