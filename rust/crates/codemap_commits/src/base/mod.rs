@@ -181,7 +181,7 @@ impl Base<'_> {
     /// of the project.
     fn start(&self, entry: &Path, commit: &Commit) -> Option<Start> {
         let project = project_folder(&self.config.root);
-        let files = commit.below(&project).into_iter().map(|(path, file)| (path, file.size));
+        let files = commit.below(&project).into_iter().map(|(path, _)| path);
         let database = entry.join(state::DATABASE);
         Start::copied(self.config, &database, self.commit, &files.collect()).ok().flatten()
     }

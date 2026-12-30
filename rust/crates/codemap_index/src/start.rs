@@ -6,7 +6,7 @@ use std::path::Path;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{ImportFolders, OtherCommit, ResolverInputs, is_lockfile};
 use codemap_project::{Config, GitTree, git};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use crate::copy::copy;
 use crate::inspect::{Snapshot, look_with_tree};
@@ -16,10 +16,6 @@ use crate::run::Problem;
 /// How often to look again, if another program writes to the index of the
 /// project between the look and the copy.
 const TRIES: usize = 3;
-
-/// The files of a commit by their paths from the project, with their sizes.
-/// Nothing for a size that Git can't tell without a download.
-pub type CommitFiles<'a> = FxHashMap<&'a str, Option<i64>>;
 
 /// A copy of the index of the project, and what is known about the difference.
 #[derive(Debug)]
@@ -36,7 +32,8 @@ pub struct Start {
 #[derive(Debug)]
 pub(crate) struct Differing {
     /// Every file that the index knows and that is another one in the commit is
-    /// in here. Others can be too.
+    /// in here. Others can be too. A file is the same if Git calls it so, also
+    /// if the disk has it in another form, for example with other line ends.
     pub(crate) files: FxHashSet<String>,
     pub(crate) commit: OtherCommit,
 }
@@ -48,7 +45,7 @@ impl Start {
         project: &Config,
         to: &Path,
         commit: &str,
-        files: &CommitFiles,
+        files: &FxHashSet<&str>,
     ) -> Result<Option<Self>, Problem> {
         if !project.database.exists() {
             return Ok(None);
@@ -76,7 +73,7 @@ impl Start {
         snapshot: Snapshot,
         tree: Option<&GitTree>,
         commit: &str,
-        files: &CommitFiles,
+        files: &FxHashSet<&str>,
     ) -> rusqlite::Result<Self> {
         let Snapshot { stored, fingerprint, inputs, changes, .. } = snapshot;
         let differing = match tree {
@@ -102,7 +99,7 @@ impl Differing {
         project: &Config,
         tree: &GitTree,
         commit: &str,
-        in_commit: &CommitFiles,
+        in_commit: &FxHashSet<&str>,
     ) -> rusqlite::Result<Option<Self>> {
         let Some(unwatched) = &tree.unwatched else { return Ok(None) };
         let Some(committed) = git::changed_between(&project.root, &tree.head, commit) else {
@@ -111,25 +108,14 @@ impl Differing {
         let mut files: FxHashSet<String> = committed.into_iter().collect();
         files.extend(tree.dirty.iter().chain(unwatched).cloned());
         let has_come_or_gone =
-            |path: &&String| tree.files.contains(*path) != in_commit.contains_key(path.as_str());
+            |path: &&String| tree.files.contains(*path) != in_commit.contains(path.as_str());
         let moved = files.iter().filter(has_come_or_gone).cloned().collect();
         let has_other_lockfile = files.iter().any(|path| is_lockfile(path));
 
-        let mut indexed = db.prepare("SELECT path, size, line_count, content_hash FROM files")?;
-        let mut indexed = indexed.query([])?;
-        while let Some(row) = indexed.next()? {
-            let path = row.get_ref(0)?.as_str()?;
-            let Some(size) = in_commit.get(path) else { continue };
-            let Some(size) = size else { return Ok(None) };
-            let on_disk: i64 = row.get(1)?;
-            let line_breaks = row.get::<_, i64>(2)? - 1;
-            // Git writes some files in another form than it stores them, and the
-            // disk can have either. `\r\n` alone makes no other rows.
-            let is_as_stored = on_disk == *size || on_disk - line_breaks == *size;
-            let was_read = !row.get_ref(3)?.as_str()?.is_empty();
-            if !(is_as_stored && was_read) {
-                files.insert(path.to_owned());
-            }
+        // Reading these took too long.
+        let mut unread = db.prepare("SELECT path FROM files WHERE content_hash = ''")?;
+        for path in unread.query_map([], |row| row.get(0))? {
+            files.insert(path?);
         }
         Ok(Some(Self { files, commit: OtherCommit { moved, has_other_lockfile } }))
     }

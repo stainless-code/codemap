@@ -69,6 +69,8 @@ impl Repository {
                 git.env_remove(name);
             }
         }
+        // The settings of this computer have no say, for example its git-lfs.
+        git.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", self.top.join("none"));
         git.args(["-c", "user.name=Test", "-c", "user.email=test@example.com"]);
         git.args(["-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"]);
         git.args(args).current_dir(&self.top).stdin(Stdio::piped()).stdout(Stdio::piped());
