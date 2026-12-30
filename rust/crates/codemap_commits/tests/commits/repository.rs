@@ -1,6 +1,7 @@
 //! A Git repository for one test.
 
 use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -9,17 +10,17 @@ use std::process::{Command, Stdio};
 use codemap_project::paths;
 use tempfile::TempDir;
 
-pub struct Repository {
+pub(crate) struct Repository {
     _folder: TempDir,
-    pub top: PathBuf,
+    pub(crate) top: PathBuf,
 }
 
-pub const CODE: &str = "export {};\n";
-pub const NOTHING: [&str; 0] = [];
-pub const NO_FILES: [(&str, &str); 0] = [];
+pub(crate) const CODE: &str = "export {};\n";
+pub(crate) const NOTHING: [&str; 0] = [];
+pub(crate) const NO_FILES: [(&str, &str); 0] = [];
 
 impl Repository {
-    pub fn new<P: AsRef<Path>>(files: &[(P, &str)]) -> Self {
+    pub(crate) fn new<P: AsRef<Path>>(files: &[(P, &str)]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let top = paths::canonical(folder.path());
         let repository = Self { _folder: folder, top };
@@ -29,7 +30,7 @@ impl Repository {
         repository
     }
 
-    pub fn write<P: AsRef<Path>>(&self, files: &[(P, &str)]) {
+    pub(crate) fn write<P: AsRef<Path>>(&self, files: &[(P, &str)]) {
         for (path, text) in files {
             let path = self.top.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -37,13 +38,13 @@ impl Repository {
         }
     }
 
-    pub fn commit(&self) -> String {
+    pub(crate) fn commit(&self) -> String {
         self.git(&["add", "-A"]);
         self.git(&["commit", "-q", "--allow-empty", "-m", "change"]);
         self.git(&["rev-parse", "HEAD"])
     }
 
-    pub fn git<A: AsRef<OsStr>>(&self, args: &[A]) -> String {
+    pub(crate) fn git<A: AsRef<OsStr>>(&self, args: &[A]) -> String {
         self.git_with(args, "")
     }
 
@@ -65,11 +66,11 @@ impl Repository {
     }
 
     /// A commit with files that the disk may not be able to hold.
-    pub fn commit_entries(&self, entries: &[(&str, &str, &str)]) -> String {
+    pub(crate) fn commit_entries(&self, entries: &[(&str, &str, &str)]) -> String {
         let mut index = String::new();
         for (mode, path, text) in entries {
             let blob = self.git_with(&["hash-object", "-w", "--stdin"], text);
-            index += &format!("{mode} {blob}\t{path}\n");
+            writeln!(index, "{mode} {blob}\t{path}").unwrap();
         }
         self.git(&["read-tree", "--empty"]);
         self.git_with(&["update-index", "--index-info"], &index);
