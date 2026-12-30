@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
+codemap_edits = { path = "crates/codemap_edits" }
 codemap_glob = { path = "crates/codemap_glob" }
 codemap_index = { path = "crates/codemap_index" }
 codemap_js = { path = "crates/codemap_js" }
