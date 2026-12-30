@@ -43,10 +43,9 @@ impl Manifest {
         if is_outside(root, &file) {
             return Found::Nothing;
         }
-        let Some(value) = std::fs::read(path).ok().and_then(|bytes| {
-            let text = String::from_utf8_lossy(&bytes);
-            json::parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
-        }) else {
+        let bytes = std::fs::read(path).ok();
+        let Some(value) = bytes.and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes)))
+        else {
             return Found::Unreadable;
         };
         let fields = match value {

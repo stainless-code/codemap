@@ -7,7 +7,9 @@ use serde_json::{Map, Value};
 
 pub(crate) type Object = Map<String, Value>;
 
+/// Editors on Windows can put a byte order mark before it.
 pub(crate) fn parse(text: &str) -> Option<Value> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut value = serde_json::from_str(text).ok()?;
     put_numbers_first(&mut value);
     Some(value)

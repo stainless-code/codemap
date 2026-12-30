@@ -98,13 +98,15 @@ bun tasks/compare.ts <expected.db> <new.db>       # a whole project
 
 The cases don't hold `installed`, nor what stands for a folder in `import_folders`: both depend on times and places. `tasks/compare.ts` leaves out `meta` too. For these, let the TypeScript version update the new index: it must say "Index is up to date" and keep `indexed_at`.
 
+## Different on purpose
+
+Better than the TypeScript version. None of the six projects has it, so a comparison reports it. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_modules --test cases` writes it.
+
+- **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
+
 ## Bugs in the TypeScript version
 
 Copied, unless it says so, so that both give the same rows. To be fixed there first.
-
-1. **A `package.json` that begins with a byte order mark loses its workspaces.** `import "@w/core"` then leads nowhere. `readManifestPatterns` parses the text as it is, while `readManifest` removes the mark.
-
-1. **The same mark in an installed `package.json`** makes the package count as not installed: its commands are unknown. Found in `readInstalled`.
 
 1. **A list on one line in `pnpm-workspace.yaml` isn't read,** so the packages of the project aren't found.
 
