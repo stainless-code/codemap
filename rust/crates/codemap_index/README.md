@@ -86,6 +86,7 @@ From `codemap_modules`: `index_fingerprint`, `tsconfig_files`, `tracked_manifest
 ## Differences
 
 - **An edit doesn't read the history again.** The TypeScript version deletes the churn of an edited file, asks Git for it and says `[churn] file_churn merged: 1 files`. Its summary then lacks that file in `file_churn`. Here only a new file or a new commit leads to that.
+- **A dead lock goes to one run only.** After a crash, or when an editor starts several servers again, two programs can find the same `index.lock` of a run that is gone. In the TypeScript version both delete it, and the second one deletes the lock that the first has just taken. Then both write. Here one of them has to wait. Together with a TypeScript version on the same index, that still can happen.
 - **`--files` says `Targeted reindex: 1 files`,** without `(setup 3ms)`, and `can't be read (not a directory)` instead of `(ENOTDIR)`.
 - **`--performance` has the phase `look`,** the search for what has changed. In the TypeScript version it is in no phase. And a phase can need less than the 20 MB of memory that Bun starts with.
 - **A folder that can't be written to doesn't matter** as long as its index is up to date. The TypeScript version refuses to answer.
