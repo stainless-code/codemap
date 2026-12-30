@@ -6,7 +6,7 @@ use codemap_project::Config;
 use rustc_hash::FxHashSet;
 
 use super::history::{self, Detail, Outcome};
-use super::{Churn, insert, settings_of, since_of};
+use super::{Churn, Stored, insert, settings_of, since_of};
 use crate::Line;
 use crate::run::Problem;
 
@@ -23,6 +23,7 @@ pub(crate) fn update(
 ) -> Result<bool, Problem> {
     if config.churn.file.is_none() {
         if commit.is_empty() {
+            delete_those_of_a_file(db)?;
             return Ok(true);
         }
         if let Some(is_current) = add(db, config, commit, added, report)? {
@@ -96,7 +97,8 @@ fn add(
     Ok(Some(true))
 }
 
-/// If nothing can be read, the rows stay as they are.
+/// If nothing can be read, the rows from Git stay as they are. Those of a file
+/// don't, because that file no longer says so.
 fn read_all(
     db: &Connection,
     config: &Config,
@@ -106,14 +108,21 @@ fn read_all(
         "SAVEPOINT churn;
          DELETE FROM file_churn; DELETE FROM meta WHERE key LIKE 'churn~_%' ESCAPE '~';",
     )?;
-    let is_current = Churn::start(config, Arc::new(paths(db)?))?.store(db, config, report)?;
+    let stored = Churn::start(config, Arc::new(paths(db)?))?.store(db, config, report)?;
     let is_empty: bool =
         db.query_row("SELECT NOT EXISTS (SELECT 1 FROM file_churn)", [], |row| row.get(0))?;
-    if !is_current && is_empty {
+    if stored != Stored::AsWanted && is_empty {
         db.execute_batch("ROLLBACK TO churn")?;
+        if stored == Stored::NotAsWanted {
+            delete_those_of_a_file(db)?;
+        }
     }
     db.execute_batch("RELEASE churn")?;
-    Ok(is_current)
+    Ok(stored == Stored::AsWanted)
+}
+
+fn delete_those_of_a_file(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM file_churn WHERE source = 'config'", []).map(drop)
 }
 
 fn paths(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {

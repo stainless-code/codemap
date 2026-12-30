@@ -304,3 +304,51 @@ fn the_first_run_removes_the_commits_of_another_version() {
         assert!(!project.root.join(old).exists(), "{args:?}");
     }
 }
+
+/// What a run saw of the files before it had to wait may be old.
+#[test]
+fn an_edit_while_a_question_waits_is_in_its_answer() {
+    let project = Project::new();
+    let lock = project.root.join(".codemap/index.lock");
+    let held = r#"{"pid":PID,"started_at":"2999-01-01T00:00:00.000Z"}"#;
+    fs::write(&lock, held.replace("PID", &std::process::id().to_string())).unwrap();
+    project.write("a.css", ".changed {}");
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| project.classes().0);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert!(!waiting.is_finished(), "it doesn't wait");
+        project.write("lib/b.css", ".late {}");
+        fs::remove_file(&lock).unwrap();
+        assert_eq!(waiting.join().unwrap(), "a.css changed, lib/b.css late");
+    });
+}
+
+/// Without a repository nothing else takes the place of its rows.
+#[test]
+fn rows_of_a_churn_file_go_with_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let project = Project { root: dunce::canonicalize(folder.path()).unwrap(), _folder: folder };
+    let config = ".codemap/config.json";
+    let rows = r#"[{ "file_path": "a.css", "commit_count": 4, "weighted_commits": 2.5 }]"#;
+    let others = rows.replace("a.css", "b.css");
+    project.write("a.css", ".a {}");
+    let churn = || {
+        let sql = "SELECT file_path, commit_count FROM file_churn";
+        project.codemap(&["query", "--json", sql]).out
+    };
+    let all = "[{\"file_path\":\"a.css\",\"commit_count\":4}]\n";
+    for (what, change, expected) in [
+        ("it is broken", &(|| project.write("churn.json", "nothing")) as &dyn Fn(), "[]\n"),
+        ("it is gone", &|| project.delete("churn.json"), "[]\n"),
+        ("the setting is gone", &|| project.write(config, "{}"), "[]\n"),
+        // It is fine, so the rows from before still count.
+        ("it is about others", &|| project.write("churn.json", &others), all),
+    ] {
+        project.write(config, r#"{ "churn": { "file": "churn.json" } }"#);
+        project.write("churn.json", rows);
+        assert_eq!(churn(), all);
+        change();
+        assert_eq!(churn(), expected, "{what}");
+        assert_eq!(churn(), expected, "{what}, the second time");
+    }
+}

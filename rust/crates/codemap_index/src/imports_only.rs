@@ -20,6 +20,15 @@ use crate::read::{first_line, read_text, time_limit};
 /// their imports, `dependencies` and `test_suites`. Files that can't be read are
 /// left out.
 pub fn read_imports(config: &Config, paths: Vec<String>) -> Result<Connection, Problem> {
+    Ok(read_imports_until(config, paths, &|| false)?.expect("nothing ends it"))
+}
+
+/// Nothing if `is_over` says so on the way.
+pub(crate) fn read_imports_until(
+    config: &Config,
+    paths: Vec<String>,
+    is_over: &dyn Fn() -> bool,
+) -> Result<Option<Connection>, Problem> {
     let db = Connection::open_in_memory()?;
     create_tables(&db)?;
     db.execute_batch("BEGIN")?;
@@ -28,6 +37,9 @@ pub fn read_imports(config: &Config, paths: Vec<String>) -> Result<Connection, P
     let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
     let mut store = FileStore::new(&db)?;
     for path in &files.paths {
+        if is_over() {
+            return Ok(None);
+        }
         match pool.next()?.expect("one for each path") {
             Finished::Read(rows) => rows.iter().try_for_each(|rows| store.add(rows))?,
             // The file is there, and nobody knows what it imports.
@@ -41,7 +53,7 @@ pub fn read_imports(config: &Config, paths: Vec<String>) -> Result<Connection, P
     modules(config).resolve_imports(&db)?;
     create_indexes(&db)?;
     db.execute_batch("COMMIT")?;
-    Ok(db)
+    Ok(Some(db))
 }
 
 struct Files {

@@ -17,7 +17,7 @@ use codemap_project::{
 };
 use codemap_text::js;
 
-use crate::churn::Churn;
+use crate::churn::{Churn, Stored};
 use crate::commit::CommitToIndex;
 use crate::files::read_files;
 use crate::part::Part;
@@ -93,7 +93,7 @@ fn rebuild(
     let mut db = codemap_db::open(&config.database)?;
     db.busy_timeout(Duration::from_secs(1))?;
     let config = settings::with_stored(&db, config);
-    if codemap_db::is_outdated(&db)? {
+    if codemap_db::is_outdated(&db)? || codemap_db::is_of_unknown_version(&db)? {
         let Erased { is_gone, lost } = codemap_db::erase(&mut db)?;
         if !lost.is_empty() {
             session.say(Line::Note(format!(
@@ -250,7 +250,10 @@ impl<'a> Run<'a> {
         let coverage = modules.write_meta(db, &self.inputs, self.listed_at)?;
         session.phases.enter(Phase::Churn);
         let is_churn_read = match self.churn {
-            Some(churn) => churn.store(db, self.config, &mut |line| session.say(line))?,
+            Some(churn) => {
+                let stored = churn.store(db, self.config, &mut |line| session.say(line))?;
+                stored == Stored::AsWanted
+            }
             None => true,
         };
         let mut fingerprint = self.fingerprint;

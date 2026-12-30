@@ -37,7 +37,7 @@ It becomes a whole run if the settings have changed, or if a file of the index s
 
 ### An answer that only follows imports
 
-`open_imports` doesn't make an index if there is no complete one. It reads the imports, exports and tests of all files into memory with `read_imports`, which takes about a fifth of the CPU time of a whole index: 15 s instead of 76 s for the 38,000 files of n8n. `affected` uses it.
+`open_imports` doesn't make an index if there is no complete one. A server uses `open_only_imports`, which can be stopped on the way. It reads the imports, exports and tests of all files into memory with `read_imports`, which takes about a fifth of the CPU time of a whole index: 15 s instead of 76 s for the 38,000 files of n8n. `affected` uses it.
 
 ## An update
 
@@ -53,19 +53,49 @@ A new index is made if another version wrote the old one, if settings, manifests
 
 All of it is one transaction, so an update that is killed leaves the index as it was.
 
-`open_current` looks without a lock first. If nobody has written since, that look still counts once it has the lock.
+`open_current` looks without a lock first. That look still counts once it has the lock, but only if it got it at once and nobody has written since.
+
+## A file that isn't an index
+
+`databasePath` can lead anywhere, also to the database of another program. **codemap never writes to a file that it doesn't know as an index, and never deletes one.** `Session` checks that for every run, with a message that names the setting. `codemap_db::open` and `codemap_db::delete` check it again, for whatever comes later. `codemap_db/src/own.rs` decides:
+
+- **An index of this version** has the `application_id` of codemap in the header of the file.
+- **An older one** has only tables that some version of codemap had, and `files` or `query_baselines` with the columns of codemap. One table more, and it isn't ours. So if you remove a table from the schema, add it to `EARLIER`.
+- **A file with nothing in it** is fine: 0 bytes, or a database without any table. The first run of an older version leaves that when it is killed.
+
+The next index is written beside the old one, with the ending `.codemap-new`, because `mine.db.new` could be somebody's file. `codemap unlock` leaves an `index.lock` that codemap didn't write.
+
+**codemap follows no link in its state folder,** because a repository can bring one. `index.db` and the files that SQLite puts beside it are refused if one of them is a link. `errors.log`, `index.lock`, `.gitignore` and `audit-cache` take the place of a link. Whoever adds a file writes it with `state::write_own` or `state::append_own` from `codemap_project`.
+
+## The lock
+
+`index.lock` holds the number of the program that writes. A small model (TLA+) of two runs, a server that stops its run, and a lock left by a dead program was checked against these rules. They have to hold after every change of `lock.rs`:
+
+- Only one run writes at a time.
+- An index under its real name is whole.
+- When a run has finished, there is an index.
+- Nobody waits forever.
+
+The first three broke when a run looked at a dead lock and deleted it in two steps:
+
+- **Two runs write.** A and B see the same dead lock. A deletes it and takes the lock. B deletes the lock of A and takes it too. Both write to `index.db.new`, and when A gives that file its real name, B is still writing it.
+- **No index is left.** The same, but B finishes too. It deletes the index to make room for its own file, which A has already renamed.
+
+So whoever deletes the lock of another program does it in `remove_if`, which only one program at a time can enter, and which looks again inside. The model leaves out `unlock --force`, a run that lives for more than 4 hours, network drives that can't lock, and the TypeScript version, which doesn't know about `remove_if`.
 
 ## A worktree
 
 Without a complete index, a run first looks at the other worktrees of the repository. It copies the index whose commit differs in the fewest files, and then updates the copy. So the first question in a new worktree doesn't wait for a whole run. `Started from a copy of …` says so, or why the nearest one can't be copied.
 
-- **What stays behind:** baselines, coverage, the recipes used last, and the options chosen there.
-- **What isn't copied:** an index that somebody else owns, or that a link leads to. And nothing replaces an incomplete index in which somebody has saved something.
+- **What stays behind:** baselines, coverage, the recipes used last, and the options chosen there. The three tables are listed in `codemap_db/src/saved.rs`. What an incomplete index has in them goes into the copy that takes its place.
+- **What isn't copied:** an index that somebody else owns, or that a link leads to.
 - **`codemap_db::copy`** takes no time on a disk that can clone, also while another program writes.
 
 ## The first index
 
-It is written to `index.db.new`, without the log of SQLite, and gets its name when it is complete. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
+Whatever begins an index works on a draft beside it: a whole run, the first question that needs only some files, `--files`, and the copy for a worktree. It gets its name when all of it is done. So a run that is killed leaves no index, or the one from before. `draft.rs` is for those that take several transactions.
+
+The draft is `index.db.codemap-new`. A whole run writes it without the log of SQLite. `CODEMAP_LOG_FIRST_INDEX=1` writes it like a later one, to measure what that saves.
 
 ## Files that a parser can't take
 
@@ -92,6 +122,7 @@ From `codemap_modules`: `index_fingerprint`, `tsconfig_files`, `tracked_manifest
 - **`--files` says `Targeted reindex: 1 files`,** without `(setup 3ms)`, and `can't be read (not a directory)` instead of `(ENOTDIR)`.
 - **`--performance` has the phase `look`,** the search for what has changed. In the TypeScript version it is in no phase. And a phase can need less than the 20 MB of memory that Bun starts with.
 - **With `"autoIndex": false`, `show` answers from a partial index** if that holds every file with the name, as recipes do. The TypeScript version refuses. If such a file has changed since, both `show` and a server refuse, instead of answering with the old lines.
+- **A database of somebody else stays as it is.** With `databasePath: "../app.db"`, the TypeScript version writes its tables beside those of the other program, and replaces the ones with the same name. Here every command refuses.
 - **A folder that can't be written to doesn't matter** as long as its index is up to date. The TypeScript version refuses to answer.
 - `export const a = <b \ />;` and `<\u0061 />`, a backslash in a JSX tag, are syntax errors here, and the file keeps its rows. In the TypeScript version, the npm package of oxc writes a JSON for such a file that can't be read. The file is stored as text, with `parser threw: JSON Parse error: …`. Bun and Node word that error differently.
 - Code that is nested or chained thousands of levels deep, like `x()()()…`, is read. The TypeScript version gives up on it, with `nested too deeply to parse` or `Maximum call stack size exceeded.`

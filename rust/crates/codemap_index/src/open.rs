@@ -7,9 +7,11 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_project::{Config, Refusal, find_files};
 
 use crate::coverage::{self, IndexCoverage};
+use crate::database::{check_database, check_link};
+use crate::draft::Draft;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
-use crate::imports_only::read_imports;
+use crate::imports_only::read_imports_until;
 use crate::inspect::{State, inspect};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
@@ -77,7 +79,10 @@ fn open_with(
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need, choose);
     }
-    let seen = Seen::now(config, need)?;
+    let seen = Seen::now(config, need).or_else(|error| {
+        check_database(config)?;
+        Err(Problem::from(error))
+    })?;
     if let Some(Seen { state: State::Current, db }) = seen {
         return Ok(Opened { db, freshness: None });
     }
@@ -107,14 +112,23 @@ pub fn open_imports(
     if need.no_update || !config.auto_index || has_all(config)? {
         return open_current(config, need, report);
     }
+    Ok(open_only_imports(config, &|| false)?.expect("nothing ends it"))
+}
+
+/// The part of [`open_imports`] without a complete index. Nothing if `is_over`
+/// says so on the way, for a server, whose clients come and go.
+pub fn open_only_imports(
+    config: &Config,
+    is_over: &dyn Fn() -> bool,
+) -> Result<Option<Opened>, Problem> {
     let started = Instant::now();
     let paths = find_files(config)?.paths;
     let files = paths.len();
-    let db = read_imports(config, paths)?;
+    let Some(db) = read_imports_until(config, paths, is_over)? else { return Ok(None) };
     let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
     let auto_indexed = Some(AutoIndexed { mode: Mode::Imports, files, elapsed_ms });
     let freshness = Freshness { auto_indexed, ..Freshness::read(&db, config)? };
-    Ok(Opened { db, freshness: Some(freshness) })
+    Ok(Some(Opened { db, freshness: Some(freshness) }))
 }
 
 /// The index if it is up to date. This waits for nobody and changes nothing,
@@ -175,24 +189,34 @@ fn update(
     choose: Option<Choose>,
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
-    let mut session = Session::wait(&config.state_dir, report)?;
-    let has_all = has_all(config)? || worktree::start(config, &mut session)?;
+    let mut session = Session::wait(config, report)?;
+    let mut has_all = has_all(config)?;
+    let copy = if has_all { None } else { worktree::start(config, &mut session) };
+    has_all |= copy.is_some();
     if has_all {
+        let config = copy.as_ref().map_or(config, Draft::config);
         let db = codemap_db::open(&config.database)?;
         db.busy_timeout(Duration::from_secs(1))?;
         let config = settings::with_stored(&db, config);
         let state = match seen {
-            Some(seen) if seen.is_still_true(&db)? => seen.state,
+            Some(seen) if !session.has_waited() && seen.is_still_true(&db)? => seen.state,
             _ => inspect(&db, &config, need.churn)?,
         };
-        match state {
-            State::Current => return Ok(None),
-            State::Unusable => {}
+        let done = match state {
+            State::Unusable => None,
+            State::Current => {
+                drop(db);
+                Some(None)
+            }
             State::Behind(snapshot) => {
                 let plan = Plan::new(*snapshot, !need.churn);
                 let indexed = write_changes(db, &config, plan, &mut session)?;
-                return Ok(Some((indexed.mode, indexed.files)));
+                Some(Some((indexed.mode, indexed.files)))
             }
+        };
+        if let Some(done) = done {
+            copy.map_or(Ok(()), Draft::finish)?;
+            return Ok(done);
         }
     }
     if let Some(choose) = choose.filter(|_| !has_all)
@@ -224,6 +248,7 @@ fn open_as_it_is(config: &Config, need: &Need, choose: Option<Choose>) -> Result
             codemap_db::message(&error)
         ))
     };
+    check_link(config)?;
     if !config.database.exists() {
         return refuse(ABSENT);
     }

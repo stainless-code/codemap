@@ -43,7 +43,15 @@ pub struct Enclosing<'db> {
 
 /// What is declared in one file.
 #[derive(Debug, Default)]
-pub struct Containers(Vec<Container>);
+pub struct Containers {
+    /// By the line where they start, those around others first.
+    all: Vec<Container>,
+    /// Where the last one in each [`GROUP`] ends. Most groups end before a line,
+    /// and a large file has thousands of them.
+    last_lines: Vec<u32>,
+}
+
+const GROUP: usize = 64;
 
 #[derive(Debug)]
 struct Container {
@@ -273,13 +281,22 @@ impl Containers {
             let lines = a.line_start.cmp(&b.line_start).then(b.line_end.cmp(&a.line_end));
             lines.then(a.column.cmp(&b.column))
         });
-        Self(all)
+        let last_line = |group: &[Container]| group.iter().map(|one| one.line_end).max();
+        let last_lines = all.chunks(GROUP).filter_map(last_line).collect();
+        Self { all, last_lines }
+    }
+
+    /// At least all that have this line.
+    fn near(&self, line: u32) -> impl Iterator<Item = &Container> {
+        let started = self.all.partition_point(|one| one.line_start <= line);
+        let groups = self.all[..started].chunks(GROUP).zip(&self.last_lines);
+        groups.filter(move |(_, last_line)| **last_line >= line).flat_map(|(group, _)| group)
     }
 
     /// `line` counts from 1, `column` in UTF-16 units.
     pub fn at(&self, line: u32, text: &str, column: u32) -> Option<EnclosingSymbol> {
         let around: Vec<_> =
-            self.0.iter().filter(|one| one.is_around(line, text, column)).collect();
+            self.near(line).filter(|one| one.is_around(line, text, column)).collect();
         let innermost = innermost(&around)?;
         let mut symbol = describe(&innermost);
         if !innermost.0.has_entry {

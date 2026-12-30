@@ -27,6 +27,8 @@ const MAX_REMOVAL: Duration = Duration::from_secs(1);
 pub struct Lock {
     path: PathBuf,
     content: Content,
+    /// Another program had it first, also one that was dead.
+    pub(crate) has_waited: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -80,11 +82,15 @@ impl Lock {
     pub(crate) fn wait(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
         let ends_at = Instant::now() + MAX_WAIT;
         let mut pause = Duration::from_millis(20);
+        let mut has_waited = false;
         loop {
             match Self::try_acquire(state_dir, report) {
-                Ok(lock) => return Ok(lock),
+                Ok(mut lock) => {
+                    lock.has_waited |= has_waited;
+                    return Ok(lock);
+                }
                 Err(Failure::NotWritable(refusal)) => return Err(refusal),
-                Err(Failure::Held { .. }) => {}
+                Err(Failure::Held { .. }) => has_waited = true,
             }
             let left = ends_at.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -120,7 +126,13 @@ impl Lock {
                 "Index lock held by live pid {pid}. Use `codemap unlock --force` to remove anyway."
             )));
         }
-        removed.map_err(|error| state::cannot_write(state_dir, &error))
+        removed.map_err(|error| match error.kind() {
+            ErrorKind::InvalidData => Refusal(format!(
+                "codemap: {} is not a lock of codemap, so it stays. Move it to another place, or choose another folder with `--state-dir`.",
+                state_dir.join(LOCK).display()
+            )),
+            _ => state::cannot_write(state_dir, &error),
+        })
     }
 
     fn try_acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Failure> {
@@ -128,7 +140,7 @@ impl Lock {
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
         let not_writable = |error| Failure::NotWritable(state::cannot_write(state_dir, &error));
         fs::create_dir_all(state_dir).map_err(not_writable)?;
-        let mut lock = Self { path, content };
+        let mut lock = Self { path, content, has_waited: false };
         let Err(error) = lock.create() else { return Ok(lock) };
         if error.kind() != ErrorKind::AlreadyExists {
             return Err(not_writable(error));
@@ -141,6 +153,7 @@ impl Lock {
         if is_dead(holder.as_ref()) && remove_if(&lock.path, is_dead).is_ok_and(|removed| removed) {
             report(Line::Note(format!("[codemap] removing stale index lock (pid {pid})")));
             if lock.create().is_ok() {
+                lock.has_waited = true;
                 return Ok(lock);
             }
         }
@@ -155,12 +168,8 @@ impl Lock {
             return;
         }
         self.content.files = Some(Progress { done, total });
-        let next = self.path.with_extension("lock.next");
-        let written = fs::write(&next, self.text()).and_then(|()| fs::rename(&next, &self.path));
-        if written.is_err() {
-            // Windows refuses to replace a file that another process is reading.
-            drop(fs::remove_file(next));
-        }
+        // It is only for people who wait.
+        drop(state::write_own(&self.path, &self.text()));
     }
 
     fn create(&self) -> std::io::Result<()> {
@@ -179,6 +188,9 @@ impl Lock {
 
 /// Whether nobody will write into this empty lock any more.
 fn is_left_over(lock: &Path) -> bool {
+    if state::is_link(lock) {
+        return true;
+    }
     let written = fs::metadata(lock).and_then(|found| found.modified());
     written.is_ok_and(|written| {
         written
@@ -188,13 +200,13 @@ fn is_left_over(lock: &Path) -> bool {
 }
 
 /// Deletes the lock of another program. `false` if there is none, or `is_wanted`
-/// says no.
+/// says no. A file that codemap didn't write stays: [`ErrorKind::InvalidData`].
 ///
 /// Between the look and the deletion, somebody else could delete it too and
 /// take the lock. That new lock would be gone, and two runs would write at once.
 /// So only one program at a time does both.
 fn remove_if(lock: &Path, is_wanted: impl FnOnce(Option<&Content>) -> bool) -> io::Result<bool> {
-    if !lock.exists() {
+    if fs::symlink_metadata(lock).is_err() {
         return Ok(false);
     }
     let folder = lock.parent().expect("the state folder");
@@ -205,6 +217,9 @@ fn remove_if(lock: &Path, is_wanted: impl FnOnce(Option<&Content>) -> bool) -> i
             alone => break alone?,
         }
     };
+    if !is_own(lock) {
+        return Err(ErrorKind::InvalidData.into());
+    }
     if !is_wanted(Content::read(lock).as_ref()) {
         return Ok(false);
     }
@@ -247,7 +262,11 @@ impl Drop for Lock {
 }
 
 impl Content {
+    /// What a link leads to says nothing about a run of this project.
     fn read(path: &Path) -> Option<Self> {
+        if state::is_link(path) {
+            return None;
+        }
         serde_json::from_slice(&fs::read(path).ok()?).ok()
     }
 
@@ -255,6 +274,14 @@ impl Content {
         // As texts, times in this form have the order of the times.
         !is_alive(self.pid) || self.started_at < js::iso_time(now() - MAX_AGE)
     }
+}
+
+/// Whether codemap wrote this lock, perhaps only the start of it. Every version
+/// begins with the number of the program.
+fn is_own(lock: &Path) -> bool {
+    const START: &[u8] = b"{\"pid\"";
+    state::is_link(lock)
+        || fs::read(lock).map_or(true, |text| text.starts_with(START) || START.starts_with(&text))
 }
 
 /// Whether a program with this number is running.

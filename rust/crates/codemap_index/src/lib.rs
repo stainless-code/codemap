@@ -8,6 +8,8 @@ mod commit;
 mod copies;
 mod copy;
 mod coverage;
+mod database;
+mod draft;
 mod files;
 mod fingerprint;
 mod freshness;
@@ -35,9 +37,12 @@ use std::time::SystemTime;
 
 use codemap_project::Config;
 
-pub use bases::{UNFINISHED, base_folder, remove_base, remove_old_bases, start_of_base_names};
+pub use bases::{
+    UNFINISHED, base_folder, create_base_folder, remove_base, remove_old_bases, start_of_base_names,
+};
 pub use commit::{CommitToIndex, index_commit};
 pub use coverage::{Extent, IndexCoverage};
+pub use database::check_database;
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;
@@ -46,7 +51,7 @@ pub use inspect::has_current_files;
 pub use lock::{Lock, Running, is_alive};
 pub use open::{
     Need, Opened, has_index, has_whole_index, open_current, open_if_current, open_imports,
-    open_part,
+    open_only_imports, open_part,
 };
 pub use part::{Choose, Part};
 pub use read::is_known_extension;

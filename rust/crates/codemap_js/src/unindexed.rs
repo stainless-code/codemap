@@ -2,13 +2,17 @@
 //! function types, `infer U`, the own name of a function expression. A reference
 //! to one of them must not lead to a symbol with the same name further out.
 
+use std::collections::hash_map::Entry;
+
 use oxc::ast::ast::{TSEnumDeclaration, TSEnumMemberName, TSTypeParameterDeclaration};
+
+use rustc_hash::FxHashMap;
 
 use crate::ast::Params;
 use crate::context::Context;
 use crate::patterns::Pattern;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Space {
     Type,
     Value,
@@ -16,28 +20,34 @@ pub(crate) enum Space {
 
 #[derive(Default)]
 pub(crate) struct UnindexedNames<'a> {
-    names: Vec<Name<'a>>,
-    /// The scope of each open part, and whether names were added to it.
-    parts: Vec<(u32, bool)>,
+    /// The open parts that declare a name, as indexes of `parts`.
+    names: FxHashMap<Name<'a>, Vec<usize>>,
+    parts: Vec<Part<'a>>,
     /// The conditional types around the walk, as indexes of `parts`.
     conditionals: Vec<usize>,
 }
 
-struct Name<'a> {
-    text: &'a str,
-    space: Space,
-    part: usize,
+type Name<'a> = (&'a str, Space);
+
+struct Part<'a> {
+    scope_local_id: u32,
+    names: Vec<Name<'a>>,
 }
 
 impl<'a> UnindexedNames<'a> {
     pub(crate) fn enter(&mut self, scope_local_id: u32) {
-        self.parts.push((scope_local_id, false));
+        self.parts.push(Part { scope_local_id, names: Vec::new() });
     }
 
     pub(crate) fn exit(&mut self) {
-        if let Some((_, true)) = self.parts.pop() {
-            let open = self.parts.len();
-            self.names.retain(|name| name.part < open);
+        let Some(part) = self.parts.pop() else { return };
+        for name in part.names {
+            if let Entry::Occupied(mut parts) = self.names.entry(name) {
+                parts.get_mut().retain(|&part| part < self.parts.len());
+                if parts.get().is_empty() {
+                    parts.remove();
+                }
+            }
         }
     }
 
@@ -49,8 +59,8 @@ impl<'a> UnindexedNames<'a> {
     }
 
     fn add_to(&mut self, part: usize, text: &'a str, space: Space) {
-        self.parts[part].1 = true;
-        self.names.push(Name { text, space, part });
+        self.parts[part].names.push((text, space));
+        self.names.entry((text, space)).or_default().push(part);
     }
 
     pub(crate) fn add_type_parameters(
@@ -104,7 +114,11 @@ impl<'a> UnindexedNames<'a> {
 
     /// The scope where such a name was declared, if there is one.
     pub(crate) fn scope_of(&self, name: &str, space: Space) -> Option<u32> {
-        let found = self.names.iter().filter(|known| known.space == space && known.text == name);
-        found.map(|known| known.part).max().map(|part| self.parts[part].0)
+        // Mostly, there are none.
+        if self.names.is_empty() {
+            return None;
+        }
+        let innermost = self.names.get(&(name, space))?.iter().max()?;
+        Some(self.parts[*innermost].scope_local_id)
     }
 }

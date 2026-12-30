@@ -1,12 +1,13 @@
 //! The folder that holds everything that codemap writes.
 
-use std::fs;
-use std::io::{self, ErrorKind};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::process;
 
 use codemap_text::js;
 
-use crate::{Refusal, paths};
+use crate::{Refusal, git, paths};
 
 pub const DATABASE: &str = "index.db";
 const DEFAULT: &str = ".codemap";
@@ -15,8 +16,7 @@ pub const CONFIGS: [&str; 3] = ["config.ts", "config.js", "config.json"];
 const IGNORED: &str = "# Managed by codemap — overwritten on next run.
 # Generated artifacts only; user-authored config (config.*, recipes/) stays tracked.
 index.db
-index.db.new
-index.db.new-*
+index.db.codemap-new*
 index.db-shm
 index.db-wal
 index.lock
@@ -62,15 +62,73 @@ fn is_in_default_folder(path: &str) -> bool {
     })
 }
 
+/// Whether the path itself is a link, wherever that leads.
+pub fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink())
+}
+
 /// Creates the folder, with a `.gitignore` for all that isn't written by hand.
 pub fn prepare(folder: &Path) -> Result<(), Refusal> {
     let file = folder.join(".gitignore");
-    if fs::read_to_string(&file).is_ok_and(|text| text == IGNORED) {
+    if !is_link(&file) && fs::read_to_string(&file).is_ok_and(|text| text == IGNORED) {
         return Ok(());
     }
     fs::create_dir_all(folder)
-        .and_then(|()| fs::write(file, IGNORED))
+        .and_then(|()| write_own(&file, IGNORED))
         .map_err(|error| cannot_write(folder, &error))
+}
+
+/// Refuses a state folder that a repository leads somewhere else. Whoever makes
+/// such a link for this computer alone may do that.
+pub fn check_folder(folder: &Path) -> Result<(), Refusal> {
+    let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else { return Ok(()) };
+    let is_tracked = || {
+        git::ask(parent, &["ls-files", "--", &name.to_string_lossy()])
+            .is_some_and(|tracked| !tracked.is_empty())
+    };
+    if !is_link(folder) || !is_tracked() {
+        return Ok(());
+    }
+    Err(Refusal(format!(
+        "codemap: {} is a link that Git tracks, so the repository could lead codemap to any folder. Remove the link, or choose a folder with `--state-dir`.",
+        folder.display()
+    )))
+}
+
+/// Writes a file that codemap manages, all of it or nothing. If somebody has put
+/// a link there, a file takes its place, and what the link leads to stays as it
+/// is.
+pub fn write_own(file: &Path, content: &str) -> io::Result<()> {
+    let mut next = file.as_os_str().to_owned();
+    next.push(format!(".{}.next", process::id()));
+    let next = Path::new(&next);
+    // From a run with this number that was killed.
+    drop(fs::remove_file(next));
+    let written = File::create_new(next)
+        .and_then(|mut next| next.write_all(content.as_bytes()))
+        .and_then(|()| fs::rename(next, file));
+    if written.is_err() {
+        // Windows refuses to replace a file that somebody is reading.
+        drop(fs::remove_file(next));
+    }
+    written
+}
+
+/// As [`write_own`], for a file that grows.
+pub fn append_own(file: &Path, content: &str) -> io::Result<()> {
+    remove_link(file)?;
+    OpenOptions::new().create(true).append(true).open(file)?.write_all(content.as_bytes())
+}
+
+/// Creates a folder that codemap manages, and removes a link that is there.
+pub fn create_own_folder(folder: &Path) -> io::Result<()> {
+    remove_link(folder)?;
+    fs::create_dir_all(folder)
+}
+
+/// Not what it leads to.
+pub fn remove_link(path: &Path) -> io::Result<()> {
+    if is_link(path) { fs::remove_file(path) } else { Ok(()) }
 }
 
 pub fn cannot_write(folder: &Path, error: &io::Error) -> Refusal {

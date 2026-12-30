@@ -1,13 +1,11 @@
 //! Reads files on several threads, and hands their rows over one by one.
 
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::sync::Arc;
 use std::thread;
 
 use codemap_db::rows::Rows;
 use codemap_db::rusqlite::{self, Connection, ErrorCode};
-use codemap_project::Config;
+use codemap_project::{Config, state};
 use codemap_text::js;
 
 use crate::languages::{Language, language_of};
@@ -91,9 +89,8 @@ fn log_error(config: &Config, path: &str, reason: &str, session: &Session) {
     let line = reason.replace(['\t', '\n'], " ");
     let line = format!("{}\t{path}\t{line}\n", js::iso_time(now()));
     let log = config.state_dir.join("errors.log");
-    let opened = OpenOptions::new().create(true).append(true).open(log);
     // The index says the same, so it goes on without the log.
-    drop(opened.and_then(|mut log| log.write_all(line.as_bytes())));
+    drop(state::append_own(&log, &line));
 }
 
 pub(crate) fn threads() -> usize {
