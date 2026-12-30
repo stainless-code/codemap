@@ -7,13 +7,13 @@ use std::thread;
 use std::time::Duration;
 
 use codemap_agents::MCP_INSTRUCTIONS;
-use codemap_project::VERSION;
+use codemap_project::{Refusal, VERSION};
 use serde_json::{Map, Value, json};
 
 use crate::answer::{Answer, Body, Failure, to_json, with_member};
 use crate::life;
 use crate::resources;
-use crate::server::{Call, Project, Server};
+use crate::server::{Project, Server};
 use crate::stop::Stop;
 use crate::tools::{self, Tool, check};
 
@@ -34,8 +34,8 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INTERNAL_ERROR: i64 = -32603;
 
 /// Answers until the client leaves.
-pub fn run(project: Project) {
-    let server = Server::start(project, "codemap mcp", "");
+pub fn run(project: Project) -> Result<(), Refusal> {
+    let server = Server::start(project, "codemap mcp", "")?;
     life::on_end_of_parent(|| server.end("parent process exited", Duration::ZERO));
     let session: &'static Session =
         Box::leak(Box::new(Session { server, tools: tools::chosen(), running: Mutex::default() }));
@@ -54,6 +54,7 @@ pub fn run(project: Project) {
         }
     };
     server.end(&reason, PATIENCE);
+    Ok(())
 }
 
 struct Session {
@@ -171,7 +172,7 @@ impl Session {
     fn hello(&self, params: &Map<String, Value>) -> Value {
         let asked = params.get("protocolVersion").and_then(Value::as_str);
         let protocol = PROTOCOLS.into_iter().find(|version| Some(*version) == asked);
-        let Project { root, is_above_here, .. } = &self.server.project;
+        let Server { root, is_above_here, .. } = self.server;
         let place = if *is_above_here {
             format!(
                 "The project is {}, a folder above the one this server started in. Paths in arguments and answers count from there.\n\n",
@@ -236,8 +237,8 @@ impl Session {
         let Some(uri) = params.get("uri").and_then(Value::as_str) else {
             return Err(Refused::invalid("resources/read needs the uri of a resource"));
         };
-        let call = Call::new(stop);
-        match resources::read(self.server, uri, &call) {
+        let read = self.server.call(stop).and_then(|call| resources::read(self.server, uri, &call));
+        match read {
             Ok(Some(resource)) => Ok(json!({
                 "contents": [
                     { "uri": uri, "mimeType": resource.content_type, "text": resource.text },

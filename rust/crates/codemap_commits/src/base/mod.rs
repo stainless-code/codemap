@@ -19,6 +19,7 @@ use crate::commit::{Commit, CommitFile, FolderMaker, write_empty_files};
 use crate::git::{project_folder, top_of};
 use crate::names::{count, name_paths};
 use cache::Unfinished;
+pub(crate) use cache::folder as cache_folder;
 pub use cache::tidy_cache;
 use files::BaseFiles;
 
@@ -63,8 +64,13 @@ struct Found {
 }
 
 impl Base<'_> {
+    /// Whether `open` finds an index, and need not make it.
+    pub fn is_there(&self) -> bool {
+        self.find(&self.entry()).is_some()
+    }
+
     pub fn open(&self) -> Result<BaseIndex, Refusal> {
-        let entry = cache::entry(&self.config.state_dir, self.commit, &self.identity());
+        let entry = self.entry();
         let found = match self.find(&entry) {
             Some(found) => found,
             None => self.build(&entry)?,
@@ -74,6 +80,10 @@ impl Base<'_> {
             Refusal(format!("the index of the base commit can't be opened ({error})."))
         })?;
         Ok(BaseIndex { db, root: found.root, database, unwritten: found.unwritten })
+    }
+
+    fn entry(&self) -> PathBuf {
+        cache::entry(&self.config.state_dir, self.commit, &self.identity())
     }
 
     fn identity(&self) -> String {

@@ -52,11 +52,7 @@ pub fn find(state_dir: &Path, file: Option<&Path>) -> Result<Option<PathBuf>, Re
 
 impl UserConfig {
     /// Runs the file if its text isn't enough.
-    pub(super) fn read(
-        file: &Path,
-        root: &Path,
-        warn: &mut dyn FnMut(&str),
-    ) -> Result<Self, Refusal> {
+    pub fn read(file: &Path, root: &Path, warn: &mut dyn FnMut(&str)) -> Result<Self, Refusal> {
         let source = Source { file, commit: None };
         match Self::read_without_running(file, warn)? {
             Some(settings) => Ok(settings),

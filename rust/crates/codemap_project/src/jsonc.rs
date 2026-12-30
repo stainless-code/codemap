@@ -1,24 +1,25 @@
 //! JSON with comments, edited in place: only the part that changes gets
 //! another text, and removing it again gives back every byte.
 
-use codemap_project::Refusal;
 use codemap_text::js;
 use serde_json::{Map, Value};
+
+use crate::Refusal;
 
 /// The parser needs stack for each level.
 const MAX_DEPTH: usize = 200;
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Key<'a> {
+pub enum Key<'a> {
     Name(&'a str),
     Place(usize),
 }
 
-pub(crate) fn parse(text: &str) -> Result<Value, Refusal> {
+pub fn parse(text: &str) -> Result<Value, Refusal> {
     Ok(Node::read(text)?.value())
 }
 
-pub(crate) fn member(text: &str, path: &[&str]) -> Result<Option<Value>, Refusal> {
+pub fn member(text: &str, path: &[&str]) -> Result<Option<Value>, Refusal> {
     let mut value = parse(text)?;
     for name in path {
         match value.get_mut(name) {
@@ -29,7 +30,7 @@ pub(crate) fn member(text: &str, path: &[&str]) -> Result<Option<Value>, Refusal
     Ok(Some(value))
 }
 
-pub(crate) fn set_member(text: &str, path: &[&str], value: &Value) -> Result<String, Refusal> {
+pub fn set_member(text: &str, path: &[&str], value: &Value) -> Result<String, Refusal> {
     let root = Node::read(text)?;
     let keys: Vec<Key> = path.iter().map(|name| Key::Name(name)).collect();
     let (container, depth) = locate(text, &root, &keys)?;
@@ -43,10 +44,23 @@ pub(crate) fn set_member(text: &str, path: &[&str], value: &Value) -> Result<Str
     let nested = path[depth + 1..].iter().rev().fold(value.clone(), |inner, name| {
         Value::Object(Map::from_iter([((*name).to_owned(), inner)]))
     });
-    Ok(insert(text, container, path[depth], &nested))
+    Ok(insert(text, container, Some(path[depth]), &nested))
 }
 
-pub(crate) fn remove(text: &str, path: &[Key]) -> Result<String, Refusal> {
+/// Adds a value at the end of a list.
+pub fn add_item(text: &str, path: &[&str], value: &Value) -> Result<String, Refusal> {
+    let root = Node::read(text)?;
+    let mut keys: Vec<Key> = path.iter().map(|name| Key::Name(name)).collect();
+    keys.push(Key::Place(usize::MAX));
+    let (container, depth) = locate(text, &root, &keys)?;
+    if depth < path.len() {
+        let reason = format!("no list \"{}\"", path.join("."));
+        return Err(invalid(text, container.start, &reason));
+    }
+    Ok(insert(text, container, None, value))
+}
+
+pub fn remove(text: &str, path: &[Key]) -> Result<String, Refusal> {
     let root = Node::read(text)?;
     let (container, depth) = locate(text, &root, path)?;
     let Some(place) = container.place_of(path[depth]) else { return Ok(text.to_owned()) };
@@ -279,7 +293,7 @@ fn render(text: &str, value: &Value, lead: &str) -> String {
 }
 
 /// `JSON.stringify(value, null, indent)`
-pub(crate) fn pretty(value: &impl serde::Serialize, indent: &str) -> String {
+pub fn pretty(value: &impl serde::Serialize, indent: &str) -> String {
     let mut bytes = Vec::new();
     let format = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
     let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, format);
@@ -287,19 +301,19 @@ pub(crate) fn pretty(value: &impl serde::Serialize, indent: &str) -> String {
     String::from_utf8(bytes).expect("JSON is text")
 }
 
-fn insert(text: &str, container: &Container, name: &str, value: &Value) -> String {
-    let label = Value::from(name);
+fn insert(text: &str, container: &Container, name: Option<&str>, value: &Value) -> String {
+    let label = name.map_or_default(|name| format!("{}: ", Value::from(name)));
     let Some(last) = container.items.last() else {
         let at = container.start + 1;
         let is_bare = container.close == at;
         let after = if is_bare { new_line_like(text, container.start) } else { String::new() };
         let lead = if is_bare { format!("{after}{}", indent_unit(text)) } else { String::new() };
         let value = render(text, value, &lead);
-        return format!("{}{lead}{label}: {value}{after}{}", &text[..at], &text[at..]);
+        return format!("{}{lead}{label}{value}{after}{}", &text[..at], &text[at..]);
     };
     let space = space_before(text, last.start);
     let lead = if space.contains('\n') { space } else { " " };
-    let added = format!("{lead}{label}: {}", render(text, value, lead));
+    let added = format!("{lead}{label}{}", render(text, value, lead));
     let end = last.node.end;
     let comma = skip_trivia(text, end);
     if text[comma..].starts_with(',') {
@@ -441,5 +455,18 @@ mod tests {
         let path = [Key::Name("allow"), Key::Place(1)];
         assert_eq!(remove(list, &path).unwrap(), r#"{"allow": ["a"]}"#);
         assert_eq!(remove(r#"{"a": 1}"#, &PATH.map(Key::Name)).unwrap(), r#"{"a": 1}"#);
+    }
+
+    #[test]
+    fn an_item_goes_behind_the_others() {
+        for (text, wanted) in [
+            (r#"{"a":[1]}"#, r#"{"a":[1, 2]}"#),
+            (r#"{"a":[]}"#, "{\"a\":[\n  2\n]}"),
+            ("{\n  \"a\": [\n    1 // one\n  ]\n}", "{\n  \"a\": [\n    1, // one\n    2\n  ]\n}"),
+        ] {
+            assert_eq!(add_item(text, &["a"], &json!(2)).unwrap(), wanted);
+        }
+        let Refusal(reason) = add_item("{}", &["a"], &json!(2)).unwrap_err();
+        assert_eq!(reason, r#"invalid JSON at offset 0: no list "a""#);
     }
 }

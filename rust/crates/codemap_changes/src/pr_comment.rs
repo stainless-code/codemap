@@ -1,7 +1,6 @@
 //! One Markdown comment for a pull request, from the reports of other commands.
 
 use codemap_project::Refusal;
-use codemap_project::config::GateLevel;
 use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::FxHashSet;
@@ -11,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::changes::{self, ChangeFacts};
 use crate::comment::{Part, Parts, code, first_rows, fit};
 use crate::cycles::{CycleRow, ImportCycle};
-use crate::gate::{self, GateChanges, GateOutcome, GateResult, Status};
+use crate::gate::{self, GateChanges, GateOutcome, GateResult};
 use crate::sarif;
 
 #[derive(Debug, Serialize)]
@@ -125,15 +124,15 @@ impl Report {
     }
 }
 
+/// The result of the gates alone, for `codemap gate --format markdown`.
+pub(crate) fn render_gates(result: &GateResult) -> String {
+    fit(&describe_gates(result).parts, Some(gate::COMMAND))
+}
+
 fn describe_gates(result: &GateResult) -> Section {
     let GateResult { status, gates, changes, .. } = result;
     let (failed, passed): (Vec<_>, Vec<_>) = gates.iter().partition(|gate| gate.is_failed());
-    let status = match status {
-        Status::Pass => "pass",
-        Status::Warn => "warn",
-        Status::Fail => "fail",
-    };
-    let mut parts: Parts = vec![format!("## codemap gates\n\nStatus: {status}").into()];
+    let mut parts: Parts = vec![format!("## codemap gates\n\nStatus: {}", status.name()).into()];
     parts.extend(failed.iter().flat_map(|gate| describe_gate(gate)));
     let notices = result.notices();
     if !notices.is_empty() {
@@ -152,11 +151,7 @@ fn describe_gates(result: &GateResult) -> Section {
 }
 
 fn describe_gate(gate: &GateOutcome) -> Vec<Part> {
-    let level = match gate.level() {
-        GateLevel::Error => "error",
-        GateLevel::Warning => "warning",
-        GateLevel::Note => "note",
-    };
+    let level = gate.level().name();
     let verdict = format!("{} ({level})", if gate.is_failed() { "fail" } else { "pass" });
     let mut parts: Vec<Part> =
         vec!["".into(), format!("### {}", code(gate.name())).into(), "".into()];

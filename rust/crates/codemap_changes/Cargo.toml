@@ -22,6 +22,7 @@ codemap_index.workspace = true
 codemap_js.workspace = true
 codemap_modules.workspace = true
 codemap_project.workspace = true
+codemap_query.workspace = true
 codemap_recipes.workspace = true
 codemap_text.workspace = true
 indexmap.workspace = true

@@ -1,0 +1,739 @@
+[
+  {
+    "name": "show",
+    "steps": [
+      {
+        "write": {
+          "src/store.ts": "export class Store extends Base<Item> implements Closable {\n  private items = 1;\n  save(item: Item): void {\n    this.items++;\n  }\n  static #hidden() {}\n}\nexport interface Closable {\n  close(): void;\n}\nexport class Base<T> {\n  load(): T { return this as never; }\n}\n",
+          "src/cli/save.ts": "export function save() {\n  return 1;\n}\nexport const save_all = () => save();\n",
+          "lib/save.ts": "export const save = 1;\nexport function\nDecorated() {}\nexport const tools = { sharpen() {} };\n",
+          "src/user's.ts": "export type It_s = 'a';\nfunction $dollar() {}\n",
+          ".codemap/config.json": "{\"autoIndex\": false}"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["show", "Store"],
+            "is": {
+              "code": 0,
+              "out": "src/store.ts:1-7\n  class Store extends Base<Item> implements Closable\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "save"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "save", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}],\"disambiguation\":{\"n\":3,\"by_kind\":{\"const\":1,\"function\":1,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "save", "--source"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\nexport const save = 1;\n\nsrc/cli/save.ts:1-3\n  save()\nexport function save() {\n  return 1;\n}\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n  save(item: Item): void {\n    this.items++;\n  }\n",
+              "err": "\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "save", "--source", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"source\":\"export const save = 1;\",\"stale\":false,\"missing\":false},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"source\":\"export function save() {\\n  return 1;\\n}\",\"stale\":false,\"missing\":false},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null,\"source\":\"  save(item: Item): void {\\n    this.items++;\\n  }\",\"stale\":false,\"missing\":false}],\"disambiguation\":{\"n\":3,\"by_kind\":{\"const\":1,\"function\":1,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "save", "--kind", "function"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "save", "--kind", "class"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"save\" (filters: kind = \"class\"). Try `codemap show --query 'name:save'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%save%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["show", "save", "--in", "src"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 2 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "save", "--in", "src/cli/"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "save", "--in", "lib/save.ts"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "save", "--in", "nowhere", "--kind", "const"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"save\" (filters: kind = \"const\", in = \"nowhere\"). Try `codemap show --query 'name:save'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%save%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["show", "Store.save"],
+            "is": {
+              "code": 0,
+              "out": "src/store.ts:3-5\n  save(item): void\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "Store.save", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "Store.#hidden"],
+            "is": {
+              "code": 0,
+              "out": "src/store.ts:6-6\n  static hidden()\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "Store#hidden"],
+            "is": {
+              "code": 0,
+              "out": "src/store.ts:6-6\n  static hidden()\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "Store.load"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: `Store` has no member `load` of its own (src/store.ts:1). Look in what it extends or implements: Base, Closable.\n"
+            }
+          },
+          {
+            "args": ["show", "Store.load", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap show: `Store` has no member `load` of its own (src/store.ts:1). Look in what it extends or implements: Base, Closable.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "Closable.open"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: `Closable` has no member `open` of its own (src/store.ts:8).\n"
+            }
+          },
+          {
+            "args": ["show", "tools.sharpen"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: Codemap knows the members of classes, not those of `tools`. lib/save.ts defines a `sharpen`: ask for `sharpen` alone.\n"
+            }
+          },
+          {
+            "args": ["show", "tools.sharpn"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"tools.sharpn\". Try `codemap show --query 'name:tools.sharpn'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%tools.sharpn%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["show", "Missing.x"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"Missing.x\". Try `codemap show --query 'name:Missing.x'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%Missing.x%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["show", "it's"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"it's\". Try `codemap show --query 'name:it''s'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%it''s%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["show", "$dollar"],
+            "is": {
+              "code": 0,
+              "out": "src/user's.ts:2-2\n  $dollar()\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "SAVE"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbol named \"SAVE\". Try `codemap show --query 'name:SAVE'` or `codemap query --json \"SELECT name, file_path FROM symbols WHERE name LIKE '%SAVE%'\"` for fuzzy lookup.\n"
+            }
+          },
+          {
+            "args": ["show", "Decorated", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"Decorated\",\"kind\":\"function\",\"file_path\":\"lib/save.ts\",\"line_start\":2,\"line_end\":3,\"signature\":\"Decorated()\",\"name_line\":3,\"name_column_start\":0,\"name_column_end\":9,\"is_exported\":1,\"parent_name\":null,\"visibility\":null}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "save"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 4 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:save"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:Store.save"],
+            "is": {
+              "code": 0,
+              "out": "src/store.ts:3-5\n  save(item): void\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:sav%"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 4 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:%ave"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:_"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbols matched --query \"name:_\". Try --print-sql to inspect the generated SQL, or `codemap search <text>` to find a text in the files.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:%"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nlib/save.ts:2-3\n  Decorated()\n\nlib/save.ts:4-4\n  const tools\n\nlib/save.ts:4-4\n  sharpen()\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/store.ts:1-7\n  class Store extends Base<Item> implements Closable\n\nsrc/store.ts:2-2\n  private items (in Store)\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n\nsrc/store.ts:3-3\n  item: Item (in save)\n\nsrc/store.ts:6-6\n  static hidden() (in Store)\n\nsrc/store.ts:8-10\n  interface Closable\n\nsrc/store.ts:9-9\n  close(): void (in Closable)\n\nsrc/store.ts:11-13\n  class Base<T>\n\nsrc/store.ts:11-11\n  T (in Base)\n\nsrc/store.ts:12-12\n  load(): T (in Base)\n\nsrc/user's.ts:1-1\n  type It_s\n\nsrc/user's.ts:2-2\n  $dollar()\n",
+              "err": "\n# 18 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "kind:function"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:2-3\n  Decorated()\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/user's.ts:2-2\n  $dollar()\n",
+              "err": "\n# 4 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "kind:function save"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n",
+              "err": "\n# 2 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "path:src name:save"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "path:src/ name:save"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "path:lib/save.ts"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nlib/save.ts:2-3\n  Decorated()\n\nlib/save.ts:4-4\n  const tools\n\nlib/save.ts:4-4\n  sharpen()\n",
+              "err": "\n# 4 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "in:src/**"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/store.ts:1-7\n  class Store extends Base<Item> implements Closable\n\nsrc/store.ts:2-2\n  private items (in Store)\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n\nsrc/store.ts:3-3\n  item: Item (in save)\n\nsrc/store.ts:6-6\n  static hidden() (in Store)\n\nsrc/store.ts:8-10\n  interface Closable\n\nsrc/store.ts:9-9\n  close(): void (in Closable)\n\nsrc/store.ts:11-13\n  class Base<T>\n\nsrc/store.ts:11-11\n  T (in Base)\n\nsrc/store.ts:12-12\n  load(): T (in Base)\n\nsrc/user's.ts:1-1\n  type It_s\n\nsrc/user's.ts:2-2\n  $dollar()\n",
+              "err": "\n# 14 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "in:*.ts name:\"save\""],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "\n# 4 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "\"save_\""],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:4-4\n  save_all()\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "Store"],
+            "is": {
+              "code": 0,
+              "out": "src/store.ts:1-7\n  class Store extends Base<Item> implements Closable\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "nothing"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbols matched --query \"nothing\". Try --print-sql to inspect the generated SQL, or `codemap search <text>` to find a text in the files.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:Nothing"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: no symbols matched --query \"name:Nothing\". Try --print-sql to inspect the generated SQL, or `codemap search <text>` to find a text in the files.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "text:a"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: unknown search field \"text\". Supported: kind, name, path, in.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "name:"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: search field \"name\" requires a value.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "'open"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: unclosed quoted value in search query.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "kind:a kind:b"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: duplicate \"kind\" field — pass at most one kind: value.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "path:a path:b"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: duplicate \"path\" field — pass at most one path: value.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "in:./src/cli/* s"],
+            "is": {
+              "code": 0,
+              "out": "src/cli/save.ts:1-3\n  save()\n\nsrc/cli/save.ts:4-4\n  save_all()\n",
+              "err": "\n# 2 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "save", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save_all\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":4,\"line_end\":4,\"signature\":\"save_all()\",\"name_line\":4,\"name_column_start\":13,\"name_column_end\":21,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}],\"disambiguation\":{\"n\":4,\"by_kind\":{\"const\":1,\"function\":2,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:save", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}],\"disambiguation\":{\"n\":3,\"by_kind\":{\"const\":1,\"function\":1,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:Store.save", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:sav%", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save_all\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":4,\"line_end\":4,\"signature\":\"save_all()\",\"name_line\":4,\"name_column_start\":13,\"name_column_end\":21,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}],\"disambiguation\":{\"n\":4,\"by_kind\":{\"const\":1,\"function\":2,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:%ave", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null}],\"disambiguation\":{\"n\":3,\"by_kind\":{\"const\":1,\"function\":1,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:_", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "nothing", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:Nothing", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "text:a", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap show: unknown search field \\\"text\\\". Supported: kind, name, path, in.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap show: search field \\\"name\\\" requires a value.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "'open", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap show: unclosed quoted value in search query.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "save", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name LIKE '%save%' ESCAPE '\\'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:save", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name = 'save'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:Store.save", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name = 'Store.save'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:sav%", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name LIKE 'sav%' ESCAPE '\\'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:%ave", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name LIKE '%ave' ESCAPE '\\'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:_", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name = '_'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:%", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name LIKE '%' ESCAPE '\\'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "kind:function", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE kind = 'function'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "kind:function save", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE kind = 'function' AND name LIKE '%save%' ESCAPE '\\'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "path:src name:save", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name LIKE '%save%' ESCAPE '\\' AND file_path LIKE 'src/%' ESCAPE '\\'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "path:src/ name:save", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name LIKE '%save%' ESCAPE '\\' AND file_path LIKE 'src/%' ESCAPE '\\'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "path:lib/save.ts", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE file_path = 'lib/save.ts'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "in:src/**", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE file_path GLOB 'src/**'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "in:*.ts name:\"save\"", "--print-sql"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name LIKE '%save%' ESCAPE '\\' AND file_path GLOB '*.ts'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show", "--query", "name:a", "--print-sql", "--json"],
+            "is": {
+              "code": 0,
+              "out": "SELECT name, kind, file_path, line_start, line_end, signature,\n                      name_line, name_column_start, name_column_end, is_exported, parent_name,\n                      visibility\n               FROM symbols\n               WHERE name = 'a'\n               ORDER BY file_path ASC, line_start ASC\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["show"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: missing <name> or --query. Run `codemap show --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["show", "a", "b"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: unexpected extra argument \"b\". Pass exactly one symbol name or use --query.\n"
+            }
+          },
+          {
+            "args": ["show", "a", "--regex"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: unknown option \"--regex\". Run `codemap show --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["show", "a", "--with-fts"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: \"--with-fts\" was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP. Run `codemap show --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["show", "a", "--kind"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: \"--kind\" requires a value.\n"
+            }
+          },
+          {
+            "args": ["show", "a", "--in", "--json"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: \"--in\" requires a value.\n"
+            }
+          },
+          {
+            "args": ["show", "a", "--query", "b"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: pass either <name> or --query, not both.\n"
+            }
+          },
+          {
+            "args": ["show", "a", "--print-sql"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: \"--print-sql\" requires --query.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", "a", "--kind", "b"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: --kind / --in apply to exact-name mode only; use kind: / path: / in: inside --query.\n"
+            }
+          },
+          {
+            "args": ["show", "", "--json"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: missing <name> or --query. Run `codemap show --help` for usage.\n"
+            }
+          },
+          {
+            "args": ["show", "--query", ""],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap show: missing <name> or --query. Run `codemap show --help` for usage.\n"
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/cli/save.ts": "// a new line\nexport function save() {\n  return 1;\n}\n"
+        },
+        "delete": ["lib/save.ts"],
+        "runs": [
+          {
+            "args": ["show", "save", "--source"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1 [STALE] [MISSING]\n  const save\n\nsrc/cli/save.ts:1-3 [STALE]\n  save()\n// a new line\nexport function save() {\n  return 1;\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n  save(item: Item): void {\n    this.items++;\n  }\n",
+              "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n\n# [STALE]: the file changed since it was indexed. Run `codemap` to update the index.\n"
+            }
+          },
+          {
+            "args": ["show", "save", "--source", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"matches\":[{\"name\":\"save\",\"kind\":\"const\",\"file_path\":\"lib/save.ts\",\"line_start\":1,\"line_end\":1,\"signature\":\"const save\",\"name_line\":1,\"name_column_start\":13,\"name_column_end\":17,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"stale\":true,\"missing\":true},{\"name\":\"save\",\"kind\":\"function\",\"file_path\":\"src/cli/save.ts\",\"line_start\":1,\"line_end\":3,\"signature\":\"save()\",\"name_line\":1,\"name_column_start\":16,\"name_column_end\":20,\"is_exported\":1,\"parent_name\":null,\"visibility\":null,\"source\":\"// a new line\\nexport function save() {\\n  return 1;\",\"stale\":true,\"missing\":false},{\"name\":\"save\",\"kind\":\"method\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"line_end\":5,\"signature\":\"save(item): void\",\"name_line\":3,\"name_column_start\":2,\"name_column_end\":6,\"is_exported\":0,\"parent_name\":\"Store\",\"visibility\":null,\"source\":\"  save(item: Item): void {\\n    this.items++;\\n  }\",\"stale\":false,\"missing\":false}],\"disambiguation\":{\"n\":3,\"by_kind\":{\"const\":1,\"function\":1,\"method\":1},\"files\":[\"lib/save.ts\",\"src/cli/save.ts\",\"src/store.ts\"],\"hint\":\"Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\"}}\n",
+              "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n"
+            }
+          },
+          {
+            "args": ["show", "save"],
+            "is": {
+              "code": 0,
+              "out": "lib/save.ts:1-1\n  const save\n\nsrc/cli/save.ts:1-3\n  save()\n\nsrc/store.ts:3-5\n  save(item): void (in Store)\n",
+              "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n\n# 3 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
