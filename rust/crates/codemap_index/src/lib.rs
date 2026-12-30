@@ -3,6 +3,7 @@
 
 mod changes;
 mod churn;
+mod commit;
 mod copies;
 mod coverage;
 mod files;
@@ -30,10 +31,11 @@ use std::time::SystemTime;
 
 use codemap_project::Config;
 
+pub use commit::{CommitToIndex, index_commit};
 pub use coverage::IndexCoverage;
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
-pub use full::{index_commit, index_in_memory};
+pub use full::index_in_memory;
 pub use imports_only::read_imports;
 pub use inspect::has_current_files;
 pub use lock::{Lock, Running, is_alive};

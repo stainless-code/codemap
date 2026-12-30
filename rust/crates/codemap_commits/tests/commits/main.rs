@@ -4,6 +4,9 @@
 
 mod base;
 mod changed;
+mod copied;
 #[path = "../../../../tasks/link.rs"]
 mod link;
 mod repository;
+#[path = "../../../codemap_index/tests/updates/rows.rs"]
+mod rows;

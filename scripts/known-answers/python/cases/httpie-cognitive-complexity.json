@@ -1,0 +1,32 @@
+{
+  "kind": "structure",
+  "question": "Which functions in httpie/ have a cognitive complexity of 15 or more, by the rules of SonarSource?",
+  "project": "httpie",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.cognitive_complexity >= 15 AND s.file_path LIKE 'httpie/%'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpie/cli/argparser.py#HTTPieArgumentParser._process_auth",
+    "httpie/cli/argparser.py#HTTPieArgumentParser._parse_items",
+    "httpie/cli/argtypes.py#parse_format_options",
+    "httpie/cli/nested_json/interpret.py#interpret",
+    "httpie/cli/nested_json/parse.py#parse",
+    "httpie/cli/nested_json/parse.py#tokenize",
+    "httpie/client.py#collect_messages",
+    "httpie/core.py#raw_main",
+    "httpie/core.py#program",
+    "httpie/output/formatters/colors.py#get_lexer",
+    "httpie/output/streams.py#BaseStream.__iter__",
+    "httpie/output/streams.py#PrettyStream.iter_body",
+    "httpie/output/ui/rich_help.py#to_usage",
+    "httpie/output/ui/rich_help.py#to_help_message",
+    "httpie/output/writer.py#get_stream_type_and_kwargs",
+    "httpie/sessions.py#Session._compute_new_headers"
+  ],
+  "found": "cognitive_complexity 1.3 from PyPI"
+}

@@ -1,0 +1,33 @@
+{
+  "kind": "structure",
+  "question": "Which methods in httpx/_urls.py are properties, that is, decorated with `@property`?",
+  "project": "httpx",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT d.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM decorators d JOIN symbols s ON s.id = d.target_symbol_id WHERE d.name = 'property' AND d.file_path = 'httpx/_urls.py'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpx/_urls.py#URL.scheme",
+    "httpx/_urls.py#URL.raw_scheme",
+    "httpx/_urls.py#URL.userinfo",
+    "httpx/_urls.py#URL.username",
+    "httpx/_urls.py#URL.password",
+    "httpx/_urls.py#URL.host",
+    "httpx/_urls.py#URL.raw_host",
+    "httpx/_urls.py#URL.port",
+    "httpx/_urls.py#URL.netloc",
+    "httpx/_urls.py#URL.path",
+    "httpx/_urls.py#URL.query",
+    "httpx/_urls.py#URL.params",
+    "httpx/_urls.py#URL.raw_path",
+    "httpx/_urls.py#URL.fragment",
+    "httpx/_urls.py#URL.is_absolute_url",
+    "httpx/_urls.py#URL.is_relative_url",
+    "httpx/_urls.py#URL.raw"
+  ],
+  "found": "Python's ast"
+}

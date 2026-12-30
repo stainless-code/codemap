@@ -10,10 +10,24 @@ pub(crate) struct Then {
 }
 
 impl Then {
-    pub(crate) fn open(base: Base, needs_all_files: bool) -> Result<Self, Refusal> {
-        let mut index = base.open()?;
-        let write = || index.write_all_files(base.config, base.commit);
-        let files = needs_all_files.then(write).transpose()?;
+    pub(crate) fn open(base: &Base) -> Result<Self, Refusal> {
+        Self::of(base, base.open()?)
+    }
+
+    /// Together with the index of the project, see [`Base::open_with`].
+    pub(crate) fn open_with<T>(
+        base: &Base,
+        open: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<(T, Result<Self, Refusal>), Refusal> {
+        let (now, index) = base.open_with(open)?;
+        Ok((now, index.and_then(|index| Self::of(base, index))))
+    }
+
+    fn of(base: &Base, mut index: BaseIndex) -> Result<Self, Refusal> {
+        let files = base
+            .with_all_files
+            .then(|| index.write_all_files(base.config, base.commit))
+            .transpose()?;
         Ok(Self { index, files })
     }
 }

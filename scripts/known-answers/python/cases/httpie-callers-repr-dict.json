@@ -1,0 +1,25 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `repr_dict` of httpie/utils.py?",
+  "project": "httpie",
+  "ask": {
+    "codemap": [
+      "impact",
+      "repr_dict",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpie/client.py#dump_request",
+    "httpie/context.py#Environment.__str__",
+    "httpie/plugins/manager.py#PluginManager.__str__"
+  ],
+  "found": "Python's ast: calls of the name; each file imports it from utils, read by hand"
+}

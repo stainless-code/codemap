@@ -20,10 +20,11 @@ useServersOf(program, CODEMAP_VERSION);
 
 type Command = readonly string[];
 
+/** Another program, such as `sandbox-exec`, may stand before codemap. */
 function toRust(command: Command): string[] {
-  const [runtime, entry, ...args] = command;
-  const isCodemap = runtime === process.execPath && entry === ENTRY;
-  return isCodemap ? [program, ...args] : [...command];
+  const at = command.indexOf(ENTRY) - 1;
+  const isCodemap = at >= 0 && command[at] === process.execPath;
+  return isCodemap ? command.toSpliced(at, 2, program) : [...command];
 }
 
 type WithFile = (file: string, ...rest: unknown[]) => unknown;

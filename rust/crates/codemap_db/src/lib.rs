@@ -1,5 +1,6 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
+mod copy;
 mod insert;
 pub mod rows;
 mod store;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
+pub use copy::{copy, delete, forget_recorded};
 pub use insert::{Insert, Values};
 pub use rusqlite;
 use rusqlite::{

@@ -1,0 +1,15 @@
+{
+  "kind": "structure",
+  "question": "Which functions of django/shortcuts.py have no docstring?",
+  "project": "django",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'function' AND s.doc_comment IS NULL AND s.file_path = 'django/shortcuts.py'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [],
+  "found": "Python's ast"
+}
