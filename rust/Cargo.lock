@@ -189,6 +189,7 @@ dependencies = [
  "codemap_project",
  "codemap_query",
  "codemap_recipes",
+ "codemap_search",
  "codemap_text",
  "indexmap",
  "regex",
@@ -508,6 +509,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

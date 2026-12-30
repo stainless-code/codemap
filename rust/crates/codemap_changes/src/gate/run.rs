@@ -200,6 +200,7 @@ impl<'a> Run<'a> {
             sql: sql.ok_or("it has no query.")?,
             recipe,
             values: &values.0,
+            search_bounds: self.limits.search_bounds.as_ref(),
             ..Question::default()
         };
         let Found { rows, warnings, grown } = self.find(question, scope)?.map_err(from_source)?;

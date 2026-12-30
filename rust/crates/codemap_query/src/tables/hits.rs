@@ -48,7 +48,7 @@ pub(super) fn add(
     let may_have_no_files = question.may_have_no_files;
     let request = Request {
         limit: Limit::All,
-        most: question.most_hits,
+        bounds: question.search_bounds.cloned(),
         as_rows: true,
         files: question.files.map(<[String]>::to_vec),
         may_have_no_files,
