@@ -1,9 +1,9 @@
 //! What went wrong with a query, and what helps.
 
-use codemap_db::rusqlite::{self, Connection};
+use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_text::did_you_mean;
 
-use super::sql;
+use crate::sql;
 
 const READ_ONLY: &str = "Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.";
 const HITS: &str = "`hits` has the places of a text search, for one query only. Add `--text <text>`, or `texts` to the tool `query`. A recipe declares the parameter `text`.";
@@ -27,9 +27,22 @@ const REMOVED_COLUMNS: [(&str, &str, &str); 1] = [(
     r#"`value_type` has the type as JSON: `"Repo"` for `x: Repo`, `["Repo","new"]` for `new Repo()`, `["db",".Repo","new"]` for `new db.Repo()`. For a function it is what the function returns"#,
 )];
 
+/// Rules came to the schema later than its last version.
+const RULES: [&str; 2] = ["banned_import_rules", "banned_call_rules"];
+const PLACEHOLDERS: &str = "The SQL needs one `?` for each parameter of the recipe, in the same order, also for a parameter that only fills `hits`. For example: `WITH params(text) AS (SELECT ?) SELECT * FROM hits`.";
+const LOCKED: &str =
+    "SQLite database is locked (SQLITE_BUSY). Retry when the other process releases its lock.";
+
 /// The words of SQLite, without what `rusqlite` adds.
-pub(super) fn message(error: &rusqlite::Error) -> String {
+pub fn message(error: &rusqlite::Error) -> String {
     match error {
+        error if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => LOCKED.to_owned(),
+        rusqlite::Error::InvalidParameterCount(given, expected) if given > expected => {
+            format!("Too many parameter values were provided. {PLACEHOLDERS}")
+        }
+        rusqlite::Error::InvalidParameterCount(..) => {
+            "Too few parameter values were provided".to_owned()
+        }
         rusqlite::Error::SqlInputError { msg, .. }
         | rusqlite::Error::SqliteFailure(_, Some(msg)) => msg.clone(),
         rusqlite::Error::SqliteFailure(error, None) => {
@@ -40,12 +53,14 @@ pub(super) fn message(error: &rusqlite::Error) -> String {
     }
 }
 
-pub(super) fn explain(error: &rusqlite::Error, db: &Connection, query: &str) -> String {
+/// With a hint, if there is one. `is_own` says that a person wrote the query,
+/// and not a recipe.
+pub fn explain(error: &rusqlite::Error, db: &Connection, query: &str, is_own: bool) -> String {
     let message = message(error);
     let is_write = ["does not return data", "attempt to write a readonly database"]
         .iter()
         .any(|text| message.contains(text));
-    if is_write && sql::first_keyword(query).as_deref() == Some("WITH") {
+    if is_own && is_write && sql::first_keyword(query).as_deref() == Some("WITH") {
         return READ_ONLY.to_owned();
     }
     let hint = if let Some(table) = message.strip_prefix("no such table: ") {
@@ -74,6 +89,10 @@ fn about_table(name: &str, db: &Connection) -> rusqlite::Result<Hint> {
     }
     if let Some((_, instead)) = REMOVED_TABLES.iter().find(|(removed, _)| *removed == own) {
         return Ok(Hint::Add(format!(" This table was removed: {instead}.")));
+    }
+    if RULES.contains(&&*own) {
+        let rebuild = " Run `codemap` to rebuild the index, then re-run your query.";
+        return Ok(Hint::Add(rebuild.to_owned()));
     }
     let tables = tables(db)?;
     let near = did_you_mean(name, &tables.iter().map(String::as_str).collect::<Vec<_>>());

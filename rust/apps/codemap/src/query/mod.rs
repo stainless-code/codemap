@@ -1,26 +1,16 @@
 //! `codemap query "<SQL>"`: SQL on the index, which it can only read.
 
-mod errors;
-mod rows;
-mod sql;
-mod table;
-
 use std::process::ExitCode;
 
-use codemap_db::rusqlite::{self, Connection, Statement};
+use codemap_answers::{Rows, errors, sql};
+use codemap_project::Refusal;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, git};
 use codemap_text::js;
 
 use crate::Project;
 use crate::args::refusal;
-use crate::output::{note, print};
-use rows::Rows;
-
-const ABSENT: &str = "There is no index. Run `codemap --full`.";
-const OUTDATED: &str = "The index is from an older build. Run `codemap --full`.";
-const UNFINISHED: &str =
-    "The index is not complete, because its first run did not finish. Run `codemap --full`.";
+use crate::open::open_index;
+use crate::output::{self, print};
 
 const USAGE: &str = r#"Usage: codemap query [--json] "<SQL>"
 
@@ -66,6 +56,8 @@ const LATER: [&str; 25] = [
 struct Request {
     sql: String,
     is_json: bool,
+    /// Whether to bring the index up to date first.
+    may_index: bool,
 }
 
 pub(crate) fn run(project: &Project) -> ExitCode {
@@ -82,12 +74,10 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     match answer {
         Ok(text) => {
             print(text);
-            return ExitCode::SUCCESS;
+            ExitCode::SUCCESS
         }
-        Err(refusal) if is_json => print(serde_json::json!({ "error": refusal.0 })),
-        Err(refusal) => note(refusal),
+        Err(refusal) => output::fail(refusal, is_json),
     }
-    ExitCode::FAILURE
 }
 
 fn wants_json(rest: &[String]) -> bool {
@@ -107,7 +97,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
     if rest.is_empty() {
         return Err(refusal(&format!("missing SQL or recipe. {HOW}")));
     }
-    let mut request = Request { sql: String::new(), is_json: false };
+    let mut request = Request { sql: String::new(), is_json: false, may_index: true };
     let mut texts = Vec::new();
     let mut left = rest.iter();
     while let Some(arg) = left.next() {
@@ -124,8 +114,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
                 Some("text") => request.is_json = false,
                 _ => return Err(not_yet(arg)),
             },
-            // It can't do anything else so far.
-            "--no-auto-index" => {}
+            "--no-auto-index" => request.may_index = false,
             arg if arg.starts_with('-') && !is_sql_after_comment(arg) => {
                 let name = arg.split('=').next().unwrap_or(arg);
                 return Err(if LATER.contains(&name) { not_yet(name) } else { unknown(arg) });
@@ -165,70 +154,16 @@ fn not_yet(option: &str) -> Refusal {
 
 fn answer(project: &Project, request: &Request) -> Result<String, Refusal> {
     let config = project.config(&Overrides::default())?;
-    let db = open(&config)?;
+    let index = open_index(&config, "This query", request.may_index)?;
     let sql = &request.sql;
-    let rows = sql::check(sql)
-        .map_err(Refusal)
-        .and_then(|()| read(&db, sql).map_err(|error| Refusal(errors::explain(&error, &db, sql))));
+    let rows = sql::check(sql).and_then(|()| {
+        Rows::read(&index.db, sql, &[])
+            .map_err(|error| errors::explain(&error, &index.db, sql, true))
+    });
     match rows {
         Ok(rows) if request.is_json => Ok(rows.to_json()),
-        Ok(rows) => Ok(rows.to_table()),
-        Err(refusal) if request.is_json => Err(refusal),
-        Err(refusal) => Err(Refusal(format!("Query error: {refusal}"))),
+        Ok(rows) => Ok(rows.to_table(output::has_colors())),
+        Err(reason) if request.is_json => Err(Refusal(reason)),
+        Err(reason) => Err(Refusal(format!("Query error: {reason}"))),
     }
-}
-
-/// An index that is complete. One that is behind gets a note.
-fn open(config: &Config) -> Result<Connection, Refusal> {
-    if !config.database.exists() {
-        return Err(Refusal(ABSENT.to_owned()));
-    }
-    let look = || {
-        let db = codemap_db::open_read_only(&config.database)?;
-        db.execute_batch("PRAGMA query_only = 1")?;
-        let state = if codemap_db::is_outdated(&db)? {
-            Err(OUTDATED)
-        } else if !db.table_exists(None, "files")? {
-            Err(ABSENT)
-        } else if codemap_db::meta(&db, "index_coverage")?.is_none() {
-            Err(UNFINISHED)
-        } else {
-            Ok(codemap_db::meta(&db, "last_indexed_commit")?)
-        };
-        rusqlite::Result::Ok((db, state))
-    };
-    let (db, state) = look().map_err(|error| {
-        let detail = errors::message(&error);
-        Refusal(format!(
-            "This query could not read the index ({}): {detail}. A locked or damaged index cannot answer a whole-index read — retry once it is free, or rebuild it with `codemap --full`.",
-            config.database.display()
-        ))
-    })?;
-    let indexed = state.map_err(|problem| Refusal(problem.to_owned()))?;
-    if let Some(warning) = behind(indexed.as_deref(), &git::head(&config.root)) {
-        note(warning);
-    }
-    Ok(db)
-}
-
-fn behind(indexed: Option<&str>, head: &str) -> Option<String> {
-    let short = |commit: &str| commit.chars().take(7).collect::<String>();
-    match indexed {
-        None => Some("No indexed commit recorded; run `codemap` to build the index.".to_owned()),
-        Some(indexed) if !head.is_empty() && indexed != head => Some(format!(
-            "Index was built at {} but HEAD is {}; run `codemap` to catch up.",
-            short(indexed),
-            short(head)
-        )),
-        Some(_) => None,
-    }
-}
-
-fn read(db: &Connection, sql: &str) -> rusqlite::Result<Rows> {
-    let mut statement: Statement = db.prepare(sql)?;
-    if statement.column_count() == 0 {
-        let reason = "This statement does not return data. Use run() instead".to_owned();
-        return Err(rusqlite::Error::ToSqlConversionFailure(reason.into()));
-    }
-    Rows::read(&mut statement)
 }

@@ -271,9 +271,6 @@ impl<'a> References<'a> {
 
     fn write_expression(&mut self, cx: &Context<'a>, node: &'a Expression<'a>, only: bool) {
         match node {
-            Expression::ParenthesizedExpression(node) => {
-                self.write_expression(cx, &node.expression, only);
-            }
             Expression::TSAsExpression(node) => self.write_expression(cx, &node.expression, only),
             Expression::TSSatisfiesExpression(node) => {
                 self.write_expression(cx, &node.expression, only);

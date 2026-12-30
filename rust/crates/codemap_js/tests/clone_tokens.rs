@@ -22,7 +22,7 @@ fn finds_the_tokens_of_the_typescript_version() {
     let cases: Vec<Case> = serde_json::from_str(include_str!("clone-tokens.json")).unwrap();
     for Case { path, source, is: expected } in cases {
         let arena = Allocator::new();
-        let found = codemap_js::extract(&arena, &source, &path, true).clone_tokens.unwrap();
+        let (_, found) = codemap_js::extract_with_clone_tokens(&arena, &source, &path);
         let is = Tokens {
             tokens: serde_json::from_str(&found.tokens).unwrap(),
             lines: serde_json::from_str(&found.lines).unwrap(),
@@ -32,10 +32,33 @@ fn finds_the_tokens_of_the_typescript_version() {
     }
 }
 
+/// Deeper than the stack of a test allows. If it overflows, the process ends.
 #[test]
-fn tokens_are_only_there_if_they_are_wanted() {
-    let arena = Allocator::new();
-    assert!(codemap_js::extract(&arena, "const a = 1;", "a.ts", false).clone_tokens.is_none());
+fn reads_code_that_is_nested_deeply() {
+    const DEPTH: usize = 3_000;
+    for (path, before, open, inside, close) in [
+        ("a.ts", "x", "()", ";", ""),
+        ("a.ts", "x", ".y", ";", ""),
+        ("a.ts", "", "new ", "z", ""),
+        ("a.ts", "", "!", "z", ""),
+        ("a.ts", "", "x => ", "z", ""),
+        ("a.ts", "", "x ? y : ", "z", ""),
+        ("a.ts", "", "if (x) ", "z", ""),
+        ("a.ts", "let a: ", "keyof ", "z", ""),
+        ("a.ts", "", "a = ", "z", ""),
+        ("a.ts", "", "x + ", "z", ""),
+        ("a.ts", "", "[", "z", "]"),
+        ("a.ts", "", "{", "z", "}"),
+        ("a.ts", "", "() => {", "z", "}"),
+        ("a.tsx", "", "<a>", "z", "</a>"),
+        ("a.ts", "", "`${", "z", "}`"),
+        ("a.ts", "", "(class { a = ", "z", "})"),
+        ("a.ts", "", "(function () { ", "z", "})()"),
+    ] {
+        let source = [before, &open.repeat(DEPTH), inside, &close.repeat(DEPTH)].concat();
+        let (_, tokens) = codemap_js::extract_with_clone_tokens(&Allocator::new(), &source, path);
+        assert!(tokens.count as usize > DEPTH || open == "{", "{open}");
+    }
 }
 
 /// Whoever reads the tokens relies on it.

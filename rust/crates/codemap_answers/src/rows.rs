@@ -1,39 +1,53 @@
 use std::fmt::Write;
 
 use codemap_db::rusqlite::types::{Value, ValueRef};
-use codemap_db::rusqlite::{self, Statement};
+use codemap_db::rusqlite::{self, Connection};
 use codemap_text::js;
 
-use super::table;
+use crate::table;
 
 /// The rows of an answer, with the columns in the order of a JavaScript object.
-pub(crate) struct Rows {
-    /// The names, with the place of each in a row.
-    columns: Vec<(String, usize)>,
-    rows: Vec<Vec<Value>>,
+#[derive(Clone, Debug, Default)]
+pub struct Rows {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Value>>,
 }
 
 impl Rows {
-    pub(crate) fn read(statement: &mut Statement) -> rusqlite::Result<Self> {
+    /// Without `values`, a `?` in the query is `NULL`.
+    pub fn read(db: &Connection, sql: &str, values: &[Value]) -> rusqlite::Result<Self> {
+        let mut statement = db.prepare(sql)?;
+        if statement.column_count() == 0 {
+            let reason = "This statement does not return data. Use run() instead".to_owned();
+            return Err(rusqlite::Error::ToSqlConversionFailure(reason.into()));
+        }
+        let expected = statement.parameter_count();
+        if !values.is_empty() && values.len() != expected {
+            return Err(rusqlite::Error::InvalidParameterCount(values.len(), expected));
+        }
+        for (index, value) in values.iter().enumerate() {
+            statement.raw_bind_parameter(index + 1, value)?;
+        }
         let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
-        let columns = in_order_of_an_object(&names);
-        let rows = statement
-            .query_map([], |row| {
-                (0..names.len()).map(|index| Ok(owned(row.get_ref(index)?))).collect()
-            })?
-            .collect::<Result<_, _>>()?;
+        let (columns, places): (_, Vec<usize>) = in_order_of_an_object(names).into_iter().unzip();
+        let mut rows = Vec::new();
+        let mut found = statement.raw_query();
+        while let Some(row) = found.next()? {
+            let cells = places.iter().map(|place| Ok(owned(row.get_ref(*place)?)));
+            rows.push(cells.collect::<rusqlite::Result<_>>()?);
+        }
         Ok(Self { columns, rows })
     }
 
     /// As `JSON.stringify` writes it.
-    pub(crate) fn to_json(&self) -> String {
+    pub fn to_json(&self) -> String {
         let mut json = "[".to_owned();
         for (index, row) in self.rows.iter().enumerate() {
             json.push_str(if index == 0 { "{" } else { ",{" });
-            for (at, (name, place)) in self.columns.iter().enumerate() {
+            for (at, (name, value)) in self.columns.iter().zip(row).enumerate() {
                 let comma = if at == 0 { "" } else { "," };
                 let name = serde_json::Value::from(name.as_str());
-                write!(json, "{comma}{name}:{}", value_as_json(&row[*place]))
+                write!(json, "{comma}{name}:{}", value_as_json(value))
                     .expect("a text takes everything");
             }
             json.push('}');
@@ -42,17 +56,12 @@ impl Rows {
         json
     }
 
-    pub(crate) fn to_table(&self) -> String {
+    /// As `console.table` of Node draws it.
+    pub fn to_table(&self, has_colors: bool) -> String {
         if self.rows.is_empty() {
             return "(no results)".to_owned();
         }
-        let names: Vec<&str> = self.columns.iter().map(|(name, _)| name.as_str()).collect();
-        let rows: Vec<Vec<&Value>> = self
-            .rows
-            .iter()
-            .map(|row| self.columns.iter().map(|(_, place)| &row[*place]).collect())
-            .collect();
-        table::draw(&names, &rows)
+        table::draw(&self.columns, &self.rows, has_colors)
     }
 }
 
@@ -68,12 +77,12 @@ fn owned(value: ValueRef) -> Value {
 
 /// Names that are whole numbers come first, in their order. Of two columns with
 /// one name, the place of the first and the value of the last count.
-fn in_order_of_an_object(names: &[String]) -> Vec<(String, usize)> {
+fn in_order_of_an_object(names: Vec<String>) -> Vec<(String, usize)> {
     let mut columns: Vec<(String, usize)> = Vec::new();
-    for (place, name) in names.iter().enumerate() {
-        match columns.iter_mut().find(|(known, _)| known == name) {
+    for (place, name) in names.into_iter().enumerate() {
+        match columns.iter_mut().find(|(known, _)| *known == name) {
             Some(known) => known.1 = place,
-            None => columns.push((name.clone(), place)),
+            None => columns.push((name, place)),
         }
     }
     columns.sort_by_key(|(name, _)| {
@@ -87,7 +96,7 @@ fn in_order_of_an_object(names: &[String]) -> Vec<(String, usize)> {
 
 /// All numbers are 64-bit floats, as in JavaScript.
 #[expect(clippy::cast_precision_loss, reason = "as in JavaScript")]
-pub(super) fn number(value: ValueRef) -> Option<String> {
+pub(crate) fn number(value: ValueRef) -> Option<String> {
     match value {
         ValueRef::Integer(number) => Some(js::number(number as f64)),
         ValueRef::Real(number) => Some(js::number(number)),
@@ -107,8 +116,6 @@ fn value_as_json(value: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
-    use codemap_db::rusqlite::Connection;
-
     use super::*;
 
     #[test]
@@ -116,7 +123,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         let sql = "SELECT 1.0 AS b, 2 AS a, 3 AS \"10\", NULL AS \"9\", 4 AS b, 1e21 AS c,
                    'a\"' || char(10, 7) AS d, x'6869' AS e, 9e999 AS f";
-        let rows = Rows::read(&mut db.prepare(sql).unwrap()).unwrap();
+        let rows = Rows::read(&db, sql, &[]).unwrap();
         assert_eq!(
             rows.to_json(),
             r#"[{"9":null,"10":3,"b":4,"a":2,"c":1e+21,"d":"a\"\n\u0007","e":{"type":"Buffer","data":[104,105]},"f":null}]"#

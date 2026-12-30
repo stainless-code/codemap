@@ -84,12 +84,9 @@ fn astro_frontmatter(source: &str) -> Option<(Part, usize)> {
     loop {
         let rest = &source[at..];
         let skipped = js::spaces(rest);
-        if let Some(length) = comment(&rest[skipped..]) {
-            at += skipped + length;
-        } else {
-            at += skipped;
-            break;
-        }
+        at += skipped;
+        let Some(length) = comment(&rest[skipped..]) else { break };
+        at += length;
     }
     let start = at + "---".len();
     let text = source[at..].strip_prefix("---")?;

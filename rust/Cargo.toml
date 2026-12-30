@@ -11,6 +11,7 @@ repository = "https://github.com/stainless-code/codemap"
 publish = false
 
 [workspace.dependencies]
+codemap_answers = { path = "crates/codemap_answers" }
 codemap_clones = { path = "crates/codemap_clones" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
@@ -32,6 +33,7 @@ lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features
   "serde",
   "visitor",
 ] }
+memchr = "2"
 memory-stats = { version = "1", features = ["always_use_statm"] }
 # The version that oxc-parser 0.155.0 on npm is built from. Raise them together.
 oxc = { version = "=0.155.0", features = ["ast_visit", "serialize"] }

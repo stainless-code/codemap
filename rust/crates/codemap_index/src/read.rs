@@ -42,7 +42,7 @@ pub(crate) enum Attempt<'a> {
 enum Parsed<'a> {
     Text,
     Stylesheet(Stylesheet),
-    Script(Box<FileRows<'a>>),
+    Script(Box<FileRows<'a>>, Option<CloneTokens>),
     Parts(ScriptRows<'a>),
     /// The parser didn't come to an end.
     Failed(String),
@@ -97,7 +97,7 @@ pub(crate) fn read(
     let started = Instant::now();
     let language = language_of(path);
     let arena = Allocator::new();
-    let mut parsed = match attempt {
+    let parsed = match attempt {
         Attempt::First => parse(&arena, &source, path, language, wants_clone_tokens),
         Attempt::Crashed(failure) | Attempt::TimedOut(failure) => {
             Parsed::Failed(failure.to_owned())
@@ -105,7 +105,7 @@ pub(crate) fn read(
     };
     // The TypeScript version doesn't read such a file again.
     let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && language != "css";
-    let has_side_effects = matches!(&parsed, Parsed::Script(file) if file.has_side_effects);
+    let has_side_effects = matches!(&parsed, Parsed::Script(file, _) if file.has_side_effects);
 
     let content_hash = if is_given_up { String::new() } else { hash(&source) };
     let mut rows = Rows::default();
@@ -127,18 +127,17 @@ pub(crate) fn read(
     match &parsed {
         Parsed::Text | Parsed::Failed(_) => {}
         Parsed::Stylesheet(sheet) => add_stylesheet(&mut rows, place, sheet),
-        Parsed::Script(file) => add_script(&mut rows, place, file),
+        Parsed::Script(file, _) => add_script(&mut rows, place, file),
         Parsed::Parts(parts) => add_script_parts(&mut rows, place, parts),
     }
     if !is_given_up && !is_only_read_for_package_names(path, language) {
         add_markers(&mut rows, place, &markers(&source));
         add_suppressions(&mut rows, place, &suppressions(&source));
     }
-    let clone_tokens = match &mut parsed {
-        Parsed::Script(file) => file.clone_tokens.take(),
+    let clone_tokens = match parsed {
+        Parsed::Script(_, Some(tokens)) => Some((content_hash, tokens)),
         _ => None,
     };
-    let clone_tokens = clone_tokens.map(|tokens| (content_hash, tokens));
     Ok(Content { rows, clone_tokens, failure, took: started.elapsed() })
 }
 
@@ -155,7 +154,13 @@ fn parse<'a>(
         }
         "css" => Parsed::Stylesheet(codemap_css::extract(source, path)),
         "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => {
-            Parsed::Script(codemap_js::extract(arena, source, path, wants_clone_tokens).into())
+            let (file, tokens) = if wants_clone_tokens {
+                let (file, tokens) = codemap_js::extract_with_clone_tokens(arena, source, path);
+                (file, Some(tokens))
+            } else {
+                (codemap_js::extract(arena, source, path), None)
+            };
+            Parsed::Script(file.into(), tokens)
         }
         _ => codemap_js::extract_script_parts(arena, source, path)
             .map_or(Parsed::Text, Parsed::Parts),
@@ -166,7 +171,7 @@ fn parse<'a>(
 fn add_errors(rows: &mut Rows, path: Cell, parsed: &Parsed) -> Option<String> {
     let errors: &[ParseErrorRow] = match parsed {
         Parsed::Text | Parsed::Stylesheet(_) => &[],
-        Parsed::Script(file) => &file.parse_errors,
+        Parsed::Script(file, _) => &file.parse_errors,
         Parsed::Parts(parts) => &parts.parse_errors,
         Parsed::Failed(failure) => {
             let message = format!("parser threw: {failure}");

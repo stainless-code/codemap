@@ -1,5 +1,10 @@
 [files]
-extend-exclude = ["crates/*/tests/cases/", "Cargo.lock"]
+extend-exclude = [
+  "crates/*/tests/cases/",
+  # Hashes
+  "crates/codemap_js/tests/clone-tokens.json",
+  "Cargo.lock",
+]
 
 [default.extend-words]
 # An option of `tasklist`

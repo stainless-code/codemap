@@ -9,7 +9,6 @@ mod text;
 
 use std::fmt::Write;
 
-use oxc::ast::ast::Program;
 use oxc_data_structures::code_buffer::CodeBuffer;
 use oxc_estree::{
     CompactFormatter, ConfigNoFixes, ESTree, ESTreeSpan, SequenceSerializer, Serializer,
@@ -17,6 +16,7 @@ use oxc_estree::{
 };
 
 use crate::lines::Lines;
+use crate::parse::Parsed;
 use shapes::{Shape, TokenKind, shape_of};
 use text::hashed;
 
@@ -51,10 +51,10 @@ const HOLE: Text = Text::Fixed("hole");
 /// Until oxc has written the fields that the token depends on.
 const UNKNOWN: Text = Text::Fixed("");
 
-pub(crate) fn clone_tokens(program: &Program<'_>, lines: &Lines, is_ts: bool) -> CloneTokens {
+pub(crate) fn clone_tokens(parsed: &Parsed<'_>, lines: &Lines) -> CloneTokens {
     let mut walk = Walk {
         lines,
-        is_ts,
+        is_ts: parsed.lang.is_ts(),
         tokens: Vec::new(),
         texts: String::new(),
         plain: CodeBuffer::new(),
@@ -63,7 +63,7 @@ pub(crate) fn clone_tokens(program: &Program<'_>, lines: &Lines, is_ts: bool) ->
         own_tokens: Vec::new(),
         place: Place::Field,
     };
-    program.serialize(&mut walk);
+    parsed.program.serialize(&mut walk);
     walk.finish()
 }
 

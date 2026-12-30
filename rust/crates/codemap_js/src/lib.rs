@@ -60,24 +60,33 @@ pub use rows::*;
 pub use value_type::ValueType;
 
 /// Reads one file. `path` is the one in the index, from the root of the project.
-///
-/// The rows live as long as the source and the arena. The tokens for finding
-/// copied code take time, so they are only there if they are wanted.
-pub fn extract<'a>(
+/// The rows live as long as the source and the arena.
+pub fn extract<'a>(arena: &'a Allocator, source: &'a str, path: &'a str) -> FileRows<'a> {
+    extract_and(arena, source, path, |_, _| ()).0
+}
+
+/// Like [`extract`], and with what is needed to find copied code.
+pub fn extract_with_clone_tokens<'a>(
     arena: &'a Allocator,
     source: &'a str,
     path: &'a str,
-    wants_clone_tokens: bool,
-) -> FileRows<'a> {
+) -> (FileRows<'a>, CloneTokens) {
+    extract_and(arena, source, path, clone_tokens::clone_tokens)
+}
+
+fn extract_and<'a, T>(
+    arena: &'a Allocator,
+    source: &'a str,
+    path: &'a str,
+    read_more: impl Fn(&Parsed<'a>, &Lines) -> T,
+) -> (FileRows<'a>, T) {
     let lang = Lang::of(path);
     let read = |parsed: &Parsed<'a>| {
         let cx = context_of(arena, source, path, parsed);
         let mut walk = Walk::new(cx, parsed.lang.is_ts());
         walk.visit_program(parsed.program);
-        let tokens = wants_clone_tokens.then(|| {
-            clone_tokens::clone_tokens(parsed.program, &walk.cx.lines, parsed.lang.is_ts())
-        });
-        FileRows { clone_tokens: tokens, ..finish(walk.cx) }
+        let more = read_more(parsed, &walk.cx.lines);
+        (finish(walk.cx), more)
     };
     with_stack(source, || read(&parse::parse(arena, source, lang)))
         .unwrap_or_else(|| read(&Parsed::too_deep(arena, lang)))

@@ -130,7 +130,7 @@ fn rebuild(
     let is_outdated = codemap_db::is_outdated(&db)?;
     let config = settings::with_stored(&db, config);
     if is_outdated {
-        report(Line::Note("  Index schema changed, rebuilding...".to_owned()));
+        report(Line::Detail("  Index schema changed, rebuilding...".to_owned()));
         if !codemap_db::erase(&mut db)? {
             return Err(Refusal("The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.".to_owned()).into());
         }
@@ -142,7 +142,7 @@ fn rebuild(
 fn collect(config: &Config, report: &mut dyn FnMut(Line)) -> Result<ProjectFiles, Refusal> {
     let files = find_files(config)?;
     if files.paths.is_empty() && files.bundled == 0 && config.include != DEFAULT_INCLUDE {
-        report(Line::Note(no_match_message(&config.include)));
+        report(Line::Detail(no_match_message(&config.include)));
     }
     if files.bundled > 0 {
         report(Line::Result(format!(
@@ -456,7 +456,7 @@ fn find_copies(
 ) -> rusqlite::Result<()> {
     let Clones { min_tokens, mode, .. } = config;
     let Found { groups, instances } = codemap_clones::find_copies(db, *min_tokens)?;
-    report(Line::Note(format!(
+    report(Line::Detail(format!(
         "[clones] {groups} groups / {instances} instances (mode={mode}, min_tokens={min_tokens})"
     )));
     Ok(())
