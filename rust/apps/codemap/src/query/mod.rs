@@ -123,11 +123,12 @@ impl Answer<'_> {
         };
         let rows = question.rows(&db);
         if run.row_keys {
-            let mut rows = rows?;
+            let mut rows = rows?.to_objects();
             let identity = run.recipe.as_ref().and_then(|recipe| recipe.identity.as_ref());
             add_row_keys(&mut rows, identity)?;
-            print(rows.to_json());
-            self.note_actions(&rows);
+            let has_own = rows.iter().all(|row| row.contains_key("actions"));
+            print(js::stringify(&rows.into_iter().collect()));
+            self.note_actions(!has_own);
             return Ok(());
         }
         let has_prefix = run.format == Format::Text;
@@ -140,7 +141,10 @@ impl Answer<'_> {
         let is_json = self.run.format == Format::Json;
         if self.run.summary {
             let group = self.run.recipe.as_ref().and_then(|recipe| recipe.group.as_ref());
-            let Findings { count, in_words } = Findings::of(&rows, group)?;
+            let Findings { count, in_words } = match group {
+                Some(group) => Findings::in_groups(&rows.to_objects(), group)?,
+                None => Findings::rows(rows.rows.len()),
+            };
             if is_json {
                 print(format!("{{\"count\":{count}}}"));
             } else {
@@ -148,7 +152,8 @@ impl Answer<'_> {
             }
         } else if is_json {
             print(rows.to_json());
-            self.note_actions(&rows);
+            let has_own = rows.columns.iter().any(|column| column == "actions");
+            self.note_actions(!rows.rows.is_empty() && !has_own);
         } else {
             print(rows.to_table(output::has_colors()));
         }
@@ -157,9 +162,8 @@ impl Answer<'_> {
 
     /// What to do with the rows goes to stderr, once, because the answer is a
     /// list of rows and nothing else.
-    fn note_actions(&self, rows: &Rows) {
-        let has_own = rows.columns.iter().any(|column| column == "actions");
-        if !self.actions.is_empty() && !rows.rows.is_empty() && !has_own {
+    fn note_actions(&self, is_used: bool) {
+        if is_used && !self.actions.is_empty() {
             let actions = self.actions.iter().cloned().collect();
             note(format!("@codemap/actions {}", js::stringify(&actions)));
         }
