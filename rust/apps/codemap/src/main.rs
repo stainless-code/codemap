@@ -2,6 +2,7 @@ mod agents;
 mod aliases;
 mod apply;
 mod args;
+mod explore;
 mod impact;
 mod index;
 mod open;
@@ -11,6 +12,7 @@ mod recipes;
 mod schema;
 mod servers;
 mod skill;
+mod trace;
 
 use std::env;
 use std::path::PathBuf;
@@ -57,6 +59,9 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("mcp") => return servers::mcp(&project),
         Some(servers::INDEX) => return servers::index(&project),
         Some("query") => return Ok(query::run(&project)),
+        Some("impact") => return Ok(impact::run(&project)),
+        Some("trace") => return Ok(trace::run(&project)),
+        Some("explore") => return Ok(explore::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
         Some("serve") => return servers::serve(&project),
         Some("skill") => return skill::run_skill(&args.rest[1..], &project.state_dir()),
@@ -70,7 +75,6 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
                 return Ok(query::run(&Project { args: &args, ..project }));
             }
         }
-        Some("impact") => return Ok(impact::run(&project)),
         Some("apply" | "rename") => return apply::run(&project),
         _ => return index::run(&project),
     }

@@ -30,7 +30,7 @@ use crate::walk::{
     Termination, UseAt, Via, WalkOptions, WalkedImpact, WalkedNode, count_kinds, defining_files,
     not_defined, walk_impact,
 };
-use crate::{Error, in_snapshot};
+use crate::{Problem, in_snapshot};
 use groups::{DirectRows, Group, group_of};
 use reach::Reach;
 
@@ -166,7 +166,7 @@ pub fn find_impact(
     db: &Connection,
     project: Option<&Config>,
     question: &ImpactQuestion,
-) -> Result<Impact, Error> {
+) -> Result<Impact, Problem> {
     in_snapshot(db, || answer(db, project, question))
 }
 
@@ -174,7 +174,7 @@ fn answer(
     db: &Connection,
     project: Option<&Config>,
     question: &ImpactQuestion,
-) -> Result<Impact, Error> {
+) -> Result<Impact, Problem> {
     let limit = question.limit.unwrap_or(DEFAULT_SHOWN);
     let most = limit.max(WALKED_AT_LEAST);
     let files = match question.in_path {
@@ -190,7 +190,7 @@ fn answer(
         skip_via_base: question.skip_via_base,
         files,
     };
-    let (mut walk, mut callers) = walk_impact(db, options)?;
+    let (mut walk, mut callers) = walk_impact(db, &options)?;
     let mut rows = std::mem::take(&mut walk.matches);
     let target = &walk.target;
     if target.kind == Kind::Symbol && rows.is_empty() && target.matched_in.is_empty() {
@@ -237,29 +237,21 @@ fn answer(
     let shown = if question.is_summary { Vec::new() } else { nearest_rows(&rows, limit) };
     let (matches, left_out) = with_code(db, project, &shown)?;
     let direct = DirectRows::among(&rows);
-    let nobody = IndexMap::new();
     let reach = Reach {
         walk: &walk,
         rows: &rows,
         direct: &direct,
         tests: &tests,
-        file_of_target: callers.as_ref().map_or(&nobody, |callers| &callers.file_of_target),
+        callers: callers.as_ref(),
         is_indexed,
-        is_recursive: callers.as_ref().is_some_and(|callers| callers.is_recursive),
         is_sure,
         no_function: no_function.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
-        let (shown, all) = (shown.len(), rows.len());
-        answer.push_str(&if doubts.terminated_by == Termination::Limit {
-            format!(
-                " Shown: the nearest {shown} of at least {all} rows, a higher `limit` shows more."
-            )
-        } else {
-            format!(" Shown: the nearest {shown} of {all} rows, `limit` {all} shows all.")
-        });
+        let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);
+        answer = format!("{answer} {cut}");
     }
     let (folders, more_folders) = count_folders(&direct);
     doubts.warnings.extend(walk.warning);
@@ -282,6 +274,15 @@ fn answer(
         possible_calls: doubts.possible_calls,
         not_checked: doubts.not_checked,
     })
+}
+
+/// What to do for the other rows.
+fn describe_cut(shown: usize, all: usize, terminated_by: Termination) -> String {
+    if terminated_by == Termination::Limit {
+        format!("Shown: the nearest {shown} of at least {all} rows, a higher `limit` shows more.")
+    } else {
+        format!("Shown: the nearest {shown} of {all} rows, `limit` {all} shows all.")
+    }
 }
 
 /// The lines of the direct callers. They aren't uses of a property as well.
@@ -353,7 +354,7 @@ fn check_callers(
     rows: &[WalkedNode],
     callers: &mut CallerWalk,
     Checked { no_function, property_uses, gaps }: Checked,
-) -> Result<Doubts, Error> {
+) -> Result<Doubts, Problem> {
     let WalkedImpact { target, terminated_by, .. } = walk;
     let terminated_by = *terminated_by;
     if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
@@ -590,11 +591,13 @@ fn count_callers(rows: &[&WalkedNode]) -> Callers {
 }
 
 /// The rows as the answer shows them, and the files whose code couldn't be read.
+type Shown = (Vec<ImpactMatch>, Vec<(String, LeftOut)>);
+
 fn with_code(
     db: &Connection,
     project: Option<&Config>,
     rows: &[&WalkedNode],
-) -> rusqlite::Result<(Vec<ImpactMatch>, Vec<(String, LeftOut)>)> {
+) -> rusqlite::Result<Shown> {
     let has_code =
         |row: &&&WalkedNode| row.depth == 1 && (row.calls.is_some() || row.used_at.is_some());
     let direct: Vec<_> = rows.iter().filter(has_code).map(|row| &*row.file_path).collect();

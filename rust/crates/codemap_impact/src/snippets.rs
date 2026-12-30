@@ -144,13 +144,12 @@ impl<'a> SourceReader<'a> {
     }
 
     pub fn read(&mut self, symbol: SymbolMatch) -> rusqlite::Result<Snippet> {
-        let file = match self.files.get(&symbol.file_path) {
-            Some(known) => known.clone(),
-            None => {
-                let file = self.open(&symbol.file_path)?.map(Rc::new);
-                self.files.insert(symbol.file_path.clone(), file.clone());
-                file
-            }
+        let file = if let Some(known) = self.files.get(&symbol.file_path) {
+            known.clone()
+        } else {
+            let file = self.open(&symbol.file_path)?.map(Rc::new);
+            self.files.insert(symbol.file_path.clone(), file.clone());
+            file
         };
         let source = file.as_ref().map(|file| lines_of(&file.text, &symbol));
         Ok(Snippet {

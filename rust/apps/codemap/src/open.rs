@@ -1,6 +1,8 @@
+use codemap_answers::errors;
 use codemap_db::rusqlite::Connection;
 use codemap_index::{Freshness, Line, Need, Opened, open_current};
 use codemap_project::{Config, Refusal};
+use codemap_recipes::record_run;
 
 use crate::output::note;
 
@@ -20,4 +22,16 @@ pub(crate) fn find_index(config: &Config, need: &Need) -> Result<Opened, Refusal
         }
     })
     .map_err(|problem| Refusal(problem.to_string()))
+}
+
+/// Notes when a recipe ran last. Nobody misses it if that fails.
+pub(crate) fn remember_run(config: &Config, recipe: &str) {
+    if !config.recipe_recency {
+        return;
+    }
+    let recorded =
+        codemap_db::open(&config.database).and_then(|mut db| record_run(&mut db, recipe));
+    if let Err(error) = recorded {
+        note(format!("[recency] write failed: {}", errors::message(&error)));
+    }
 }

@@ -34,6 +34,11 @@ pub(crate) fn json(answer: &impl Serialize) -> String {
     serde_json::to_string(answer).expect("an answer has only plain values")
 }
 
+/// On several lines, for a person to read.
+pub(crate) fn json_lines(answer: &impl Serialize) -> String {
+    serde_json::to_string_pretty(answer).expect("an answer has only plain values")
+}
+
 pub(crate) fn has_colors() -> bool {
     io::stdout().is_terminal()
         && env::var_os("NO_COLOR").is_none()
