@@ -643,3 +643,42 @@ fn a_copy_has_an_ending_that_does_not_fit() {
     project.run(Way::Update);
     project.assert_is_like_new("only the wrong ending is left");
 }
+
+/// Code that a tool wrote is left out, although it is still there.
+#[test]
+fn an_imported_file_is_minified_and_comes_back() {
+    let readable = "export const wide = 1;\n".to_owned();
+    let minified = format!("export const wide = [{}];\n", "1,".repeat(3000));
+    let importer = |value: usize| {
+        format!(
+            "import \"./vendor.min.js\";
+             import {{ wide }} from \"./wide.js\";
+             export const later = () => import(\"./vendor.min.js\");
+             export const used = [wide, {value}];"
+        )
+    };
+    let steps: [(&str, &str, Option<String>); 9] = [
+        ("the importer is edited", "app/main.js", Some(importer(2))),
+        ("the target is edited", "app/vendor.min.js", Some("export const vendor = 2;".to_owned())),
+        ("a file is minified", "app/wide.js", Some(minified.clone())),
+        ("the importer is edited again", "app/main.js", Some(importer(3))),
+        ("the file is as it was", "app/wide.js", Some(readable.clone())),
+        ("the target is deleted", "app/vendor.min.js", None),
+        ("the target is back", "app/vendor.min.js", Some("export const vendor = 3;".to_owned())),
+        ("the file is minified again", "app/wide.js", Some(minified)),
+        ("the minified file is deleted", "app/wide.js", None),
+    ];
+    let project = Project::empty();
+    project.write("app/main.js", &importer(1));
+    project.write("app/vendor.min.js", "export const vendor = 1;");
+    project.write("app/wide.js", &readable);
+    project.run(Way::Update);
+    for (after, path, text) in steps {
+        match text {
+            Some(text) => project.write(path, &text),
+            None => project.remove(path),
+        }
+        project.run(Way::Update);
+        project.assert_is_like_new(after);
+    }
+}

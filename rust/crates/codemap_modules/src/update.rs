@@ -101,9 +101,13 @@ impl Modules {
             let Import { table, id, file, source, target: before, kind } = import;
             let now = self.resolver.resolve(&file, &source, kind);
             let now = now.filter(|path| table != Table::ReExports || indexed.contains(path));
-            let is_new_edge = now.as_ref().is_some_and(|now| moves.added.contains(now));
+            // It can lead to the same file as before, which only now is one of the
+            // index, or is no longer.
+            let is_other_edge = now
+                .as_ref()
+                .is_some_and(|now| moves.added.contains(now) || moves.removed.contains(now));
             resolved.insert(file.clone());
-            if now == before && !is_new_edge {
+            if now == before && !is_other_edge {
                 continue;
             }
             match table {

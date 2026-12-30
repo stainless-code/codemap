@@ -297,6 +297,15 @@ const STEPS: Record<string, () => string> = {
     else write(twin, "export const made0 = 1;\n");
     return twin;
   },
+  // Then the index leaves it out, although it is still there.
+  "minify a file, or format it": () => {
+    const scripts = files().filter((path) => /\.[cm]?js$/.test(path));
+    const path = pick(scripts.length > 0 ? scripts : ["app/wide.js"]);
+    const isLong = existsSync(at(path)) && /^.{5000}/m.test(read(path));
+    const long = `export const made0 = [${"1,".repeat(3000)}];\n`;
+    write(path, isLong ? "export const made0 = 1;\n" : long);
+    return path;
+  },
   "write a file as it was": () => {
     const path = pick(files());
     const now = new Date();
