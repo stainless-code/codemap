@@ -127,7 +127,7 @@ impl Names<'_> {
             };
         };
         let new_target = self.plan.place_of(&target);
-        let example = Example { specifier: name, target: &target };
+        let example = Example { file, specifier: name, target: &target };
         if self.after.resolve(place, name, kind).as_deref() == Some(new_target) {
             // `../../src/a` leads from `src/lib` to `src/a` too, but nobody writes it.
             let is_short = is_way(name)
@@ -251,7 +251,9 @@ fn is_way(name: &str) -> bool {
 fn why_left_alone(why: Unnamed, target: &str) -> String {
     match why {
         Unnamed::Fixed => {
-            format!("a package.json or a tsconfig says where this name leads, now {target}")
+            format!(
+                "a package.json, a tsconfig or the workspace says where this name leads, and the file is {target} now"
+            )
         }
         Unnamed::NoName => format!("no name leads from here to {target}"),
     }

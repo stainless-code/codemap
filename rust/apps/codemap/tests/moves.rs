@@ -295,6 +295,18 @@ fn a_new_neighbour_takes_no_import_away() {
 }
 
 #[test]
+fn a_folder_with_the_name_of_a_file_is_not_the_file() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/App.ts", "export const app = 1;\n"),
+        ("src/App.pan.ts", "import { app } from './App';\nexport const pan = app;\n"),
+    ];
+    let moved = moved(&files, "src/App.pan.ts", "src/App/pan.ts");
+    assert_eq!(moved.changed(), ["src/App/pan.ts: ../App"]);
+}
+
+#[test]
 fn a_file_goes_there_and_back() {
     let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
     let files = [
