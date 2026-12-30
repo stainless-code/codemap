@@ -3,46 +3,30 @@
 use std::ffi::OsStr;
 use std::process::Command;
 
-/// Every program starts through this. Without a console, as in a server that an
-/// editor started, Windows would open a window for each of them.
+/// Every program starts through this. It shares our console, so that Ctrl+C ends
+/// it too. Without one, as in a server that an editor started, Windows would open
+/// a window for each of them.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
-    hide_window(&mut command);
-    command
-}
-
-/// For a program that takes the place of this one. It keeps the console, and
-/// with it Ctrl+C, if there is one.
-pub fn command_in_our_place(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
-    if !has_console() {
-        hide_window(&mut command);
-    }
+    open_no_window(&mut command);
     command
 }
 
 #[cfg(windows)]
-fn hide_window(command: &mut Command) {
+fn open_no_window(command: &mut Command) {
+    use std::fs::OpenOptions;
     use std::os::windows::process::CommandExt;
 
     /// <https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags>
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
+    // Windows opens this name only for a program that has a console.
+    if OpenOptions::new().write(true).open("CONOUT$").is_err() {
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
 }
 
 #[cfg(not(windows))]
-const fn hide_window(_: &mut Command) {}
-
-/// Windows opens this name only for a program that has one.
-#[cfg(windows)]
-fn has_console() -> bool {
-    std::fs::OpenOptions::new().write(true).open("CONOUT$").is_ok()
-}
-
-#[cfg(not(windows))]
-const fn has_console() -> bool {
-    true
-}
+const fn open_no_window(_: &mut Command) {}
 
 #[cfg(test)]
 mod tests {
