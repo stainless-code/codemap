@@ -177,7 +177,10 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
     if let Some(path) = db.path().map(PathBuf::from).filter(|path| !path.as_os_str().is_empty()) {
         sort_in_files(db, &path)?;
     }
-    let result = replace(db, write);
+    let result = replace(db, write).and_then(|written| {
+        count_values(db)?;
+        Ok(written)
+    });
     db.execute_batch(
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;
          PRAGMA ignore_check_constraints = OFF;",
@@ -197,7 +200,17 @@ pub fn update<T, E: From<rusqlite::Error>>(
     db.execute_batch(CONDITIONS_OFF)?;
     let result = replace(db, write);
     db.execute_batch("PRAGMA ignore_check_constraints = OFF")?;
-    result
+    let written = result?;
+    // Only a table that has grown or shrunk a lot is counted again.
+    db.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize;")?;
+    Ok(written)
+}
+
+/// Lets SQLite count how often the values of each index repeat. Without that it
+/// guesses, and some questions take eight times as long.
+fn count_values(db: &Connection) -> rusqlite::Result<()> {
+    // All tables, also those that nobody has asked yet.
+    db.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize = 0x10002;")
 }
 
 fn replace<T, E: From<rusqlite::Error>>(
@@ -240,6 +253,7 @@ fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
     prepare_new(&db)?;
     sort_in_files(&db, path)?;
     let written = replace(&mut db, write)?;
+    count_values(&db)?;
     // Later, this would need the file for itself for a moment.
     db.execute_batch("PRAGMA journal_mode = WAL;")?;
     db.close().map_err(|(_, error)| error)?;
@@ -255,6 +269,7 @@ pub fn create_in_memory<T, E: From<rusqlite::Error>>(
     let mut db = Connection::open_in_memory()?;
     prepare_new(&db)?;
     let written = replace(&mut db, write)?;
+    count_values(&db)?;
     db.execute_batch("PRAGMA query_only = 1;")?;
     Ok((db, written))
 }
@@ -373,6 +388,30 @@ mod tests {
             is_done.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         assert_eq!(states.into_iter().collect::<Vec<_>>(), [(true, 400, "ok".to_owned())]);
+    }
+
+    #[test]
+    fn sqlite_knows_how_often_values_repeat() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.db");
+        let write = |db: &Transaction| -> Result<(), Box<dyn std::error::Error>> {
+            drop_index(db)?;
+            create_tables(db)?;
+            create_indexes(db)?;
+            let row = "INSERT INTO files VALUES (?, '', 0, 0, 'ts', 0, 0, 0, 0)";
+            for name in ["a.ts", "b.ts"] {
+                db.execute(row, [name])?;
+            }
+            Ok(())
+        };
+        let counted = || {
+            let sql = "SELECT count(*) FROM sqlite_stat1 WHERE tbl = 'files'";
+            open(&path).unwrap().query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap()
+        };
+        create(&path, write).unwrap();
+        assert!(counted() > 0, "after a first index");
+        rebuild(&mut open(&path).unwrap(), write).unwrap();
+        assert!(counted() > 0, "after another one");
     }
 
     /// Without a log, the file alone is complete, but not while somebody writes.

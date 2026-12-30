@@ -83,7 +83,11 @@ struct Mcp {
 
 impl Mcp {
     fn start(root: &Path) -> Self {
-        let mut process = codemap(root, &["mcp"])
+        Self::start_with(root, &["mcp"])
+    }
+
+    fn start_with(root: &Path, args: &[&str]) -> Self {
+        let mut process = codemap(root, args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -100,7 +104,11 @@ impl Mcp {
     }
 
     fn ask(&mut self, id: u32, sql: &str) {
-        let params = json!({ "name": "query", "arguments": { "sql": sql } });
+        self.ask_tool(id, "query", &json!({ "sql": sql }));
+    }
+
+    fn ask_tool(&mut self, id: u32, tool: &str, arguments: &Value) {
+        let params = json!({ "name": tool, "arguments": arguments });
         self.send(json!({ "id": id, "method": "tools/call", "params": params }));
     }
 
@@ -326,6 +334,53 @@ fn a_question_goes_by_the_settings_of_now() {
     fs::write(root.join(".codemap/config.json"), r#"{ "include": ["*.ts"] }"#).unwrap();
     mcp.ask(2, PATHS);
     assert_eq!(mcp.receive_text(2), r#"[{"path":"b.ts"}]"#);
+}
+
+/// Three files that have nothing to do with each other.
+fn separate_files() -> TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["one", "two", "three"] {
+        let text = format!("export function {name}() {{}}\n{name}();\n");
+        fs::write(folder.path().join(format!("{name}.ts")), text).unwrap();
+    }
+    folder
+}
+
+#[test]
+fn a_question_about_a_name_reads_only_its_files() {
+    let folder = separate_files();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+
+    mcp.ask_tool(1, "show", &json!({ "name": "one" }));
+    let answer = mcp.receive().to_string();
+    assert!(answer.contains("one.ts"), "{answer}");
+    assert!(answer.contains("scoped") && answer.contains("partial"), "{answer}");
+
+    let find = json!({ "recipe": "find-references", "params": { "name": "two" } });
+    mcp.ask_tool(2, "query_recipe", &find);
+    let answer = mcp.receive().to_string();
+    assert!(answer.contains("two.ts") && answer.contains("partial"), "{answer}");
+
+    mcp.ask(3, PATHS);
+    let answer = mcp.receive();
+    let rows = answer["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(rows, r#"[{"path":"one.ts"},{"path":"three.ts"},{"path":"two.ts"}]"#);
+    assert!(!answer.to_string().contains("partial"), "{answer}");
+}
+
+#[test]
+fn questions_at_once_each_get_their_files() {
+    let folder = separate_files();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+    let names = ["one", "two", "three"];
+    for (id, name) in (0..).zip(names) {
+        mcp.ask_tool(id, "show", &json!({ "name": name }));
+    }
+    for _ in names {
+        let answer = mcp.receive();
+        let name = names[usize::try_from(answer["id"].as_u64().unwrap()).unwrap()];
+        assert!(answer.to_string().contains(&format!("{name}.ts")), "{name}: {answer}");
+    }
 }
 
 fn git(root: &Path, args: &[&str]) {

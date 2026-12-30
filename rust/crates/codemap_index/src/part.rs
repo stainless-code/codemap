@@ -2,9 +2,10 @@
 
 use codemap_project::Refusal;
 use rustc_hash::FxHashSet;
+use serde::{Deserialize, Serialize};
 
 /// The files that an answer needs, instead of the whole project.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Part {
     pub files: Vec<String>,
     /// What the question asked for. An answer says so.
