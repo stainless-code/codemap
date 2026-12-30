@@ -35,7 +35,8 @@ impl Project {
         fs::write(path, text).unwrap();
     }
 
-    fn run(&self, program: &str, args: &[&str]) -> String {
+    /// What it prints, and its notes.
+    fn run(&self, program: &str, args: &[&str]) -> (String, String) {
         let mut command = Command::new(program);
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy().into_owned();
@@ -46,9 +47,9 @@ impl Project {
         let date = format!("{} +0000", FIRST_DAY + self.day * 86_400);
         command.env("GIT_AUTHOR_DATE", &date).env("GIT_COMMITTER_DATE", &date);
         let output = command.current_dir(&self.root).args(args).output().unwrap();
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{program} {args:?}: {error}");
-        String::from_utf8(output.stdout).unwrap()
+        let notes = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{program} {args:?}: {notes}");
+        (String::from_utf8(output.stdout).unwrap(), notes)
     }
 
     fn git(&self, args: &[&str]) {
@@ -64,9 +65,13 @@ impl Project {
     }
 
     fn churn(&self, columns: &str) -> Value {
+        self.churn_with_notes(columns).0
+    }
+
+    fn churn_with_notes(&self, columns: &str) -> (Value, String) {
         let sql = format!("SELECT {columns} FROM file_churn ORDER BY file_path");
-        let rows = self.run(env!("CARGO_BIN_EXE_codemap"), &["query", "--json", &sql]);
-        serde_json::from_str(&rows).unwrap()
+        let (rows, notes) = self.run(env!("CARGO_BIN_EXE_codemap"), &["query", "--json", &sql]);
+        (serde_json::from_str(&rows).unwrap(), notes)
     }
 
     fn index_again(&self) {
@@ -163,4 +168,67 @@ fn only_commits_after_a_ref_count() {
     assert_eq!(counts(&project), json!([{ "file_path": "a.ts", "commit_count": 1 }]));
     project.commit("b.ts", "1;\n");
     assert_eq!(counts(&project), json!([{ "file_path": "b.ts", "commit_count": 1 }]));
+}
+
+const COUNTS: &str = "file_path, commit_count, source";
+
+fn count(path: &str, commits: i64, source: &str) -> Value {
+    json!({ "file_path": path, "commit_count": commits, "source": source })
+}
+
+fn churn_file(rows: &[(&str, i64)]) -> String {
+    let rows = rows.iter().map(|(path, commits)| {
+        json!({ "file_path": path, "commit_count": commits, "weighted_commits": 2.5 })
+    });
+    rows.collect::<Value>().to_string()
+}
+
+#[test]
+fn a_churn_file_names_files_in_any_spelling() {
+    let project = Project::new(r#"{"churn":{"file":"churn.json"}}"#);
+    for name in ["b.ts", "c.ts"] {
+        project.write(&format!("src/{name}"), "1;\n");
+    }
+    project.commit("src/a.ts", "1;\n");
+    let full = project.root.join("src/a.ts");
+    project.write(
+        "churn.json",
+        &churn_file(&[
+            (full.to_str().unwrap(), 1),
+            ("./src/b.ts", 2),
+            ("src\\c.ts", 3),
+            ("../outside.ts", 4),
+            ("src/a.ts", 5),
+            ("src/not-indexed.ts", 6),
+        ]),
+    );
+    let row = |path, commits| count(path, commits, "config");
+    assert_eq!(
+        project.churn(COUNTS),
+        json!([row("src/a.ts", 1), row("src/b.ts", 2), row("src/c.ts", 3)])
+    );
+}
+
+#[test]
+fn a_churn_file_that_cannot_be_used_has_a_reason() {
+    let project = Project::new(r#"{"churn":{"file":"churn.json"}}"#);
+    project.write(".gitignore", ".codemap/\nchurn.json\n");
+    let good = churn_file(&[("a.ts", 42)]);
+    project.write("churn.json", &good);
+    project.commit("a.ts", "1;\n");
+    let no_trend = good.replace('}', r#","churn_trend":"spiking"}"#);
+    for (text, reason, rows) in [
+        ("[]", "at least one row", count("a.ts", 1, "git")),
+        ("SECRET, not JSON", "not valid JSON", count("a.ts", 1, "git")),
+        (&*no_trend, "churn_trend must be accelerating", count("a.ts", 1, "git")),
+        (&*churn_file(&[("../a.ts", 2)]), "outside the project root", count("a.ts", 1, "git")),
+        (&*churn_file(&[("b.ts", 2)]), "no rows for indexed files", count("a.ts", 42, "config")),
+    ] {
+        project.write("churn.json", &good);
+        assert_eq!(project.churn(COUNTS), json!([count("a.ts", 42, "config")]));
+        project.write("churn.json", text);
+        let (found, notes) = project.churn_with_notes(COUNTS);
+        assert_eq!(found, json!([rows]), "{text}");
+        assert!(notes.contains(reason) && !notes.contains("SECRET"), "{text}: {notes}");
+    }
 }

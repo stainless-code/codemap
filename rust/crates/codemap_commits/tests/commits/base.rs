@@ -297,6 +297,20 @@ fn a_project_in_a_folder_of_the_repository() {
     assert_eq!(indexed(&repository.project("packages/web", "{}").open(&commit)), NOTHING);
 }
 
+/// Its config may name the place of the project's own index.
+#[test]
+fn the_config_of_a_commit_has_no_say_in_where_its_index_is() {
+    let repository = Repository::new(&[("a.ts", CODE)]);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    let project = repository.project("", r#"{ "databasePath": "own.db" }"#);
+    let own = repository.top.join("own.db");
+    assert_eq!(project.config.database, own);
+    let base = project.open(&commit);
+    assert_eq!(indexed(&base), ["a.ts"]);
+    assert!(base.config.database.starts_with(project.cache()));
+    assert!(!own.exists());
+}
+
 #[test]
 fn files_are_as_they_were_committed() {
     let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:abc123\nsize 999\n";
