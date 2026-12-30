@@ -7,7 +7,7 @@ use std::rc::Rc;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_disk::Unwritten;
 use codemap_modules::{OtherCommit, is_lockfile};
-use codemap_project::{Config, GitTree, git};
+use codemap_project::{Config, GitTree, git, paths};
 use codemap_text::hash;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -127,8 +127,12 @@ impl Differing {
         };
         let mut files: FxHashSet<String> = committed.into_iter().collect();
         files.extend(tree.dirty.iter().chain(unwatched).cloned());
-        let has_come_or_gone =
-            |path: &&String| tree.files.contains(*path) != in_commit.contains_key(*path);
+        let own_folder = paths::below(&project.root, &project.state_dir);
+        let is_own =
+            |path: &str| own_folder.as_ref().is_some_and(|folder| paths::is_below(folder, path));
+        let has_come_or_gone = |path: &&String| {
+            tree.files.contains(*path) != in_commit.contains_key(*path) && !is_own(path)
+        };
         let moved = files.iter().filter(has_come_or_gone).cloned().collect();
         let has_other_lockfile = files.iter().any(|path| is_lockfile(path));
 

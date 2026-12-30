@@ -227,7 +227,10 @@ impl Modules {
                 &mut folders,
             );
             folders.iter().any(|folder| {
-                places.contains(folder.as_str()) || moves.import_folders.is_changed(folder)
+                // The folder of a commit is in the project, whose own tsconfig is above.
+                let leads_out = moves.other_commit.is_some() && folder.starts_with("../");
+                places.contains(folder.as_str())
+                    || !leads_out && moves.import_folders.is_changed(folder)
             })
         };
         let mut movable = Vec::new();
