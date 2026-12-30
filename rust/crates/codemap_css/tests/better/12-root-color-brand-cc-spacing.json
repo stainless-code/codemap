@@ -1,0 +1,14 @@
+[
+  {
+    "name": "--color-brand",
+    "value": "#3366cc",
+    "scope": ":root",
+    "line_number": 2
+  },
+  {
+    "name": "--spacing-md",
+    "value": "1rem",
+    "scope": ":root",
+    "line_number": 3
+  }
+]

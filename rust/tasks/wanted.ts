@@ -179,6 +179,17 @@ const wasOnNamespace: Column = (_, after, { callee_name }, old) =>
   after !== "imported" &&
   /^[\w$]+\.[\w$]+$/.test(String(callee_name));
 
+/** Without what it didn't know, colors as JSON or `rgb()`, `10%` as 0.1. */
+const wasPutTogether: Column = (before, after) => {
+  if (after === null) return false;
+  const old = String(before);
+  const words = old.match(/[\w-]+/g) ?? [];
+  return (
+    /\{"type":|rgb\(|\d/.test(old) ||
+    words.every((word) => String(after).includes(word))
+  );
+};
+
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
   kind === "class" && owner_symbol_name == null;
 
@@ -343,6 +354,10 @@ export const WANTED: readonly Wanted[] = [
       "calls.callee_symbol_id": wasOnNamespace,
       "calls.receiver_symbol_id": wasOnNamespace,
     },
+  },
+  {
+    name: "The value of a CSS variable is what is written",
+    columns: { "css_variables.value": wasPutTogether },
   },
   {
     name: "Each component of a statement counts",

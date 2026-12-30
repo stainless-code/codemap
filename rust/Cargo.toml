@@ -43,10 +43,7 @@ httparse = "1"
 indexmap = "2"
 junction = "2"
 # The version that lightningcss 1.33.0 on npm is built from. Raise both together.
-lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = [
-  "serde",
-  "visitor",
-] }
+lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor"] }
 memchr = "2"
 memory-stats = { version = "1", features = ["always_use_statm"] }
 # The version that oxc-parser 0.155.0 on npm is built from. Raise them together.
