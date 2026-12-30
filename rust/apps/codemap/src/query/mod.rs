@@ -8,6 +8,7 @@ mod baselines;
 use std::process::ExitCode;
 
 use codemap_project::{Refusal, TypedPaths};
+use codemap_query::Measured;
 use codemap_recipes::{Catalog, read_typed};
 
 use crate::Project;
@@ -31,13 +32,20 @@ pub(crate) fn run(project: &Project) -> ExitCode {
             if let Some(recipe) = &run.recipe {
                 catalog.notes(Some(&recipe.id)).iter().for_each(note);
             }
-            return answer::give(project, &run);
+            return answer::give(project, &run, &catalog);
         }
         Asked::PrintSql { recipe, measures: false, .. } => {
             catalog.notes(Some(&recipe.id)).iter().for_each(note);
             print(recipe.sql);
         }
-        Asked::PrintSql { .. } => return fail(not_yet("--position"), false),
+        Asked::PrintSql { recipe, mut params, .. } => {
+            read_typed(&mut params, &TypedPaths::new(&project.root));
+            catalog.notes(Some(&recipe.id)).iter().for_each(note);
+            match Measured::new(&recipe, &params, &project.root, &catalog) {
+                Ok(measured) => print(measured.position_sql()),
+                Err(reason) => return fail(reason, false),
+            }
+        }
         Asked::PrintPlan { is_json, .. } => return fail(not_yet("--print-plan"), is_json),
         Asked::Baselines { is_json } => return baselines::list(project, is_json),
         Asked::DropBaseline { name, is_json } => return baselines::drop(project, &name, is_json),

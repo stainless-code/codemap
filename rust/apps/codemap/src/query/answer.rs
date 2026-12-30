@@ -10,11 +10,11 @@ use codemap_project::config::Overrides;
 use codemap_project::{Config, git};
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
-    Baseline, Difference, Findings, Found, GroupBy, Notices, Prepared, Question, Shape,
+    Baseline, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared, Question, Shape,
     add_row_keys, compare_with_baseline, files_changed_since, format, group_rows, save_baseline,
     surface, write_surface,
 };
-use codemap_recipes::{Action, Resolved, record_run};
+use codemap_recipes::{Action, Catalog, Resolved, record_run};
 use codemap_text::js;
 use serde_json::{Value, json};
 
@@ -24,12 +24,12 @@ use crate::Project;
 use crate::open::open_index;
 use crate::output::{fail, has_colors, note, print};
 
-pub(super) fn give(project: &Project, run: &Run) -> ExitCode {
+pub(super) fn give(project: &Project, run: &Run, catalog: &Catalog) -> ExitCode {
     let is_json = run.format != Format::Text;
     let answer = project
         .config(&Overrides::default())
         .map_err(|refusal| refusal.0)
-        .and_then(|config| Answer::ask(run, &config));
+        .and_then(|config| Answer::ask(run, &config, catalog));
     match answer {
         Ok(code) => code,
         Err(reason) => fail(reason, is_json),
@@ -38,11 +38,7 @@ pub(super) fn give(project: &Project, run: &Run) -> ExitCode {
 
 /// An option that this version can't do yet.
 fn missing(run: &Run) -> Option<&'static str> {
-    let options = [
-        ("--ephemeral", run.ephemeral),
-        ("--position", run.position),
-        ("--base", run.base.is_some()),
-    ];
+    let options = [("--ephemeral", run.ephemeral), ("--base", run.base.is_some())];
     options.into_iter().find(|(_, is_asked)| *is_asked).map(|(name, _)| name)
 }
 
@@ -56,7 +52,7 @@ struct Answer<'a> {
 }
 
 impl Answer<'_> {
-    fn ask(run: &Run, config: &Config) -> Result<ExitCode, String> {
+    fn ask(run: &Run, config: &Config, catalog: &Catalog) -> Result<ExitCode, String> {
         if let Some(option) = missing(run) {
             return Err(not_yet(option).0);
         }
@@ -70,6 +66,11 @@ impl Answer<'_> {
             Some(recipe) => recipe.resolve(&run.params, Some(&config.root))?,
             None => Resolved(Vec::new()),
         };
+        let position_sql = recipe
+            .filter(|_| run.position)
+            .map(|recipe| Measured::new(recipe, &run.params, &config.root, catalog))
+            .transpose()?
+            .map(|measured| measured.position_sql());
         let need = Need {
             reader: "This query",
             churn: sql::reads_churn(&run.sql),
@@ -81,6 +82,7 @@ impl Answer<'_> {
             sql: &run.sql,
             recipe,
             values: &values.0,
+            rows_sql: position_sql.as_deref(),
             changed_files: changed_files.as_ref(),
             search: search.as_ref(),
             ..Question::default()
