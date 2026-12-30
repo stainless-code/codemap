@@ -38,7 +38,7 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::scope::ScopeFlags;
 
-use crate::ast::{FunctionValue, Params, pattern_span};
+use crate::ast::{FunctionValue, Params, declared_name, pattern_span};
 use crate::behavior::Behavior;
 use crate::body_hash::CanonicalText;
 use crate::calls::Call;
@@ -221,7 +221,7 @@ impl<'a> Walk<'a> {
 
     fn function_declaration(&mut self, it: &'a Function<'a>, flags: ScopeFlags) {
         let function = FunctionValue::Function(it);
-        let name = it.id.as_ref().map(|id| id.name.as_str());
+        let name = declared_name(it.id.as_ref());
         let symbol = self.symbols.enter_function(&mut self.cx, it, &mut self.components);
         if symbol.is_some() {
             self.complexity.enter_function(symbol);
@@ -253,7 +253,7 @@ impl<'a> Walk<'a> {
 
     /// `function save(): void;`
     fn function_signature(&mut self, it: &'a Function<'a>, flags: ScopeFlags) {
-        let name = it.id.as_ref().map(|id| id.name.as_str());
+        let name = declared_name(it.id.as_ref());
         self.symbols.enter_signature(&mut self.cx, it, &mut self.components);
         self.results.note_signature(&self.cx, name);
         let has_scope = self.cx.notes(it.unstable_address()).has_scope;
@@ -319,7 +319,7 @@ impl<'a> Walk<'a> {
         self.complexity.exit_function(&mut self.cx.rows.symbols);
         self.hash_body(function);
         if is_unnamed {
-            self.cx.scopes.pop_and_name(it.id.as_ref().map(|id| id.name.as_str()));
+            self.cx.scopes.pop_and_name(declared_name(it.id.as_ref()));
         }
         self.components.exit_wrapped(&mut self.cx, function);
         self.references.unindexed.exit();
@@ -358,9 +358,9 @@ impl<'a> Walk<'a> {
     }
 
     fn class_declaration(&mut self, it: &'a Class<'a>) {
-        let name = it.id.as_ref().map(|id| id.name.as_str());
+        let name = declared_name(it.id.as_ref());
         self.symbols.enter_class(&mut self.cx, it);
-        let scope_id = name.map(|_| self.cx.scopes.declaration_id());
+        let scope_id = it.id.is_some().then(|| self.cx.scopes.declaration_id());
         self.cx.this_class.enter_class(scope_id);
         self.results.declare_name(name);
         if let Some(id) = &it.id {

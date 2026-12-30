@@ -37,6 +37,8 @@ fn read(root: &Path, path: &str) -> io::Result<String> {
 fn rows_of(path: &str, source: &str) -> Value {
     let mut rows = if Path::new(path).extension().is_some_and(|ending| ending == "css") {
         json!(codemap_css::extract(source, path))
+    } else if codemap_js::has_script_parts(path) {
+        json!(codemap_js::extract_script_parts(&Allocator::new(), source, path))
     } else {
         json!(codemap_js::extract(&Allocator::new(), source, path))
     };

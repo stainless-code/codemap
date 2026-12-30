@@ -11,6 +11,7 @@ mod context;
 mod dynamic_imports;
 mod function_results;
 mod heritage;
+mod imports_walk;
 mod jsdoc;
 mod jsx;
 mod lines;
@@ -26,6 +27,7 @@ mod requires;
 mod rows;
 mod runtime_markers;
 mod scopes;
+mod script_parts;
 mod symbols;
 mod test_loaders;
 mod tests;
@@ -40,10 +42,12 @@ use oxc::ast_visit::Visit;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use context::Context;
+use imports_walk::ImportsWalk;
 use jsdoc::JsDocs;
 use lines::Lines;
 use parse::{Lang, Parsed};
 use scopes::Scopes;
+use script_parts::PartKind;
 use this_class::ThisClasses;
 use walk::Walk;
 
@@ -59,6 +63,41 @@ pub fn extract<'a>(arena: &'a Allocator, source: &'a str, path: &'a str) -> File
     let mut walk = Walk::new(cx, parsed.lang.is_ts());
     walk.visit_program(parsed.program);
     finish(walk.cx)
+}
+
+/// Whether `path` is a file that only has scripts in it: Vue, Svelte, Astro, MDX.
+pub fn has_script_parts(path: &str) -> bool {
+    PartKind::of(path).is_some()
+}
+
+/// Reads what the scripts in such a file import. Nothing for any other file.
+pub fn extract_script_parts<'a>(
+    arena: &'a Allocator,
+    source: &str,
+    path: &'a str,
+) -> Option<ScriptRows<'a>> {
+    let kind = PartKind::of(path)?;
+    let script = kind.code(source);
+    let code = arena.alloc_str(&script.code);
+    let parsed = parse::parse(arena, code, script.lang);
+    let mut walk = ImportsWalk::new(context_of(arena, code, path, &parsed));
+    walk.visit_program(parsed.program);
+    let mut rows = walk.cx.rows;
+    rows.exports.retain(|row| row.is_re_export);
+    rows.dynamic_imports.retain(|row| row.source_kind == SourceKind::Literal);
+    if kind == PartKind::Astro {
+        // A page may end with `return Astro.redirect("/")`.
+        // https://docs.astro.build/en/guides/routing/#dynamic-redirects
+        let is_return = "A 'return' statement can only be used";
+        rows.parse_errors.retain(|error| !error.message.starts_with(is_return));
+    }
+    Some(ScriptRows {
+        parse_errors: rows.parse_errors,
+        imports: rows.imports,
+        import_specifiers: rows.import_specifiers,
+        exports: rows.exports,
+        dynamic_imports: rows.dynamic_imports,
+    })
 }
 
 fn context_of<'a>(

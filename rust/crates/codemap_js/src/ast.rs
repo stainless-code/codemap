@@ -4,8 +4,8 @@
 use codemap_text::js;
 use oxc::allocator::{Address, UnstableAddress};
 use oxc::ast::ast::{
-    Argument, ArrowFunctionBody, ArrowFunctionExpression, BinaryOperator, BindingPattern,
-    CallExpression, ChainElement, Expression, FormalParameter, FormalParameterRest,
+    Argument, ArrowFunctionBody, ArrowFunctionExpression, BinaryOperator, BindingIdentifier,
+    BindingPattern, CallExpression, ChainElement, Expression, FormalParameter, FormalParameterRest,
     FormalParameters, Function, FunctionType, MemberExpression, PropertyKey, RegExpLiteral,
     TSThisParameter, TSType, TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration,
 };
@@ -191,6 +191,12 @@ pub(crate) fn identifier<'a>(node: &Expression<'a>) -> Option<&'a str> {
         Expression::Identifier(identifier) => Some(identifier.name.as_str()),
         _ => None,
     }
+}
+
+/// The name of a function or a class. Where one is missing, oxc makes up an empty
+/// name to go on reading.
+pub(crate) fn declared_name<'a>(id: Option<&BindingIdentifier<'a>>) -> Option<&'a str> {
+    id.map(|id| id.name.as_str()).filter(|name| !name.is_empty())
 }
 
 pub(crate) fn first_argument<'a>(arguments: &'a [Argument<'a>]) -> Option<&'a Expression<'a>> {

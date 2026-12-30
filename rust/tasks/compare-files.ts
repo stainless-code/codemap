@@ -108,6 +108,8 @@ const asStored = (row: Row): Row =>
 
 interface Result {
   files: number;
+  /** The TypeScript version throws, so there is nothing to compare with. */
+  unreadable: string[];
   rows: number;
   differences: { path: string; table: string; text: string }[];
 }
@@ -132,7 +134,12 @@ function differencesOf(path: string, table: string, a: unknown, b: unknown) {
 }
 
 function compare(root: string, paths: string[]): Result {
-  const result: Result = { files: 0, rows: 0, differences: [] };
+  const result: Result = {
+    files: 0,
+    unreadable: [],
+    rows: 0,
+    differences: [],
+  };
   const { stdout, stderr, status } = spawnSync(EXTRACT, [root], {
     input: paths.join("\n"),
     encoding: "utf8",
@@ -150,7 +157,7 @@ function compare(root: string, paths: string[]): Result {
     try {
       typescript = typescriptRows(root, path);
     } catch (error) {
-      result.differences.push({ path, table: "(throws)", text: String(error) });
+      result.unreadable.push(`${path}: ${String(error)}`);
       continue;
     }
     result.files++;
@@ -216,6 +223,11 @@ for (const [table, found] of byTable) {
   for (const { path, text } of found.slice(0, SHOWN)) {
     console.log(`  ${path}: ${text.slice(0, 1500)}`);
   }
+}
+const unreadable = results.flatMap((result) => result.unreadable);
+if (unreadable.length > 0) {
+  console.log(`${unreadable.length} files make the TypeScript version throw:`);
+  for (const text of unreadable.slice(0, SHOWN)) console.log(`  ${text}`);
 }
 console.log(
   `${total(({ files }) => files)} files, ${total(({ rows }) => rows)} rows, ${new Set(differences.map(({ path }) => path)).size} files differ`,

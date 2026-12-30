@@ -487,3 +487,16 @@ pub struct FileRows<'a> {
     pub decorators: Vec<DecoratorRow<'a>>,
     pub has_side_effects: bool,
 }
+
+/// What counts of the scripts in a Vue, Svelte, Astro or MDX file.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptRows<'a> {
+    pub parse_errors: Vec<ParseErrorRow>,
+    pub imports: Vec<ImportRow<'a>>,
+    pub import_specifiers: Vec<ImportSpecifierRow<'a>>,
+    /// Only those from other modules.
+    pub exports: Vec<ExportRow<'a>>,
+    /// Only those with a plain path.
+    pub dynamic_imports: Vec<DynamicImportRow<'a>>,
+}

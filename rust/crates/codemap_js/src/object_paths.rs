@@ -6,7 +6,8 @@ use oxc::ast::ast::{
     ArrayExpressionElement, AssignmentExpression, ClassBody, Declaration, Expression,
     ForInStatement, ForOfStatement, JSXElementName, JSXMemberExpressionObject, MemberExpression,
     ObjectExpression, ObjectProperty, ObjectPropertyKind, Program, PropertyKind, Statement, Super,
-    ThisExpression, UnaryExpression, UnaryOperator, UpdateExpression, VariableDeclarationKind,
+    TSClassImplements, TSInterfaceHeritage, TSTypeName, ThisExpression, UnaryExpression,
+    UnaryOperator, UpdateExpression, VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -175,6 +176,23 @@ impl<'c, 'a> UsesOfThis<'c, 'a> {
         Self { cx, may_replace: false, read: FxHashSet::default(), is_written: false }
     }
 
+    fn read_member(&mut self, name: &'a str) {
+        self.may_replace |= self.is_written;
+        self.read.insert(name);
+    }
+
+    /// `implements this.Shop` reads a member in ESTree.
+    fn heritage(&mut self, name: &'a TSTypeName<'a>) {
+        match name {
+            TSTypeName::IdentifierReference(_) => {}
+            TSTypeName::ThisExpression(_) => self.may_replace = true,
+            TSTypeName::QualifiedName(name) => match &name.left {
+                TSTypeName::ThisExpression(_) => self.read_member(name.right.name.as_str()),
+                left => self.heritage(left),
+            },
+        }
+    }
+
     fn with_written(&mut self, is_written: bool, visit: impl FnOnce(&mut Self)) {
         let before = std::mem::replace(&mut self.is_written, is_written);
         visit(self);
@@ -202,11 +220,26 @@ impl<'a> Visit<'a> for UsesOfThis<'_, 'a> {
         let it = self.alloc(it);
         let is_this = matches!(it.object(), Expression::ThisExpression(_) | Expression::Super(_));
         if let Some(name) = self.cx.accessed_name(it).filter(|_| is_this) {
-            self.may_replace |= self.is_written;
-            self.read.insert(name);
+            self.read_member(name);
             return;
         }
         self.with_written(false, |uses| walk::walk_member_expression(uses, it));
+    }
+
+    fn visit_ts_class_implements(&mut self, it: &TSClassImplements<'a>) {
+        let it = self.alloc(it);
+        self.heritage(&it.expression);
+        if let Some(given) = &it.type_arguments {
+            self.visit_ts_type_parameter_instantiation(given);
+        }
+    }
+
+    fn visit_ts_interface_heritage(&mut self, it: &TSInterfaceHeritage<'a>) {
+        let it = self.alloc(it);
+        self.heritage(&it.type_name);
+        if let Some(given) = &it.type_arguments {
+            self.visit_ts_type_parameter_instantiation(given);
+        }
     }
 
     fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {

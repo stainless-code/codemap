@@ -10,7 +10,7 @@ use oxc::ast::ast::{
 use oxc::span::{GetSpan, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::ast::{FunctionValue, binding_name, first_argument, unwrap_types};
+use crate::ast::{FunctionValue, binding_name, declared_name, first_argument, unwrap_types};
 use crate::components::Components;
 use crate::context::{Context, MemberKind, NamedFunction};
 use crate::heritage::Child;
@@ -170,7 +170,7 @@ impl<'a> Symbols<'a> {
         components: &mut Components<'a>,
     ) -> Option<u32> {
         let id = function.id.as_ref()?;
-        let name = id.name.as_str();
+        let name = declared_name(Some(id))?;
         let value = FunctionValue::Function(function);
         let (line_start, line_end) = cx.line_range(function.span);
         let has_body = function.body.is_some();
