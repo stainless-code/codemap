@@ -94,11 +94,17 @@ const rowsIn = (rows: unknown): Row[] =>
 
 /** An index says which row is meant only as long as no row before it comes or goes. */
 function withPlaces(rows: PlainRows): PlainRows {
-  const symbols = rowsIn(rows["symbols"]);
-  const placeOf = (index: unknown) => {
-    const { name, kind, line_start, name_column_start } =
-      symbols[Number(index)] ?? {};
-    return [line_start, name_column_start, kind, name].join(" ");
+  const places: Record<string, readonly string[]> = {
+    caller_symbol_index: ["line_start", "name_column_start", "kind", "name"],
+    import_index: ["line_number", "kind", "source"],
+  };
+  const targets = {
+    caller_symbol_index: rowsIn(rows["symbols"]),
+    import_index: rowsIn(rows["imports"]),
+  };
+  const placeOf = (column: keyof typeof targets, index: unknown) => {
+    const row = targets[column][Number(index)] ?? {};
+    return places[column]!.map((name) => row[name]).join(" ");
   };
   const tables = Object.entries(rows).map(([table, found]) => [
     table,
@@ -106,7 +112,9 @@ function withPlaces(rows: PlainRows): PlainRows {
       Object.fromEntries(
         Object.entries(row).map(([column, value]) => [
           column,
-          column.endsWith("symbol_index") ? placeOf(value) : value,
+          column in targets
+            ? placeOf(column as keyof typeof targets, value)
+            : value,
         ]),
       ),
     ),
