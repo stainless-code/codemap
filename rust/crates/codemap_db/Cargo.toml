@@ -18,5 +18,8 @@ codemap_text.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
 [dev-dependencies]
 tempfile.workspace = true
