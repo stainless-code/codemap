@@ -19,4 +19,4 @@ Most of the time goes into reading the tokens. In vscode they take 1.1 of 7 GB, 
 
 ## Differences
 
-None. On six projects the three tables are the same byte for byte, with the same ids.
+On six projects the three tables are the same byte for byte, with the same ids. One difference is by design: of two files with the same text, one may have an ending that doesn't fit, for example JSX in `a.ts` and `b.tsx`. They share their tokens. In the TypeScript version, the last one that was read decides whether there are any, so an update can give other copies than a new index. Here the one with more tokens decides.
