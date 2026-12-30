@@ -13,7 +13,7 @@ use crate::phases::Phase;
 use crate::report::{report_coverage, report_end};
 use crate::session::Session;
 use crate::update::{Plan, write_changes, write_files};
-use crate::{Line, settings};
+use crate::{Line, open, settings, worktree};
 
 #[derive(Debug)]
 pub enum Problem {
@@ -58,6 +58,8 @@ pub enum Mode {
     Full,
     /// Only what has changed.
     Incremental,
+    /// Only what an answer needs, in an index that doesn't hold the whole project.
+    Scoped,
 }
 
 impl fmt::Display for Mode {
@@ -65,6 +67,7 @@ impl fmt::Display for Mode {
         formatter.write_str(match self {
             Self::Full => "full",
             Self::Incremental => "incremental",
+            Self::Scoped => "scoped",
         })
     }
 }
@@ -107,6 +110,9 @@ pub fn run_update(
     let started = Instant::now();
     let mut session = Session::start(&config.state_dir, measures, report)?;
     session.phases.enter(Phase::Collect);
+    if !open::has_all(config)? {
+        worktree::start(config, &mut session)?;
+    }
     let found = find_changes(config)?;
     session.phases.enter(Phase::Other);
     let indexed = match found {
