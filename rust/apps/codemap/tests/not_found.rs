@@ -74,6 +74,36 @@ fn show_says_where_a_name_is_that_no_symbol_has() {
 }
 
 #[test]
+fn impact_trace_and_explore_say_it_too() {
+    let (_folder, root) = project();
+    fs::write(root.join("tool.py"), "def helper():\n    return 1\n").unwrap();
+    fs::write(root.join("a.ts"), "export function known() {}\n").unwrap();
+    let place = "but 1 line of code has it: tool.py:1. Functions are unknown in .py files. See `codemap search -w 'helper'`.";
+    let refusal = format!("No indexed file defines \"helper\", {place}");
+    let answer = codemap(&root, &["impact", "helper"]);
+    assert!(answer.err.ends_with(&format!("\n{refusal}\n")), "{}", answer.err);
+    for (args, expected) in [
+        (&["impact", "helper", "--json"][..], refusal.clone()),
+        (&["trace", "--from", "known", "--to", "helper"], refusal.clone()),
+        (
+            &["trace", "--from", "nowhere", "--to", "helper"],
+            format!("{refusal} No indexed file defines \"nowhere\"."),
+        ),
+    ] {
+        let answer = codemap(&root, args);
+        let error: serde_json::Value = serde_json::from_str(&answer.out).unwrap();
+        assert_eq!(error["error"], expected);
+        assert_eq!(answer.code, Some(1));
+    }
+    let answer = codemap(&root, &["explore", "known", "helper", "nowhere"]);
+    let found: serde_json::Value = serde_json::from_str(&answer.out).unwrap();
+    let expected = format!(
+        "No definition of \"helper\" in the index, {place} No definition of \"nowhere\" in the index."
+    );
+    assert_eq!(found["warning"], expected);
+}
+
+#[test]
 fn an_expression_with_a_line_break_says_why_it_finds_nothing() {
     let (_folder, root) = project();
     fs::write(root.join("a.ts"), "one\ntwo\n").unwrap();

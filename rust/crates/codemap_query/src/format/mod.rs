@@ -8,7 +8,10 @@ mod mermaid;
 mod message;
 mod sarif;
 
+use std::path::Path;
+
 use codemap_answers::Row;
+use codemap_project::{git, paths};
 use serde_json::Value;
 
 pub use annotations::{annotations, gate_annotations};
@@ -20,6 +23,24 @@ pub use sarif::{gate_sarif, sarif};
 
 /// The columns that say where a finding is. The first one counts.
 const PLACES: [&str; 4] = ["file_path", "path", "to_path", "from_path"];
+
+/// Where the project is in its repository. GitHub and GitLab look for a file
+/// from there.
+#[derive(Clone, Debug, Default)]
+pub struct Folder(String);
+
+impl Folder {
+    /// `root` is the project.
+    pub fn of(root: &Path) -> Self {
+        let folder =
+            git::find_top(root).map(|top| paths::in_project(&top, &root.to_string_lossy()));
+        Self(folder.filter(|folder| !folder.is_empty()).map_or_default(|folder| folder + "/"))
+    }
+
+    fn place(&self, row: &Row) -> Option<String> {
+        Some(format!("{}{}", self.0, place(row)?))
+    }
+}
 
 /// What a gate found.
 #[derive(Clone, Debug)]
