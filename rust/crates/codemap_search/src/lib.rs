@@ -1,4 +1,4 @@
-//! Finds and reads code: `search`, `show`, `context` and `verify`.
+//! Finds and reads code: `search`, `show`, `file` and `context`.
 
 pub mod context;
 mod enclosing;

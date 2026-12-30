@@ -1,6 +1,15 @@
 # codemap_search
 
-Finds and reads code. So far: `search`, every line that holds a text, and the function it is in. It ports `text-search*.ts`, `text-search-child.ts` and `enclosing-symbols.ts`.
+Finds and reads code. It ports `text-search*.ts`, `enclosing-symbols.ts`, `show-*.ts`, `search-query-parser.ts`, `context-engine.ts` and the files of `resource-handlers.ts`.
+
+- **`text`** is `search`: every line that holds a text, and the function it is in.
+- **`show`** says where a symbol is declared, by name or by a query such as `kind:class path:src/`, with its code if asked.
+- **`file`** has the symbols, imports, exports and coverage of one file.
+- **`context`** is what an agent reads first: the size of the project, its hubs, and recipes for what it wants to do.
+
+`verify` is in `codemap_query`, beside the surfaces that it checks.
+
+## Search
 
 ```rust
 let index = text::open_index(&config); // nothing if it is missing, old or damaged
@@ -8,12 +17,12 @@ let answer = text::search(&config, index.as_ref(), &Request { texts, ..Request::
 let text = text::to_text(&answer, &request, Style::Plain);
 ```
 
-- **`text`** is the search. `Answer` is the JSON of the command and of the servers. The files are read as they are now, so it needs no index: that only saves parsing the files with hits, and knows which files have tests.
+- **`Answer`** is the JSON of the command and of the servers. The files are read as they are now, so it needs no index: that only saves parsing the files with hits, and knows which files have tests.
 - **`Request::as_rows`** is for the table `hits`: whole lines, and the hash of each file. **`Request::most`** limits an answer that a server has to send.
 - **`files::list` and `files::read`** give the files of a project and their bytes, for others who look into all of them.
 - **`Enclosing`** says for a place in a file which function, class or test is around it.
 
-## How it works
+### How it works
 
 One pass over all files, on all cores. The tracked files are searched while Git still looks for new ones.
 
@@ -28,9 +37,10 @@ One pass over all files, on all cores. The tracked files are searched while Git 
 cargo test -p codemap_search                       # tests/cases, the same as src/search-cases.test.ts
 just outside src/cli/cmd-search.test.ts
 bun tasks/compare-search.ts <project> <state folder> <seed> <count>   # random searches, both versions
+bun tasks/compare-commands.ts show <project> <state folder> <that of TypeScript> <seed> <count>   # or context, file, verify
 ```
 
-`tests/cases/patterns.jsonl` has expressions, lines, and what JavaScript finds. `PATTERNS=<file> cargo test …` takes another file, for a longer run.
+Whole commands are in `apps/codemap/tests/commands`. `tests/cases/patterns.jsonl` has expressions, lines, and what JavaScript finds. `PATTERNS=<file> cargo test …` takes another file, for a longer run.
 
 ## Differences
 
@@ -38,4 +48,10 @@ bun tasks/compare-search.ts <project> <state folder> <seed> <count>   # random s
 - **The reason why an expression isn't valid** has the words of oxc.
 - **`\A` and `\z`** are the start and the end of a line. JavaScript refuses them.
 - **`--in` with a pattern** also finds tracked files in `node_modules`.
-- **`show save --in .`** looks in the whole project. The TypeScript version finds nothing there.
+- **`show save --in .`** and `path:.` in a query look in the whole project. The TypeScript version finds nothing there.
+- **Symbols on the same line** come in the order of the source. In the TypeScript version it depends on the index that SQLite uses.
+- **`show --print-sql --json`** gives the reason why a query isn't valid as JSON. The TypeScript version prints it as text.
+
+## Still missing
+
+- The first `show <name>` in a project without an index makes the whole index. The TypeScript version reads only the files with that name, which is faster in a large project. It needs an index of some files only.

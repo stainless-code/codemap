@@ -79,6 +79,12 @@ pub struct Match {
     pub source: Option<Source>,
 }
 
+impl Match {
+    fn place(&self) -> (&str, u32, u32, u32) {
+        (&self.file_path, self.line_start, self.name_line, self.name_column_start)
+    }
+}
+
 /// The lines of a symbol, as the file has them now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Source {
@@ -267,7 +273,10 @@ impl Sql {
                 source: None,
             })
         })?;
-        rows.collect()
+        let mut matches: Vec<Match> = rows.collect::<rusqlite::Result<_>>()?;
+        // On the same line, SQLite may return them in any order.
+        matches.sort_by(|a, b| a.place().cmp(&b.place()));
+        Ok(matches)
     }
 }
 

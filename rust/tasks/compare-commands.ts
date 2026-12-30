@@ -228,6 +228,15 @@ function runTypescript(args: string[]) {
   return run([process.execPath, TYPESCRIPT], typescriptDir!, args);
 }
 
+/** The TypeScript version has no order for symbols on the same line. */
+const inOrder = (text: string) =>
+  command === "show"
+    ? text
+        .split(/\n|(?<=\}),(?=\{)/)
+        .toSorted()
+        .join("\n")
+    : text;
+
 const symbols = readSymbols();
 let different = 0;
 const took = { typescript: 0, rust: 0 };
@@ -241,7 +250,9 @@ for (let i = 0; i < Number(count); i++) {
   took.typescript += between - start;
   took.rust += performance.now() - between;
   const parts = Object.keys(should) as (keyof typeof should)[];
-  const wrong = parts.filter((part) => should[part] !== is[part]);
+  const wrong = parts.filter(
+    (part) => inOrder(should[part]) !== inOrder(is[part]),
+  );
   if (wrong.length === 0 || different++ >= SHOWN) continue;
   console.log(`seed ${seed}: codemap ${args.join(" ")}`);
   for (const part of wrong) {
