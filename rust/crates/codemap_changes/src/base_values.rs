@@ -44,10 +44,10 @@ pub fn base_values(
         ));
     }
 
-    prepare(&Base { config, commit: &commit, user: &old.user, with_all_files: false })?;
+    let base = Base { config, commit: &commit, user: &old.user, with_all_files: false };
+    prepare(&base)?;
     let of_base = |Refusal(reason)| format!("codemap: {reason}");
-    let then = Then::open(config, &commit, &old.user, question.reads_all_files());
-    let Then { index, files } = then.map_err(of_base)?;
+    let Then { index, files } = Then::open(base, question.reads_all_files()).map_err(of_base)?;
     if let Some(warning) = index.warning() {
         warn(&warning);
     }

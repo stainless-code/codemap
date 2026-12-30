@@ -4,4 +4,6 @@
 
 mod base;
 mod changed;
+#[path = "../../../../tasks/link.rs"]
+mod link;
 mod repository;

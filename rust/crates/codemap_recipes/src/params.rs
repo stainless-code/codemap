@@ -199,10 +199,12 @@ mod tests {
         Recipe::parse("r", "SELECT 1".to_owned(), Some(about), Path::new("r")).unwrap()
     }
 
+    const ROOT: &str = if cfg!(windows) { r"C:\project" } else { "/project" };
+
     fn resolve(text: &str) -> Result<Vec<Cell>, String> {
         let mut values = Values::new();
         parse_values(text, &mut values);
-        recipe().resolve(&values, Some(Path::new("/project"))).map(|resolved| resolved.0)
+        recipe().resolve(&values, Some(Path::new(ROOT))).map(|resolved| resolved.0)
     }
 
     #[test]
@@ -213,7 +215,7 @@ mod tests {
             Ok(vec![text("a.ts"), Cell::Integer(5), Cell::Integer(1)])
         );
         assert_eq!(
-            resolve("file=/project/src/,max= 0x10 "),
+            resolve(&format!("file={ROOT}/src/,max= 0x10 ")),
             Ok(vec![text("src/"), Cell::Integer(16), Cell::Null])
         );
     }

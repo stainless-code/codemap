@@ -1,8 +1,7 @@
 //! The project where the change starts.
 
 use codemap_commits::{Base, BaseIndex};
-use codemap_project::config::UserConfig;
-use codemap_project::{Config, Refusal};
+use codemap_project::Refusal;
 
 pub(crate) struct Then {
     pub(crate) index: BaseIndex,
@@ -11,14 +10,10 @@ pub(crate) struct Then {
 }
 
 impl Then {
-    pub(crate) fn open(
-        config: &Config,
-        commit: &str,
-        user: &UserConfig,
-        needs_all_files: bool,
-    ) -> Result<Self, Refusal> {
-        let mut index = Base { config, commit, user, with_all_files: false }.open()?;
-        let files = needs_all_files.then(|| index.write_all_files(config, commit)).transpose()?;
+    pub(crate) fn open(base: Base, needs_all_files: bool) -> Result<Self, Refusal> {
+        let mut index = base.open()?;
+        let write = || index.write_all_files(base.config, base.commit);
+        let files = needs_all_files.then(write).transpose()?;
         Ok(Self { index, files })
     }
 }

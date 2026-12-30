@@ -119,9 +119,8 @@ impl<'a> Run<'a> {
             changed_since(place_of(config), &base.commit, false)
                 .map_err(|Refusal(reason)| reason.replacen("--changed-since", "--base", 1))
         });
-        let index = base.filter(|_| introduced.is_some()).map(|base| {
-            let needs_all = reads_all_files(limits, base);
-            Then::open(config, &base.commit, &base.user, needs_all)
+        let index = limits.base_index(config).zip(base).map(|(old, base)| {
+            Then::open(old, reads_all_files(limits, base))
                 .map_err(|reason| format!("--base: {reason}"))
         });
         // Last, so that it shows what was there when all else was read.

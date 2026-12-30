@@ -9,7 +9,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
     AutoIndexed, Freshness, Need, Opened, Problem, Running, open_current, open_if_current,
 };
-use codemap_project::Config;
+use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
 use crate::answer::Failure;
@@ -68,7 +68,8 @@ impl Index {
                 return Err(newer);
             }
             let opened = if config.auto_index && !need.no_update {
-                let db = open_if_current(config, &need).map_err(|problem| failure_of(&problem))?;
+                let db = open_if_current(config, &need)
+                    .map_err(|problem| why_unreadable(config, need, &problem))?;
                 db.map(|db| Opened { db, freshness: None })
             } else {
                 Some(
@@ -93,6 +94,7 @@ impl Index {
             // A run that was going on may have read a file before its last edit,
             // or work with other settings.
             need.no_update = is_own;
+            let said = said.map_err(|reason| Failure::new(500, reason))?;
             auto_indexed = read_report(&said)
                 .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
         }
@@ -134,7 +136,8 @@ impl Index {
         }
     }
 
-    /// Makes the index of another commit, unless it is there.
+    /// Makes the index of another commit, unless it is there. If that is not
+    /// possible, whoever opens it gets the reason.
     pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
         let work = Work { command: &[BASE_INDEX, base.commit], config: base.config };
         let not_yet = || {
@@ -142,7 +145,8 @@ impl Index {
                 .to_owned()
         };
         while !base.is_there() {
-            if self.base_run.run(work, call, not_yet)?.is_own {
+            let Done { is_own, .. } = self.base_run.run(work, call, not_yet)?;
+            if is_own {
                 break;
             }
         }
@@ -169,6 +173,14 @@ fn read_report(report: &str) -> Option<AutoIndexed> {
 fn failure_of(problem: &Problem) -> Failure {
     let status = if matches!(problem, Problem::Refusal(_)) { 400 } else { 500 };
     Failure::new(status, problem.to_string())
+}
+
+/// An index that is taken as it is says why nobody can read it, and what helps.
+fn why_unreadable(config: &Config, need: Need, problem: &Problem) -> Failure {
+    match open_current(config, &Need { no_update: true, ..need }, &mut |_| {}) {
+        Err(Problem::Refusal(Refusal(reason))) => Failure::new(500, reason),
+        _ => failure_of(problem),
+    }
 }
 
 fn not_yet(config: &Config) -> String {
@@ -210,4 +222,34 @@ fn newer_version(config: &Config) -> Option<Failure> {
 
 fn millis(elapsed: Duration) -> u64 {
     u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, process};
+
+    use codemap_project::config::{Overrides, UserConfig};
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn a_call_that_waited_too_long_hears_how_far_the_index_is() {
+        let folder = tempdir().unwrap();
+        let user = UserConfig::default();
+        let config =
+            Config::resolve(folder.path(), folder.path(), user, &Overrides::default(), &mut |_| {});
+        let config = config.unwrap();
+        assert_eq!(
+            not_yet(&config),
+            "The index is being built. Repeat the same call in a few seconds."
+        );
+        let id = process::id();
+        let lock = format!(
+            r#"{{"pid":{id},"started_at":"2999-01-01T00:00:00.000Z","files":{{"done":250,"total":900}}}}"#
+        );
+        fs::write(folder.path().join("index.lock"), lock).unwrap();
+        let text = not_yet(&config);
+        assert!(text.starts_with("The index is being built: 250 of 900 files after "), "{text}");
+    }
 }

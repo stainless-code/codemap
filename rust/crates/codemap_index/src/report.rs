@@ -92,8 +92,8 @@ pub(crate) fn report_end(
     let &Indexed { mode, files, deleted, ref coverage } = indexed;
     let files = match mode {
         Mode::Full => format!("{total} {}", if total == 1 { "file" } else { "files" }),
-        Mode::Incremental if deleted > 0 => format!("{files} of {total} files, removed {deleted}"),
-        Mode::Incremental => format!("{files} of {total} files"),
+        _ if deleted > 0 => format!("{files} of {total} files, removed {deleted}"),
+        _ => format!("{files} of {total} files"),
     };
     session.result(format!(
         "  Indexed {files} in {} · {} database · {}",

@@ -532,7 +532,7 @@ mod tests {
     fn reads_every_config_like_the_typescript_version() {
         let cases: Vec<Value> =
             serde_json::from_str(include_str!("../../tests/configs.json")).unwrap();
-        let root = Path::new("/project");
+        let root = Path::new(if cfg!(windows) { r"C:\project" } else { "/project" });
         let mut wrong = Vec::new();
         for case in cases {
             let mut warnings = Vec::new();
@@ -546,7 +546,7 @@ mod tests {
                     Config::resolve(root, &state, user, &Overrides::default(), &mut warn)
                 })
                 .map_or_else(
-                    |refusal| Value::from(refusal.0),
+                    |refusal| Value::from(refusal.0.replace(r"C:\project\", "/project/")),
                     |config| {
                         serde_json::json!({
                             "database": paths::below(root, &config.database),

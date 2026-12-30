@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Tool, check, read};
-use crate::answer::{Answer, Failure, JSON, Notes, PLAIN};
+use crate::answer::{Answer, Failure, JSON, Notes, PLAIN, SARIF};
 use crate::index::Open;
 use crate::log;
 use crate::server::{Call, Server};
@@ -235,7 +235,7 @@ impl<'a> Statement<'a> {
         format::unusable_rows(format.name(), rows, false).iter().for_each(log);
         let recipe = self.recipe;
         let (text, content_type) = match format {
-            Format::Sarif => (format::sarif(rows, recipe), "application/sarif+json"),
+            Format::Sarif => (format::sarif(rows, recipe), SARIF),
             Format::Annotations => (format::annotations(rows), PLAIN),
             Format::Codeclimate => (format::codeclimate(rows, recipe), JSON),
             Format::Mermaid => (format::mermaid(rows, recipe)?, PLAIN),
@@ -271,8 +271,14 @@ fn send(found: Found, open: Open) -> Answer {
         Some(content_type) => Answer::text(text, content_type),
         None => Answer::json(text),
     };
-    let warning = (!messages.is_empty()).then(|| messages.join(" "));
-    Answer { notes: Notes { warning, actions, ..Notes::default() }, ..answer.with(open) }
+    Answer {
+        notes: Notes { warning: joined(&messages), actions, ..Notes::default() },
+        ..answer.with(open)
+    }
+}
+
+pub(super) fn joined(messages: &[String]) -> Option<String> {
+    (!messages.is_empty()).then(|| messages.join(" "))
 }
 
 fn failure(reason: String) -> Failure {
