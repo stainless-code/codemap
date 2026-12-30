@@ -609,7 +609,10 @@ interface Snippet {
   parent_name: string | null;
   visibility: string | null;
   source?: string;
-  /** The file changed after the last index. */
+  /**
+   * The file changed after the last index. There is no `source` if the name
+   * isn't in its line any more.
+   */
   stale: boolean;
   missing: boolean;
   source_truncated?: boolean;
@@ -1448,7 +1451,10 @@ interface ShowMatch {
   parent_name: string | null;
   visibility: string | null;
   source?: string;
-  /** The file changed since it was indexed. */
+  /**
+   * The file changed since it was indexed. There is no `source` if the name
+   * isn't in its line any more.
+   */
   stale?: boolean;
   missing?: boolean;
 }

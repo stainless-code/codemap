@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use codemap_project::paths::{self, LinkFree};
+use codemap_text::has_name_in_line;
 use codemap_text::js::{first_units, utf16_len};
 use indexmap::IndexMap;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
@@ -42,7 +43,8 @@ pub struct Snippet {
     pub symbol: SymbolMatch,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// The file changed after the last index.
+    /// The file changed after the last index. There is no `source` if the name
+    /// isn't in its line any more.
     pub stale: bool,
     pub missing: bool,
     #[serde(skip_serializing_if = "is_false")]
@@ -158,7 +160,12 @@ impl<'a> SourceReader<'a> {
             self.files.insert(symbol.file_path.clone(), file.clone());
             file
         };
-        let source = file.as_ref().map(|file| lines_of(&file.text, &symbol));
+        // Old lines can hold the code of another symbol by now.
+        let line = symbol.name_line.max(symbol.line_start);
+        let is_there =
+            |file: &SourceFile| !file.is_stale || has_name_in_line(&file.text, line, &symbol.name);
+        let source =
+            file.as_deref().filter(|file| is_there(file)).map(|file| lines_of(&file.text, &symbol));
         Ok(Snippet {
             symbol,
             source,

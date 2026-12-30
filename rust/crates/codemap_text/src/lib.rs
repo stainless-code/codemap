@@ -28,6 +28,16 @@ pub struct CloneTokens {
     pub lines: String,
 }
 
+/// Whether the lines of a symbol can still be its own, in a file that has changed
+/// since: its name stands in the same line, which counts from 1.
+pub fn has_name_in_line(text: &str, line: u32, name: &str) -> bool {
+    let line = text.split('\n').nth((line as usize).saturating_sub(1)).unwrap_or_default();
+    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    line.match_indices(name).any(|(at, _)| {
+        !line[..at].ends_with(is_part) && !line[at + name.len()..].starts_with(is_part)
+    })
+}
+
 /// The SHA-256 of a text in hex, as in `files.content_hash`.
 pub fn hash(text: &str) -> String {
     hash_of_bytes(text.as_bytes())
