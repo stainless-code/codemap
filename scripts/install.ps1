@@ -164,13 +164,45 @@ function Invoke-CodemapInstaller {
       }
     } catch { }
   }
+  # Windows PowerShell 5.1 only knows the proxy in the settings of Windows.
+  function Get-ProxyFromEnvironment {
+    param([string]$Url)
+    $target = [Uri]$Url
+    $name = 'HTTP_PROXY'
+    if ($target.Scheme -eq 'https') { $name = 'HTTPS_PROXY' }
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if (-not $value) { return $null }
+    foreach ($entry in ("$env:NO_PROXY" -split '[,\s]+')) {
+      $domain = $entry.TrimStart('*').TrimStart('.')
+      if ($entry -eq '*') { return $null }
+      if ($domain -and ".$($target.Host)".EndsWith(".$domain", [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    }
+    if ($value -notmatch '^[a-z][a-z0-9]*://') { $value = "http://$value" }
+    $address = $null
+    # The value can hold a password, so no message shows it.
+    if (-not [Uri]::TryCreate($value, [UriKind]::Absolute, [ref]$address)) { throw "$name is not the address of a proxy" }
+    $proxy = New-Object System.Net.WebProxy("$($address.Scheme)://$($address.Authority)")
+    if ($address.UserInfo) {
+      $user, $password = $address.UserInfo -split ':', 2
+      $proxy.Credentials = New-Object System.Net.NetworkCredential([Uri]::UnescapeDataString($user), [Uri]::UnescapeDataString("$password"))
+    }
+    return $proxy
+  }
   function Save-Url {
     param([string]$Url, [string]$OutFile)
     if ($Url -like 'file://*') {
       Copy-Item -LiteralPath ([Uri]$Url).LocalPath -Destination $OutFile -Force
       return
     }
-    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing
+    $options = @{}
+    $proxy = Get-ProxyFromEnvironment $Url
+    if ($proxy) {
+      $options.Proxy = $proxy.Address
+      if ($proxy.Credentials) {
+        $options.ProxyCredential = New-Object System.Management.Automation.PSCredential($proxy.Credentials.UserName, $proxy.Credentials.SecurePassword)
+      }
+    }
+    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing @options
   }
   function Get-HttpStatusCode {
     param($Err)
@@ -209,10 +241,15 @@ function Invoke-CodemapInstaller {
     $request.AllowAutoRedirect = $false
     $request.Method = 'GET'
     $request.Timeout = 30000
-    try {
-      $request.Proxy = [System.Net.WebRequest]::DefaultWebProxy
-      if ($request.Proxy) { $request.Proxy.Credentials = [System.Net.CredentialCache]::DefaultCredentials }
-    } catch { }
+    $proxy = Get-ProxyFromEnvironment $latest
+    if ($proxy) {
+      $request.Proxy = $proxy
+    } else {
+      try {
+        $request.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+        if ($request.Proxy) { $request.Proxy.Credentials = [System.Net.CredentialCache]::DefaultCredentials }
+      } catch { }
+    }
     $response = $null
     try {
       $response = $request.GetResponse()
