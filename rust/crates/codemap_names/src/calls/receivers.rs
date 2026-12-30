@@ -7,15 +7,12 @@ use super::class_members::{ClassMembers, Member, MemberName, Owner, Typed};
 use super::keys::KNOWN_KEY;
 use super::value_types::{Root, Span, Step, TypeId, ValueType};
 use crate::index::{Binding, Index, Kind, Need, Site, Space, Symbol};
-use crate::sql::Columns;
 use crate::texts::{File, Name, Texts};
 
 /// Finds the object that a method is called on, and the method.
 pub(super) struct Receivers<'a> {
     index: &'a Index,
     pub(super) members: ClassMembers<'a>,
-    /// Where a file loads a module with `require("…")` or `import("…")`.
-    loaded_modules: FxHashMap<(File, Name), File>,
     known_key: Statement<'a>,
     /// What the first reader saw: one that comes over an overload sees nothing.
     types: FxHashMap<i64, Option<TypeId>>,
@@ -86,28 +83,15 @@ impl From<ObjectKind> for Object {
 
 type Result<T> = rusqlite::Result<Option<T>>;
 
-// In the order of the file, so that the last one of a source wins.
-const LOADED_MODULES: &str = "
-    SELECT file_path, source_text, resolved_path FROM dynamic_imports
-    WHERE source_kind = 'literal' AND source_text IS NOT NULL AND resolved_path IS NOT NULL
-    ORDER BY file_path, line_start, id";
-
 impl<'a> Receivers<'a> {
     pub(super) fn new(
         db: &'a Connection,
         index: &'a Index,
         texts: &'a mut Texts,
     ) -> rusqlite::Result<Self> {
-        let mut loaded_modules = FxHashMap::default();
-        let mut statement = db.prepare(LOADED_MODULES)?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            loaded_modules.insert((row.file(0, texts)?, row.name(1, texts)?), row.file(2, texts)?);
-        }
         Ok(Self {
             index,
             members: ClassMembers::new(db, index, texts)?,
-            loaded_modules,
             known_key: db.prepare(&format!("SELECT {KNOWN_KEY} FROM calls c WHERE c.id = ?"))?,
             types: FxHashMap::default(),
             being_followed: FxHashSet::default(),
@@ -170,7 +154,7 @@ impl<'a> Receivers<'a> {
         let Step::Property(name) = self.members.value_types.step(steps.range().start) else {
             return Ok(None);
         };
-        let module = self.loaded_modules.get(&(variable.file, source)).copied();
+        let module = self.index.imports.loaded_module(variable.file, source);
         Ok(module.and_then(|module| self.export_of(module, name)))
     }
 
@@ -238,8 +222,8 @@ impl<'a> Receivers<'a> {
                 Ok(Some(object))
             }
             Root::Import(source) => {
-                let module = self.loaded_modules.get(&(place.file, source));
-                Ok(module.map(|&module| ObjectKind::Module(module).into()))
+                let module = self.index.imports.loaded_module(place.file, source);
+                Ok(module.map(|module| ObjectKind::Module(module).into()))
             }
             Root::This { class_scope, is_static } => {
                 let owner = Owner { file: place.file, scope: class_scope };

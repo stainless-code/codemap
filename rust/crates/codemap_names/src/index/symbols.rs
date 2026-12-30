@@ -1,10 +1,12 @@
 use std::ops::Range;
+use std::rc::Rc;
 
 use rusqlite::Connection;
 use rustc_hash::FxHashMap;
 
+use super::Loaded;
 use super::scopes::{is_global_augmentation, is_quoted_module};
-use crate::sql::Columns;
+use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +82,15 @@ pub(crate) struct Symbols {
     /// By file, then name, then id, with the quoted modules of a name last.
     all: Vec<Symbol>,
     named: FxHashMap<(File, Name), Range<u32>>,
+    defaults: FxHashMap<File, Vec<DefaultExport>>,
+    loaded: Rc<Loaded>,
+}
+
+/// A symbol behind `export default`. An interface and a class can share it.
+pub(crate) struct DefaultExport {
+    pub(crate) id: i64,
+    pub(crate) kind: Kind,
+    pub(crate) is_top: bool,
 }
 
 const SYMBOLS: &str = "
@@ -87,22 +98,44 @@ const SYMBOLS: &str = "
            body_line_count IS NOT NULL,
            CASE WHEN kind = 'namespace' OR (
              kind = 'function' AND body_line_count IS NULL AND scope_local_id = 0
-           ) THEN signature END
-    FROM symbols ORDER BY id";
+           ) THEN signature END,
+           is_default_export = 1
+    FROM symbols";
 
 impl Symbols {
-    pub(super) fn load(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
-        let mut statement = db.prepare(SYMBOLS)?;
-        let mut rows = statement.query([])?;
+    pub(super) fn new(loaded: &Rc<Loaded>) -> Self {
+        Self {
+            all: Vec::new(),
+            named: FxHashMap::default(),
+            defaults: FxHashMap::default(),
+            loaded: Rc::clone(loaded),
+        }
+    }
+
+    pub(super) fn read(
+        &mut self,
+        db: &Connection,
+        texts: &mut Texts,
+        files: &Chosen,
+    ) -> rusqlite::Result<()> {
+        let is_chosen = files.condition("file_path");
+        let mut statement =
+            db.prepare_cached(&format!("{SYMBOLS} WHERE {is_chosen} ORDER BY id"))?;
+        let mut rows = statement.query(files.params())?;
         let mut all = Vec::new();
         while let Some(row) = rows.next()? {
             let kind = Kind::from(row.text(5)?);
+            let (id, file, scope) = (row.get(0)?, row.file(1, texts)?, row.get(4)?);
+            if row.get(9)? {
+                let symbol = DefaultExport { id, kind, is_top: scope == 0 };
+                self.defaults.entry(file).or_default().push(symbol);
+            }
             all.push(Symbol {
-                id: row.get(0)?,
-                file: row.file(1, texts)?,
+                id,
+                file,
                 name: row.name(2, texts)?,
                 line: row.get(3)?,
-                scope: row.get(4)?,
+                scope,
                 kind,
                 is_exported: row.get(6)?,
                 has_body: row.get(7)?,
@@ -112,21 +145,27 @@ impl Symbols {
         all.sort_unstable_by_key(|symbol| {
             (symbol.file, symbol.name, symbol.form == Form::QuotedModule, symbol.id)
         });
-        let mut named = FxHashMap::default();
-        let mut start = 0;
+        let mut start = codemap_text::count(self.all.len());
         for group in all.chunk_by(|a, b| (a.file, a.name) == (b.file, b.name)) {
             let end = start + codemap_text::count(group.len());
-            named.insert((group[0].file, group[0].name), start..end);
+            self.named.insert((group[0].file, group[0].name), start..end);
             start = end;
         }
-        Ok(Self { all, named })
+        self.all.append(&mut all);
+        Ok(())
     }
 
     /// The declarations of a name in a file, also the quoted modules.
     pub(crate) fn declared(&self, file: File, name: Name) -> &[Symbol] {
+        self.loaded.look(file);
         self.named
             .get(&(file, name))
             .map_or(&[], |range| &self.all[range.start as usize..range.end as usize])
+    }
+
+    pub(crate) fn defaults(&self, file: File) -> &[DefaultExport] {
+        self.loaded.look(file);
+        self.defaults.get(&file).map_or(&[], Vec::as_slice)
     }
 
     /// The declarations that a name can lead to, in the order of the file.

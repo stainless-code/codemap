@@ -1,0 +1,472 @@
+//! After each change, an updated index has the same rows as a new one.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+mod rows;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::{fs, thread};
+
+use codemap_db::rusqlite::Connection;
+use codemap_db::rusqlite::types::FromSql;
+use codemap_index::{run_files, run_full, run_update};
+use codemap_project::Config;
+use codemap_project::config::Overrides;
+use rustc_hash::{FxHashMap, FxHashSet};
+use tempfile::TempDir;
+
+use rows::Rows;
+
+const UI: &str = "packages/ui/package.json";
+
+/// A workspace of small files, each with the texts that it switches between.
+/// They differ in what others see of the file, or only in what they don't.
+fn variants() -> BTreeMap<String, Vec<String>> {
+    serde_json::from_str(include_str!("workspace.json")).unwrap()
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Mode {
+    /// Finds out itself what has changed.
+    Update,
+    /// Is told.
+    Files,
+}
+
+const MODES: [Mode; 2] = [Mode::Update, Mode::Files];
+
+struct Project {
+    root: PathBuf,
+    updated: Config,
+    new: Config,
+    _folder: TempDir,
+}
+
+impl Project {
+    fn empty() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let top = dunce::canonicalize(folder.path()).unwrap();
+        let root = top.join("project");
+        fs::create_dir(&root).unwrap();
+        let config = |name: &str| {
+            let state_dir = top.join(name);
+            Config::load(&root, &state_dir, None, &Overrides::default(), &mut |_| ()).unwrap()
+        };
+        Self { updated: config("updated"), new: config("new"), root, _folder: folder }
+    }
+
+    /// With the first text of each file, and an index.
+    fn new() -> Self {
+        let project = Self::empty();
+        for (path, texts) in variants() {
+            project.write(&path, &texts[0]);
+        }
+        project.install("typescript", r#"{"tsc":"tsc.js"}"#);
+        run_full(&project.updated, false, &mut |_| ()).unwrap();
+        project
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn remove(&self, path: &str) {
+        let path = self.root.join(path);
+        if path.is_dir() {
+            fs::remove_dir_all(path).unwrap();
+        } else if path.exists() {
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    fn install(&self, name: &str, commands: &str) {
+        let text = format!(r#"{{"name":"{name}","bin":{commands}}}"#);
+        self.write(&format!("node_modules/{name}/package.json"), &text);
+    }
+
+    fn update(&self, paths: &[&str]) {
+        let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+        run_files(&self.updated, &paths, &mut |_| ()).unwrap();
+    }
+
+    fn run(&self, mode: Mode) {
+        match mode {
+            Mode::Update => run_update(&self.updated, false, &mut |_| ()).unwrap(),
+            Mode::Files => self.update(&[]),
+        }
+    }
+
+    fn rows(&self) -> Rows {
+        rows::read(&open(&self.updated))
+    }
+
+    fn rows_of_a_new_index(&self) -> Rows {
+        run_full(&self.new, false, &mut |_| ()).unwrap();
+        rows::read(&open(&self.new))
+    }
+
+    #[track_caller]
+    fn assert_is_like_new(&self, after: &str) {
+        assert_same(&self.rows(), &self.rows_of_a_new_index(), after);
+    }
+
+    /// The first column of the first row.
+    fn ask<T: FromSql>(&self, sql: &str) -> T {
+        open(&self.updated).query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+}
+
+fn open(config: &Config) -> Connection {
+    codemap_db::open_read_only(&config.database).unwrap()
+}
+
+#[track_caller]
+fn assert_same(is: &Rows, should: &Rows, after: &str) {
+    let mut wrong = Vec::new();
+    for (table, should) in should {
+        let is = &is[table];
+        if is != should {
+            let missing = should.iter().filter(|row| !is.contains(row)).take(3);
+            let extra = is.iter().filter(|row| !should.contains(row)).take(3);
+            wrong.extend(missing.map(|row| format!("{table} lacks {row}")));
+            wrong.extend(extra.map(|row| format!("{table} still has {row}")));
+            wrong.push(format!("{table}: {} rows instead of {}", is.len(), should.len()));
+        }
+    }
+    assert!(wrong.is_empty(), "after {after}:\n{}", wrong.join("\n"));
+}
+
+/// Several at once, because a run often waits for the disk. More than these wait
+/// for each other, in SQLite.
+fn each_at_once<T: Send>(items: impl IntoIterator<Item = T>, check: impl Fn(T) + Sync) {
+    const AT_ONCE: usize = 6;
+    let items = Mutex::new(items.into_iter().collect::<Vec<_>>());
+    let next = || items.lock().unwrap().pop();
+    thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| {
+                while let Some(item) = next() {
+                    check(item);
+                }
+            });
+        }
+    });
+}
+
+/// Every change from one text to another, in both directions.
+#[test]
+fn a_single_file_is_edited() {
+    const CHANGES: usize = 24;
+    let mut parts = Vec::new();
+    for (path, texts) in variants() {
+        let walk = walk(texts.len());
+        for start in (0..walk.len() - 1).step_by(CHANGES) {
+            let part = walk[start..walk.len().min(start + CHANGES + 1)].to_vec();
+            parts.push((path.clone(), texts.clone(), part));
+        }
+    }
+    each_at_once(parts, |(path, texts, walk)| switch_between(&path, &texts, &walk));
+}
+
+/// 0 1 0 2 1 2 and back to 0: every pair in both directions, each once.
+fn walk(texts: usize) -> Vec<usize> {
+    let pairs = (0..texts).flat_map(|one| (one + 1..texts).map(move |more| [one, more]));
+    pairs.flatten().chain([0]).collect()
+}
+
+fn switch_between(path: &str, texts: &[String], walk: &[usize]) {
+    let project = Project::new();
+    let mut new = FxHashMap::default();
+    for &text in walk {
+        new.entry(text).or_insert_with(|| {
+            project.write(path, &texts[text]);
+            project.rows_of_a_new_index()
+        });
+    }
+    project.write(path, &texts[walk[0]]);
+    project.update(&[path]);
+    for pair in walk.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        project.write(path, &texts[to]);
+        project.update(&[path]);
+        assert_same(&project.rows(), &new[&to], &format!("{path}: {from} to {to}"));
+    }
+}
+
+/// The same numbers for the same seed.
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 8) as usize % end
+    }
+}
+
+#[test]
+fn files_are_edited_and_deleted_at_random() {
+    each_at_once(0..6, |seed| edit_at_random(seed, MODES[seed as usize % 2]));
+}
+
+fn edit_at_random(seed: u32, mode: Mode) {
+    let project = Project::new();
+    let files: Vec<(String, Vec<String>)> = variants().into_iter().collect();
+    let mut random = Random(seed);
+    for step in 0..15 {
+        let mut done = Vec::new();
+        let mut paths = FxHashSet::default();
+        for _ in 0..random.below(3).max(1) {
+            let (path, texts) = &files[random.below(files.len())];
+            if random.below(12) == 0 {
+                project.remove(path);
+                done.push(format!("{path} is deleted"));
+            } else {
+                let text = random.below(texts.len());
+                project.write(path, &texts[text]);
+                done.push(format!("{path}: {text}"));
+            }
+            paths.insert(path.as_str());
+        }
+        match mode {
+            Mode::Update => project.run(mode),
+            Mode::Files => project.update(&paths.into_iter().collect::<Vec<_>>()),
+        }
+        let after = format!("step {step} with seed {seed}: {}", done.join(", "));
+        project.assert_is_like_new(&after);
+    }
+}
+
+type Step = (fn(&Project), Option<&'static str>);
+
+/// An import, the files that decide where it leads, and steps after which it
+/// leads to another place.
+struct MovingImport {
+    source: &'static str,
+    files: &'static [(&'static str, &'static str)],
+    steps: &'static [Step],
+}
+
+const MOVING_IMPORTS: &[MovingImport] = &[
+    MovingImport {
+        source: "./x.scss",
+        files: &[],
+        steps: &[
+            (|project| project.write("src/x.scss", "a {}"), Some("src/x.scss")),
+            (|project| project.remove("src/x.scss"), None),
+        ],
+    },
+    MovingImport {
+        source: "./dist/g",
+        files: &[],
+        steps: &[
+            (|project| project.write("src/dist/g.ts", G), Some("src/dist/g.ts")),
+            (|project| project.remove("src/dist"), None),
+            (|project| project.write("src/dist/g/index.ts", G), Some("src/dist/g/index.ts")),
+            (|project| project.write("src/dist/g.js", G), Some("src/dist/g.js")),
+        ],
+    },
+    MovingImport {
+        source: "@/g",
+        files: &[
+            ("tsconfig.json", r#"{"compilerOptions":{"paths":{"@/*":["./dist/*","./stubs/*"]}}}"#),
+            ("stubs/g.ts", "export const g = 0;"),
+        ],
+        steps: &[
+            (|project| project.write("dist/g.ts", G), Some("dist/g.ts")),
+            (|project| project.remove("dist"), Some("stubs/g.ts")),
+        ],
+    },
+    MovingImport {
+        source: "@own/ui/g",
+        files: &[
+            ("package.json", r#"{"private":true,"workspaces":["own/*"]}"#),
+            ("own/ui/package.json", r#"{"name":"@own/ui","exports":{"./*":"./dist/*.js"}}"#),
+        ],
+        steps: &[
+            (|project| project.write("own/ui/dist/g.js", G), Some("own/ui/dist/g.js")),
+            (|project| project.remove("own/ui/dist"), None),
+        ],
+    },
+    MovingImport {
+        source: "#g",
+        files: &[("package.json", r##"{"name":"app","imports":{"#g":"./dist/g.js"}}"##)],
+        steps: &[
+            (|project| project.write("dist/g.js", G), Some("dist/g.js")),
+            (|project| project.remove("dist"), None),
+        ],
+    },
+    MovingImport {
+        source: "later",
+        files: &[],
+        steps: &[
+            (
+                |project| {
+                    project.install("later", "{}");
+                    project.write("node_modules/later/index.js", "");
+                },
+                Some("node_modules/later/index.js"),
+            ),
+            (|project| project.remove("node_modules/later"), None),
+        ],
+    },
+    #[cfg(unix)]
+    MovingImport {
+        source: "./linked/g",
+        files: &[],
+        steps: &[
+            (|project| project.write("dist/g.ts", G), None),
+            (|project| link(project, "dist", "src/linked"), Some("dist/g.ts")),
+            (|project| project.remove("dist/g.ts"), None),
+        ],
+    },
+    #[cfg(unix)]
+    MovingImport {
+        source: "./link/sub/g",
+        files: &[],
+        steps: &[
+            (|project| project.write("dist/one/sub/g.ts", G), None),
+            (|project| project.write("dist/two/sub/g.ts", G), None),
+            (|project| link(project, "dist/one", "src/link"), Some("dist/one/sub/g.ts")),
+            (|project| link(project, "dist/two", "src/link"), Some("dist/two/sub/g.ts")),
+            (|project| link(project, "dist/one", "src/link"), Some("dist/one/sub/g.ts")),
+        ],
+    },
+];
+
+const G: &str = "export const g = 1;";
+
+#[cfg(unix)]
+fn link(project: &Project, folder: &str, at: &str) {
+    let at = project.root.join(at);
+    if at.is_symlink() {
+        fs::remove_file(&at).unwrap();
+    }
+    std::os::unix::fs::symlink(project.root.join(folder), at).unwrap();
+}
+
+/// The targets are in folders that the index leaves out.
+#[test]
+fn an_import_leads_to_another_file_outside_the_index() {
+    let cases = MOVING_IMPORTS.iter().flat_map(|import| MODES.map(|mode| (import, mode)));
+    each_at_once(cases, |(import, mode)| follow(import, mode));
+}
+
+fn follow(import: &MovingImport, mode: Mode) {
+    let MovingImport { source, files, steps } = import;
+    let project = Project::new();
+    let user = format!("import {{ g }} from \"{source}\";\ng;");
+    let files = files.iter().copied().chain([("src/use.ts", user.as_str())]);
+    let paths: Vec<&str> = files
+        .map(|(path, text)| {
+            project.write(path, text);
+            path
+        })
+        .collect();
+    project.update(&paths);
+    for (index, (go, target)) in steps.iter().enumerate() {
+        go(&project);
+        project.run(mode);
+        let after = format!("step {index} of {source} with {mode:?}");
+        let leads_to: Option<String> =
+            project.ask("SELECT resolved_path FROM imports WHERE file_path = 'src/use.ts'");
+        assert_eq!(leads_to.as_deref(), *target, "{after}");
+        project.assert_is_like_new(&after);
+    }
+}
+
+#[test]
+fn a_re_export_and_a_dynamic_import_lead_to_another_file() {
+    for mode in MODES {
+        let project = Project::new();
+        project.write("src/again.ts", "export * from \"./dist/g\";");
+        project.write("src/late.ts", "export const late = () => import(\"./dist/g\");");
+        project.update(&["src/again.ts", "src/late.ts"]);
+        project.write("src/dist/g.ts", G);
+        project.run(mode);
+        project.assert_is_like_new("a new file");
+        project.remove("src/dist");
+        project.run(mode);
+        project.assert_is_like_new("a deleted one");
+    }
+}
+
+#[test]
+fn an_install_brings_the_commands_of_a_package() {
+    let project = Project::new();
+    let commands = |package: &str| {
+        let sql = format!("SELECT commands FROM declared_packages WHERE package = '{package}'");
+        project.ask::<Option<String>>(&sql)
+    };
+    assert_eq!(commands("eslint"), None);
+    project.install("eslint", r#"{"eslint":"e.js","eslint-init":"i.js"}"#);
+    project.update(&[]);
+    assert_eq!(commands("eslint").as_deref(), Some(r#"["eslint","eslint-init"]"#));
+    project.assert_is_like_new("an install");
+
+    project.install("@scope/tool", r#"{"one":"1.js"}"#);
+    project.write(UI, r#"{"dependencies":{"@scope/tool":"1","@scope/late":"1"}}"#);
+    project.update(&[UI]);
+    assert_eq!(commands("@scope/late"), None);
+    project.install("@scope/late", r#"{"late":"l.js"}"#);
+    project.update(&[]);
+    assert_eq!(commands("@scope/late").as_deref(), Some(r#"["late"]"#));
+    project.assert_is_like_new("another one");
+}
+
+#[test]
+fn a_package_is_named_in_a_file_that_did_not_change() {
+    const SETUP: &str = "packages/ui/setup.ts";
+    let project = Project::new();
+    let mentions = || {
+        project.ask::<Option<String>>(
+            "SELECT group_concat(package || ' ' || line_number || ' ' || word, ', ' ORDER BY package)
+             FROM package_mentions WHERE file_path = 'packages/ui/setup.ts'",
+        ).unwrap_or_default()
+    };
+    project.write(SETUP, "export const all = [\n  \"run-late\",\n  \"late\",\n  \"new\",\n];\n");
+    project.update(&[SETUP]);
+    assert_eq!(mentions(), "");
+
+    project.write(UI, r#"{"dependencies":{"late":"1","new":"1"}}"#);
+    project.update(&[UI]);
+    assert_eq!(mentions(), "late 3 late, new 4 new");
+    project.assert_is_like_new("two packages are declared");
+
+    project.install("late", r#"{"run-late":"l.js"}"#);
+    project.update(&[]);
+    assert_eq!(mentions(), "late 2 run-late, new 4 new");
+    project.assert_is_like_new("one is installed");
+
+    // Only this file is read, and still finds what others declare.
+    project.write(SETUP, "\nexport const all = [\"run-late\"];\n");
+    project.update(&[SETUP]);
+    assert_eq!(mentions(), "late 2 run-late");
+    project.assert_is_like_new("an edit of the file itself");
+}
+
+#[test]
+fn the_files_of_an_index_come_one_after_the_other() {
+    let project = Project::empty();
+    let variants = variants();
+    for (path, texts) in &variants {
+        project.write(path, &texts[0]);
+    }
+    project.write(UI, &variants[UI][1]);
+    let others: Vec<&str> =
+        variants.keys().map(String::as_str).filter(|path| *path != UI).collect();
+    project.update(&others);
+    let mentions = "SELECT count(*) FROM package_mentions WHERE file_path = 'packages/ui/setup.ts'";
+    assert_eq!(project.ask::<i64>(mentions), 0);
+    project.update(&[UI]);
+    assert_eq!(project.ask::<i64>(mentions), 2);
+
+    let (mut is, mut should) = (project.rows(), project.rows_of_a_new_index());
+    // One of them is still an index of some files.
+    is.remove("meta");
+    should.remove("meta");
+    assert_same(&is, &should, "the last file");
+}

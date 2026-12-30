@@ -1,11 +1,13 @@
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::rc::Rc;
 
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::Loaded;
 use super::symbols::Symbol;
-use crate::sql::Columns;
+use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
 /// Namespace declarations that TypeScript merges have the same group. It is a
@@ -28,6 +30,7 @@ pub(crate) struct Scopes {
     of_file: FxHashMap<File, Range<usize>>,
     groups: FxHashMap<(File, u32), Group>,
     groups_by_declaration: FxHashMap<Declaration, Group>,
+    loaded: Rc<Loaded>,
 }
 
 /// A scope of kind `namespace` with what its symbol says.
@@ -63,20 +66,36 @@ struct GroupKey {
 
 const NAMESPACES: &str = "
     SELECT file_path, name, line_start, scope_local_id, is_exported = 1, signature
-    FROM symbols WHERE kind = 'namespace' ORDER BY id";
+    FROM symbols WHERE kind = 'namespace'";
 
 const SCOPES: &str = "
     SELECT file_path, local_id, parent_local_id, kind = 'namespace', owner_symbol_name, line_start
-    FROM scopes ORDER BY file_path, local_id";
+    FROM scopes";
 
 impl Scopes {
-    pub(super) fn load(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
-        let mut symbols = load_namespace_symbols(db, texts)?;
-        let mut parents: Vec<(u32, Option<u32>)> = Vec::new();
-        let mut of_file: FxHashMap<File, Range<usize>> = FxHashMap::default();
+    pub(super) fn new(loaded: &Rc<Loaded>) -> Self {
+        Self {
+            parents: Vec::new(),
+            of_file: FxHashMap::default(),
+            groups: FxHashMap::default(),
+            groups_by_declaration: FxHashMap::default(),
+            loaded: Rc::clone(loaded),
+        }
+    }
+
+    pub(super) fn read(
+        &mut self,
+        db: &Connection,
+        texts: &mut Texts,
+        files: &Chosen,
+    ) -> rusqlite::Result<()> {
+        let mut symbols = load_namespace_symbols(db, texts, files)?;
+        let Self { parents, of_file, .. } = self;
         let mut namespaces: Vec<Namespace> = Vec::new();
-        let mut statement = db.prepare(SCOPES)?;
-        let mut rows = statement.query([])?;
+        let is_chosen = files.condition("file_path");
+        let sql = format!("{SCOPES} WHERE {is_chosen} ORDER BY file_path, local_id");
+        let mut statement = db.prepare_cached(&sql)?;
+        let mut rows = statement.query(files.params())?;
         while let Some(row) = rows.next()? {
             let file = row.file(0, texts)?;
             let own_scope = row.get(1)?;
@@ -105,29 +124,26 @@ impl Scopes {
             });
         }
 
-        let mut scopes = Self {
-            parents,
-            of_file,
-            groups: FxHashMap::default(),
-            groups_by_declaration: FxHashMap::default(),
-        };
         for of_file in namespaces.chunk_by_mut(|a, b| a.declaration.file == b.declaration.file) {
-            scopes.group(of_file);
+            self.group(of_file);
         }
-        Ok(scopes)
+        Ok(())
     }
 
     pub(crate) fn of(&self, file: File) -> FileScopes<'_> {
+        self.loaded.look(file);
         FileScopes(self.of_file.get(&file).map_or(&[], |range| &self.parents[range.clone()]))
     }
 
     pub(crate) fn group_of(&self, file: File, scope: u32) -> Option<Group> {
+        self.loaded.look(file);
         self.groups.get(&(file, scope)).copied()
     }
 
     pub(crate) fn group_of_declaration(&self, namespace: &Symbol) -> Option<Group> {
         let &Symbol { file, name, line, scope, .. } = namespace;
         let declaration = Declaration { file, name: Some(name), line, scope };
+        self.loaded.look(file);
         self.groups_by_declaration.get(&declaration).copied()
     }
 
@@ -220,10 +236,12 @@ type NamespaceSymbols = FxHashMap<Declaration, VecDeque<NamespaceSymbol>>;
 fn load_namespace_symbols(
     db: &Connection,
     texts: &mut Texts,
+    files: &Chosen,
 ) -> rusqlite::Result<NamespaceSymbols> {
     let mut symbols = NamespaceSymbols::default();
-    let mut statement = db.prepare(NAMESPACES)?;
-    let mut rows = statement.query([])?;
+    let is_chosen = files.condition("file_path");
+    let mut statement = db.prepare_cached(&format!("{NAMESPACES} AND {is_chosen} ORDER BY id"))?;
+    let mut rows = statement.query(files.params())?;
     while let Some(row) = rows.next()? {
         let scope = row.get(3)?;
         let declaration = Declaration {
@@ -252,12 +270,12 @@ fn take_symbol(symbols: &mut NamespaceSymbols, at: Declaration) -> Option<Namesp
 }
 
 /// `declare module "x"`, where the name is a text.
-pub(super) fn is_quoted_module(signature: &str) -> bool {
+pub(crate) fn is_quoted_module(signature: &str) -> bool {
     let signature = without_declare(signature);
     signature.starts_with("module \"") || signature.starts_with("module '")
 }
 
-pub(super) fn is_global_augmentation(signature: &str) -> bool {
+pub(crate) fn is_global_augmentation(signature: &str) -> bool {
     without_declare(signature).starts_with("global ")
 }
 

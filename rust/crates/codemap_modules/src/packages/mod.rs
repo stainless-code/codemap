@@ -50,12 +50,57 @@ fn read_text(path: &Path) -> Option<String> {
     )
 }
 
+/// Fills `package_mentions` for files whose rows are new. None of them is a
+/// `package.json`.
+pub(crate) fn write_mentions_of(
+    db: &Connection,
+    root: &Path,
+    files: &[String],
+) -> rusqlite::Result<()> {
+    let mut find = db.prepare_cached("SELECT 1 FROM files WHERE path = ?")?;
+    let mut configs = Vec::new();
+    for path in files {
+        let mut found = Ok(false);
+        let is_config = config_files::is_config_file(path, |path| {
+            found = find.exists([path]);
+            matches!(found, Ok(true))
+        });
+        found?;
+        if is_config {
+            configs.push(path);
+        }
+    }
+    if configs.is_empty() {
+        return Ok(());
+    }
+    let sought = declared_names(db)?;
+    write_mentions(db, root, configs.into_iter(), &Manifests::default(), &sought)
+}
+
+/// What [`write_declared`] has found, from its rows.
+fn declared_names(db: &Connection) -> rusqlite::Result<SoughtNames> {
+    let mut sought = SoughtNames::default();
+    let mut declared =
+        db.prepare("SELECT package, imported_as, short_name, commands FROM declared_packages")?;
+    let mut rows = declared.query([])?;
+    while let Some(row) = rows.next()? {
+        let text = |column| row.get_ref(column)?.as_str().map_err(rusqlite::Error::from);
+        let short_name: Option<String> = row.get(2)?;
+        let commands: Option<String> = row.get(3)?;
+        let commands: Option<Vec<String>> =
+            commands.map(|list| serde_json::from_str(&list).unwrap_or_default());
+        sought.add(text(0)?, text(1)?, short_name.as_deref(), commands.as_deref());
+    }
+    Ok(sought)
+}
+
+fn indexed_files(db: &Connection) -> rusqlite::Result<IndexSet<String>> {
+    db.prepare("SELECT path FROM files")?.query_map([], |row| row.get(0))?.collect()
+}
+
 /// Fills `package_entries`, `declared_packages` and `package_mentions`.
 pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<()> {
-    let files = db
-        .prepare("SELECT path FROM files")?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<IndexSet<String>>>()?;
+    let files = indexed_files(db)?;
     let manifests: Manifests = files
         .iter()
         .filter(|path| name_of(path) == "package.json")
@@ -65,7 +110,9 @@ pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<(
         entries::write_entries(db, manifest, &files)?;
     }
     let sought = write_declared(db, root, &manifests)?;
-    write_mentions(db, root, &files, &manifests, &sought)
+    let is_indexed = |path: &str| files.contains(path);
+    let configs = files.iter().filter(|path| config_files::is_config_file(path, is_indexed));
+    write_mentions(db, root, configs, &manifests, &sought)
 }
 
 fn write_declared(
@@ -107,10 +154,10 @@ fn write_declared(
     Ok(sought)
 }
 
-fn write_mentions(
+fn write_mentions<'a>(
     db: &Connection,
     root: &Path,
-    files: &IndexSet<String>,
+    configs: impl Iterator<Item = &'a String>,
     manifests: &Manifests,
     sought: &SoughtNames,
 ) -> rusqlite::Result<()> {
@@ -118,7 +165,7 @@ fn write_mentions(
         "INSERT INTO package_mentions (file_path, package, line_number, word, is_possible)
          VALUES (?, ?, ?, ?, ?)",
     )?;
-    for path in files.iter().filter(|path| config_files::is_config_file(path, files)) {
+    for path in configs {
         let names = if name_of(path) == "package.json" {
             manifests.get(path).map(|manifest| mentions::names_in_manifest(manifest, sought))
         } else {

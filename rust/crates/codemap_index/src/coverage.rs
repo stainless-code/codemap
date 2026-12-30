@@ -1,8 +1,9 @@
 //! Whether the index holds the whole project. After `--files` in a project
 //! without an index it holds only those.
 
-use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{meta, set_meta};
+use codemap_project::{Config, find_files};
 use serde::Serialize;
 
 const STATE: &str = "index_coverage";
@@ -60,6 +61,37 @@ impl IndexCoverage {
 /// Nothing before the first run is complete.
 pub(crate) fn state(db: &Connection) -> rusqlite::Result<Option<String>> {
     if db.table_exists(None, "meta")? { meta(db, STATE) } else { Ok(None) }
+}
+
+/// From now on the index holds only some files.
+pub(crate) fn begin_partial(db: &Connection) -> rusqlite::Result<()> {
+    set_meta(db, STATE, "partial")?;
+    set_meta(db, ANCHORS, "[]")?;
+    set_meta(db, FILES, "[]")
+}
+
+/// Adds files to those that the index holds.
+pub(crate) fn add_partial(
+    db: &Connection,
+    config: &Config,
+    paths: &[String],
+) -> rusqlite::Result<()> {
+    let mut files = list(db, FILES)?;
+    for path in paths {
+        if !files.contains(path) {
+            files.push(path.clone());
+        }
+    }
+    let mut is_indexed = db.prepare("SELECT 1 FROM files WHERE path = ?")?;
+    let mut held = Vec::new();
+    for file in files {
+        if is_indexed.exists([&file])? {
+            held.push(file);
+        }
+    }
+    set_meta(db, FILES, &serde_json::Value::from(held).to_string())?;
+    let included = find_files(config).map_or(0, |files| files.paths.len());
+    set_meta(db, INCLUDED, &included.to_string())
 }
 
 fn is_partial(db: &Connection) -> rusqlite::Result<bool> {

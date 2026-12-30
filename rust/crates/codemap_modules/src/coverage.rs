@@ -9,6 +9,7 @@ use crate::specifier::is_in_node_modules;
 
 /// How many are named, those that fail most often.
 const SHOWN: usize = 5;
+const KEY: &str = "resolution_coverage";
 
 /// How many imports lead somewhere: the value of `resolution_coverage` in `meta`.
 #[derive(Debug, Default)]
@@ -66,6 +67,37 @@ impl Coverage {
         Ok(coverage)
     }
 
+    /// What an earlier run has counted.
+    pub(crate) fn stored(db: &Connection) -> rusqlite::Result<Option<Self>> {
+        let stored = codemap_db::meta(db, KEY)?;
+        let stored = stored.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        Ok(stored.and_then(|stored| {
+            let count = |name: &str| u32::try_from(stored.get(name)?.as_u64()?).ok();
+            let list = |name: &str| {
+                let entries = stored.get(name)?.as_array()?.iter();
+                entries
+                    .map(|entry| {
+                        let specifier = entry.get("specifier")?.as_str()?.to_owned();
+                        Some((specifier, u32::try_from(entry.get("count")?.as_u64()?).ok()?))
+                    })
+                    .collect::<Option<Vec<(String, u32)>>>()
+            };
+            Some(Self {
+                total: count("total")?,
+                resolved: count("resolved")?,
+                external: count("external")?,
+                not_indexed: count("not_indexed")?,
+                unresolved: count("unresolved")?,
+                top_unresolved: list("top_unresolved")?,
+                top_not_indexed: list("top_not_indexed")?,
+            })
+        }))
+    }
+
+    pub(crate) fn store(&self, db: &Connection) -> rusqlite::Result<()> {
+        codemap_db::set_meta(db, KEY, &self.json())
+    }
+
     /// The share of the imports within the project that lead to no file of the
     /// index, with three digits.
     pub fn unresolved_ratio(&self) -> f64 {
@@ -77,7 +109,7 @@ impl Coverage {
         (f64::from(missing) / f64::from(own) * 1000.0).round() / 1000.0
     }
 
-    pub(crate) fn json(&self) -> String {
+    fn json(&self) -> String {
         let list = |top: &[(String, u32)]| {
             let entry = |(specifier, count): &(String, u32)| json!({ "specifier": specifier, "count": count });
             top.iter().map(entry).collect::<Value>()

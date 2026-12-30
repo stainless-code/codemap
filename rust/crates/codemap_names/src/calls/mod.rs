@@ -6,13 +6,15 @@ mod libraries;
 mod receivers;
 mod value_types;
 
+pub(crate) use self::class_members::{is_private_name, is_static};
+pub(crate) use self::libraries::have_test_globals_changed;
 use rusqlite::{Connection, Row, Statement};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use self::libraries::{Libraries, TestGlobals};
 use self::receivers::{MemberCall, Receivers, Target};
 use crate::index::{Binding, Form, Index, Kind, Need, Site, Space, Symbol};
-use crate::sql::Columns;
+use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
 /// What the index says about a call.
@@ -44,8 +46,9 @@ impl Answer {
 
 const CALLS: &str = "
     SELECT id, file_path, callee_name, column_end - column_start, is_method_call,
-           this_class_scope_id, this_is_static, scope_local_id, receiver_type
-    FROM calls WHERE provenance IS NULL OR provenance = 'ast' ORDER BY id";
+           this_class_scope_id, this_is_static, scope_local_id, receiver_type,
+           callee_symbol_id, callee_resolution_kind, receiver_symbol_id
+    FROM calls WHERE (provenance IS NULL OR provenance = 'ast')";
 
 /// A name that creates an object member calls that member.
 const CREATED_MEMBERS: &str = "
@@ -64,6 +67,9 @@ const UPDATE: &str = "
     UPDATE calls SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ?
     WHERE id = ?";
 
+/// An answer that differs from the one in the index.
+type Change = (i64, Answer);
+
 pub(crate) fn resolve(
     db: &Connection,
     index: &Index,
@@ -71,38 +77,84 @@ pub(crate) fn resolve(
     is_library: &mut dyn FnMut(&str, &str) -> bool,
 ) -> rusqlite::Result<()> {
     db.execute(CREATED_MEMBERS, [])?;
+    db.execute("DELETE FROM call_sources", [])?;
     let mut resolver = Resolver::new(db, index, texts, is_library)?;
-    let mut answers = Vec::new();
-    let mut calls = db.prepare(CALLS)?;
+    let mut changes = Vec::new();
+    let mut calls = db.prepare(&format!("{CALLS} ORDER BY id"))?;
     let mut rows = calls.query([])?;
     while let Some(row) = rows.next()? {
-        let answer = resolver.resolve(row)?;
-        if answer != UNKNOWN {
-            answers.push((row.get::<_, i64>(0)?, answer));
-        }
+        changes.extend(resolver.change(row)?);
     }
     drop(rows);
-
-    let mut update = db.prepare(UPDATE)?;
-    for (id, answer) in answers {
-        update.execute((answer.symbol, answer.kind, answer.receiver, id))?;
-    }
-    write_sources(db, index, resolver.receivers)
+    write_changes(db, changes)?;
+    write_sources(db, index, resolver.receivers, |_| true)
 }
 
-/// `import name = require("…")` and `const name = require("…")`.
-#[derive(Clone, Copy)]
-struct RequiredModule {
-    line: u32,
-    target: File,
+/// Follows the calls in these files again, and writes only what differs.
+pub(crate) fn update(
+    db: &Connection,
+    index: &mut Index,
+    texts: &mut Texts,
+    files: &[String],
+    is_library: &mut dyn FnMut(&str, &str) -> bool,
+) -> rusqlite::Result<()> {
+    let chosen = Chosen::only(files.iter().map(String::as_str));
+    let is_chosen = chosen.condition("file_path");
+    db.execute(&format!("{CREATED_MEMBERS} AND {is_chosen}"), chosen.params())?;
+    db.execute(&format!("DELETE FROM call_sources WHERE {is_chosen}"), chosen.params())?;
+    let mut calls = db.prepare(&format!("{CALLS} AND file_path = ? ORDER BY id"))?;
+    let mut open: Vec<File> = files.iter().map(|path| texts.file(path)).collect();
+    while !open.is_empty() {
+        let (unanswered, missing) = ask(db, index, texts, open, &mut calls, is_library)?;
+        index.add(db, texts, &missing)?;
+        open = unanswered;
+    }
+    Ok(())
+}
+
+/// Gives the files whose calls lead to others that aren't loaded, and those.
+fn ask(
+    db: &Connection,
+    index: &Index,
+    texts: &mut Texts,
+    files: Vec<File>,
+    calls: &mut Statement,
+    is_library: &mut dyn FnMut(&str, &str) -> bool,
+) -> rusqlite::Result<(Vec<File>, FxHashSet<File>)> {
+    let mut missing = FxHashSet::default();
+    let mut answered = FxHashSet::default();
+    let mut unanswered = Vec::new();
+    let mut resolver = Resolver::new(db, index, texts, is_library)?;
+    for file in files {
+        let mut changes = Vec::new();
+        let mut rows = calls.query([resolver.receivers.members.texts.path(file)])?;
+        while let Some(row) = rows.next()? {
+            changes.extend(resolver.change(row)?);
+        }
+        let missed = index.missing();
+        if missed.is_empty() {
+            write_changes(db, changes)?;
+            answered.insert(file);
+        } else {
+            missing.extend(missed);
+            unanswered.push(file);
+        }
+    }
+    write_sources(db, index, resolver.receivers, |file| answered.contains(&file))?;
+    Ok((unanswered, missing))
+}
+
+fn write_changes(db: &Connection, changes: Vec<Change>) -> rusqlite::Result<()> {
+    let mut update = db.prepare_cached(UPDATE)?;
+    for (id, answer) in changes {
+        update.execute((answer.symbol, answer.kind, answer.receiver, id))?;
+    }
+    Ok(())
 }
 
 struct Resolver<'a> {
     index: &'a Index,
     receivers: Receivers<'a>,
-    required: FxHashMap<(File, Name), Vec<RequiredModule>>,
-    /// The names of `import * as name` that aren't only types.
-    namespaces: FxHashSet<(File, Name)>,
     libraries: Libraries<'a>,
     test_globals: TestGlobals<'a>,
 }
@@ -116,12 +168,18 @@ impl<'a> Resolver<'a> {
     ) -> rusqlite::Result<Self> {
         Ok(Self {
             index,
-            required: load_required(db, texts)?,
-            namespaces: load_namespaces(db, texts)?,
             libraries: Libraries::new(db, index, is_library)?,
             test_globals: TestGlobals::load(db, texts)?,
             receivers: Receivers::new(db, index, texts)?,
         })
+    }
+
+    fn change(&mut self, row: &Row) -> rusqlite::Result<Option<Change>> {
+        let answer = self.resolve(row)?;
+        let is_same = answer.kind == row.optional_text(10)?
+            && answer.symbol == row.get(9)?
+            && answer.receiver == row.get(11)?;
+        Ok(if is_same { None } else { Some((row.get(0)?, answer)) })
     }
 
     fn resolve(&mut self, row: &Row) -> rusqlite::Result<Answer> {
@@ -173,7 +231,7 @@ impl<'a> Resolver<'a> {
         let binding = self.index.resolve(Site::new(call.file, receiver, call.scope, Space::Value));
         let import = self.index.imports.named(call.file, receiver);
         if let Some(import) = import.filter(|import| import.imported == Name::STAR) {
-            if !self.namespaces.contains(&(call.file, receiver)) {
+            if !self.index.imports.is_namespace(call.file, receiver) {
                 return Ok(UNKNOWN);
             }
             let is_import = matches!(binding, Binding::Imported(_) | Binding::Outside);
@@ -260,7 +318,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn required_module(&self, file: File, name: Name, binding: Binding) -> Option<File> {
-        let required = self.required.get(&(file, name))?;
+        let required = self.index.imports.required(file, name);
         let Some(declaration) = binding.symbol() else {
             // `import name = require("…")` has no symbol, so nothing else may
             // answer for the name, and two of them can't be told apart.
@@ -277,53 +335,21 @@ impl<'a> Resolver<'a> {
     }
 }
 
-const REQUIRED: &str = "
-    SELECT i.file_path, substr(j.value, 6), i.line_number, i.resolved_path
-    FROM imports i, json_each(i.specifiers) j
-    WHERE i.kind = 'require' AND i.resolved_path IS NOT NULL
-      AND j.value LIKE '* as %' AND i.is_type_only = 0
-    ORDER BY i.id, j.key";
-
-fn load_required(
-    db: &Connection,
-    texts: &mut Texts,
-) -> rusqlite::Result<FxHashMap<(File, Name), Vec<RequiredModule>>> {
-    let mut statement = db.prepare(REQUIRED)?;
-    let mut rows = statement.query([])?;
-    let mut required: FxHashMap<_, Vec<_>> = FxHashMap::default();
-    while let Some(row) = rows.next()? {
-        let key = (row.file(0, texts)?, row.name(1, texts)?);
-        let module = RequiredModule { line: row.get(2)?, target: row.file(3, texts)? };
-        required.entry(key).or_default().push(module);
-    }
-    Ok(required)
-}
-
-const NAMESPACES: &str = "
-    SELECT file_path, local_name FROM import_specifiers
-    WHERE kind = 'namespace' AND is_type_only = 0";
-
-fn load_namespaces(
-    db: &Connection,
-    texts: &mut Texts,
-) -> rusqlite::Result<FxHashSet<(File, Name)>> {
-    let mut statement = db.prepare(NAMESPACES)?;
-    let mut rows = statement.query([])?;
-    let mut namespaces = FxHashSet::default();
-    while let Some(row) = rows.next()? {
-        namespaces.insert((row.file(0, texts)?, row.name(1, texts)?));
-    }
-    Ok(namespaces)
-}
-
 /// `call_sources` holds the files that a file's calls depend on without
 /// importing them. An update reads it to know which calls to look at again.
-fn write_sources(db: &Connection, index: &Index, receivers: Receivers) -> rusqlite::Result<()> {
-    db.execute("DELETE FROM call_sources", [])?;
+fn write_sources(
+    db: &Connection,
+    index: &Index,
+    receivers: Receivers,
+    is_answered: impl Fn(File) -> bool,
+) -> rusqlite::Result<()> {
     let mut insert: Statement =
         db.prepare("INSERT INTO call_sources (source_path, file_path) VALUES (?, ?)")?;
     let texts = &*receivers.members.texts;
     for (file, sources) in receivers.members.reads.into_sorted() {
+        if !is_answered(file) {
+            continue;
+        }
         for source in sources {
             if source != file && !index.imports.has_target(file, source) {
                 insert.execute((texts.path(source), texts.path(file)))?;

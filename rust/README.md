@@ -18,6 +18,7 @@ tasks/compare.ts        compares two indexes row by row
 tasks/extract           prints what single files hold, for the comparison
 tasks/modules           fills the part of codemap_modules in an index again
 tasks/names             runs codemap_names on an index, and on shaken ones
+tasks/updates.ts        edits a project at random; an updated index has to equal a new one
 ```
 
 ## Work on it

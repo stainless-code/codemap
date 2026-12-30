@@ -190,6 +190,7 @@ dependencies = [
  "codemap_names",
  "codemap_project",
  "codemap_text",
+ "dunce",
  "memory-stats",
  "regex",
  "rustc-hash",
@@ -198,6 +199,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -241,6 +243,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_db",
  "codemap_text",
+ "indexmap",
  "rusqlite",
  "rustc-hash",
  "serde_json",
