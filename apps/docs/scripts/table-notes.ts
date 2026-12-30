@@ -339,6 +339,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       call_sources: {
         holds: "Which files decide where the calls of a file lead.",
       },
+      object_calls: {
+        holds:
+          "Calls of functions that an object names, as in `jobs.run()` with `const jobs = { run }`.",
+      },
       clone_token_streams: {
         holds: "Files in the form in which copies are searched.",
       },

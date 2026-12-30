@@ -147,6 +147,7 @@ import type { FoldersLook, ImportFolders } from "./import-folders";
 import { readMeta } from "./index-coverage";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
+import { updateCallsThroughObjects } from "./object-function-calls";
 import { TIME_STEP_MS } from "./outer-files";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
@@ -1729,6 +1730,8 @@ export async function indexFiles(
     createResolutionIndexes(db);
     phases?.enter("other");
   }
+
+  updateCallsThroughObjects(db);
 
   // Derived clone pass — recomputed from the token-stream cache on every run
   // while enabled (full or incremental), so recipes never read a half-updated

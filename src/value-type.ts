@@ -10,7 +10,11 @@ export type ValuePath = readonly [ValueRoot, ...ValueStep[]];
 
 export type ValueRoot =
   | VariableName
-  | { readonly type: ValueType; readonly without?: readonly string[] }
+  | {
+      readonly type: ValueType;
+      readonly without?: readonly string[];
+      readonly isReplaceable?: true;
+    }
   | { readonly import: string }
   | { readonly this: ClassScopeId; readonly isStatic?: true }
   | FirstArgument
@@ -97,6 +101,12 @@ export function namesIn(type: ValueType): string[] {
   if ("constructs" in root) return [...root.constructs, ...names];
   return names;
 }
+
+export const isReplaceable = (type: ValueType | undefined): boolean =>
+  type !== undefined &&
+  isValuePath(type) &&
+  typeof type[0] === "object" &&
+  "isReplaceable" in type[0];
 
 export function parseValueType(json: string | null): ValueType | undefined {
   return json === null ? undefined : (JSON.parse(json) as ValueType);

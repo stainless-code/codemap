@@ -96,6 +96,14 @@ function collectUsesOfThis(
   }
 }
 
+export function usesOfThisIn(literal: ObjectExpression): UsesOfThis {
+  const uses: UsesOfThis = { mayReplace: false, read: new Set() };
+  for (const { value } of propertiesOf(literal)) {
+    if (isFunction(value)) collectUsesOfThis(value, uses);
+  }
+  return uses;
+}
+
 function isWrittenHere(value: Expression): boolean {
   const node = literalOf(value) ?? unwrapTypes(value);
   if (isFunction(node) || VALUES_WITHOUT_FUNCTION.has(node.type)) return true;
@@ -118,23 +126,12 @@ function isWrittenHere(value: Expression): boolean {
   );
 }
 
-export function objectPathsOf(
-  { body }: Program,
-  source: string,
-): ReadonlyMap<object, string> {
+export function objectPathsOf({ body }: Program): ReadonlyMap<object, string> {
   const paths = new Map<object, string>();
 
   const addPaths = (literal: ObjectExpression, holder: string): void => {
     const properties = propertiesOf(literal);
-    const uses: UsesOfThis = { mayReplace: false, read: new Set() };
-    for (const { value } of properties) {
-      if (
-        isFunction(value) &&
-        /\b(?:this|super)\b/.test(source.slice(value.start, value.end))
-      ) {
-        collectUsesOfThis(value, uses);
-      }
-    }
+    const uses = usesOfThisIn(literal);
     if (uses.mayReplace) return;
     const names = properties.map(({ key, computed }) =>
       memberName(key, computed),

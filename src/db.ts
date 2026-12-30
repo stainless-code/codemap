@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 53;
+export const SCHEMA_VERSION = 54;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -410,6 +410,14 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT NOT NULL,
       PRIMARY KEY (source_path, file_path)
     ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS object_calls (
+      call_id INTEGER PRIMARY KEY REFERENCES calls(id) ON DELETE CASCADE,
+      object_symbol_id INTEGER NOT NULL,
+      path TEXT NOT NULL,
+      callee_symbol_id INTEGER NOT NULL,
+      is_replaceable INTEGER NOT NULL
+    ) STRICT;
 
     CREATE TABLE IF NOT EXISTS type_members (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1190,6 +1198,7 @@ function dropIndexTables(db: CodemapDatabase) {
     DROP TABLE IF EXISTS file_metrics;
     DROP TABLE IF EXISTS file_churn;
     DROP TABLE IF EXISTS call_sources;
+    DROP TABLE IF EXISTS object_calls;
     DROP TABLE IF EXISTS bindings;
     DROP TABLE IF EXISTS "references";
     DROP TABLE IF EXISTS calls;
@@ -2178,14 +2187,54 @@ export function replaceCallSources(
   );
 }
 
+export interface ObjectCallRow {
+  call_id: number;
+  object_symbol_id: number;
+  path: string;
+  callee_symbol_id: number;
+  is_replaceable: number;
+}
+
+export function replaceObjectCalls(
+  db: CodemapDatabase,
+  filePaths: readonly string[] | undefined,
+  rows: readonly ObjectCallRow[],
+): void {
+  if (filePaths === undefined) db.run("DELETE FROM object_calls");
+  else {
+    db.run(
+      `DELETE FROM object_calls WHERE (
+         SELECT file_path FROM calls WHERE id = call_id
+       ) IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(filePaths)],
+    );
+  }
+  batchInsert(
+    db,
+    rows,
+    "INSERT INTO object_calls (call_id, object_symbol_id, path, callee_symbol_id, is_replaceable)",
+    "(?,?,?,?,?)",
+    (row, v) =>
+      v.push(
+        row.call_id,
+        row.object_symbol_id,
+        row.path,
+        row.callee_symbol_id,
+        row.is_replaceable,
+      ),
+  );
+}
+
+export interface ResolvedCall {
+  id: number;
+  callee_symbol_id: number | null;
+  callee_resolution_kind: string | null;
+  receiver_symbol_id: number | null;
+}
+
 export function updateCallResolutions(
   db: CodemapDatabase,
-  calls: readonly {
-    id: number;
-    callee_symbol_id: number | null;
-    callee_resolution_kind: string | null;
-    receiver_symbol_id: number | null;
-  }[],
+  calls: readonly ResolvedCall[],
 ) {
   batchInsert(
     db,

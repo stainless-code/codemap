@@ -16,14 +16,17 @@ import type {
 import { withStep } from "../value-type";
 import type { ValueRoot, ValueType } from "../value-type";
 import { keyInBrackets } from "./member-key";
+import { usesOfThisIn } from "./object-paths";
 import { testLoadOf } from "./test-loaders";
 import type { Mock } from "./test-loaders";
 import type { ExtractContext } from "./types";
+import { unwrapTypes } from "./unwrap-types";
 
 export interface Names {
   self?: ValueRoot | undefined;
   onlyInsideFunction?: ReadonlyMap<string, () => ValueType | undefined>;
   mocks?: readonly Mock[];
+  isInOpenObject?: boolean;
 }
 
 export const MEMBER_NAMES: Names = { self: "this" };
@@ -38,6 +41,11 @@ export function namesHere({ thisClass, mocks }: ExtractContext): Names {
     mocks,
   };
 }
+
+const isWrittenElsewhere = (value: Expression): boolean => {
+  const { type } = unwrapTypes(value);
+  return type === "Identifier" || type === "MemberExpression";
+};
 
 const LONGEST_CHAIN = 20;
 
@@ -190,17 +198,29 @@ export function valueTypeOf(
       const spread = node.properties.findLastIndex(
         ({ type }) => type === "SpreadElement",
       );
+      const { mayReplace, read } = usesOfThisIn(node);
+      const isOpen = names.isInOpenObject === true || mayReplace;
       return objectOf(
-        node.properties
-          .slice(spread + 1)
-          .map((property) =>
-            property.type === "Property" && property.kind === "init"
-              ? [
-                  keyName(property.key, property.computed),
-                  inner(property.value),
-                ]
-              : [],
-          ),
+        node.properties.slice(spread + 1).map((property) => {
+          if (property.type !== "Property" || property.kind !== "init") {
+            return [];
+          }
+          const { key, computed, value } = property;
+          const name = keyName(key, computed);
+          const isInOpenObject =
+            isOpen || (name !== undefined && read.has(name));
+          const type = valueTypeOf(
+            value,
+            { ...names, isInOpenObject },
+            depth + 1,
+          );
+          return [
+            name,
+            type !== undefined && isOpen && isWrittenElsewhere(value)
+              ? [{ type, isReplaceable: true }]
+              : type,
+          ];
+        }),
       );
     }
     default: {

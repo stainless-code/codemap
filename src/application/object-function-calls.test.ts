@@ -19,7 +19,9 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { findImpact } from "./impact-answer";
 import type { ImpactResult } from "./impact-answer";
+import { getQueryRecipeSql } from "./query-recipes";
 import { runCodemapIndex } from "./run-index";
+import { readUserSql } from "./user-sql";
 
 installCodemapTestTeardown();
 const makeFolder = tempDirs();
@@ -290,10 +292,118 @@ const DOUBTFUL: Record<string, Files> = {
   },
 };
 
-const cases = [
-  ...Object.entries(CERTAIN).map(([title, files]) => ({ title, files })),
-  ...Object.entries(DOUBTFUL).map(([title, files]) => ({ title, files })),
-].map(({ title, files }, index) => ({ title, files, name: `save${index}` }));
+const withNamedFunction = (files: Files): Files =>
+  Object.fromEntries(
+    Object.entries(files).map(([path, text]) => [
+      path,
+      /\{ save\(\) \{\}/.test(text)
+        ? `function save() {}\n${text.replace("{ save() {}", "{ save")}`
+        : text,
+    ]),
+  );
+
+const pick = (cases: Record<string, Files>, titles: string[]) =>
+  Object.fromEntries(
+    titles.map((title) => [
+      `${title}, by name`,
+      withNamedFunction(cases[title]!),
+    ]),
+  );
+
+const CERTAIN_BY_NAME: Record<string, Files> = {
+  ...pick(CERTAIN, [
+    "a method",
+    "as const",
+    "satisfies",
+    "an export below",
+    "another imported name",
+    "a re-export with another name",
+    "export *",
+    "a default export",
+    "a key in brackets",
+    "optional chaining",
+    "an optional call",
+    "`!`",
+    "a call on the next line",
+    "the same file",
+    "a const without export",
+    "an object in the object",
+    "uses that change nothing",
+    "a parameter with the same name elsewhere",
+  ]),
+  "`save: save`": lib("function save() {}\nexport const api = { save: save };"),
+  "let without a new value": {
+    "lib.ts":
+      "function save() {}\nlet api = { save };\nfunction user() { api.save(); }",
+  },
+  "a function from outside next to it": lib(
+    "function save() {}\nfunction load() {}\nexport const api = { save, load };",
+  ),
+};
+
+const DOUBTFUL_BY_NAME: Record<string, Files> = {
+  ...pick(DOUBTFUL, [
+    "a write in the same file",
+    "a write from another file",
+    "a write with `||=`",
+    "a write with a key in brackets",
+    "a write with an unknown key",
+    "a write through a cast",
+    "a write on the next line",
+    "a write through destructuring",
+    "a write through a namespace import",
+    "delete",
+    "Object.assign",
+    "an export as default after an import",
+    "an export as default that a namespace import takes",
+    "an export with another name after an import",
+    "an export as another const",
+    "module.exports",
+    "`export =` after an import",
+    "a write through a namespace import and a key",
+    "a write through a namespace import on the next lines",
+    "an argument",
+    "an array",
+    "an object",
+    "a return",
+    "another const",
+    "vi.spyOn",
+    "vi.mocked",
+    "`this` that writes the member",
+    "`this` that is handed on",
+    "the whole module",
+    "an object around it that is handed on",
+    "an object around it that is replaced",
+    "an object around it that is written through `this`",
+    "a component that imports it",
+    "an import that leads to no file",
+  ]),
+  "a key that is a constant": {
+    "lib.ts": "function save() {}\nexport const api = { save };",
+    "use.ts":
+      'import { api } from "./lib";\nconst key = "save";\nfunction user() { api[key](); }\napi.save = null;',
+  },
+  "a property with another name": {
+    ...lib("function save() {}\nexport const api = { store: save };"),
+    "use.ts":
+      'import { api } from "./lib";\nfunction user() { api.store(); }\napi.store = null;',
+  },
+  "a property with another name that `this` writes": {
+    "lib.ts":
+      "function save() {}\nconst api = { store: save, reset() { this.store = null; } };\nfunction user() { api.store(); }",
+  },
+  "a new value of the variable": lib(
+    "function save() {}\nlet api = { save };\napi = {};\nfunction user() { api.save(); }",
+  ),
+  "an object in a function": lib(
+    "function save() {}\nfunction user() { const api = { save }; api.save = null; api.save(); }",
+  ),
+};
+
+const cases = [CERTAIN, DOUBTFUL, CERTAIN_BY_NAME, DOUBTFUL_BY_NAME]
+  .flatMap((each) => Object.entries(each))
+  .map(([title, files]) => ({ title, files }))
+  .map(({ title, files }, index) => ({ title, files, name: `save${index}` }));
 
 const nameOf = (title: string): string =>
   cases.find((each) => each.title === title)!.name;
@@ -358,12 +468,82 @@ describe("a call of a function in a const object", () => {
     expect(answer.not_checked?.same_name).toBeUndefined();
   });
 
-  it.each(Object.keys(DOUBTFUL))("may be one: %s", (title) => {
+  it.each(Object.keys(CERTAIN_BY_NAME))("is a direct call: %s", (title) => {
     const answer = up(nameOf(title));
-    expect(callers(answer).filter((row) => row.includes("called_by"))).toEqual(
-      [],
-    );
-    expect(mayCall(answer).join()).toMatch(/\buser: /);
+    const calls = callers(answer).filter((row) => row.includes("called_by"));
+    expect({ calls, mayCall: mayCall(answer) }).toEqual({
+      calls: ["1 called_by user"],
+      mayCall: [],
+    });
+  });
+
+  it.each(Object.keys({ ...DOUBTFUL, ...DOUBTFUL_BY_NAME }))(
+    "may be one: %s",
+    (title) => {
+      const answer = up(nameOf(title));
+      expect(
+        callers(answer).filter((row) => row.includes("called_by")),
+      ).toEqual([]);
+      expect(mayCall(answer).join()).toMatch(/\buser: /);
+    },
+  );
+});
+
+describe("a function that an object names", () => {
+  const LIB = {
+    "lib.ts":
+      "function inner() {}\nfunction save() { inner(); }\nexport const api = { save };",
+    "use.ts": USE,
+    "third.ts": "",
+  };
+  const answers = () => ({
+    down: findImpact(db, {
+      target: "user",
+      direction: "down",
+      root,
+    }).matches.map(({ name }) => name),
+    up: callers(up("inner")),
+    path: readUserSql(db, getQueryRecipeSql("call-path")!, [
+      "user",
+      "inner",
+      10,
+      "calls",
+    ]).length,
+    uses: readUserSql(db, getQueryRecipeSql("find-symbol-references")!, [
+      "save",
+      "lib.ts",
+      "use.ts",
+      10,
+    ]).length,
+  });
+  const update = async (text: string) => {
+    write("third.ts", text);
+    await runCodemapIndex(db, {
+      mode: "files",
+      files: ["third.ts"],
+      quiet: true,
+    });
+  };
+
+  it("has the same callers in every answer, before and after a write", async () => {
+    await indexProject(LIB);
+    const certain = {
+      down: ["api.save", "inner"],
+      up: ["1 called_by save", "2 called_by user"],
+      path: 2,
+      uses: 1,
+    };
+    expect(answers()).toEqual(certain);
+    await update('import { api } from "./lib";\napi.save = null;');
+    expect(answers()).toEqual({
+      down: ["api.save"],
+      up: ["1 called_by save"],
+      path: 0,
+      uses: 0,
+    });
+    await update("");
+    expect(answers()).toEqual(certain);
+    db.close();
   });
 });
 

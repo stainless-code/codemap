@@ -591,6 +591,12 @@ Which files decide where the calls of a file lead.
 
 Columns: `source_path`, `file_path`
 
+### object_calls
+
+Calls of functions that an object names, as in `jobs.run()` with `const jobs = { run }`.
+
+Columns: `call_id`, `object_symbol_id`, `path`, `callee_symbol_id`, `is_replaceable`
+
 ### clone_token_streams
 
 Files in the form in which copies are searched.

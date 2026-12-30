@@ -9,6 +9,7 @@ import {
   mayBeImportedByItself,
 } from "./importable-steps";
 import type { ModuleObjectSearch, NamedUse, Use } from "./module-object-uses";
+import { findCallsOfReplaceable } from "./object-function-calls";
 import { NOT_CLOSING_TAG_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 import { findTestFiles } from "./test-files";
 import { findCallsThroughUnnamedInterfaces } from "./unnamed-interfaces";
@@ -491,6 +492,7 @@ export function findPossibleCalls(
       namedBaseMembers,
     ),
     ...findCallsThroughKeys(db, stepsOfObjects),
+    ...findCallsOfReplaceable(db, steps),
     ...findFewCallsFromObjects(steps, usesOfName, unknownBareCalls),
     ...throughModule.openCalls,
   ];

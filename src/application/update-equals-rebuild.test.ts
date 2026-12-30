@@ -31,6 +31,26 @@ const makeFolder = tempDirs();
 
 const UI = "packages/ui/package.json";
 
+const VARIANTS: typeof WORKSPACE_VARIANTS = {
+  ...WORKSPACE_VARIANTS,
+  "app/jobs.ts": [
+    "function run() {}\nexport const jobs = { run };",
+    "export const run = () => 1;\nexport const jobs = { all: { run }, run: run };",
+    "function run() {}\nexport const jobs = { run, stop() { this.run = null; } };",
+    'export { again as jobs } from "./replace-jobs";',
+  ],
+  "app/run-jobs.ts": [
+    'import { jobs } from "./jobs";\nexport function go() { jobs.run(); }',
+    'import * as all from "./jobs";\nexport function go() { all.jobs.all.run(); all.jobs["run"](); }',
+  ],
+  "app/replace-jobs.ts": [
+    'import { jobs } from "./jobs";\njobs.run();',
+    'import { jobs } from "./jobs";\njobs.run = null;',
+    'import * as all from "./jobs";\nall.jobs.all.run = null;',
+    "function run() {}\nexport const again = { run };\nagain.run();",
+  ],
+};
+
 let root: string;
 let updated: CodemapDatabase;
 let rebuilt: CodemapDatabase;
@@ -45,8 +65,7 @@ const install = (name: string, bin: object): void =>
 
 beforeEach(async () => {
   root = makeFolder("codemap-update-rebuild-");
-  for (const [path, [text]] of Object.entries(WORKSPACE_VARIANTS))
-    write(path, text!);
+  for (const [path, [text]] of Object.entries(VARIANTS)) write(path, text!);
   install("typescript", { tsc: "tsc.js" });
   initCodemap(resolveCodemapConfig(root, {}));
   configureResolver(root, null);
@@ -96,7 +115,7 @@ async function update(paths: readonly string[]): Promise<void> {
 }
 
 describe("an updated index", () => {
-  it.each(Object.entries(WORKSPACE_VARIANTS))(
+  it.each(Object.entries(VARIANTS))(
     "equals a rebuilt one after every single edit of %s",
     async (path, variants) => {
       const wanted: Rows[] = [];
@@ -128,14 +147,14 @@ describe("an updated index", () => {
     "equals a rebuilt one after each of many random edits (seed %i)",
     async (seed) => {
       const next = seededRandom(seed);
-      const paths = Object.keys(WORKSPACE_VARIANTS);
+      const paths = Object.keys(VARIANTS);
       const steps: string[] = [];
       for (let step = 0; step < 60; step++) {
         const changed = new Set<string>();
         const deleted = new Set<string>();
         for (let edits = next(3) || 1; edits > 0; edits--) {
           const path = paths[next(paths.length)]!;
-          const variants = WORKSPACE_VARIANTS[path]!;
+          const variants = VARIANTS[path]!;
           const variant = next(variants.length);
           if (next(12) === 0) {
             rmSync(join(root, path), { force: true });
@@ -397,10 +416,8 @@ describe("the packages of an updated index", () => {
   it("know the config files beside a package.json that comes later", async () => {
     const later = openCodemapDatabase(":memory:");
     try {
-      write(UI, WORKSPACE_VARIANTS[UI]![1]!);
-      const files = Object.keys(WORKSPACE_VARIANTS).filter(
-        (path) => path !== UI,
-      );
+      write(UI, VARIANTS[UI]![1]!);
+      const files = Object.keys(VARIANTS).filter((path) => path !== UI);
       await runCodemapIndex(later, { mode: "files", files, quiet: true });
       const mentionsIn = (db: CodemapDatabase) =>
         db
@@ -437,7 +454,7 @@ describe("an edit", () => {
   }
 
   it("that others can't see leaves the files that import it alone", async () => {
-    const text = WORKSPACE_VARIANTS[BASE]![0]!;
+    const text = VARIANTS[BASE]![0]!;
     for (const unseen of [
       `// a comment\n${text}`,
       `${text}\nfunction hidden() {}`,
@@ -473,7 +490,7 @@ describe("an edit", () => {
   });
 
   it("of a name reaches the files that import the name", async () => {
-    const text = WORKSPACE_VARIANTS[BASE]![0]!;
+    const text = VARIANTS[BASE]![0]!;
     // `require` and `import * as` may use any name.
     const wholeModule = ["app/legacy.js", "app/use-blocks.ts"];
     expect(

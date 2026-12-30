@@ -1,8 +1,9 @@
-import type { BindingRow, CodemapDatabase } from "../db";
+import type { BindingRow, CodemapDatabase, ObjectCallRow } from "../db";
 import { CALLS_AST_ONLY_SQL } from "../db";
 import {
   readCallSources,
   replaceCallSources,
+  replaceObjectCalls,
   updateCallResolutions,
 } from "../db";
 import {
@@ -40,6 +41,7 @@ interface CallTarget {
   symbolId: number | null;
   kind: string | null;
   receiverId?: number | undefined;
+  inObject?: MemberTarget["inObject"];
 }
 
 const UNKNOWN: CallTarget = { symbolId: null, kind: null };
@@ -221,11 +223,12 @@ function createLibraryNames(
 
 function leadTo(
   call: CallRowDb,
-  { id, file_path, receiverId }: MemberTarget,
+  { id, file_path, receiverId, inObject }: MemberTarget,
 ): CallTarget {
   return {
     symbolId: id,
     receiverId,
+    inObject,
     kind: file_path === call.file_path ? "same-file" : "imported",
   };
 }
@@ -418,6 +421,7 @@ function resolveCallsInTransaction(
   resolveCreatedMembers(db, filePaths);
 
   const changed: CallRowDb[] = [];
+  const objectCalls: ObjectCallRow[] = [];
 
   const memberCalls = createMemberCalls(
     db,
@@ -438,6 +442,15 @@ function resolveCallsInTransaction(
         isLibraryName,
         isTestGlobal,
       );
+      if (target.inObject && target.symbolId !== null) {
+        objectCalls.push({
+          call_id: call.id,
+          object_symbol_id: target.inObject.object_symbol_id,
+          path: target.inObject.path.join("."),
+          callee_symbol_id: target.symbolId,
+          is_replaceable: Number(target.inObject.is_replaceable),
+        });
+      }
       const receiverId = target.receiverId ?? null;
       if (
         target.symbolId !== call.callee_symbol_id ||
@@ -452,10 +465,8 @@ function resolveCallsInTransaction(
     }
   }
 
+  const resolvedFiles = filePaths?.length ? filePaths : undefined;
   updateCallResolutions(db, changed);
-  replaceCallSources(
-    db,
-    filePaths?.length ? filePaths : undefined,
-    memberCalls.usedFiles(),
-  );
+  replaceObjectCalls(db, resolvedFiles, objectCalls);
+  replaceCallSources(db, resolvedFiles, memberCalls.usedFiles());
 }

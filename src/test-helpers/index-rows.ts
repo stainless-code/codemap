@@ -30,6 +30,8 @@ const NOT_COMPARED_COLUMNS = new Set([
 const LINKS_WITHOUT_KEY = [
   ["caller_symbol_id", "symbols"],
   ["receiver_symbol_id", "symbols"],
+  ["object_symbol_id", "symbols"],
+  ["callee_symbol_id", "symbols"],
   ["parent_element_id", "jsx_elements"],
 ] as const;
 

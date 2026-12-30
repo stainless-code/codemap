@@ -1,6 +1,7 @@
 import type { CodemapDatabase } from "../db";
 import {
   isProperty,
+  isReplaceable,
   isValuePath,
   ownProperty,
   parseValueType,
@@ -24,10 +25,16 @@ interface MemberCall {
   receiver_type: string | null;
 }
 
+interface PlaceInObject {
+  object_symbol_id: number;
+  path: readonly string[];
+}
+
 export interface MemberTarget {
   id: number;
   file_path: string;
   receiverId?: number | undefined;
+  inObject?: (PlaceInObject & { is_replaceable: boolean }) | undefined;
 }
 
 export interface MemberCalls {
@@ -55,7 +62,16 @@ type Value = { without?: readonly string[] } & (
 interface Site extends Place {
   self?: Value | undefined;
   argument?: (() => Value | undefined) | undefined;
+  inObject?: PlaceInObject | undefined;
 }
+
+const siteOfProperty = (site: Site, name: string): Site => ({
+  ...site,
+  inObject: site.inObject && {
+    ...site.inObject,
+    path: [...site.inObject.path, name],
+  },
+});
 
 const moduleAt = (file_path: string | undefined): Value | undefined =>
   file_path === undefined ? undefined : { kind: "module", file_path };
@@ -82,7 +98,7 @@ export function createMemberCalls(
   const beingFollowed = new Set<number>();
   const typeOf = (
     symbol: TypedSymbol,
-    from: Pick<Site, "self" | "argument"> = {},
+    from: Pick<Site, "self" | "argument" | "inObject"> = {},
   ): Value | undefined => {
     const type = writtenType(symbol);
     if (type === undefined || beingFollowed.has(symbol.id)) return undefined;
@@ -112,7 +128,9 @@ export function createMemberCalls(
       };
     }
     if (!VARIABLE_KINDS.has(kind)) return undefined;
-    if (typed) return typeOf(typed);
+    if (typed) {
+      return typeOf(typed, { inObject: { object_symbol_id: id, path: [] } });
+    }
     const owner = classMembers.ownerNamed(file_path, name, scope_local_id);
     return owner && { kind: "class", owner };
   };
@@ -216,7 +234,9 @@ export function createMemberCalls(
       }
       case "object": {
         const type = ownProperty(value.properties, name);
-        return type === undefined ? undefined : evaluate(type, value.site);
+        return type === undefined
+          ? undefined
+          : evaluate(type, siteOfProperty(value.site, name));
       }
       default: {
         return undefined;
@@ -311,10 +331,19 @@ export function createMemberCalls(
     }
     if (receiver.kind === "module")
       return names.exportOf(receiver.file_path, name);
+    if (receiver.kind !== "object") return undefined;
     const value = propertyOf(receiver, name);
-    if (value?.kind === "function") return value.symbol;
+    const place = siteOfProperty(receiver.site, name).inObject;
+    const inObject = place && {
+      ...place,
+      is_replaceable: isReplaceable(ownProperty(receiver.properties, name)),
+    };
+    if (value?.kind === "function") {
+      const { id, file_path } = value.symbol;
+      return { id, file_path, inObject };
+    }
     return value?.kind === "class" && value.owner.id !== undefined
-      ? { id: value.owner.id, file_path: value.owner.file_path }
+      ? { id: value.owner.id, file_path: value.owner.file_path, inObject }
       : undefined;
   };
 

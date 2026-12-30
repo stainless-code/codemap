@@ -340,7 +340,7 @@ function registerSymbolHandlers(
   Object.assign(visitor, {
     Program(program: Program) {
       collectModuleSignatures(program);
-      objectPaths = objectPathsOf(program, source);
+      objectPaths = objectPathsOf(program);
     },
     ExportNamedDeclaration(node: ExportNamedDeclaration) {
       if (moduleContexts.at(-1)?.globalAugmentation) return;

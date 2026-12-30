@@ -463,7 +463,9 @@ Every call is a row: if `foo` calls `bar` three times, there are three rows, eac
 
 A write in one of these places isn't seen, so the call would count as certain: behind more than two `export * as` in a row, behind `import(path)` with an unknown path, behind an import with a template in the root folder, and behind `import store = all.api`. `export default { save() {} }` has no name, so its calls stay "may call it".
 
-`impact` upwards and `explore` follow these calls. `trace`, the recipes and `impact` downwards read only `calls`; `trace` says so when it finds no path to such a function. When the object has a written interface, the call leads to the member of the interface in `calls`, and `impact` lists it for both.
+`{ save }`, `{ save: save }` and `{ files: { save } }` name a function from elsewhere, so the [value type](#value-types) of the object leads the call to it, and `calls` has it. The same uses of the object can replace it. Because every reader takes these calls from `calls`, the update decides here, not the question: `object_calls` keeps each call with its object, and after every update `updateCallsThroughObjects` looks at the uses of all these objects and sets or clears `callee_symbol_id`. `impact` lists the cleared ones as "may call it". Only a use of the object counts, not what else is in it: `{ ...base, save }` and `{ save, reset }` stay direct callers, although `base` or `reset` could write `this.save`. For the same reason a `let` counts until the code gives it a new value. An object that a function returns (`const api = create()`) isn't looked at, so its calls stay as they are.
+
+`impact` upwards and `explore` follow the calls of `{ save() {} }`. `trace`, the recipes and `impact` downwards read only `calls`; `trace` says so when it finds no path to such a function. When the object has a written interface, the call leads to the member of the interface in `calls`, and `impact` lists it for both.
 
 #### Value types
 
@@ -477,7 +479,7 @@ A write in one of these places isn't seen, so the call would count as certain: b
 | `{"store": ["Store", "new"]}`            | An object literal or object type with its known properties                                                                                                                                                     |
 | `[{"argument": ["Constructor"]}, "new"]` | `get<T>(type: Constructor<T>): T` returns an instance of the class it gets. `[{"constructs": []}]` on `Constructor` says that its values are constructors. No container is known by name                       |
 
-`Pick`, `Omit`, `Partial`, `Required`, `Readonly` and `NonNullable` of a type count as the type itself, whatever keys they name. They are known by name, so a type of the project called `Pick` is read the same way. `Store & { id: string }` is `[{"type": "Store", "without": ["id"]}]`: a name in `without` leads nowhere, any other one to `Store`. A function without a written return type has the type of its only `return`. Names declared inside that function are written out, so a change in there shows in the row and reaches the callers. Chains of more than 20 steps are left out.
+`Pick`, `Omit`, `Partial`, `Required`, `Readonly` and `NonNullable` of a type count as the type itself, whatever keys they name. They are known by name, so a type of the project called `Pick` is read the same way. `Store & { id: string }` is `[{"type": "Store", "without": ["id"]}]`: a name in `without` leads nowhere, any other one to `Store`. `[{"type": ["save"], "isReplaceable": true}]` is `save` in an object with a function that can replace it through `this`. A function without a written return type has the type of its only `return`. Names declared inside that function are written out, so a change in there shows in the row and reaches the callers. Chains of more than 20 steps are left out.
 
 ### `call_sources` — Files that decide where calls lead (`STRICT, WITHOUT ROWID`)
 
@@ -487,6 +489,18 @@ A write in one of these places isn't seen, so the call would count as certain: b
 | file_path   | TEXT | File with the call                                                                                                             |
 
 PRIMARY KEY `(source_path, file_path)`. Files that `file_path` imports itself are left out, because an update follows imports anyway. An update resolves the calls of `file_path` again when `source_path`, or a file it re-exports, changes.
+
+### `object_calls` — Calls of functions that an object names (`STRICT`)
+
+| Column           | Type       | Description                                                                                              |
+| ---------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
+| call_id          | INTEGER PK | References `calls(id)` ON DELETE CASCADE                                                                 |
+| object_symbol_id | INTEGER    | The variable that holds the object, in `symbols`                                                         |
+| path             | TEXT       | The way from the object to the function, such as `save` or `files.save`                                  |
+| callee_symbol_id | INTEGER    | The function that the object names. `calls.callee_symbol_id` has it too, unless something can replace it |
+| is_replaceable   | INTEGER    | 1 if a function in the object can replace it through `this`                                              |
+
+See [Functions in an object](#functions-in-an-object).
 
 ### `type_members` — Properties and methods of interfaces and object-literal types (`STRICT`)
 
