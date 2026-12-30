@@ -2,7 +2,7 @@ use std::env;
 
 use codemap_project::Refusal;
 use codemap_project::config::Overrides;
-use codemap_text::js;
+use codemap_text::{js, removed_message, renamed_message};
 
 pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 
@@ -157,10 +157,15 @@ pub(crate) fn read_index_options(rest: &[String]) -> Result<IndexOptions, Refusa
             "--files" => {
                 return Err(refusal(&format!("{arg} must be the first index option\n{FOR_HELP}")));
             }
-            arg if arg.starts_with('-') => {
-                return Err(refusal(&format!("unknown option \"{arg}\"\n{FOR_HELP}")));
+            arg => {
+                let known = renamed_message(arg).or_else(|| removed_message(arg));
+                let problem = known.unwrap_or_else(|| {
+                    let what =
+                        if arg.starts_with('-') { "unknown option" } else { "unexpected argument" };
+                    format!("{what} \"{arg}\"")
+                });
+                return Err(refusal(&format!("{problem}\n{FOR_HELP}")));
             }
-            arg => return Err(refusal(&format!("unexpected argument \"{arg}\"\n{FOR_HELP}"))),
         }
     }
     Ok(IndexOptions { overrides, measures, run })

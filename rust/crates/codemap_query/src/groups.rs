@@ -11,11 +11,13 @@ use codemap_text::{js, locale_compare};
 use indexmap::IndexMap;
 use regex::Regex;
 use rustc_hash::FxBuildHasher;
+use serde::{Deserialize, Serialize};
 
 use crate::changed::PATHS;
 use crate::findings::Findings;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum GroupBy {
     /// The first owner in `CODEOWNERS`.
     Owner,

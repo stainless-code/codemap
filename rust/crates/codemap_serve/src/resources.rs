@@ -134,7 +134,7 @@ pub(crate) fn read(
         Some(("skill", topic)) => Ok(Skill::default()
             .topic(topic)
             .map(|topic| Resource { content_type: MARKDOWN, text: topic.text(&server.catalog()) })),
-        Some(("recipes", id)) => recipe(server, id),
+        Some(("recipes", id)) => recipe(server, id, call),
         Some(("files", _)) => Err(not_yet("files")),
         Some(_) => Ok(None),
     }
@@ -163,14 +163,14 @@ fn recipes(catalog: &Catalog) -> Resource {
     Resource { content_type: JSON, text: js::stringify(&entries.collect()) }
 }
 
-fn recipe(server: &Server, id: &str) -> Result<Option<Resource>, Failure> {
+fn recipe(server: &Server, id: &str, call: &Call) -> Result<Option<Resource>, Failure> {
     let catalog = server.catalog();
     let Some(recipe) = catalog.find(id) else {
         let problem = catalog.problem(id).map(|problem| Failure::new(404, problem));
         return problem.map_or(Ok(None), Err);
     };
     let mut entry = recipe.to_json();
-    let runs = open_read_only(&server.project.config.database).and_then(|db| read_recency(&db));
+    let runs = open_read_only(&call.config.database).and_then(|db| read_recency(&db));
     let recency = runs.ok().and_then(|runs| runs.get(id).copied()).unwrap_or_default();
     entry["last_run_at"] = recency.last_run_at.into();
     entry["run_count"] = recency.run_count.into();
@@ -182,7 +182,7 @@ fn schema(server: &'static Server, call: &Call) -> Result<Resource, Failure> {
         text.clone()
     } else {
         let need = Need { reader: "codemap://schema", churn: false, no_update: false };
-        let open = server.index.open(&server.project.config, &need, call)?;
+        let open = server.index.open(&call.config, &need, call)?;
         let tables = read_schema(&open.db)
             .map_err(|error| Failure::new(500, codemap_db::message(&error)))?;
         server.schema.get_or_init(|| js::stringify(&tables)).clone()

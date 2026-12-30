@@ -64,8 +64,13 @@ struct Found {
 }
 
 impl Base<'_> {
+    /// Whether `open` finds an index, and need not make it.
+    pub fn is_there(&self) -> bool {
+        self.find(&self.entry()).is_some()
+    }
+
     pub fn open(&self) -> Result<BaseIndex, Refusal> {
-        let entry = cache::entry(&self.config.state_dir, self.commit, &self.identity());
+        let entry = self.entry();
         let found = match self.find(&entry) {
             Some(found) => found,
             None => self.build(&entry)?,
@@ -75,6 +80,10 @@ impl Base<'_> {
             Refusal(format!("the index of the base commit can't be opened ({error})."))
         })?;
         Ok(BaseIndex { db, root: found.root, database, unwritten: found.unwritten })
+    }
+
+    fn entry(&self) -> PathBuf {
+        cache::entry(&self.config.state_dir, self.commit, &self.identity())
     }
 
     fn identity(&self) -> String {

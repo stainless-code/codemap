@@ -48,7 +48,7 @@ pub(super) fn serve(stream: &TcpStream, is_full: bool, server: &'static Server, 
         };
         idle = IDLE;
         let stop = Stop::default();
-        let _running = server.life.begin(&stop);
+        let running = server.life.begin(&stop);
         input.wait_at_most(BODY);
         let limit = routes::body_limit(&request);
         let (response, is_read) = match input.body(&request, limit) {
@@ -65,6 +65,8 @@ pub(super) fn serve(stream: &TcpStream, is_full: bool, server: &'static Server, 
         };
         let closes = !is_read || !request.stays() || server.life.is_ending();
         let sent = send(stream, response, closes, request.method == "HEAD");
+        // A client that stays connected must not hold up the end of the server.
+        drop(running);
         if sent.is_err() {
             return;
         }
