@@ -87,6 +87,9 @@ const isMovedKey = (key: unknown) => {
 };
 const isMoved = (row: Row) => movedParams.has(placeIn(row));
 
+const keyOf = (table: string, row: Row) =>
+  KEYS[table]!.map((column) => row[column]).join(" ");
+
 /** From the decorator to the name behind it. */
 const isBehindDecorator: Column = (_, __, row, old) => {
   const distance =
@@ -214,6 +217,56 @@ const callsOfModule: Column = (_, after, row, old) => {
   }
   if (!namesOfModule.has(inFileOf(row, first))) return false;
   sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
+  return true;
+};
+
+const quotedModules = new Set<string>();
+const declaredInModules = new Set<unknown>();
+const sourcesOfModules = new Set<string>();
+
+/** What stands in `declare module "x" { … }`. */
+const noteQuotedModules = (symbols: readonly Row[]) => {
+  for (const { file_path, kind, name, signature } of symbols) {
+    const isQuoted = /^(?:declare )?module ['"]/.test(String(signature));
+    if (kind === "namespace" && isQuoted) {
+      quotedModules.add(`${file_path} ${name}`).add(String(file_path));
+    }
+  }
+  for (const row of symbols) {
+    if (quotedModules.has(`${row["file_path"]} ${row["parent_name"]}`)) {
+      declaredInModules.add(keyOf("symbols", row));
+    }
+  }
+};
+
+const isDefaultOfModule: Column = (before, after, row) =>
+  Number(before) === 0 &&
+  Number(after) === 1 &&
+  Boolean(row["is_default_export"]) &&
+  declaredInModules.has(keyOf("symbols", row));
+
+/** From an import into such a block, or out of one that adds to a module. */
+const usesQuotedModule: Column = (_, __, row, old) => {
+  const target = row["resolved_symbol_id"] ?? row["base_symbol_id"];
+  const kind = row["resolution_kind"];
+  if (declaredInModules.has(target)) {
+    sourcesOfModules.add(inFileOf(row, String(target).split(" ")[0]));
+  }
+  const wasOutside =
+    old["is_external"] === 1 || old["resolution_kind"] === "unresolved";
+  return (
+    wasOutside &&
+    target != null &&
+    (kind === "imported" || kind === "re-exported") &&
+    (declaredInModules.has(target) || quotedModules.has(String(fileOf(row))))
+  );
+};
+
+const callsQuotedModule: Column = (_, __, row, old) => {
+  const callee = row["callee_symbol_id"];
+  if (old["callee_symbol_id"] !== null || !declaredInModules.has(callee)) {
+    return false;
+  }
   return true;
 };
 
@@ -396,7 +449,7 @@ export const WANTED: readonly Wanted[] = [
       "symbols.signature": (before, after, row) => {
         if (after !== `global ${String(before)}`) return false;
         filesWithGlobals.add(fileOf(row));
-        globals.add(KEYS["symbols"]!.map((column) => row[column]).join(" "));
+        globals.add(keyOf("symbols", row));
         return true;
       },
       "type_heritage.base_symbol_id": leavesGlobal,
@@ -408,6 +461,29 @@ export const WANTED: readonly Wanted[] = [
       dynamic_imports: ({ file_path, source_kind }) =>
         source_kind === "type" &&
         (file_path === undefined || /\.[cm]?jsx?$/.test(String(file_path))),
+    },
+  },
+  {
+    name: "`declare module` says what a module has",
+    added: {
+      call_sources: (row) =>
+        sourcesOfModules.has(inFileOf(row, row["source_path"])),
+      dynamic_imports: ({ file_path, source_kind, scope_local_id }) =>
+        source_kind === "type" &&
+        quotedModules.has(String(file_path)) &&
+        String(scope_local_id).startsWith("namespace "),
+    },
+    columns: {
+      "bindings.is_external": usesQuotedModule,
+      "bindings.resolution_kind": usesQuotedModule,
+      "bindings.resolved_symbol_id": usesQuotedModule,
+      "calls.callee_resolution_kind": callsQuotedModule,
+      "calls.callee_symbol_id": callsQuotedModule,
+      "symbols.is_default_export": isDefaultOfModule,
+      "symbols.is_exported": isDefaultOfModule,
+      "type_heritage.base_file_path": usesQuotedModule,
+      "type_heritage.base_symbol_id": usesQuotedModule,
+      "type_heritage.resolution_kind": usesQuotedModule,
     },
   },
   {
@@ -589,7 +665,14 @@ export class Findings {
     );
   }
 
-  add(differences: readonly Difference[]): void {
+  /** All rows of a table before and after. Gives the differences. */
+  compare(
+    table: string,
+    before: readonly Row[],
+    after: readonly Row[],
+  ): Difference[] {
+    if (table === "symbols") noteQuotedModules(after);
+    const differences = differencesOf(table, before, after);
     // The rules for changed rows ask which rows are new.
     const isNew = ({ before }: Difference) => Number(before === undefined);
     for (const difference of differences.toSorted(
@@ -601,6 +684,7 @@ export class Findings {
         this.wanted.set(name, (this.wanted.get(name) ?? 0) + 1);
       }
     }
+    return differences;
   }
 }
 

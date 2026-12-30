@@ -2,13 +2,14 @@
 
 use oxc::allocator::{Address, UnstableAddress};
 use oxc::ast::ast::{
-    BindingIdentifier, ExportDefaultDeclarationKind, ModuleExportName, Statement, StringLiteral,
-    TSExternalModuleDeclaration, TSGlobalDeclaration, TSModuleBlock, TSNamespaceDeclaration,
-    TSNamespaceDeclarationBody,
+    BindingIdentifier, ExportDefaultDeclarationKind, Expression, ModuleExportName, Statement,
+    StringLiteral, TSExternalModuleDeclaration, TSGlobalDeclaration, TSModuleBlock,
+    TSNamespaceDeclaration, TSNamespaceDeclarationBody,
 };
 use oxc::span::Span;
 use rustc_hash::FxHashSet;
 
+use crate::augmentations::Augmentation;
 use crate::context::Context;
 use crate::patterns::plain_symbol;
 use crate::rows::{ScopeKind, SymbolKind, SymbolRow};
@@ -20,6 +21,7 @@ pub(crate) struct Modules<'a> {
     open: Vec<Module<'a>>,
     /// Declarations with `export` in front, inside of a module.
     directly_exported: FxHashSet<Address>,
+    pub augmentations: Vec<Augmentation<'a>>,
 }
 
 struct Module<'a> {
@@ -117,8 +119,13 @@ impl<'a> Modules<'a> {
             has_declare: module.declare,
             keyword: "module",
         };
+        let name = declared.names[0].name;
         let body = module.body.as_ref().map_or(&[][..], |body| &body.body);
         self.enter(cx, &declared, body);
+        if cx.is_module && !name.contains('*') {
+            let scope = cx.scopes.declaration_id();
+            self.augmentations.push(Augmentation { scope, module: name });
+        }
     }
 
     /// `namespace Shop.Cart {}` is one declaration with two names and one body.
@@ -286,9 +293,15 @@ fn exports_of<'a>(
                 };
                 exports.default.extend(id.map(|id| id.name.as_str()));
             }
-            Statement::ExportFromDeclaration(_)
-            | Statement::ExportAllDeclaration(_)
-            | Statement::TSExportAssignment(_) => exports.is_implicit = false,
+            Statement::TSExportAssignment(export) => {
+                exports.is_implicit = false;
+                if let Expression::Identifier(identifier) = &export.expression {
+                    exports.default.insert(identifier.name.as_str());
+                }
+            }
+            Statement::ExportFromDeclaration(_) | Statement::ExportAllDeclaration(_) => {
+                exports.is_implicit = false;
+            }
             _ => {}
         }
     }

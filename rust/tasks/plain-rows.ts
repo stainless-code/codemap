@@ -1,6 +1,6 @@
 import { getAdapterForExtension } from "../../src/adapters/builtin";
 import { ScopeNames } from "./scope-names";
-import { differencesOf, Findings, inOrderOfRules, show } from "./wanted";
+import { Findings, inOrderOfRules, show } from "./wanted";
 import type { Difference, Row } from "./wanted";
 
 /**
@@ -157,9 +157,8 @@ export function compareRows(
     const name = nameOf.get(table)!;
     const [should, is] = [rowsIn(typescript[name]), rowsIn(rust[name])];
     rows += should.length;
-    const found = differencesOf(table, should, is);
     const known = findings.unknown.length;
-    findings.add(found);
+    const found = findings.compare(table, should, is);
     const unknown = findings.unknown.slice(known);
     if (unknown.length > 0) {
       const text = `${unknown.length} rows, first\n  ${show(unknown[0]!)}`;

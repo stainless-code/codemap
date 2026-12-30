@@ -4,6 +4,8 @@ use codemap_db::rows::Rows;
 use rusqlite::{Connection, params, params_from_iter};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::index::is_quoted_module;
+use crate::sql::Chosen;
 use crate::surface::{FileChange, Names, Replacement};
 
 type Paths = FxHashSet<String>;
@@ -17,6 +19,8 @@ pub struct Changes<'db> {
     /// Those that imported something from a file that is gone.
     left_behind: Paths,
     replaced: Vec<Replacement>,
+    /// What `declare module "x"` in one of the files declared or adds to.
+    quoted: Paths,
 }
 
 /// The files whose names have to be linked again.
@@ -41,6 +45,7 @@ impl<'db> Changes<'db> {
             come_or_gone: Paths::default(),
             left_behind: Paths::default(),
             replaced: Vec::new(),
+            quoted: Paths::default(),
         }
     }
 
@@ -48,12 +53,14 @@ impl<'db> Changes<'db> {
     pub fn come_or_go(&mut self, path: &str) -> rusqlite::Result<()> {
         self.come_or_gone.insert(path.to_owned());
         self.left_behind.extend(importers(self.db, std::iter::once(path.to_owned()).collect())?);
+        self.quoted.extend(quoted_modules(self.db, &Chosen::only(std::iter::once(path)))?);
         Ok(())
     }
 
     /// Before the rows of a file are replaced by these. Gives an id for each
     /// symbol that is still the same for others.
     pub fn replace(&mut self, path: &str, rows: &Rows) -> rusqlite::Result<Vec<Option<i64>>> {
+        self.quoted.extend(quoted_modules(self.db, &Chosen::only(std::iter::once(path)))?);
         let mut replacement = Replacement::plan(self.db, path, rows)?;
         let kept = std::mem::take(&mut replacement.kept);
         self.replaced.push(replacement);
@@ -90,6 +97,18 @@ impl<'db> Changes<'db> {
         let mut own: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
         own.extend(changes.iter().map(|change| change.path.clone()));
         own.extend(importers_of_names(db, &seen_by_name, true)?);
+        let mut quoted = self.quoted;
+        // It decides whose declarations a file sees.
+        let has_package_moved = self.come_or_gone.iter().any(|path| path.ends_with("package.json"));
+        let declaring = if has_package_moved {
+            Chosen::ALL
+        } else {
+            Chosen::only(own.iter().map(String::as_str))
+        };
+        quoted.extend(quoted_modules(db, &declaring)?);
+        let importers_of_quoted = "SELECT DISTINCT file_path FROM imports
+             WHERE source IN (SELECT value FROM json_each(?))";
+        own.extend(ask(db, importers_of_quoted, &[json(&quoted)])?);
 
         let mut heritage = own.clone();
         heritage.extend(heirs(db, &seen_by_all)?);
@@ -132,6 +151,23 @@ impl Reach {
         }
         Ok(sorted(files))
     }
+}
+
+/// The names of `declare module "x"` in these files.
+fn quoted_modules(db: &Connection, files: &Chosen) -> rusqlite::Result<Paths> {
+    let mut statement = db.prepare_cached(&format!(
+        "SELECT name, signature FROM symbols
+         WHERE kind = 'namespace' AND scope_local_id = 0 AND {}",
+        files.condition("file_path")
+    ))?;
+    let mut rows = statement.query(files.params())?;
+    let mut names = Paths::default();
+    while let Some(row) = rows.next()? {
+        if is_quoted_module(row.get_ref(1)?.as_str()?) {
+            names.insert(row.get(0)?);
+        }
+    }
+    Ok(names)
 }
 
 fn sorted(paths: Paths) -> Vec<String> {
@@ -204,8 +240,13 @@ fn importers(db: &Connection, mut files: Paths) -> rusqlite::Result<Paths> {
 }
 
 fn importers_of(db: &Connection, modules: &Paths) -> rusqlite::Result<Paths> {
-    let sql = "SELECT DISTINCT i.file_path FROM json_each(?) module
-               CROSS JOIN imports i ON i.resolved_path = module.value";
+    // Inside of `declare module "./x"`, the names of that module need no import.
+    let sql = "SELECT i.file_path FROM json_each(?1) module
+               CROSS JOIN imports i ON i.resolved_path = module.value
+               UNION
+               SELECT d.file_path FROM json_each(?1) module
+               CROSS JOIN dynamic_imports d ON d.resolved_path = module.value
+               WHERE d.source_kind = 'type' AND d.scope_local_id <> 0";
     ask(db, sql, &[json(modules)])
 }
 
@@ -288,7 +329,11 @@ fn importers_of_names(
            ?3 AND s.imported_name = '*'
            OR s.imported_name IN (SELECT value FROM json_each(?2))
            OR s.id IS NULL AND i.specifiers <> '[]'
-         )",
+         )
+         UNION
+         SELECT file_path FROM dynamic_imports
+         WHERE resolved_path = ?1 AND source_kind = 'type' AND scope_local_id <> 0
+           AND type_taken IN (SELECT value FROM json_each(?2))",
     )?;
     let mut files = Paths::default();
     #[expect(clippy::iter_over_hash_type, reason = "the result is a set")]

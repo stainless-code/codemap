@@ -356,5 +356,22 @@
         "is": ["src/a.js doc", "src/types.ts Unused"]
       }
     ]
+  },
+  {
+    "name": "knip 1843: a type that only an augmentation of its module uses",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true}, \"include\": [\"src\"]}",
+      "src/index.ts": "import \"./events\";\nimport \"./augment\";\n",
+      "src/events.ts": "export interface BaseEntity {\n  id: string;\n}\nexport interface Events {}\nexport interface Unused {}\n",
+      "src/augment.ts": "declare module \"./events\" {\n  export interface Events {\n    created: BaseEntity;\n  }\n}\nexport {};\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name"],
+        "is": ["src/events.ts Unused"]
+      }
+    ]
   }
 ]

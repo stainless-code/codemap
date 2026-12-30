@@ -187,5 +187,36 @@
     "#!/usr/bin/env python3\nfrom steps import run\n\nrun(1)\n",
     "#!/bin/sh\nexec python3 steps.py\n",
     "#!/usr/bin/env python3\ndef main():\n    pass\n"
+  ],
+  "app/typings/png.d.ts": [
+    "declare module \"png\" { export function decode(): Data; export interface Data { size: number } }\ndeclare module \"rule\" { const rule: number; export = rule; }",
+    "export {};\ndeclare module \"png\" { export function decode(): Data; export interface Data { size: number } }",
+    "declare module \"png\" { export function other(): void; export class Data {} export interface Base {} }"
+  ],
+  "app/typings/more.d.ts": [
+    "",
+    "declare module \"png\" { interface Data { more: Base } interface Base {} function decode(): void }"
+  ],
+  "app/image.ts": [
+    "import { decode, type Data, type Base } from \"png\";\nimport rule from \"rule\";\nexport class Image implements Base { data: Data = decode(); }\nexport const use = [rule, Image];"
+  ],
+  "app/hooks/events.ts": [
+    "export interface Entity {}\nexport interface Events {}",
+    "export class Entity {}\nexport type { Users as Base } from \"../../packages/core/src/types\";",
+    "export * from \"./more\";"
+  ],
+  "app/hooks/more.ts": [
+    "export interface Base {}",
+    "export interface Entity {}"
+  ],
+  "app/hooks/augment.ts": [
+    "declare module \"./events\" {\n  export interface Events extends Base { created: Entity }\n}\nexport {};",
+    "interface Entity {}\ndeclare module \"./events\" { interface Events { created: Entity } }\nexport {};"
+  ],
+  "app/hooks/package.json": ["{}"],
+  "app/package.json": ["{}"],
+  "app/hooks/png.d.ts": ["declare module \"png\" { interface Data {} }"],
+  "app/hooks/image.ts": [
+    "import { decode, type Data } from \"png\";\nexport const own: Data = decode();"
   ]
 }

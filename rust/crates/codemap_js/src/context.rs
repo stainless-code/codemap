@@ -33,6 +33,8 @@ pub(crate) struct Context<'a> {
     /// What the parameter of a callback given to `.then()` holds.
     pub then_values: FxHashMap<Address, ValueType<'a>>,
     pub mocks: Vec<Mock<'a>>,
+    /// It has an import or an export.
+    pub is_module: bool,
 }
 
 /// What an extractor found out about a function before the walk gets there.

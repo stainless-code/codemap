@@ -2,6 +2,7 @@ mod exports;
 mod globals;
 mod imports;
 mod links;
+mod quoted;
 mod resolve;
 mod scopes;
 mod symbols;
@@ -16,6 +17,7 @@ pub(crate) use self::exports::{Exports, Modules};
 use self::globals::Globals;
 pub(crate) use self::imports::Imports;
 pub(crate) use self::links::Links;
+use self::quoted::QuotedModules;
 pub(crate) use self::resolve::{Binding, Need, Site, Space};
 pub(crate) use self::scopes::{Group, Scopes, is_global_augmentation, is_quoted_module};
 pub(crate) use self::symbols::{Form, Kind, Symbol, Symbols};
@@ -34,6 +36,7 @@ pub(crate) struct Index {
     pub(crate) imports: Imports,
     pub(crate) exports: Exports,
     pub(crate) links: Links,
+    quoted: QuotedModules,
     globals: Globals,
     loaded: Rc<Loaded>,
 }
@@ -61,27 +64,28 @@ impl Loaded {
 
 impl Index {
     pub(crate) fn load(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
-        let mut index = Self::with(true, texts);
+        let mut index = Self::with(true, db, texts)?;
         index.read(db, texts, &Chosen::ALL)?;
         Ok(index)
     }
 
-    pub(crate) fn empty(texts: &mut Texts) -> Self {
-        Self::with(false, texts)
+    pub(crate) fn empty(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
+        Self::with(false, db, texts)
     }
 
-    fn with(is_whole: bool, texts: &mut Texts) -> Self {
+    fn with(is_whole: bool, db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
         let loaded =
             Rc::new(Loaded { is_whole, files: RefCell::default(), missing: RefCell::default() });
-        Self {
+        Ok(Self {
             symbols: Symbols::new(&loaded),
             scopes: Scopes::new(&loaded),
             imports: Imports::new(&loaded),
             exports: Exports::new(&loaded),
             links: Links::new(&loaded),
+            quoted: QuotedModules::new(db, &loaded)?,
             globals: Globals::new(texts),
             loaded,
-        }
+        })
     }
 
     fn read(&mut self, db: &Connection, texts: &mut Texts, files: &Chosen) -> rusqlite::Result<()> {
@@ -89,7 +93,8 @@ impl Index {
         self.scopes.read(db, texts, files)?;
         self.imports.read(db, texts, files)?;
         self.exports.read(db, texts, files)?;
-        self.links.read(db, texts, files)
+        self.links.read(db, texts, files)?;
+        self.quoted.read(db, texts, files)
     }
 
     /// Files that were asked for since the last time and aren't loaded.
