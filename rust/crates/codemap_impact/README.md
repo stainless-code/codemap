@@ -42,6 +42,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 ## Differences
 
+- **`impact`, `trace` and `explore` say where a name is that no symbol has,** in the words of `show`: `No indexed file defines "helper", but 1 line of code has it: tool.py:1. Functions are unknown in .py files.` TypeScript stops after the first half.
 - **`affected` without an index reads the imports of all files** and makes no index. The TypeScript version makes one of some files, and misses tests: `apps/web/playwright/trial.e2e.ts` of cal.com for a change of `packages/lib/perf.ts`. `summary.coverage` says `full`, because every file was looked at. In n8n it took 36 s instead of 600 s.
 
   It parses every file of the project and keeps the imports, exports and tests in memory until the answer is there. The next `affected` does the same again. Whoever asks often makes an index first, with `codemap`: all later answers come from that.

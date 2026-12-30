@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::message::message;
-use super::{above_zero, place};
+use super::{Folder, above_zero};
 use crate::signals::hash;
 
 /// One finding in the report that GitLab reads.
@@ -18,12 +18,12 @@ pub struct CodeQualityIssue<'a> {
     check_name: &'a str,
     fingerprint: String,
     severity: &'static str,
-    location: CodeQualityPlace<'a>,
+    location: CodeQualityPlace,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-struct CodeQualityPlace<'a> {
-    path: &'a str,
+struct CodeQualityPlace {
+    path: String,
     lines: CodeQualityLines,
 }
 
@@ -33,14 +33,14 @@ struct CodeQualityLines {
     begin: Value,
 }
 
-pub fn codeclimate(rows: &[Row], recipe: Option<&Recipe>) -> String {
+pub fn codeclimate(rows: &[Row], recipe: Option<&Recipe>, folder: &Folder) -> String {
     let id = recipe.map_or("adhoc", |recipe| &recipe.id);
     let issues = rows.iter().filter_map(|row| {
-        let path = place(row)?;
+        let path = folder.place(row)?;
         // GitLab needs a line.
         let line = above_zero(row, "line_start").cloned().unwrap_or_else(|| 1.into());
         let about = message(row, false);
-        let key = [id, path, &js::stringify(&line), id, &about].join("\0");
+        let key = [id, &path, &js::stringify(&line), id, &about].join("\0");
         Some(CodeQualityIssue {
             description: about,
             check_name: id,

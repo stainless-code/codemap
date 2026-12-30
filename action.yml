@@ -272,19 +272,24 @@ runs:
         }
 
         print_with_paths_from_root() {
+          # Codemap up to 0.18 names files from the project.
           node -e '
             const text = require("node:fs").readFileSync(process.argv[1], "utf8");
-            const folder = process.argv[2].split("/").map(encodeURIComponent).join("/");
+            const folder = process.argv[2];
+            const inFolder = (path, start) => (path.startsWith(start) ? path : start + path);
             let report;
             try { report = JSON.parse(text); } catch {}
             for (const { results } of report?.runs ?? []) {
               for (const { locations = [] } of results) {
                 for (const { physicalLocation: { artifactLocation } } of locations) {
-                  artifactLocation.uri = folder + artifactLocation.uri;
+                  const start = folder.split("/").map(encodeURIComponent).join("/");
+                  artifactLocation.uri = inFolder(artifactLocation.uri, start);
                 }
               }
             }
-            process.stdout.write(report?.runs ? JSON.stringify(report, null, 2) : text);
+            const escaped = folder.replaceAll("%", "%25").replaceAll(":", "%3A").replaceAll(",", "%2C");
+            const lines = text.replace(/^(::[a-z]+ file=)(.*)$/gm, (_, start, rest) => start + inFolder(rest, escaped));
+            process.stdout.write(report?.runs ? JSON.stringify(report, null, 2) : lines);
           ' -- "$REPORTS/findings.json" "$FOLDER"
         }
 
@@ -350,7 +355,7 @@ runs:
           # GitHub takes only one upload of a tool per category in a job.
           [ -n "$FOLDER" ] && echo "category=codemap/${FOLDER%/}" >> "$GITHUB_OUTPUT"
           if [ "$FORMAT" = "annotations" ]; then
-            sed -n -e "s|^\(::[a-z]* file=\)|\1$FOLDER|" -e '/^::/p' "$REPORTS/findings.json"
+            grep '^::' "$OUTPUT_PATH" || true
           fi
         fi
         if [ "$EXIT" -eq 0 ] && [ "$FAIL_ON" = "warning" ] && [ -n "$GATE_REPORT" ] && has_warnings "$GATE_REPORT"; then

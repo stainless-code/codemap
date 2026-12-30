@@ -216,6 +216,7 @@ Codemap isn't version 1 yet, so nothing is built to let old and new work side by
 - **The first question builds the index anew.** Saved baselines and coverage stay.
 - **`in_file` and `--in-file` mean one file or one folder.** Before, they were the start of a path: `src` also changed `src2`, `_` matched any character, and `src/multi` found `src/multi.ts`. Write the whole file name now.
 - **`path_prefix` in `churn-complexity` and `duplicates` is taken letter by letter.** `_` and `%` no longer stand for anything else.
+- **`sarif`, `annotations` and `codeclimate` name files from the top of the repository.** Before, a project in `packages/a` got `src/x.ts`, which GitHub and GitLab don't find. Whoever added the folder in a script takes that out. The JSON and the table still count from the project.
 - **Node isn't needed any more,** except to install with npm and for a `config.ts` with code in it.
 
 Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the saved baselines.
@@ -224,9 +225,9 @@ Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the
 
 The same files give other rows than with 0.18.1. The README of each crate has the examples, under "Different on purpose". These lines go into the changelog too:
 
-**Names and calls**
+**Names and calls.** In six real projects, 4,415 uses lead to another declaration than before, and TypeScript's own checker finds the same one.
 
-- **A name in a block leads to its own declaration.** With `const save` in an `if` and a function `save` outside, all uses in the function went to one of the two. Braces, a `switch` and `for (let …;;)` are now a `block` in `scopes`, and a `var` belongs to its function. In six real projects, 9,100 uses lead to another declaration.
+- **A name in a block leads to its own declaration.** With `const save` in an `if` and a function `save` outside, all uses in the function went to one of the two. Braces, a `switch` and `for (let …;;)` are now a `block` in `scopes`, and a `var` belongs to its function.
 - **The variable of `for (const item of items)` is one symbol,** not two, so its uses are certain.
 - **`import name = require("…")` is an import.** `import console = require("./a")` counted as the global `console`.
 - **What hides `import * as api` isn't the module.** With a parameter `api: Shop`, `api.load()` leads to the method of `Shop`.

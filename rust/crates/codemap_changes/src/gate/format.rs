@@ -1,6 +1,8 @@
 //! The result for other programs.
 
-use codemap_query::format::{Gate, gate_annotations, gate_sarif};
+use std::path::Path;
+
+use codemap_query::format::{Folder, Gate, gate_annotations, gate_sarif};
 use serde_json::Value;
 
 use super::result::{CountedGate, GateOutcome, GateResult};
@@ -14,7 +16,8 @@ pub enum Format {
 }
 
 impl GateResult {
-    pub fn to_format(&self, format: Format) -> String {
+    /// `root` is the project.
+    pub fn to_format(&self, format: Format, root: &Path) -> String {
         let failed: Vec<(&CountedGate, Value)> = self
             .gates
             .iter()
@@ -36,8 +39,12 @@ impl GateResult {
             })
             .collect();
         match format {
-            Format::Sarif => gate_sarif(&failed, &self.notices(), &self.errors()),
-            Format::Annotations => gate_annotations(&failed, &self.notices(), &self.errors()),
+            Format::Sarif => {
+                gate_sarif(&failed, &Folder::of(root), &self.notices(), &self.errors())
+            }
+            Format::Annotations => {
+                gate_annotations(&failed, &Folder::of(root), &self.notices(), &self.errors())
+            }
             Format::Markdown => render_gates(self),
         }
     }
