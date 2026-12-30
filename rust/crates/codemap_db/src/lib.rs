@@ -190,8 +190,10 @@ fn write_new<T, E: From<rusqlite::Error> + From<io::Error>>(
 ) -> Result<T, E> {
     let mut db = Connection::open(path)?;
     db.execute_batch(SETTINGS)?;
+    // Without any journal, a statement that fails would leave half of its rows.
+    // In memory it costs nothing, because a new file has no old pages to keep.
     db.execute_batch(
-        "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;",
+        "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;",
     )?;
     let written = replace(&mut db, write)?;
     db.close().map_err(|(_, error)| error)?;
@@ -270,6 +272,26 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
         assert!(failed.is_err());
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn a_failed_statement_of_a_first_index_adds_no_rows() {
+        let folder = folder("statement");
+        let path = folder.join("index.db");
+
+        create(&path, |db| -> Outcome {
+            write_answer(db)?;
+            let taken = "INSERT INTO meta (key, value) VALUES ('a', ''), ('b', ''), ('answer', '')";
+            db.execute(taken, []).unwrap_err();
+            Ok(())
+        })
+        .unwrap();
+
+        let db = open(&path).unwrap();
+        let rows: i64 = db.query_row("SELECT count(*) FROM meta", [], |row| row.get(0)).unwrap();
+        drop(db);
+        fs::remove_dir_all(folder).unwrap();
+        assert_eq!(rows, 1);
     }
 
     #[test]
