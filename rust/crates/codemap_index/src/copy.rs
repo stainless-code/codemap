@@ -25,19 +25,10 @@ pub(crate) fn fit(database: &Path, config: &Config, folder: &Path, commit: &str)
     let compare = || -> Result<Fit, Problem> {
         let db = codemap_db::open_read_only(database)?;
         let misfit = |reason: &str| Ok(Fit::Misfit(reason.to_owned()));
-        let is_complete = coverage::state(&db)?.is_some_and(|state| state == "full");
-        let Some(from) = meta_of(&db, "last_indexed_commit")?.filter(|_| is_complete) else {
-            return misfit("it is not complete");
-        };
-        if is_outdated(&db)? {
-            return misfit("another version of codemap made it");
+        if let Some(reason) = why_unusable(&db, config)? {
+            return misfit(reason);
         }
-        let stored = meta(&db, "index_fingerprint")?.and_then(|text| text.parse().ok());
-        let has_same_settings = stored
-            .is_some_and(|stored: Fingerprint| stored.settings == fingerprint::settings(config));
-        if !has_same_settings || settings::have_clones_changed(&db, config)? {
-            return misfit("it was made with other settings");
-        }
+        let from = meta(&db, "last_indexed_commit")?.unwrap_or_default();
         let Some(changed) = git::changed_between(folder, &from, commit) else {
             return misfit("Git can't compare its commit with this one");
         };
@@ -49,6 +40,27 @@ pub(crate) fn fit(database: &Path, config: &Config, folder: &Path, commit: &str)
         Ok(Fit::Changed(changed.len()))
     };
     compare().unwrap_or_else(|problem| Fit::Misfit(problem.to_string()))
+}
+
+/// Why no other index can start with this one, whatever the files say.
+pub(crate) fn why_unusable(
+    db: &Connection,
+    config: &Config,
+) -> rusqlite::Result<Option<&'static str>> {
+    let is_complete = coverage::state(db)?.is_some_and(|state| state == "full");
+    if !is_complete || meta_of(db, "last_indexed_commit")?.is_none() {
+        return Ok(Some("it is not complete"));
+    }
+    if is_outdated(db)? {
+        return Ok(Some("another version of codemap made it"));
+    }
+    let stored = meta(db, "index_fingerprint")?.and_then(|text| text.parse().ok());
+    let has_same_settings =
+        stored.is_some_and(|stored: Fingerprint| stored.settings == fingerprint::settings(config));
+    if !has_same_settings || settings::have_clones_changed(db, config)? {
+        return Ok(Some("it was made with other settings"));
+    }
+    Ok(None)
 }
 
 fn meta_of(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {

@@ -69,6 +69,19 @@ There is no archive for musl Linux, because the official Node needs glibc. There
 
 **Linux.** The programs for glibc need 2.17 or newer, on RISC-V 2.27 and on PowerPC 2.32, because Zig builds with the newer `long double` there. Those for musl need nothing from the system, so they also run where there is glibc. That is why the archives hold them: one file for Debian, Alpine and NixOS.
 
+**The release profile** is the fastest we found. Measured on 30 December 2026 with a first index of cal.com, macOS arm64, in processor cycles because the machine was busy:
+
+| Change                          | Program | Cycles                          |
+| ------------------------------- | ------- | ------------------------------- |
+| As it is                        | 10.3 MB | 21.2 billion                    |
+| `lto = "thin"`                  | 11.0 MB | 5 % more                        |
+| `codegen-units = 16`            | 10.7 MB | 6 % more                        |
+| No LTO, `codegen-units = 16`    | 12.8 MB | 8 % more                        |
+| `opt-level = 2`                 | 9.9 MB  | 9 % more                        |
+| `opt-level = "s"`               | 7.9 MB  | 5 % more                        |
+| `strip = "none"`                | 12.3 MB | not measured                    |
+| With mimalloc, not in a profile | 10.5 MB | 11 % more, and 12 % more memory |
+
 **Try it locally.** Zig and `cargo-zigbuild` build for Linux and FreeBSD on any machine:
 
 ```bash

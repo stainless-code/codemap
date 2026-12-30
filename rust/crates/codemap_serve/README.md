@@ -63,7 +63,3 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 - **A message over stdin** may have 17 MB, not 10, so that `verify` takes the same over both ways.
 - **A port in use** gives a sentence of ours, not that of the runtime.
 - **No `Date` header.** Nobody needs it from a server on the same machine.
-
-## Not here yet
-
-- **The tool `verify`, the resource `codemap://files/{path}`, and `base` in `query_recipe`.** They wait for the crates that answer.
