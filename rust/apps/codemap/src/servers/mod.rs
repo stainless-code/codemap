@@ -190,8 +190,8 @@ impl Options {
                     })?);
                 }
                 _ => {
-                    options.debounce =
-                        Some(read_debounce(&value).map_err(|reason| refusal(&reason))?)
+                    let quiet = read_debounce(&value).map_err(|reason| refusal(&reason))?;
+                    options.debounce = Some(quiet);
                 }
             }
         }
