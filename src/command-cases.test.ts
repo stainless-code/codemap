@@ -39,6 +39,18 @@ interface CommandCase {
 
 const { makeProject, applyStep } = createProjects();
 
+const LOCKED_BY_THE_OTHERS = "SQLITE_BUSY";
+
+async function askUntilNotLocked(
+  root: string,
+  args: string[],
+): Promise<Answer> {
+  const answer = await startCodemap(root, args);
+  return `${answer.out}${answer.err}`.includes(LOCKED_BY_THE_OTHERS)
+    ? askUntilNotLocked(root, args)
+    : answer;
+}
+
 async function run(one: CommandCase): Promise<CommandCase> {
   const top = makeProject(one.name, one);
   const root = join(top, one.projectFolder ?? "");
@@ -61,7 +73,7 @@ async function run(one: CommandCase): Promise<CommandCase> {
     for (let at = 0; at < step.runs.length; at += AT_THE_SAME_TIME) {
       const some = step.runs.slice(at, at + AT_THE_SAME_TIME);
       const answers = some.map(async ({ args, ...others }) => {
-        const { code, out, err } = await startCodemap(root, args);
+        const { code, out, err } = await askUntilNotLocked(root, args);
         const is = { code, out: shown(out), err: shown(err) };
         return { ...others, args, is };
       });
