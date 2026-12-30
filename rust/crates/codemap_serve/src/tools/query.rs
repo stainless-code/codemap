@@ -166,7 +166,9 @@ impl<'a> Statement<'a> {
         }
     }
 
-    fn answer(&self, config: &Config, open: &Open) -> Result<Found, String> {
+    fn answer(&self, call: &Call, open: &Open) -> Result<Found, String> {
+        let config = &*call.config;
+        let bounds = call.stop.bounds(MOST_HITS);
         let changed_files = self
             .options
             .changed_since
@@ -180,7 +182,7 @@ impl<'a> Statement<'a> {
             rows_sql: self.rows_sql,
             changed_files: changed_files.as_ref(),
             search: self.search,
-            most_hits: Some(MOST_HITS),
+            search_bounds: Some(&bounds),
             ..Question::default()
         }
         .prepare(&open.db, config)?;
@@ -320,7 +322,7 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
         ..Request::default()
     });
     let statement = Statement { search: search.as_ref(), ..Statement::of_sql(&sql, &options) };
-    let found = statement.answer(&call.config, &open).map_err(failure)?;
+    let found = statement.answer(call, &open).map_err(failure)?;
     Ok(send(found, open))
 }
 
@@ -417,7 +419,7 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         search: None,
         options: &options,
     };
-    let found = statement.answer(&call.config, &open).map_err(failure)?;
+    let found = statement.answer(call, &open).map_err(failure)?;
     Server::remember_run(&call.config, &recipe.id);
     Ok(send(found, open))
 }

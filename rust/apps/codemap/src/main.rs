@@ -62,6 +62,10 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
             root.path.display()
         ));
     }
+    let is_for_server = matches!(command, Some(codemap_serve::INDEX | codemap_serve::BASE_INDEX));
+    if !is_for_server {
+        codemap_pin::follow(&root.path, args.state_dir.as_deref())?;
+    }
     let project = Project { args, root: root.path, is_above_here: root.is_above_here };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
