@@ -1,10 +1,9 @@
 //! The texts of `templates/agent-content`, compiled in.
 
 use codemap_db::rusqlite::Connection;
-use codemap_query::read_schema;
+use codemap_query::{TableDefinition, read_schema};
 use codemap_recipes::{Catalog, Recipe};
 use codemap_text::js;
-use serde_json::Value;
 
 pub const MCP_INSTRUCTIONS: &str =
     include_str!("../../../../templates/agent-content/mcp-instructions.md");
@@ -186,9 +185,8 @@ fn schema_section() -> String {
         read_schema(&db)
     };
     let tables = read().expect("a test reads the schema");
-    let text = |value: &Value| js::trim(value.as_str().unwrap_or_default()).to_owned();
-    let tables = tables.as_array().into_iter().flatten().map(|table| {
-        format!("\n### `{}`\n\n```sql\n{}\n```\n", text(&table["name"]), text(&table["ddl"]))
+    let tables = tables.iter().map(|TableDefinition { name, ddl }| {
+        format!("\n### `{name}`\n\n```sql\n{}\n```\n", js::trim(ddl))
     });
     std::iter::once(SCHEMA.to_owned()).chain(tables).collect()
 }

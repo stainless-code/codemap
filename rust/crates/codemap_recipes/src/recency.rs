@@ -4,12 +4,13 @@ use std::time::{Duration, SystemTime};
 
 use codemap_db::rusqlite::{self, Connection, TransactionBehavior};
 use rustc_hash::FxHashMap;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 /// What is older is forgotten.
 const KEPT: Duration = Duration::from_hours(90 * 24);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct Recency {
     /// Milliseconds since 1970.
     pub last_run_at: Option<i64>,

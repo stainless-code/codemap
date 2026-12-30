@@ -39,7 +39,7 @@ impl Pinned {
         tar.env("COPYFILE_DISABLE", "1").arg("-czf").arg(release.join(&archive));
         tar.arg("-C").arg(&unpacked).args(["codemap", "LICENSE", "README.md", "lib"]);
         assert!(tar.status().unwrap().success());
-        let sum = codemap_text::hash(fs::read(release.join(&archive)).unwrap());
+        let sum = codemap_text::hash_of_bytes(&fs::read(release.join(&archive)).unwrap());
         fs::write(release.join("checksums.txt"), format!("{sum}  {archive}\n")).unwrap();
         pinned
     }

@@ -18,11 +18,13 @@ codemap_db.workspace = true
 codemap_modules.workspace = true
 codemap_names.workspace = true
 codemap_project.workspace = true
+codemap_recipes.workspace = true
 codemap_text.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 regex.workspace = true
 rusqlite = { workspace = true, features = ["fallible_uint"] }
 rustc-hash.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

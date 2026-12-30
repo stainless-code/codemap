@@ -1,7 +1,6 @@
 use codemap_index::Freshness;
 use codemap_project::Refusal;
 use codemap_text::js;
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::index::Open;
@@ -68,11 +67,6 @@ impl Answer {
     }
 }
 
-/// As `JSON.stringify` writes it.
-pub(crate) fn to_json(value: &impl Serialize) -> String {
-    js::stringify(&serde_json::to_value(value).expect("answers have names as keys"))
-}
-
 /// An object with one more member. It gives nothing for a list.
 pub(crate) fn with_member(object: &str, name: &str, value: &str) -> Option<String> {
     let start = object.strip_prefix('{')?.strip_suffix('}')?;
@@ -91,7 +85,7 @@ pub(crate) fn freshness_headers(freshness: &Freshness) -> Vec<(&'static str, Str
     headers
         .extend(freshness.warning.as_deref().map(|text| ("X-Codemap-Warning", header_value(text))));
     headers.extend(
-        freshness.auto_indexed.as_ref().map(|run| ("X-Codemap-Auto-Indexed", to_json(run))),
+        freshness.auto_indexed.as_ref().map(|run| ("X-Codemap-Auto-Indexed", js::stringify(run))),
     );
     headers
 }

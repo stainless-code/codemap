@@ -9,6 +9,7 @@ use codemap_edits::{Claim, Refused, claim, occurrences, with_edits};
 use codemap_project::paths;
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -30,18 +31,19 @@ pub fn diff(rows: &[Row], root: &Path) -> String {
 }
 
 pub fn diff_json(rows: &[Row], root: &Path) -> String {
-    let preview = serde_json::to_value(Preview::of(rows, root)).expect("only plain values");
-    js::stringify_pretty(&preview)
+    js::stringify_pretty(&Preview::of(rows, root))
 }
 
-#[derive(Serialize)]
-struct Preview {
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "DiffAnswer")]
+pub struct Preview {
     files: Vec<File>,
     warnings: Vec<String>,
     summary: Summary,
 }
 
-#[derive(Serialize)]
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "DiffSummary")]
 struct Summary {
     files: usize,
     hunks: usize,
@@ -50,7 +52,8 @@ struct Summary {
     skipped: usize,
 }
 
-#[derive(Serialize)]
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "DiffFile")]
 struct File {
     #[serde(rename = "file_path")]
     path: String,
@@ -65,7 +68,8 @@ struct File {
 }
 
 /// One line that changes.
-#[derive(Serialize)]
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "DiffHunk")]
 struct Hunk {
     old_start: u64,
     old_count: u32,
@@ -76,10 +80,19 @@ struct Hunk {
     ambiguity_count: usize,
 }
 
-#[derive(Serialize)]
+#[derive(JsonSchema, Serialize)]
+#[schemars(rename = "DiffLine")]
 struct Line {
-    r#type: &'static str,
+    r#type: Sign,
     text: String,
+}
+
+#[derive(JsonSchema, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[schemars(rename = "DiffSign")]
+enum Sign {
+    Remove,
+    Add,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]
@@ -256,8 +269,8 @@ impl File {
                 new_start: number,
                 new_count: 1,
                 lines: [
-                    Line { r#type: "remove", text: line.to_owned() },
-                    Line { r#type: "add", text: with_edits(line, &claims) },
+                    Line { r#type: Sign::Remove, text: line.to_owned() },
+                    Line { r#type: Sign::Add, text: with_edits(line, &claims) },
                 ],
                 ambiguity_count: others,
             });

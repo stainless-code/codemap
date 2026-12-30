@@ -52,7 +52,7 @@ pub(crate) fn read(head: &str, recipe: &mut Recipe) -> Result<(), String> {
         (None, Some(Measure { path, name, .. }), _) => Some(Identity::Columns(
             [Some(path), name.as_ref()].into_iter().flatten().cloned().collect(),
         )),
-        (None, None, Some(group)) => Some(Identity::AllExcept(group.column.clone())),
+        (None, None, Some(group)) => Some(Identity::AllExcept { except: group.column.clone() }),
         (None, None, None) => None,
     };
     recipe.category = head

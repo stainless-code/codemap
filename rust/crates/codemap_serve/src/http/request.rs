@@ -6,6 +6,17 @@ use std::time::{Duration, Instant};
 const LONGEST_HEAD: usize = 16 * 1024;
 const MOST_HEADERS: usize = 100;
 const LONGEST_CHUNK_LINE: usize = 1024;
+/// All that this server reads, except `connection`, which is a list. If one
+/// comes twice, two programs could go by different ones.
+const ONCE: [&str; 7] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "expect",
+    "origin",
+    "sec-fetch-site",
+    "authorization",
+];
 
 /// What a client sent before the body.
 #[derive(Debug)]
@@ -54,8 +65,9 @@ impl Request {
     /// Whether the client may send another request on this connection.
     pub(crate) fn stays(&self) -> bool {
         let has = |word: &str| {
-            let words = self.header("connection").into_iter().flat_map(|value| value.split(','));
-            words.into_iter().any(|own| own.trim_ascii().eq_ignore_ascii_case(word))
+            let lists = self.headers.iter().filter(|(name, _)| name == "connection");
+            let mut words = lists.flat_map(|(_, value)| value.split(','));
+            words.any(|own| own.trim_ascii().eq_ignore_ascii_case(word))
         };
         if self.is_http_1_0 { has("keep-alive") } else { !has("close") }
     }
@@ -79,8 +91,7 @@ impl Request {
             })
             .collect();
         let count = |name: &str| headers.iter().filter(|(known, _)| known == name).count();
-        // Two that differ would mean one thing here and another one elsewhere.
-        if ["host", "content-length", "transfer-encoding"].iter().any(|name| count(name) > 1) {
+        if ONCE.iter().any(|name| count(name) > 1) {
             return Err(Broken::Refused(400, "a header is there twice"));
         }
         let is_http_1_0 = parsed.version == Some(0);
@@ -354,6 +365,11 @@ mod tests {
             "Content-Length: +1",
             "Content-Length: 1, 1",
             "Host: other",
+            // An empty one counts as none, and must not hide the second one.
+            "Origin:\r\nOrigin: http://example.com",
+            "Sec-Fetch-Site: none\r\nSec-Fetch-Site: cross-site",
+            "Authorization: Bearer a\r\nauthorization: Bearer b",
+            "Expect: 100-continue\r\nExpect: 100-continue",
         ] {
             let sent = format!("POST / HTTP/1.1\r\nHost: h\r\n{headers}\r\n\r\na");
             assert!(body(&sent, 100).unwrap_err().contains("400"), "{headers}");
@@ -362,6 +378,12 @@ mod tests {
         assert!(body("nonsense\r\n\r\n", 0).unwrap_err().contains("400"));
         let long = format!("GET / HTTP/1.1\r\nHost: {}", "x".repeat(20_000));
         assert!(body(&long, 0).unwrap_err().contains("431"));
+    }
+
+    #[test]
+    fn every_connection_header_counts() {
+        let sent = b"GET / HTTP/1.1\r\nHost: h\r\nConnection: a\r\nConnection: b, close\r\n\r\n";
+        receive(sent, |input| assert!(!input.head(TIME, TIME).unwrap().unwrap().stays()));
     }
 
     #[test]

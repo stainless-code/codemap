@@ -5,11 +5,12 @@ mod intent;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{SCHEMA_VERSION, meta};
 use codemap_index::Freshness;
+use codemap_modules::ResolutionCoverage;
 use codemap_project::Config;
 use codemap_recipes::{ALIASES, Recipe};
 use codemap_text::js;
+use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::show::Sources;
 use intent::{EXPLORE, Intent};
@@ -36,12 +37,13 @@ pub struct Setting<'a> {
     pub freshness: Option<Freshness>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ContextAnswer")]
 pub struct Answer {
     codemap: Version,
     project: About,
     recipes: Vec<RecipeLine>,
-    resolution_coverage: Option<Value>,
+    resolution_coverage: Option<ResolutionCoverage>,
     index_freshness: Freshness,
     #[serde(skip_serializing_if = "Option::is_none")]
     sample_markers: Option<Vec<Marker>>,
@@ -55,13 +57,15 @@ pub struct Answer {
     intent: Option<Task>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "CodemapVersion")]
 struct Version {
     cli_version: String,
     schema_version: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "ProjectFacts")]
 struct About {
     root: String,
     file_count: u32,
@@ -69,19 +73,21 @@ struct About {
     languages: Vec<Language>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 struct Language {
     language: String,
     files: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "RecipeTitle")]
 struct RecipeLine {
     id: String,
     description: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "SampleMarker")]
 struct Marker {
     file_path: String,
     line_number: u32,
@@ -89,7 +95,8 @@ struct Marker {
     content: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "StartHere")]
 struct Start {
     classified_as: &'static str,
     hint: &'static str,
@@ -100,7 +107,8 @@ struct Start {
     churn_hint: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "IndexSummary")]
 struct Summary {
     files: u32,
     symbols: u32,
@@ -110,23 +118,24 @@ struct Summary {
     file_churn: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "StarterRecipe")]
 struct Starter {
     id: String,
     description: String,
-    /// Of the servers.
+    /// The MCP tool that runs it.
     tool: &'static str,
 }
 
 /// A file that many others import.
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 struct Hub {
     file_path: String,
     fan_in: u32,
     signatures: Vec<HubSymbol>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 struct HubSymbol {
     name: String,
     kind: String,
@@ -139,13 +148,14 @@ struct HubSymbol {
     stale: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "CodebaseMap")]
 struct Map {
     hub_paths: Vec<String>,
     cli_entry_hints: Vec<EntryHint>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 struct EntryHint {
     surface: &'static str,
     id: &'static str,
@@ -154,7 +164,8 @@ struct EntryHint {
     note: Option<&'static str>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+#[schemars(rename = "Intent")]
 struct Task {
     input: String,
     classified_as: &'static str,

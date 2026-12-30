@@ -13,7 +13,7 @@ use std::{fs, thread};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::FromSql;
 use codemap_index::{
-    Freshness, Mode, Need, Opened, Part, open_current, open_imports, open_part, run_files,
+    Extent, Freshness, Mode, Need, Opened, Part, open_current, open_imports, open_part, run_files,
     run_full, run_update,
 };
 use codemap_project::config::Overrides;
@@ -566,7 +566,7 @@ fn a_question_reads_only_the_files_that_it_needs() {
     assert!(project.ask::<bool>(leads_to), "the import leads to the file that came later");
 
     let coverage = Freshness::read(&open(&project.updated), &project.updated).unwrap().coverage;
-    assert_eq!((coverage.coverage, coverage.indexed_files), ("partial", 2));
+    assert_eq!((coverage.coverage, coverage.indexed_files), (Extent::Partial, 2));
     assert_eq!(coverage.include_set_files, 3);
     assert_eq!(coverage.anchors, ["none", "b", "a"]);
 

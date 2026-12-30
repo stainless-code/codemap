@@ -279,3 +279,19 @@ fn a_server_says_what_its_watcher_does() {
     assert_eq!(answer["index_freshness"]["watch_active"], true);
     assert_eq!(answer["index_freshness"]["pending_sync"], false);
 }
+
+#[test]
+fn an_edit_during_a_failure_is_not_forgotten() {
+    let mut watching = Watching::new(|_| {});
+    let version = |watching: &Watching, version: &str| {
+        let db = codemap_db::open(&watching.path(".codemap/index.db")).unwrap();
+        codemap_db::set_meta(&db, "schema_version", version).unwrap();
+    };
+    version(&watching, "99999");
+    watching.write("src/a.ts", "export const edited = 1;\n");
+    watching.wait_for("reindex failed");
+
+    // Nothing in the project changes any more.
+    version(&watching, codemap_db::SCHEMA_VERSION.trim_ascii());
+    watching.becomes(&[("src/a.ts", "edited"), START[1], START[2]]);
+}
