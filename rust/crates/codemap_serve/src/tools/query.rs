@@ -15,6 +15,7 @@ use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::search::MOST_HITS;
 use super::{Tool, check, read};
 use crate::answer::{Answer, Failure, JSON, Notes, PLAIN, SARIF};
 use crate::index::Open;
@@ -184,6 +185,7 @@ impl<'a> Statement<'a> {
             rows_sql: self.rows_sql,
             changed_files: changed_files.as_ref(),
             search: self.search,
+            most_hits: Some(MOST_HITS),
             ..Question::default()
         }
         .prepare(&open.db, config)?;
