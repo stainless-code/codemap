@@ -517,3 +517,117 @@ fn fill(target: &str, config_folder: &Path) -> String {
 fn is_json(path: &Path) -> bool {
     ends_with_one(&text(path), &[".json"])
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use serde::Deserialize;
+    use serde_json::json;
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Case {
+        own: Value,
+        base: Value,
+        /// Their places in the list of all files.
+        files: Vec<usize>,
+    }
+
+    struct Folder {
+        _parent: TempDir,
+        root: PathBuf,
+    }
+
+    impl Folder {
+        fn new(files: &[&str]) -> Self {
+            let parent = tempfile::tempdir().unwrap();
+            let root = dunce::canonicalize(parent.path()).unwrap().join("pro.ject");
+            let folder = Self { _parent: parent, root };
+            for file in files {
+                folder.write(file, "");
+            }
+            folder
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            let path = self.root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+
+        fn conditions(&self, file: &str) -> Vec<String> {
+            nearest().conditions_for(&self.root.join(file)).to_vec()
+        }
+    }
+
+    fn nearest() -> Tsconfigs {
+        Tsconfigs::new(Tsconfig::Nearest, Rc::default())
+    }
+
+    /// `rust/tasks/tsconfig-files.ts` has asked TypeScript.
+    #[test]
+    fn a_tsconfig_has_the_files_that_typescript_finds() {
+        let mut lines = include_str!("../../tests/files-of-tsconfigs.jsonl").split_terminator('\n');
+        let files: Vec<&str> = serde_json::from_str(lines.next().unwrap()).unwrap();
+        let folder = Folder::new(&files);
+        let root = json!({
+            "files": [],
+            "references": [{ "path": "./tsconfig.app.json" }],
+            "compilerOptions": { "customConditions": ["out"] },
+        });
+        folder.write("tsconfig.json", &root.to_string());
+        let mut wrong = Vec::new();
+        for line in lines {
+            let Case { mut own, base, files: should } = serde_json::from_str(line).unwrap();
+            own["extends"] = json!("./configs/base.json");
+            own["compilerOptions"]["customConditions"] = json!(["in"]);
+            folder.write("tsconfig.app.json", &own.to_string());
+            folder.write("configs/base.json", &base.to_string());
+            let tsconfigs = nearest();
+            let is_in = |file: &str| *tsconfigs.conditions_for(&folder.root.join(file)) == ["in"];
+            let is: Vec<&str> = files.iter().copied().filter(|file| is_in(file)).collect();
+            let should: Vec<&str> = should.iter().map(|&at| files[at]).collect();
+            if is != should {
+                wrong.push(format!("{line}\n  is     {is:?}\n  should {should:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_file_of_no_project_has_the_conditions_of_the_nearest_tsconfig() {
+        let folder = Folder::new(&["src/a.ts", "other/b.ts"]);
+        let text = r#"{
+            // a comment
+            "include": ["src"],
+            "compilerOptions": { "customConditions": ["near"], },
+        }"#;
+        folder.write("tsconfig.json", text);
+        assert_eq!(folder.conditions("other/b.ts"), ["near"]);
+    }
+
+    #[test]
+    fn a_folder_for_the_output_alone_does_not_say_where_the_source_is() {
+        let folder = Folder::new(&[]);
+        let sources = |options: Value| {
+            folder.write("tsconfig.json", &json!({ "compilerOptions": options }).to_string());
+            nearest().sources_of(&folder.root, &folder.root.join("dist/a"))
+        };
+        assert_eq!(sources(json!({ "outDir": "dist" })), Vec::<PathBuf>::new());
+        let with_root = json!({ "outDir": "dist", "rootDir": "src" });
+        assert_eq!(sources(with_root), [folder.root.join("src/a")]);
+    }
+
+    #[test]
+    fn a_star_alone_is_no_alias() {
+        let folder = Folder::new(&["a.ts"]);
+        let options = json!({ "paths": { "*": ["./src/*"], "@/*": ["./src/*"] } });
+        folder.write("tsconfig.json", &json!({ "compilerOptions": options }).to_string());
+        let file = folder.root.join("a.ts");
+        assert!(!nearest().is_alias(&file, "anything"));
+        assert!(nearest().is_alias(&file, "@/anything"));
+    }
+}

@@ -14,7 +14,7 @@ use crate::is_alive;
 
 const FOLDER: &str = "audit-cache";
 /// Of what is in the folder of a commit.
-const LAYOUT: &str = "5";
+const LAYOUT: &str = "6";
 /// A folder that a run still writes to.
 pub const UNFINISHED: &str = ".tmp.";
 /// A run without a readable number counts as stopped after this time.
@@ -36,7 +36,7 @@ pub fn start_of_base_names() -> String {
 /// Deletes what stopped runs and other versions of codemap left. They hold the
 /// texts of files, so nobody should have to ask for a base first.
 ///
-/// What a program has open stays until a later run.
+/// What a program has open stays until a later call.
 pub fn remove_old_bases(state_dir: &Path) {
     let folder = base_folder(state_dir);
     if state::remove_link(&folder).is_err() {
@@ -95,6 +95,11 @@ fn is_of_another_version(name: &str) -> bool {
 
 /// Whether a program has the index in this folder open.
 fn is_in_use(base: &Path) -> bool {
+    // The first layouts had it among the files of the project.
+    let database = base.join("index.db");
+    if database.exists() {
+        return is_open(&database).unwrap_or(false);
+    }
     let mut folders = vec![base.to_owned()];
     while let Some(folder) = folders.pop() {
         let database = folder.join(".codemap").join("index.db");

@@ -5,6 +5,8 @@ Evaluate recipe or SQL gates declared in config.
   --base <ref>  Take the gates, their limits and the config from the merge base
                 of <ref> and HEAD, so that a change can't move its own limits.
                 Introduced and changed gates compare against the same commit.
+                A config.ts of the merge base runs if it has to, the one of the
+                change never does.
   --no-auto-index  Read the existing index without refreshing it; warns when stale.
   --json   Print the result as JSON.
   --format <format>  json (same as --json), sarif, annotations, or markdown.

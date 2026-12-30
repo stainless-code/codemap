@@ -1,7 +1,6 @@
 //! Which files of a commit an index of it needs. The others are written empty,
 //! because an import of a picture has to lead to a file too.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use codemap_modules::{Moved, Tsconfig, is_read_by_name, tsconfigs_behind};
@@ -9,7 +8,8 @@ use codemap_project::config::{self, UserConfig};
 use codemap_project::{Refusal, paths, pick_files};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::commit::{Commit, CommitFile, FileKind, write_empty_files};
+use crate::commit::{Commit, CommitFile, FileKind, Written, write_empty_files};
+use crate::links::{self, Link};
 
 pub(super) struct BaseFiles<'a> {
     commit: &'a Commit,
@@ -22,6 +22,7 @@ pub(super) struct BaseFiles<'a> {
     whole: Vec<&'a CommitFile>,
     /// Those that the system doesn't allow to write.
     forbidden: Vec<&'a CommitFile>,
+    links: Vec<Link>,
 }
 
 impl<'a> BaseFiles<'a> {
@@ -32,7 +33,16 @@ impl<'a> BaseFiles<'a> {
         user: &'a UserConfig,
     ) -> Self {
         let by_path = commit.files.iter().map(|file| (&*file.path, file)).collect();
-        Self { commit, project, folder, user, by_path, whole: Vec::new(), forbidden: Vec::new() }
+        Self {
+            commit,
+            project,
+            folder,
+            user,
+            by_path,
+            whole: Vec::new(),
+            forbidden: Vec::new(),
+            links: Vec::new(),
+        }
     }
 
     /// With `all`, every file of the project has its contents.
@@ -68,9 +78,12 @@ impl<'a> BaseFiles<'a> {
     }
 
     /// Files with any name can be a tsconfig that another one extends, and what
-    /// a link leads to.
+    /// a link leads to. The links are made here.
     pub(super) fn write_named_by_others(&mut self, moved: &[Moved]) -> Result<(), Refusal> {
         loop {
+            links::make(&mut self.links, self.folder).map_err(|error| {
+                Refusal(format!("cannot make the links of the commit ({error})."))
+            })?;
             let known: FxHashSet<&str> = self.whole.iter().map(|file| &*file.path).collect();
             let named = self.tsconfigs(moved).into_iter().chain(self.link_targets());
             let unread: FxHashMap<&str, &CommitFile> = named
@@ -97,7 +110,9 @@ impl<'a> BaseFiles<'a> {
     }
 
     fn write(&mut self, files: Vec<&'a CommitFile>) -> Result<(), Refusal> {
-        self.forbidden.extend(self.commit.write(&files, self.folder)?);
+        let Written { forbidden, links } = self.commit.write(&files, self.folder)?;
+        self.forbidden.extend(forbidden);
+        self.links.extend(links);
         self.whole.extend(files);
         Ok(())
     }
@@ -120,15 +135,7 @@ impl<'a> BaseFiles<'a> {
     }
 
     fn link_targets(&self) -> Vec<String> {
-        self.whole
-            .iter()
-            .filter(|file| file.kind == FileKind::Link)
-            .filter_map(|file| {
-                let place = self.folder.join(&file.path);
-                let target = fs::read_link(&place).ok()?;
-                paths::below(self.folder, &paths::resolve(place.parent()?, target))
-            })
-            .collect()
+        self.links.iter().filter_map(|link| link.target_in(self.folder)).collect()
     }
 }
 

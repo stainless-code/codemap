@@ -254,6 +254,36 @@ mod tests {
         }
     }
 
+    /// What Git, a stack trace or a coverage report says counts from there.
+    #[test]
+    fn a_path_may_count_from_the_top_of_the_repository() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = canonical(folder.path());
+        let web = top.join("apps/web");
+        for file in [".git/HEAD", "apps/web/src/main.ts", "apps/web/apps/web/twin.ts"] {
+            let file = top.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "").unwrap();
+        }
+        for (typed, path, as_written) in [
+            ("src/main.ts", "src/main.ts", "src/main.ts"),
+            ("./src//main.ts", "src/main.ts", "./src//main.ts"),
+            ("src/", "src", "src/"),
+            ("apps/web/src/main.ts", "src/main.ts", "src/main.ts"),
+            ("apps/web/src/gone.ts", "src/gone.ts", "src/gone.ts"),
+            ("apps/web/src/", "src", "src/"),
+            // The project has it at this very place.
+            ("apps/web/twin.ts", "apps/web/twin.ts", "apps/web/twin.ts"),
+            ("apps/web2/a.ts", "apps/web2/a.ts", "apps/web2/a.ts"),
+            ("../api/a.ts", "../api/a.ts", "../api/a.ts"),
+            ("https://a//b", "https:/a/b", "https://a//b"),
+        ] {
+            assert_eq!(in_project(&web, typed), path, "{typed}");
+            assert_eq!(in_project_or_as_written(&web, typed), as_written, "{typed}");
+        }
+        assert_eq!(in_project(&top, "apps/web/src/main.ts"), "apps/web/src/main.ts");
+    }
+
     #[test]
     fn follows_links_on_the_way() {
         let (inside, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

@@ -28,6 +28,9 @@ confidence-threshold = 0.9
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+# Codemap opens no connection by itself. Only a pinned version is loaded, with
+# the `curl` or `wget` of the system.
+deny = ["curl", "hyper", "isahc", "minreq", "native-tls", "reqwest", "rustls", "ureq"]
 
 [sources]
 unknown-registry = "deny"

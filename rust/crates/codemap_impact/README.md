@@ -60,6 +60,16 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   If `api` is only handed on, as in `register(api)`, the caller stays certain. Else every `console.log(api)` would cast doubt on all of them.
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
+
+- **`affected` says when the index is behind.** With `"autoIndex": false` nothing updates it before the answer. After an edit of `a.ts`, the TypeScript version answers from the old index and doesn't mention it. Here a line on stderr comes first:
+
+  ```text
+  $ codemap affected
+  Working tree has 1 unindexed change(s); run `codemap` or enable watch before trusting structural queries.
+  1 test file imports `a.ts`, directly or through other files. …
+  a.test.ts	(depth 1)
+  ```
+
 - **The order of the fields in JSON.** Rows of `matches` have one order here; in the TypeScript version it depends on the kind of the row.
 - `trace` prints the six fields of a hop, also when a project has its own recipe
   `call-path`. TypeScript prints every column of that recipe, which no published

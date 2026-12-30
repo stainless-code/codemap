@@ -1,5 +1,7 @@
 //! The config of a commit, and the recipes beside it. A config that has to be
-//! run is run on a copy of the commit, so it can't reach into the project.
+//! run is run in a copy of the commit, so that it imports the files of that
+//! commit. It can still write wherever its user can: the README says which
+//! configs are run, and why.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,9 +10,9 @@ use codemap_project::config::{self, Source, UserConfig};
 use codemap_project::{Refusal, paths, state};
 use tempfile::TempDir;
 
-use crate::commit::{Commit, CommitFile};
+use crate::commit::{Commit, CommitFile, Written};
 use crate::git::{Given, cannot_start, missing_files_message, run, top_of};
-use crate::name_paths;
+use crate::{links, name_paths};
 
 /// Where a project keeps its settings.
 #[derive(Clone, Copy, Debug)]
@@ -37,6 +39,8 @@ pub struct OldSettings {
 struct Copy {
     scratch: TempDir,
     unwritten: Vec<String>,
+    /// Those that lead out of it, or to nothing.
+    dead_links: Vec<String>,
 }
 
 const OWN_PACKAGE: &str = "@stainless-code/codemap";
@@ -121,7 +125,9 @@ impl OldSettings {
         let top = copy.top();
         let state_dir = top.join(&self.state_dir);
         let config_file = config_file.map(|file| top.join(file));
-        refuse_links_out(&top, &state_dir, config_file.as_deref())?;
+        for path in [Some(&state_dir), config_file.as_ref()].into_iter().flatten() {
+            copy.refuse_dead_links(&top, path)?;
+        }
         let Some(file) = config::find(&state_dir, config_file.as_deref())? else {
             return Ok(UserConfig::default());
         };
@@ -167,18 +173,33 @@ impl Copy {
         let cannot_make = |error| Refusal(format!("codemap: can't make a folder: {error}"));
         let scratch =
             tempfile::Builder::new().prefix("codemap-base-").tempdir().map_err(cannot_make)?;
-        let mut copy = Self { scratch, unwritten: Vec::new() };
+        let mut copy = Self { scratch, unwritten: Vec::new(), dead_links: Vec::new() };
         fs::create_dir(copy.top()).map_err(cannot_make)?;
         let commit = Commit::read(top, commit)?;
         let files: Vec<&CommitFile> =
             commit.below(folder).into_iter().map(|(_, file)| file).collect();
-        let unwritten = commit.write(&files, &copy.top())?;
-        copy.unwritten = unwritten.iter().map(|file| file.path.clone()).collect();
+        let Written { forbidden, mut links } = commit.write(&files, &copy.top())?;
+        links::make(&mut links, &copy.top()).map_err(cannot_make)?;
+        copy.unwritten = forbidden.iter().map(|file| file.path.clone()).collect();
+        let dead = links.into_iter().filter(|link| !link.is_made);
+        copy.dead_links = dead.map(|link| link.path).collect();
         Ok(copy)
     }
 
     fn top(&self) -> PathBuf {
         paths::canonical(self.scratch.path()).join("base")
+    }
+
+    /// On the way to `path`, or below it.
+    fn refuse_dead_links(&self, top: &Path, path: &Path) -> Result<(), Refusal> {
+        let place = paths::below(top, &paths::canonical(path)).unwrap_or_default();
+        let is_on_the_way =
+            |link: &&String| paths::is_below(&place, link) || paths::is_below(link, &place);
+        let Some(link) = self.dead_links.iter().find(is_on_the_way) else { return Ok(()) };
+        Err(Refusal(format!(
+            "{} is a link that leads out of the repository, or to a file that isn't in this commit.",
+            top.join(link).display()
+        )))
     }
 
     fn without_path(&self, text: &str) -> String {
@@ -217,30 +238,6 @@ fn path_in(top: &Path, path: &Path, (what, option): Setting) -> Result<String, R
             path.display()
         ))
     })
-}
-
-fn refuse_links_out(
-    top: &Path,
-    state_dir: &Path,
-    config_file: Option<&Path>,
-) -> Result<(), Refusal> {
-    let mut open = vec![state_dir.to_owned()];
-    open.extend(config_file.map(Path::to_owned));
-    while let Some(path) = open.pop() {
-        let Ok(found) = fs::symlink_metadata(&path) else { continue };
-        let real = dunce::canonicalize(&path);
-        if !real.is_ok_and(|real| real.starts_with(top)) {
-            return Err(Refusal(format!(
-                "{} is a link that leads out of the repository, or to a file that isn't in this commit.",
-                path.display()
-            )));
-        }
-        if found.is_dir() {
-            let entries = fs::read_dir(&path).map_err(|error| Refusal(error.to_string()))?;
-            open.extend(entries.flatten().map(|entry| entry.path()));
-        }
-    }
-    Ok(())
 }
 
 /// All that a config imports from codemap itself.

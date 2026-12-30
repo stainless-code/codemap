@@ -1,0 +1,1620 @@
+[
+  {
+    "name": "recipes of a project, right and wrong",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export const a = 1;\n",
+          ".codemap/recipes/m000.sql": "SELECT path FROM files",
+          ".codemap/recipes/m000.md": "# unrelated\n",
+          ".codemap/recipes/m001.sql": "SELECT path FROM files",
+          ".codemap/recipes/m001.md": "# Fan-out\n\nWhen to use: …\n\nFollow-up SQL: …\n",
+          ".codemap/recipes/m002.sql": "SELECT path FROM files",
+          ".codemap/recipes/m002.md": "## Heading two\n\ncontent\n",
+          ".codemap/recipes/m003.sql": "SELECT path FROM files",
+          ".codemap/recipes/m003.md": "Just some plain markdown.\n",
+          ".codemap/recipes/m004.sql": "SELECT path FROM files",
+          ".codemap/recipes/m004.md": "---\nactions:\n  - type: review-coupling\n---\nBody line one\nBody line two\n",
+          ".codemap/recipes/m005.sql": "SELECT path FROM files",
+          ".codemap/recipes/m005.md": "---\nactions:\n  - type: split-barrel\n    description: \"Confirm intent before splitting.\"\n---\nbody\n",
+          ".codemap/recipes/m006.sql": "SELECT path FROM files",
+          ".codemap/recipes/m006.md": "---\nactions:\n  - type: apply-x\n    command: codemap apply foo --params old={{old}} --yes\n---\n",
+          ".codemap/recipes/m007.sql": "SELECT path FROM files",
+          ".codemap/recipes/m007.md": "---\nactions:\n  - type: delete-file\n    auto_fixable: true\n    description: bare unquoted text is fine\n---\nbody\n",
+          ".codemap/recipes/m008.sql": "SELECT path FROM files",
+          ".codemap/recipes/m008.md": "---\nactions:\n  - type: a\n  - type: b\n    description: second\n---\nbody\n",
+          ".codemap/recipes/m009.sql": "SELECT path FROM files",
+          ".codemap/recipes/m009.md": "---\nsome_other_key: value\n---\nbody\n",
+          ".codemap/recipes/m010.sql": "SELECT path FROM files",
+          ".codemap/recipes/m010.md": "---\nlater: true\nactions:\n  - type: review\n    later: 1\nparams:\n  - name: old\n    type: string\n    later: x\n---\nbody\n",
+          ".codemap/recipes/m011.sql": "SELECT path FROM files",
+          ".codemap/recipes/m011.md": "---\nactions:\n  - type: foo\nthis never closes\n",
+          ".codemap/recipes/m012.sql": "SELECT path FROM files",
+          ".codemap/recipes/m012.md": "---\nparams:\n  - name: kind\n    type: string\n    required: true\n    description: Symbol kind\n  - name: min_coverage\n    type: number\n    required: false\n    default: 80\n  - name: include_tests\n    type: boolean\n    default: true\n---\nbody\n",
+          ".codemap/recipes/m013.sql": "SELECT path FROM files",
+          ".codemap/recipes/m013.md": "---\nactions:\n  - type: review-coupling\n    description: \"High fan-out usually means orchestrator role.\"\n---\n\nTop 10 files by dependency fan-out (edge count)\n",
+          ".codemap/recipes/m014.sql": "SELECT path FROM files",
+          ".codemap/recipes/m014.md": "---\nanchor: symbol\n---\nbody\n",
+          ".codemap/recipes/m015.sql": "SELECT path FROM files",
+          ".codemap/recipes/m015.md": "---\nanchor: file\n---\nbody\n",
+          ".codemap/recipes/m016.sql": "SELECT path FROM files",
+          ".codemap/recipes/m016.md": "---\nanchor: global\n---\nbody\n",
+          ".codemap/recipes/m017.sql": "SELECT path FROM files",
+          ".codemap/recipes/m017.md": "---\ncategory: Graphs\n---\nbody\n",
+          ".codemap/recipes/m019.sql": "SELECT path FROM files",
+          ".codemap/recipes/m019.md": "---\nanchor: symbol # symbol | file | global\n---\nbody\n",
+          ".codemap/recipes/m020.sql": "SELECT path FROM files",
+          ".codemap/recipes/m020.md": "---\nanchor: \"file\"\ncategory: \"a # b\"\n---\nbody\n",
+          ".codemap/recipes/m022.sql": "SELECT path FROM files",
+          ".codemap/recipes/m022.md": "---\nmeasure:\n  column: size # the value\n  things: \"big things\"\n  path: file_path\n  name: name\nparams:\n  - name: row_limit\n    type: number\n    default: 5\n    no_limit: -1\n  - name: by_symbol\n    type: boolean\n    changes_value: true\n    things: functions\n---\nbody\n",
+          ".codemap/recipes/m026.sql": "SELECT path FROM files",
+          ".codemap/recipes/m026.md": "---\nparams:\n  - name: top\n    type: number\n---\nbody\n",
+          ".codemap/recipes/m027.sql": "SELECT path FROM files",
+          ".codemap/recipes/m027.md": "---\nmeasure:\n  column: size\n  things: things\n  path: file_path\n---\nbody\n",
+          ".codemap/recipes/m028.sql": "SELECT path FROM files",
+          ".codemap/recipes/m028.md": "---\nmeasure:\n  column: size\n  things: things\n  path: file_path\n  name: label\n---\nbody\n",
+          ".codemap/recipes/m029.sql": "SELECT path FROM files",
+          ".codemap/recipes/m029.md": "---\nmeasure:\n  column: size\n  things: things\n  path: file_path\n  name: label\nidentity:\n  - kind\n---\nbody\n",
+          ".codemap/recipes/m034.sql": "SELECT path FROM files",
+          ".codemap/recipes/m034.md": "---\ngroup:\n  column: cycle_id # the same in a cycle\n  noun: cycle\n---\nbody\n",
+          ".codemap/recipes/m042.sql": "SELECT path FROM files",
+          ".codemap/recipes/m042.md": "---\ngroup: # one per letter\n  column: letter\n  noun: letter\n---\nbody\n",
+          ".codemap/recipes/m043.sql": "SELECT path FROM files",
+          ".codemap/recipes/m043.md": "---\nanchor: file\nplan_scope: importers\nplan_depth_param: max_depth\nparams:\n  - name: changed_files\n    type: string\n    required: true\n  - name: max_depth\n    type: number\n    default: 50\n  - name: in_file\n    type: string\n---\nbody\n",
+          ".codemap/recipes/m044.sql": "SELECT path FROM files",
+          ".codemap/recipes/m044.md": "---\nanchor: file\nplan_prefix: in_file\nparams:\n  - name: changed_files\n    type: string\n    required: true\n  - name: max_depth\n    type: number\n    default: 50\n  - name: in_file\n    type: string\n---\nbody\n",
+          ".codemap/recipes/m050.sql": "SELECT path FROM files",
+          ".codemap/recipes/m050.md": "---\nplan_scope: importers\nparams:\n  - name: file_path\n    type: string\n---\nbody\n",
+          ".codemap/recipes/m051.sql": "SELECT path FROM files",
+          ".codemap/recipes/m051.md": "---\nplan_scope: calls\nparams:\n  - name: name\n    type: string\n---\nbody\n",
+          ".codemap/recipes/m057.sql": "SELECT path FROM files",
+          ".codemap/recipes/m057.md": "---\ncategory: Team # not a comment\nparams:\n  - name: file_path\n    type: string\n    description: Fix #123 in the file path\nactions:\n  - type: flag\n    description: Fix #123 first\n---\nbody"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["recipes", "m0", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[\n  {\n    \"id\": \"m000\",\n    \"description\": \"unrelated\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m000\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"# unrelated\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m001\",\n    \"description\": \"Fan-out\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m001\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"# Fan-out\\n\\nWhen to use: …\\n\\nFollow-up SQL: …\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m002\",\n    \"description\": \"Heading two\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m002\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"## Heading two\\n\\ncontent\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m003\",\n    \"description\": \"Just some plain markdown.\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m003\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"Just some plain markdown.\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m004\",\n    \"description\": \"Body line one\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m004\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"Body line one\\nBody line two\\n\",\n    \"actions\": [\n      {\n        \"type\": \"review-coupling\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m005\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m005\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"actions\": [\n      {\n        \"type\": \"split-barrel\",\n        \"description\": \"Confirm intent before splitting.\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m006\",\n    \"description\": \"m006\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m006\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"\",\n    \"actions\": [\n      {\n        \"type\": \"apply-x\",\n        \"command\": \"codemap apply foo --params old={{old}} --yes\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m007\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m007\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"actions\": [\n      {\n        \"type\": \"delete-file\",\n        \"auto_fixable\": true,\n        \"description\": \"bare unquoted text is fine\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m008\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m008\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"actions\": [\n      {\n        \"type\": \"a\"\n      },\n      {\n        \"type\": \"b\",\n        \"description\": \"second\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m009\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m009\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m010\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m010\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"actions\": [\n      {\n        \"type\": \"review\"\n      }\n    ],\n    \"params\": [\n      {\n        \"name\": \"old\",\n        \"type\": \"string\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m011\",\n    \"description\": \"---\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m011\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"---\\nactions:\\n  - type: foo\\nthis never closes\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m012\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m012 --params kind=example\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"params\": [\n      {\n        \"name\": \"kind\",\n        \"type\": \"string\",\n        \"required\": true,\n        \"description\": \"Symbol kind\"\n      },\n      {\n        \"name\": \"min_coverage\",\n        \"type\": \"number\",\n        \"required\": false,\n        \"default\": 80\n      },\n      {\n        \"name\": \"include_tests\",\n        \"type\": \"boolean\",\n        \"default\": true\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m013\",\n    \"description\": \"Top 10 files by dependency fan-out (edge count)\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m013\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"\\nTop 10 files by dependency fan-out (edge count)\\n\",\n    \"actions\": [\n      {\n        \"type\": \"review-coupling\",\n        \"description\": \"High fan-out usually means orchestrator role.\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m014\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m014\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"symbol\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m015\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m015\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"file\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m016\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m016\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m017\",\n    \"description\": \"body\",\n    \"category\": \"Graphs\",\n    \"example\": \"codemap query --recipe m017\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m019\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m019\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"symbol\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m020\",\n    \"description\": \"body\",\n    \"category\": \"a # b\",\n    \"example\": \"codemap query --recipe m020\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"file\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m022\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m022\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"params\": [\n      {\n        \"name\": \"row_limit\",\n        \"type\": \"number\",\n        \"default\": 5,\n        \"no_limit\": -1\n      },\n      {\n        \"name\": \"by_symbol\",\n        \"type\": \"boolean\",\n        \"changes_value\": true,\n        \"things\": \"functions\"\n      }\n    ],\n    \"measure\": {\n      \"column\": \"size\",\n      \"things\": \"big things\",\n      \"path\": \"file_path\",\n      \"name\": \"name\"\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m026\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m026\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"params\": [\n      {\n        \"name\": \"top\",\n        \"type\": \"number\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m027\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m027\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"measure\": {\n      \"column\": \"size\",\n      \"things\": \"things\",\n      \"path\": \"file_path\"\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m028\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m028\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"measure\": {\n      \"column\": \"size\",\n      \"things\": \"things\",\n      \"path\": \"file_path\",\n      \"name\": \"label\"\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m029\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m029\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"measure\": {\n      \"column\": \"size\",\n      \"things\": \"things\",\n      \"path\": \"file_path\",\n      \"name\": \"label\"\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m034\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m034\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"group\": {\n      \"column\": \"cycle_id\",\n      \"noun\": \"cycle\"\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m042\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m042\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"global\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"group\": {\n      \"column\": \"letter\",\n      \"noun\": \"letter\"\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m043\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m043 --params changed_files=example\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"file\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"params\": [\n      {\n        \"name\": \"changed_files\",\n        \"type\": \"string\",\n        \"required\": true\n      },\n      {\n        \"name\": \"max_depth\",\n        \"type\": \"number\",\n        \"default\": 50\n      },\n      {\n        \"name\": \"in_file\",\n        \"type\": \"string\"\n      }\n    ],\n    \"plan\": {\n      \"scope\": \"importers\",\n      \"depthParam\": \"max_depth\",\n      \"prefixParams\": []\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m044\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m044 --params changed_files=example\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"file\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"params\": [\n      {\n        \"name\": \"changed_files\",\n        \"type\": \"string\",\n        \"required\": true\n      },\n      {\n        \"name\": \"max_depth\",\n        \"type\": \"number\",\n        \"default\": 50\n      },\n      {\n        \"name\": \"in_file\",\n        \"type\": \"string\"\n      }\n    ],\n    \"plan\": {\n      \"scope\": \"neighbours\",\n      \"prefixParams\": [\n        \"in_file\"\n      ]\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m050\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m050\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"file\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"params\": [\n      {\n        \"name\": \"file_path\",\n        \"type\": \"string\"\n      }\n    ],\n    \"plan\": {\n      \"scope\": \"importers\",\n      \"prefixParams\": []\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m051\",\n    \"description\": \"body\",\n    \"category\": \"Project recipes\",\n    \"example\": \"codemap query --recipe m051\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"symbol\",\n    \"source\": \"project\",\n    \"body\": \"body\\n\",\n    \"params\": [\n      {\n        \"name\": \"name\",\n        \"type\": \"string\"\n      }\n    ],\n    \"plan\": {\n      \"scope\": \"calls\",\n      \"prefixParams\": []\n    },\n    \"last_run_at\": null,\n    \"run_count\": 0\n  },\n  {\n    \"id\": \"m057\",\n    \"description\": \"body\",\n    \"category\": \"Team # not a comment\",\n    \"example\": \"codemap query --recipe m057\",\n    \"sql\": \"SELECT path FROM files\",\n    \"anchor\": \"file\",\n    \"source\": \"project\",\n    \"body\": \"body\",\n    \"actions\": [\n      {\n        \"type\": \"flag\",\n        \"description\": \"Fix #123 first\"\n      }\n    ],\n    \"params\": [\n      {\n        \"name\": \"file_path\",\n        \"type\": \"string\",\n        \"description\": \"Fix #123 in the file path\"\n      }\n    ],\n    \"last_run_at\": null,\n    \"run_count\": 0\n  }\n]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["recipes", "m0"],
+            "is": {
+              "code": 0,
+              "out": "Graphs\n  m017  body  (anchor: global)\n    No parameters\n    codemap query --recipe m017\n\nProject recipes\n  m000  unrelated  (anchor: global)\n    No parameters\n    codemap query --recipe m000\n  m001  Fan-out  (anchor: global)\n    No parameters\n    codemap query --recipe m001\n  m002  Heading two  (anchor: global)\n    No parameters\n    codemap query --recipe m002\n  m003  Just some plain markdown.  (anchor: global)\n    No parameters\n    codemap query --recipe m003\n  m004  Body line one  (anchor: global)\n    No parameters\n    codemap query --recipe m004\n  m005  body  (anchor: global)\n    No parameters\n    codemap query --recipe m005\n  m006  m006  (anchor: global)\n    No parameters\n    codemap query --recipe m006\n  m007  body  (anchor: global)\n    No parameters\n    codemap query --recipe m007\n  m008  body  (anchor: global)\n    No parameters\n    codemap query --recipe m008\n  m009  body  (anchor: global)\n    No parameters\n    codemap query --recipe m009\n  m010  body  (anchor: global)\n    old (string, optional)\n    codemap query --recipe m010\n  m011  ---  (anchor: global)\n    No parameters\n    codemap query --recipe m011\n  m012  body  (anchor: global)\n    kind (string, required)  Symbol kind\n    min_coverage (number, optional, default 80)\n    include_tests (boolean, optional, default true)\n    codemap query --recipe m012 --params kind=example\n  m013  Top 10 files by dependency fan-out (edge count)  (anchor: global)\n    No parameters\n    codemap query --recipe m013\n  m014  body  (anchor: symbol)\n    No parameters\n    codemap query --recipe m014\n  m015  body  (anchor: file)\n    No parameters\n    codemap query --recipe m015\n  m016  body  (anchor: global)\n    No parameters\n    codemap query --recipe m016\n  m019  body  (anchor: symbol)\n    No parameters\n    codemap query --recipe m019\n  m022  body  (anchor: global)\n    Measures size of big things (--position)\n    row_limit (number, optional, default 5)\n    by_symbol (boolean, optional)\n    codemap query --recipe m022\n  m026  body  (anchor: global)\n    top (number, optional)\n    codemap query --recipe m026\n  m027  body  (anchor: global)\n    Measures size of things (--position)\n    No parameters\n    codemap query --recipe m027\n  m028  body  (anchor: global)\n    Measures size of things (--position)\n    No parameters\n    codemap query --recipe m028\n  m029  body  (anchor: global)\n    Measures size of things (--position)\n    No parameters\n    codemap query --recipe m029\n  m034  body  (anchor: global)\n    No parameters\n    codemap query --recipe m034\n  m042  body  (anchor: global)\n    No parameters\n    codemap query --recipe m042\n  m043  body  (anchor: file)\n    changed_files (string, required)\n    max_depth (number, optional, default 50)\n    in_file (string, optional)\n    codemap query --recipe m043 --params changed_files=example\n  m044  body  (anchor: file)\n    changed_files (string, required)\n    max_depth (number, optional, default 50)\n    in_file (string, optional)\n    codemap query --recipe m044 --params changed_files=example\n  m050  body  (anchor: file)\n    file_path (string, optional)\n    codemap query --recipe m050\n  m051  body  (anchor: symbol)\n    name (string, optional)\n    codemap query --recipe m051\n\nTeam # not a comment\n  m057  body  (anchor: file)\n    file_path (string, optional)  Fix #123 in the file path\n    codemap query --recipe m057\n\na # b\n  m020  body  (anchor: file)\n    No parameters\n    codemap query --recipe m020\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["recipes", "nothing-like-it", "--json"],
+            "is": { "code": 0, "out": "[]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m000", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m001", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m002", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m003", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m004", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m005", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m006", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m007", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m008", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m009", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m010", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m011", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m012", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe m012: missing required param \\\"kind\\\" (string). Declared params: kind (string, required), min_coverage (number, optional), include_tests (boolean, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m013", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m014", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"symbol\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m015", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"file\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m016", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m017", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m019", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"symbol\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m020", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"file\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m022", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m026", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m027", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m028", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m029", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m034", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m042", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"global\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m043", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe m043: missing required param \\\"changed_files\\\" (string). Declared params: changed_files (string, required), max_depth (number, optional), in_file (string, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m044", "--print-plan"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe m044: missing required param \\\"changed_files\\\" (string). Declared params: changed_files (string, required), max_depth (number, optional), in_file (string, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m050", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"file\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m051", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"symbol\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "m057", "--print-plan"],
+            "is": {
+              "code": 0,
+              "out": "{\"anchor\":\"file\",\"mode\":\"full\",\"files\":[]}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m018.sql": "SELECT path FROM files",
+          ".codemap/recipes/m018.md": "---\nanchor: module\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m018"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m018\\\" at <root>/.codemap/recipes/m018.md: anchor \\\"module\\\" is not valid; expected one of: symbol, file, global.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m021.sql": "SELECT path FROM files",
+          ".codemap/recipes/m021.md": "---\nanchor: \"a # b\"\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m021"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m021\\\" at <root>/.codemap/recipes/m021.md: anchor \\\"a # b\\\" is not valid; expected one of: symbol, file, global.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m018.sql", ".codemap/recipes/m018.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m023.sql": "SELECT path FROM files",
+          ".codemap/recipes/m023.md": "---\nmeasure:\n  column: size\n  things: things\n  path: file_path\nparams:\n  - name: top\n    type: number\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m023"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m023\\\" at <root>/.codemap/recipes/m023.md: param \\\"top\\\" needs either no_limit (the value with which it leaves no row out) or changes_value: true (it changes size), because the recipe has a measure.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m021.sql", ".codemap/recipes/m021.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m024.sql": "SELECT path FROM files",
+          ".codemap/recipes/m024.md": "---\nmeasure:\n  column: size\n  things: things\n  path: file_path\nparams:\n  - name: top\n    type: number\n    changes_value: false\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m024"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m024\\\" at <root>/.codemap/recipes/m024.md: param \\\"top\\\" needs either no_limit (the value with which it leaves no row out) or changes_value: true (it changes size), because the recipe has a measure.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m023.sql", ".codemap/recipes/m023.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m025.sql": "SELECT path FROM files",
+          ".codemap/recipes/m025.md": "---\nmeasure:\n  column: size\n  things: things\n  path: file_path\nparams:\n  - name: top\n    type: number\n    no_limit: -1\n    changes_value: true\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m025"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m025\\\" at <root>/.codemap/recipes/m025.md: param \\\"top\\\" needs either no_limit (the value with which it leaves no row out) or changes_value: true (it changes size), because the recipe has a measure.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m024.sql", ".codemap/recipes/m024.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m030.sql": "SELECT path FROM files",
+          ".codemap/recipes/m030.md": "---\nmeasure:\n  column: size\n  things: things\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m030"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m030\\\" at <root>/.codemap/recipes/m030.md: measure needs the keys column, things and path, and may have name.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m025.sql", ".codemap/recipes/m025.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m031.sql": "SELECT path FROM files",
+          ".codemap/recipes/m031.md": "---\nmeasure:\n  column: size\n  things: things\n  path: p\n  nmae: name\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m031"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m031\\\" at <root>/.codemap/recipes/m031.md: measure needs the keys column, things and path, and may have name.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m030.sql", ".codemap/recipes/m030.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m032.sql": "SELECT path FROM files",
+          ".codemap/recipes/m032.md": "---\nmeasure:\n  column: size\n  things: things\n  path: p\n  name: \"\"\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m032"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m032\\\" at <root>/.codemap/recipes/m032.md: measure needs the keys column, things and path, and may have name.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m031.sql", ".codemap/recipes/m031.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m033.sql": "SELECT path FROM files",
+          ".codemap/recipes/m033.md": "---\nmeasure:\n  column: size\n  things: things\n  path: p\n  name:\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m033"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m033\\\" at <root>/.codemap/recipes/m033.md: measure needs the keys column, things and path, and may have name.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m032.sql", ".codemap/recipes/m032.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m035.sql": "SELECT path FROM files",
+          ".codemap/recipes/m035.md": "---\ngroup:\n  column: cycle_id\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m035"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m035\\\" at <root>/.codemap/recipes/m035.md: group needs the keys column and noun.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m033.sql", ".codemap/recipes/m033.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m036.sql": "SELECT path FROM files",
+          ".codemap/recipes/m036.md": "---\ngroup:\n  noun: cycle\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m036"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m036\\\" at <root>/.codemap/recipes/m036.md: group needs the keys column and noun.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m035.sql", ".codemap/recipes/m035.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m037.sql": "SELECT path FROM files",
+          ".codemap/recipes/m037.md": "---\ngroup:\n  column: cycle_id\n  noun: cycle\n  things: cycles\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m037"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m037\\\" at <root>/.codemap/recipes/m037.md: group needs the keys column and noun.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m036.sql", ".codemap/recipes/m036.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m038.sql": "SELECT path FROM files",
+          ".codemap/recipes/m038.md": "---\ngroup: letter\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m038"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m038\\\" at <root>/.codemap/recipes/m038.md: group needs the keys column and noun.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m037.sql", ".codemap/recipes/m037.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m039.sql": "SELECT path FROM files",
+          ".codemap/recipes/m039.md": "---\ngroup: letter\n  column: letter\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m039"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m039\\\" at <root>/.codemap/recipes/m039.md: group needs the keys column and noun.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m038.sql", ".codemap/recipes/m038.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m040.sql": "SELECT path FROM files",
+          ".codemap/recipes/m040.md": "---\nmeasure: letter\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m040"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m040\\\" at <root>/.codemap/recipes/m040.md: measure needs the keys column, things and path, and may have name.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m039.sql", ".codemap/recipes/m039.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m041.sql": "SELECT path FROM files",
+          ".codemap/recipes/m041.md": "---\nmeasure: letter\n  column: letter\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m041"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m041\\\" at <root>/.codemap/recipes/m041.md: measure needs the keys column, things and path, and may have name.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m040.sql", ".codemap/recipes/m040.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m045.sql": "SELECT path FROM files",
+          ".codemap/recipes/m045.md": "---\nanchor: file\nplan_scope: sideways\nparams:\n  - name: changed_files\n    type: string\n    required: true\n  - name: max_depth\n    type: number\n    default: 50\n  - name: in_file\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m045"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m045\\\" at <root>/.codemap/recipes/m045.md: plan_scope \\\"sideways\\\" is not valid; expected one of: neighbours, importers, calls, ancestors, descendants.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m041.sql", ".codemap/recipes/m041.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m046.sql": "SELECT path FROM files",
+          ".codemap/recipes/m046.md": "---\nanchor: file\nplan_depth_param: hops\nparams:\n  - name: changed_files\n    type: string\n    required: true\n  - name: max_depth\n    type: number\n    default: 50\n  - name: in_file\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m046"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m046\\\" at <root>/.codemap/recipes/m046.md: plan_depth_param \\\"hops\\\" is not a declared param; declare it under `params:` or drop the key.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m045.sql", ".codemap/recipes/m045.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m047.sql": "SELECT path FROM files",
+          ".codemap/recipes/m047.md": "---\nanchor: file\nplan_prefix: in_path\nparams:\n  - name: changed_files\n    type: string\n    required: true\n  - name: max_depth\n    type: number\n    default: 50\n  - name: in_file\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m047"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m047\\\" at <root>/.codemap/recipes/m047.md: plan_prefix \\\"in_path\\\" is not a declared param; declare it under `params:` or drop the key.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m046.sql", ".codemap/recipes/m046.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m048.sql": "SELECT path FROM files",
+          ".codemap/recipes/m048.md": "---\nanchor: symbol\nplan_scope: importers\nparams:\n  - name: name\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m048"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m048\\\" at <root>/.codemap/recipes/m048.md: plan_scope \\\"importers\\\" needs a file anchor, but this recipe is anchored on \\\"symbol\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m047.sql", ".codemap/recipes/m047.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m049.sql": "SELECT path FROM files",
+          ".codemap/recipes/m049.md": "---\nanchor: file\nplan_scope: calls\nparams:\n  - name: file_path\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m049"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m049\\\" at <root>/.codemap/recipes/m049.md: plan_scope \\\"calls\\\" needs a symbol anchor, but this recipe is anchored on \\\"file\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m048.sql", ".codemap/recipes/m048.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m052.sql": "SELECT path FROM files",
+          ".codemap/recipes/m052.md": "---\nplan_scope: calls\nparams:\n  - name: file_path\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m052"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m052\\\" at <root>/.codemap/recipes/m052.md: plan_scope \\\"calls\\\" needs a symbol anchor, but this recipe is anchored on \\\"file\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m049.sql", ".codemap/recipes/m049.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m053.sql": "SELECT path FROM files",
+          ".codemap/recipes/m053.md": "---\nplan_scope: importers\nparams:\n  - name: name\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m053"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m053\\\" at <root>/.codemap/recipes/m053.md: plan_scope \\\"importers\\\" needs a file anchor, but this recipe is anchored on \\\"symbol\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m052.sql", ".codemap/recipes/m052.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m054.sql": "SELECT path FROM files",
+          ".codemap/recipes/m054.md": "---\nanchor: symbol\nplan_prefix: in_file\nparams:\n  - name: name\n    type: string\n  - name: in_file\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m054"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m054\\\" at <root>/.codemap/recipes/m054.md: plan_prefix \\\"in_file\\\" is only planned for a file anchor, but this recipe is anchored on \\\"symbol\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m053.sql", ".codemap/recipes/m053.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m055.sql": "SELECT path FROM files",
+          ".codemap/recipes/m055.md": "---\nanchor: global\nplan_prefix: in_file\nparams:\n  - name: in_file\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m055"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m055\\\" at <root>/.codemap/recipes/m055.md: plan_prefix \\\"in_file\\\" is only planned for a file anchor, but this recipe is anchored on \\\"global\\\".\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m054.sql", ".codemap/recipes/m054.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/m056.sql": "SELECT path FROM files",
+          ".codemap/recipes/m056.md": "---\nanchor: file\nplan_depth_param: max_depth\nparams:\n  - name: changed_files\n    type: string\n    required: true\n  - name: max_depth\n    type: number\n    default: 50\n  - name: in_file\n    type: string\n---\nbody\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "m056"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"m056\\\" at <root>/.codemap/recipes/m056.md: plan_depth_param \\\"max_depth\\\" needs a multi-hop plan_scope (importers, calls, ancestors, descendants), but this recipe plans the default \\\"neighbours\\\" scope.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m055.sql", ".codemap/recipes/m055.md"]
+      },
+      {
+        "write": {
+          ".codemap/recipes/s057.sql": "-- this is just a comment\n   \n-- and another\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "s057"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"s057\\\" at <root>/.codemap/recipes/s057.sql is empty (no SQL after stripping -- comments and whitespace).\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/m056.sql", ".codemap/recipes/m056.md"]
+      },
+      {
+        "write": { ".codemap/recipes/s063.sql": "" },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "s063"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"s063\\\" at <root>/.codemap/recipes/s063.sql is empty (no SQL after stripping -- comments and whitespace).\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/s057.sql"]
+      },
+      {
+        "write": { ".codemap/recipes/s067.sql": "ATTACH DATABASE 'x.db' AS e" },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "s067"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"s067\\\" at <root>/.codemap/recipes/s067.sql starts with \\\"ATTACH\\\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/s063.sql"]
+      },
+      {
+        "write": { ".codemap/recipes/s068.sql": "DETACH e" },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "s068"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"s068\\\" at <root>/.codemap/recipes/s068.sql starts with \\\"DETACH\\\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/s067.sql"]
+      },
+      {
+        "write": { ".codemap/recipes/s069.sql": "VACUUM INTO 'x.db'" },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "s069"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"s069\\\" at <root>/.codemap/recipes/s069.sql starts with \\\"VACUUM\\\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/s068.sql"]
+      },
+      {
+        "write": { ".codemap/recipes/s070.sql": "-- only a comment" },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "s070"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"s070\\\" at <root>/.codemap/recipes/s070.sql is empty (no SQL after stripping -- comments and whitespace).\"}\n",
+              "err": ""
+            }
+          }
+        ],
+        "delete": [".codemap/recipes/s069.sql"]
+      },
+      {
+        "delete": [".codemap/recipes/s070.sql"],
+        "runs": [
+          {
+            "args": ["query", "--json", "ATTACH DATABASE 'x.db' AS e"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"ATTACH is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "DETACH e"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"DETACH is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "VACUUM INTO 'x.db'"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"VACUUM is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "-- only a comment"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown option \\\"-- only a comment\\\". To pass it as SQL: codemap query -- \\\"<SQL>\\\". The SQL after a \\\"--\\\" comment starts on a new line.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "(SELECT 1)"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"This statement is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "/* unclosed SELECT 1"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"This statement is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "parameters of a recipe",
+    "projectFolder": "apps/web",
+    "steps": [
+      {
+        "write": {
+          "apps/web/src/main.ts": "export const x = 1;\n",
+          "apps/web/.codemap/config.json": "{}",
+          "apps/web/.codemap/recipes/ex.sql": "SELECT ? AS kind, ? AS min_coverage, ? AS include_tests",
+          "apps/web/.codemap/recipes/ex.md": "---\nparams:\n  - name: kind\n    type: string\n    required: true\n  - name: min_coverage\n    type: number\n    default: 80\n  - name: include_tests\n    type: boolean\n    default: true\n---\nAbout.\n",
+          "apps/web/.codemap/recipes/pa.sql": "SELECT ? AS target, ? AS in_file, ? AS path_prefix, ? AS name, ? AS file, ? AS path",
+          "apps/web/.codemap/recipes/pa.md": "---\nparams:\n  - name: target\n    type: string\n    required: true\n  - name: in_file\n    type: string\n  - name: path_prefix\n    type: string\n  - name: name\n    type: string\n  - name: file\n    type: string\n  - name: path\n    type: string\n---\nAbout.\n",
+          "apps/web/.codemap/recipes/plain.sql": "SELECT 1 AS a"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z",
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "ex"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe ex: missing required param \\\"kind\\\" (string). Declared params: kind (string, required), min_coverage (number, optional), include_tests (boolean, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=function"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"function\",\"min_coverage\":80,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=function,min_coverage=42,include_tests=false"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"function\",\"min_coverage\":42,\"include_tests\":0}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=a",
+              "--params",
+              "kind=b"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"b\",\"min_coverage\":80,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=a=b"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"a=b\",\"min_coverage\":80,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "ex", "--params", "kind="],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"\",\"min_coverage\":80,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,typo=1"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe ex: unknown param \\\"typo\\\". Declared params: kind (string, required), min_coverage (number, optional), include_tests (boolean, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,min_coverage=eighty"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe ex: --params min_coverage=\\\"eighty\\\" is not a number.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,include_tests=maybe"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe ex: --params include_tests=\\\"maybe\\\" is not a boolean (use true/false or 1/0).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,include_tests=1"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"f\",\"min_coverage\":80,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,include_tests=0"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"f\",\"min_coverage\":80,\"include_tests\":0}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,min_coverage=1.5"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe ex: --params min_coverage=\\\"1.5\\\" must be an integer.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,min_coverage=-3"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"f\",\"min_coverage\":-3,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,min_coverage=1e3"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"f\",\"min_coverage\":1000,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=f,min_coverage="
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"f\",\"min_coverage\":0,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              ",,kind=f,"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"f\",\"min_coverage\":80,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "ex",
+              "--params",
+              "kind=%Q%,min_coverage= 7 "
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"kind\":\"%Q%\",\"min_coverage\":7,\"include_tests\":1}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "plain",
+              "--params",
+              "kind=f"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe plain: unknown param \\\"kind\\\". This recipe declares no params.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "plain"],
+            "is": { "code": 0, "out": "[{\"a\":1}]\n", "err": "" }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=apps/web/src/main.ts,in_file=apps/web/src,path_prefix=apps/web/src,name=apps/web/src/main.ts"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"src/main.ts\",\"in_file\":\"src\",\"path_prefix\":\"src\",\"name\":\"apps/web/src/main.ts\",\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=https://a//b,file=./x,path=@scope/pkg/"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"https://a//b\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":\"x\",\"path\":\"@scope/pkg/\"}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=src//main.ts"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"src//main.ts\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=../web/src/main.ts"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"../web/src/main.ts\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=/etc/passwd"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"/etc/passwd\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=src/*.ts"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"src/*.ts\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=."
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\".\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target=./"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "pa",
+              "--params",
+              "target="
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"target\":\"\",\"in_file\":null,\"path_prefix\":null,\"name\":null,\"file\":null,\"path\":null}]\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "recipes come and go",
+    "steps": [
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "write": { "src/a.ts": "export const a = 1;\n" },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          ".codemap/recipes/mine.sql": "SELECT 1 AS one",
+          ".codemap/recipes/mine.md": "Mine\n\nMore.\n"
+        },
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": { "code": 0, "out": "[{\"one\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": { "code": 0, "out": "SELECT 1 AS one\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".codemap/recipes/fan-in.sql": "SELECT 2 AS two" },
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": { "code": 0, "out": "[{\"one\":1}]\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": { "code": 0, "out": "SELECT 1 AS one\n", "err": "" }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": { "code": 0, "out": "SELECT 2 AS two\n", "err": "" }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": { "code": 0, "out": "[{\"two\":2}]\n", "err": "" }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".codemap/recipes/mine.sql": "DELETE FROM files" },
+        "delete": [".codemap/recipes/mine.md"],
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: Recipe \\\"mine\\\" at <root>/.codemap/recipes/mine.sql starts with \\\"DELETE\\\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: Recipe \"mine\" at <root>/.codemap/recipes/mine.sql starts with \"DELETE\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "SELECT 2 AS two\n",
+              "err": "codemap: skipped a recipe. Recipe \"mine\" at <root>/.codemap/recipes/mine.sql starts with \"DELETE\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[{\"two\":2}]\n",
+              "err": "codemap: skipped a recipe. Recipe \"mine\" at <root>/.codemap/recipes/mine.sql starts with \"DELETE\" — recipes must be read-only. Use `codemap query --save-baseline` for capturing rows; the runtime PRAGMA query_only=1 guard would also reject this at execution time.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "delete": [".codemap/recipes/mine.sql", ".codemap/recipes/fan-in.sql"],
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          },
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".st/recipes/mine.sql": "SELECT 3 AS three" },
+        "runs": [
+          {
+            "args": [
+              "--state-dir",
+              ".st",
+              "query",
+              "--recipe",
+              "mine",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"three\":3}]\n",
+              "err": "Auto-indexed (full) 1 file(s) in <time>.\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": { ".codemap/config.json": "{\"recipeRecency\":false}" },
+        "runs": [
+          {
+            "args": ["query", "--recipe", "mine", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown recipe \\\"mine\\\". Run `codemap recipes <term>` to search the catalog.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "mine"],
+            "is": {
+              "code": 1,
+              "out": "",
+              "err": "codemap: unknown recipe \"mine\". Run `codemap recipes <term>` to search the catalog.\n"
+            }
+          },
+          {
+            "args": ["query", "--print-sql", "fan-in"],
+            "is": {
+              "code": 0,
+              "out": "WITH importers AS (\n  SELECT to_path, COUNT(*) AS fan_in\n  FROM dependencies\n  GROUP BY to_path\n)\nSELECT i.to_path, i.fan_in, m.coverage_pct\nFROM importers i\n-- Outer join on the table itself: without coverage data the ranking still counts.\nLEFT JOIN (\n  SELECT\n    file_path,\n    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct\n  FROM coverage\n  GROUP BY file_path\n) m ON m.file_path = i.to_path\nLEFT JOIN files f ON f.path = i.to_path\nWHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)\nORDER BY i.fan_in DESC, i.to_path ASC\nLIMIT ?\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--recipe", "fan-in", "--json"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            }
+          }
+        ],
+        "index": true
+      }
+    ]
+  }
+]

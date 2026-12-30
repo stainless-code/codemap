@@ -1,0 +1,282 @@
+[
+  {
+    "name": "recipes about copied code",
+    "steps": [
+      {
+        "index": true,
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "clones"],
+            "is": {
+              "code": 0,
+              "out": "[{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":2,\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":2,\"file_path\":\"src/axb/three.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":3,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":3,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":36},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":3,\"file_path\":\"src/axb/three.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":4,\"mode\":\"strict\",\"token_length\":154,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":1,\"line_end\":17},{\"group_id\":4,\"mode\":\"strict\",\"token_length\":154,\"instance_count\":2,\"file_path\":\"src/four.ts\",\"line_start\":1,\"line_end\":18},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":3,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":17},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":3,\"file_path\":\"src/four.ts\",\"line_start\":2,\"line_end\":18},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":3,\"file_path\":\"src/seven.ts\",\"line_start\":12,\"line_end\":27},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/a_b/one.ts\",\"line_start\":22,\"line_end\":36},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":16},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/four.ts\",\"line_start\":2,\"line_end\":16},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/four.ts\",\"line_start\":18,\"line_end\":32},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/seven.ts\",\"line_start\":12,\"line_end\":26},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":3,\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":3,\"file_path\":\"src/axb/three.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":3,\"file_path\":\"src/seven.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":27},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/axb/three.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/seven.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":9,\"mode\":\"strict\",\"token_length\":50,\"instance_count\":2,\"file_path\":\"src/seven.ts\",\"line_start\":27,\"line_end\":31},{\"group_id\":9,\"mode\":\"strict\",\"token_length\":50,\"instance_count\":2,\"file_path\":\"src/six.ts\",\"line_start\":2,\"line_end\":6}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The same run of tokens stands in every place of the group. Compare them.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "clones",
+              "--params",
+              "path_prefix=src/a_b"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":2,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":36},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":2,\"file_path\":\"src/a_b/one.ts\",\"line_start\":22,\"line_end\":36},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":16},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":2,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":27}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The same run of tokens stands in every place of the group. Compare them.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "clones",
+              "--params",
+              "path_prefix=src/a_b/"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":2,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":36},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":2,\"file_path\":\"src/a_b/one.ts\",\"line_start\":22,\"line_end\":36},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":16},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":2,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":27}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The same run of tokens stands in every place of the group. Compare them.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "clones",
+              "--params",
+              "min_count=3"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":3,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":3,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":36},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":3,\"file_path\":\"src/axb/three.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":3,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":17},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":3,\"file_path\":\"src/four.ts\",\"line_start\":2,\"line_end\":18},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":3,\"file_path\":\"src/seven.ts\",\"line_start\":12,\"line_end\":27},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/a_b/one.ts\",\"line_start\":22,\"line_end\":36},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":16},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/four.ts\",\"line_start\":2,\"line_end\":16},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/four.ts\",\"line_start\":18,\"line_end\":32},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":5,\"file_path\":\"src/seven.ts\",\"line_start\":12,\"line_end\":26},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":3,\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":3,\"file_path\":\"src/axb/three.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":3,\"file_path\":\"src/seven.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":27},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/axb/three.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":4,\"file_path\":\"src/seven.ts\",\"line_start\":2,\"line_end\":12}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The same run of tokens stands in every place of the group. Compare them.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "clones",
+              "--params",
+              "min_count=99"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "clones",
+              "--params",
+              "row_limit=3"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe clones: unknown param \\\"row_limit\\\". Declared params: min_tokens (number, optional), min_count (number, optional), path_prefix (string, optional), include_tests (boolean, optional), group_limit (number, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "files-by-duplicated-tokens"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a_b/one.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":4},{\"file_path\":\"src/a_b/two.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":4},{\"file_path\":\"src/four.ts\",\"duplicated_tokens\":303,\"total_tokens\":306,\"clone_count\":4,\"group_count\":3,\"shared_with_files\":3},{\"file_path\":\"src/seven.ts\",\"duplicated_tokens\":303,\"total_tokens\":306,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":5},{\"file_path\":\"src/axb/three.ts\",\"duplicated_tokens\":203,\"total_tokens\":206,\"clone_count\":4,\"group_count\":4,\"shared_with_files\":3},{\"file_path\":\"src/six.ts\",\"duplicated_tokens\":50,\"total_tokens\":256,\"clone_count\":1,\"group_count\":1,\"shared_with_files\":1}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The file holds `duplicated_tokens` of code that also stands elsewhere. The recipe `clones` lists the places.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "files-by-duplicated-tokens",
+              "--params",
+              "row_limit=2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a_b/one.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":4},{\"file_path\":\"src/a_b/two.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":4}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The file holds `duplicated_tokens` of code that also stands elsewhere. The recipe `clones` lists the places.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "files-by-duplicated-tokens",
+              "--params",
+              "path_prefix=src/a_b"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a_b/one.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":1},{\"file_path\":\"src/a_b/two.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":1}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The file holds `duplicated_tokens` of code that also stands elsewhere. The recipe `clones` lists the places.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "files-by-duplicated-tokens",
+              "--params",
+              "min_tokens=100"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a_b/one.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":4},{\"file_path\":\"src/a_b/two.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":4},{\"file_path\":\"src/four.ts\",\"duplicated_tokens\":303,\"total_tokens\":306,\"clone_count\":4,\"group_count\":3,\"shared_with_files\":3},{\"file_path\":\"src/seven.ts\",\"duplicated_tokens\":254,\"total_tokens\":306,\"clone_count\":4,\"group_count\":4,\"shared_with_files\":4},{\"file_path\":\"src/axb/three.ts\",\"duplicated_tokens\":203,\"total_tokens\":206,\"clone_count\":4,\"group_count\":4,\"shared_with_files\":3}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The file holds `duplicated_tokens` of code that also stands elsewhere. The recipe `clones` lists the places.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "files-by-duplicated-tokens",
+              "--params",
+              "min_tokens=100000"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "copies-of-file",
+              "--params",
+              "file=src/four.ts"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe copies-of-file: unknown param \\\"file\\\". Declared params: target (string, required), row_limit (number, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "copies-of-file",
+              "--params",
+              "path=src/four.ts"
+            ],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap query --recipe copies-of-file: unknown param \\\"path\\\". Declared params: target (string, required), row_limit (number, optional).\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["query", "--json", "--recipe", "duplicates"],
+            "is": {
+              "code": 0,
+              "out": "[{\"name\":\"one\",\"kind\":\"function\",\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":37,\"body_hash\":\"4392a4b5ab3ef0f3db162be87c0bb84cf62c096b1501270f9220cbb4e7b27130\",\"body_line_count\":37,\"duplicate_count\":2},{\"name\":\"two\",\"kind\":\"function\",\"file_path\":\"src/a_b/two.ts\",\"line_start\":1,\"line_end\":37,\"body_hash\":\"4392a4b5ab3ef0f3db162be87c0bb84cf62c096b1501270f9220cbb4e7b27130\",\"body_line_count\":37,\"duplicate_count\":2},{\"name\":\"four\",\"kind\":\"function\",\"file_path\":\"src/four.ts\",\"line_start\":1,\"line_end\":33,\"body_hash\":\"d49f3525f2750645058ca3cb54bd422de165058055fa1dceba77418df694197f\",\"body_line_count\":33,\"duplicate_count\":2},{\"name\":\"seven\",\"kind\":\"function\",\"file_path\":\"src/seven.ts\",\"line_start\":1,\"line_end\":32,\"body_hash\":\"d49f3525f2750645058ca3cb54bd422de165058055fa1dceba77418df694197f\",\"body_line_count\":32,\"duplicate_count\":2}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-duplicate-bodies\",\"auto_fixable\":false,\"description\":\"These function bodies have the same structure; names and literal values may differ. Compare them with `codemap show <name> --source`.\"}]\n"
+            }
+          }
+        ],
+        "write": {
+          "src/a_b/one.ts": "export function one(other: number[]) {\n  const vp_0 = compute(0, \"p\") + other[0];\n  const vp_1 = compute(1, \"p\") + other[1];\n  const vp_2 = compute(2, \"p\") + other[2];\n  const vp_3 = compute(3, \"p\") + other[3];\n  const vp_4 = compute(4, \"p\") + other[4];\n  const vp_5 = compute(5, \"p\") + other[5];\n  const vp_6 = compute(6, \"p\") + other[6];\n  const vp_7 = compute(7, \"p\") + other[7];\n  const vp_8 = compute(8, \"p\") + other[8];\n  const vp_9 = compute(9, \"p\") + other[9];\n  const vp_10 = compute(10, \"p\") + other[10];\n  const vp_11 = compute(11, \"p\") + other[11];\n  const vp_12 = compute(12, \"p\") + other[12];\n  const vp_13 = compute(13, \"p\") + other[13];\n  const vp_14 = compute(14, \"p\") + other[14];\n  const vp_15 = compute(15, \"p\") + other[15];\n  const vp_16 = compute(16, \"p\") + other[16];\n  const vp_17 = compute(17, \"p\") + other[17];\n  const vp_18 = compute(18, \"p\") + other[18];\n  const vp_19 = compute(19, \"p\") + other[19];\n  const vq_0 = compute(0, \"q\") + other[0];\n  const vq_1 = compute(1, \"q\") + other[1];\n  const vq_2 = compute(2, \"q\") + other[2];\n  const vq_3 = compute(3, \"q\") + other[3];\n  const vq_4 = compute(4, \"q\") + other[4];\n  const vq_5 = compute(5, \"q\") + other[5];\n  const vq_6 = compute(6, \"q\") + other[6];\n  const vq_7 = compute(7, \"q\") + other[7];\n  const vq_8 = compute(8, \"q\") + other[8];\n  const vq_9 = compute(9, \"q\") + other[9];\n  const vq_10 = compute(10, \"q\") + other[10];\n  const vq_11 = compute(11, \"q\") + other[11];\n  const vq_12 = compute(12, \"q\") + other[12];\n  const vq_13 = compute(13, \"q\") + other[13];\n  const vq_14 = compute(14, \"q\") + other[14];\n}\n",
+          "src/a_b/two.ts": "export function two(other: number[]) {\n  const vq_0 = compute(0, \"q\") + other[0];\n  const vq_1 = compute(1, \"q\") + other[1];\n  const vq_2 = compute(2, \"q\") + other[2];\n  const vq_3 = compute(3, \"q\") + other[3];\n  const vq_4 = compute(4, \"q\") + other[4];\n  const vq_5 = compute(5, \"q\") + other[5];\n  const vq_6 = compute(6, \"q\") + other[6];\n  const vq_7 = compute(7, \"q\") + other[7];\n  const vq_8 = compute(8, \"q\") + other[8];\n  const vq_9 = compute(9, \"q\") + other[9];\n  const vq_10 = compute(10, \"q\") + other[10];\n  const vq_11 = compute(11, \"q\") + other[11];\n  const vq_12 = compute(12, \"q\") + other[12];\n  const vq_13 = compute(13, \"q\") + other[13];\n  const vq_14 = compute(14, \"q\") + other[14];\n  const vp_0 = compute(0, \"p\") + other[0];\n  const vp_1 = compute(1, \"p\") + other[1];\n  const vp_2 = compute(2, \"p\") + other[2];\n  const vp_3 = compute(3, \"p\") + other[3];\n  const vp_4 = compute(4, \"p\") + other[4];\n  const vp_5 = compute(5, \"p\") + other[5];\n  const vp_6 = compute(6, \"p\") + other[6];\n  const vp_7 = compute(7, \"p\") + other[7];\n  const vp_8 = compute(8, \"p\") + other[8];\n  const vp_9 = compute(9, \"p\") + other[9];\n  const vp_10 = compute(10, \"p\") + other[10];\n  const vp_11 = compute(11, \"p\") + other[11];\n  const vp_12 = compute(12, \"p\") + other[12];\n  const vp_13 = compute(13, \"p\") + other[13];\n  const vp_14 = compute(14, \"p\") + other[14];\n  const vp_15 = compute(15, \"p\") + other[15];\n  const vp_16 = compute(16, \"p\") + other[16];\n  const vp_17 = compute(17, \"p\") + other[17];\n  const vp_18 = compute(18, \"p\") + other[18];\n  const vp_19 = compute(19, \"p\") + other[19];\n}\n",
+          "src/axb/three.ts": "export function three(other: number[]) {\n  const vp_0 = compute(0, \"p\") + other[0];\n  const vp_1 = compute(1, \"p\") + other[1];\n  const vp_2 = compute(2, \"p\") + other[2];\n  const vp_3 = compute(3, \"p\") + other[3];\n  const vp_4 = compute(4, \"p\") + other[4];\n  const vp_5 = compute(5, \"p\") + other[5];\n  const vp_6 = compute(6, \"p\") + other[6];\n  const vp_7 = compute(7, \"p\") + other[7];\n  const vp_8 = compute(8, \"p\") + other[8];\n  const vp_9 = compute(9, \"p\") + other[9];\n  const vp_10 = compute(10, \"p\") + other[10];\n  const vp_11 = compute(11, \"p\") + other[11];\n  const vp_12 = compute(12, \"p\") + other[12];\n  const vp_13 = compute(13, \"p\") + other[13];\n  const vp_14 = compute(14, \"p\") + other[14];\n  const vp_15 = compute(15, \"p\") + other[15];\n  const vp_16 = compute(16, \"p\") + other[16];\n  const vp_17 = compute(17, \"p\") + other[17];\n  const vp_18 = compute(18, \"p\") + other[18];\n  const vp_19 = compute(19, \"p\") + other[19];\n}\n",
+          "src/four.ts": "export function four(other: number[]) {\n  const vq_0 = compute(0, \"q\") + other[0];\n  const vq_1 = compute(1, \"q\") + other[1];\n  const vq_2 = compute(2, \"q\") + other[2];\n  const vq_3 = compute(3, \"q\") + other[3];\n  const vq_4 = compute(4, \"q\") + other[4];\n  const vq_5 = compute(5, \"q\") + other[5];\n  const vq_6 = compute(6, \"q\") + other[6];\n  const vq_7 = compute(7, \"q\") + other[7];\n  const vq_8 = compute(8, \"q\") + other[8];\n  const vq_9 = compute(9, \"q\") + other[9];\n  const vq_10 = compute(10, \"q\") + other[10];\n  const vq_11 = compute(11, \"q\") + other[11];\n  const vq_12 = compute(12, \"q\") + other[12];\n  const vq_13 = compute(13, \"q\") + other[13];\n  const vq_14 = compute(14, \"q\") + other[14];\n  // c\n  const vq_0 = compute(0, \"q\") + other[0];\n  const vq_1 = compute(1, \"q\") + other[1];\n  const vq_2 = compute(2, \"q\") + other[2];\n  const vq_3 = compute(3, \"q\") + other[3];\n  const vq_4 = compute(4, \"q\") + other[4];\n  const vq_5 = compute(5, \"q\") + other[5];\n  const vq_6 = compute(6, \"q\") + other[6];\n  const vq_7 = compute(7, \"q\") + other[7];\n  const vq_8 = compute(8, \"q\") + other[8];\n  const vq_9 = compute(9, \"q\") + other[9];\n  const vq_10 = compute(10, \"q\") + other[10];\n  const vq_11 = compute(11, \"q\") + other[11];\n  const vq_12 = compute(12, \"q\") + other[12];\n  const vq_13 = compute(13, \"q\") + other[13];\n  const vq_14 = compute(14, \"q\") + other[14];\n}\n",
+          "src/five.test.ts": "export function five(other: number[]) {\n  const vz_0 = compute(0, \"z\") + other[0];\n  const vz_1 = compute(1, \"z\") + other[1];\n  const vz_2 = compute(2, \"z\") + other[2];\n  const vz_3 = compute(3, \"z\") + other[3];\n  const vz_4 = compute(4, \"z\") + other[4];\n  const vz_5 = compute(5, \"z\") + other[5];\n  const vz_6 = compute(6, \"z\") + other[6];\n  const vz_7 = compute(7, \"z\") + other[7];\n  const vz_8 = compute(8, \"z\") + other[8];\n  const vz_9 = compute(9, \"z\") + other[9];\n  const vz_10 = compute(10, \"z\") + other[10];\n  const vz_11 = compute(11, \"z\") + other[11];\n  const vz_12 = compute(12, \"z\") + other[12];\n  const vz_13 = compute(13, \"z\") + other[13];\n  const vz_14 = compute(14, \"z\") + other[14];\n  const vz_15 = compute(15, \"z\") + other[15];\n  const vz_16 = compute(16, \"z\") + other[16];\n  const vz_17 = compute(17, \"z\") + other[17];\n  const vz_18 = compute(18, \"z\") + other[18];\n  const vz_19 = compute(19, \"z\") + other[19];\n  const vz_20 = compute(20, \"z\") + other[20];\n  const vz_21 = compute(21, \"z\") + other[21];\n  const vz_22 = compute(22, \"z\") + other[22];\n  const vz_23 = compute(23, \"z\") + other[23];\n  const vz_24 = compute(24, \"z\") + other[24];\n}\n",
+          "src/six.ts": "export function six(other: number[]) {\n  const vz_0 = compute(0, \"z\") + other[0];\n  const vz_1 = compute(1, \"z\") + other[1];\n  const vz_2 = compute(2, \"z\") + other[2];\n  const vz_3 = compute(3, \"z\") + other[3];\n  const vz_4 = compute(4, \"z\") + other[4];\n  const vz_5 = compute(5, \"z\") + other[5];\n  const vz_6 = compute(6, \"z\") + other[6];\n  const vz_7 = compute(7, \"z\") + other[7];\n  const vz_8 = compute(8, \"z\") + other[8];\n  const vz_9 = compute(9, \"z\") + other[9];\n  const vz_10 = compute(10, \"z\") + other[10];\n  const vz_11 = compute(11, \"z\") + other[11];\n  const vz_12 = compute(12, \"z\") + other[12];\n  const vz_13 = compute(13, \"z\") + other[13];\n  const vz_14 = compute(14, \"z\") + other[14];\n  const vz_15 = compute(15, \"z\") + other[15];\n  const vz_16 = compute(16, \"z\") + other[16];\n  const vz_17 = compute(17, \"z\") + other[17];\n  const vz_18 = compute(18, \"z\") + other[18];\n  const vz_19 = compute(19, \"z\") + other[19];\n  const vz_20 = compute(20, \"z\") + other[20];\n  const vz_21 = compute(21, \"z\") + other[21];\n  const vz_22 = compute(22, \"z\") + other[22];\n  const vz_23 = compute(23, \"z\") + other[23];\n  const vz_24 = compute(24, \"z\") + other[24];\n}\n",
+          "src/seven.ts": "export function seven(other: number[]) {\n  const vp_0 = compute(0, \"p\") + other[0];\n  const vp_1 = compute(1, \"p\") + other[1];\n  const vp_2 = compute(2, \"p\") + other[2];\n  const vp_3 = compute(3, \"p\") + other[3];\n  const vp_4 = compute(4, \"p\") + other[4];\n  const vp_5 = compute(5, \"p\") + other[5];\n  const vp_6 = compute(6, \"p\") + other[6];\n  const vp_7 = compute(7, \"p\") + other[7];\n  const vp_8 = compute(8, \"p\") + other[8];\n  const vp_9 = compute(9, \"p\") + other[9];\n  const vq_0 = compute(0, \"q\") + other[0];\n  const vq_1 = compute(1, \"q\") + other[1];\n  const vq_2 = compute(2, \"q\") + other[2];\n  const vq_3 = compute(3, \"q\") + other[3];\n  const vq_4 = compute(4, \"q\") + other[4];\n  const vq_5 = compute(5, \"q\") + other[5];\n  const vq_6 = compute(6, \"q\") + other[6];\n  const vq_7 = compute(7, \"q\") + other[7];\n  const vq_8 = compute(8, \"q\") + other[8];\n  const vq_9 = compute(9, \"q\") + other[9];\n  const vq_10 = compute(10, \"q\") + other[10];\n  const vq_11 = compute(11, \"q\") + other[11];\n  const vq_12 = compute(12, \"q\") + other[12];\n  const vq_13 = compute(13, \"q\") + other[13];\n  const vq_14 = compute(14, \"q\") + other[14];\n  const vz_0 = compute(0, \"z\") + other[0];\n  const vz_1 = compute(1, \"z\") + other[1];\n  const vz_2 = compute(2, \"z\") + other[2];\n  const vz_3 = compute(3, \"z\") + other[3];\n  const vz_4 = compute(4, \"z\") + other[4];\n}\n",
+          "src/multi.ts": "export const t = `line\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\n`;\nexport const u = `line\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\nline\n`;\n",
+          ".codemap/config.json": "{\"clones\":{\"enabled\":true,\"minTokens\":40}}"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      },
+      {
+        "write": {
+          "src/new.ts": "export function nw(other: number[]) {\n  const vp_0 = compute(0, \"p\") + other[0];\n  const vp_1 = compute(1, \"p\") + other[1];\n  const vp_2 = compute(2, \"p\") + other[2];\n  const vp_3 = compute(3, \"p\") + other[3];\n  const vp_4 = compute(4, \"p\") + other[4];\n  const vp_5 = compute(5, \"p\") + other[5];\n  const vp_6 = compute(6, \"p\") + other[6];\n  const vp_7 = compute(7, \"p\") + other[7];\n  const vp_8 = compute(8, \"p\") + other[8];\n  const vp_9 = compute(9, \"p\") + other[9];\n  const vp_10 = compute(10, \"p\") + other[10];\n  const vp_11 = compute(11, \"p\") + other[11];\n  const vp_12 = compute(12, \"p\") + other[12];\n  const vp_13 = compute(13, \"p\") + other[13];\n  const vp_14 = compute(14, \"p\") + other[14];\n  const vp_15 = compute(15, \"p\") + other[15];\n  const vp_16 = compute(16, \"p\") + other[16];\n  const vp_17 = compute(17, \"p\") + other[17];\n  const vp_18 = compute(18, \"p\") + other[18];\n  const vp_19 = compute(19, \"p\") + other[19];\n}\n"
+        },
+        "delete": ["src/four.ts"],
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "clones"],
+            "is": {
+              "code": 0,
+              "out": "[{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":3,\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":3,\"file_path\":\"src/axb/three.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":3,\"file_path\":\"src/new.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":36},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/axb/three.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/new.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":4,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":2,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":17},{\"group_id\":4,\"mode\":\"strict\",\"token_length\":151,\"instance_count\":2,\"file_path\":\"src/seven.ts\",\"line_start\":12,\"line_end\":27},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":3,\"file_path\":\"src/a_b/one.ts\",\"line_start\":22,\"line_end\":36},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":3,\"file_path\":\"src/a_b/two.ts\",\"line_start\":2,\"line_end\":16},{\"group_id\":5,\"mode\":\"strict\",\"token_length\":150,\"instance_count\":3,\"file_path\":\"src/seven.ts\",\"line_start\":12,\"line_end\":26},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":4,\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":4,\"file_path\":\"src/axb/three.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":4,\"file_path\":\"src/new.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":6,\"mode\":\"strict\",\"token_length\":104,\"instance_count\":4,\"file_path\":\"src/seven.ts\",\"line_start\":1,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":5,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":5,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":27},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":5,\"file_path\":\"src/axb/three.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":5,\"file_path\":\"src/new.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":7,\"mode\":\"strict\",\"token_length\":101,\"instance_count\":5,\"file_path\":\"src/seven.ts\",\"line_start\":2,\"line_end\":12},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":50,\"instance_count\":2,\"file_path\":\"src/seven.ts\",\"line_start\":27,\"line_end\":31},{\"group_id\":8,\"mode\":\"strict\",\"token_length\":50,\"instance_count\":2,\"file_path\":\"src/six.ts\",\"line_start\":2,\"line_end\":6}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The same run of tokens stands in every place of the group. Compare them.\"}]\n"
+            }
+          },
+          {
+            "args": [
+              "query",
+              "--json",
+              "--recipe",
+              "files-by-duplicated-tokens",
+              "--params",
+              "row_limit=2"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a_b/one.ts\",\"duplicated_tokens\":353,\"total_tokens\":356,\"clone_count\":5,\"group_count\":5,\"shared_with_files\":4},{\"file_path\":\"src/a_b/two.ts\",\"duplicated_tokens\":350,\"total_tokens\":356,\"clone_count\":4,\"group_count\":4,\"shared_with_files\":4}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The file holds `duplicated_tokens` of code that also stands elsewhere. The recipe `clones` lists the places.\"}]\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{\"clones\": {\"enabled\": true, \"minTokens\": 200}}"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "clones"],
+            "is": {
+              "code": 0,
+              "out": "[{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":3,\"file_path\":\"src/a_b/one.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":3,\"file_path\":\"src/axb/three.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":2,\"mode\":\"strict\",\"token_length\":203,\"instance_count\":3,\"file_path\":\"src/new.ts\",\"line_start\":1,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/a_b/one.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/a_b/two.ts\",\"line_start\":17,\"line_end\":36},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/axb/three.ts\",\"line_start\":2,\"line_end\":21},{\"group_id\":3,\"mode\":\"strict\",\"token_length\":200,\"instance_count\":4,\"file_path\":\"src/new.ts\",\"line_start\":2,\"line_end\":21}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-clone-span\",\"auto_fixable\":false,\"description\":\"The same run of tokens stands in every place of the group. Compare them.\"}]\n"
+            }
+          }
+        ],
+        "index": true
+      },
+      {
+        "write": {
+          ".codemap/config.json": "{}"
+        },
+        "runs": [
+          {
+            "args": ["query", "--json", "--recipe", "clones"],
+            "is": {
+              "code": 0,
+              "out": "[]\n",
+              "err": "Copied-code detection is off, so this answer says nothing about copies. Turn it on with \"clones\": { \"enabled\": true } in the Codemap config, then run `codemap`.\n"
+            }
+          }
+        ],
+        "index": true
+      }
+    ]
+  }
+]

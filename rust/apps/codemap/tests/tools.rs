@@ -18,7 +18,7 @@ use project::codemap;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use shown::without_folder;
+use shown::without_folders;
 
 #[derive(Deserialize)]
 struct Case {
@@ -156,7 +156,7 @@ impl Drop for Server {
 /// Without the folder, the version, the times and the names of commits.
 fn as_shown(text: &str, root: &Path) -> String {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
-    let text = without_folder(text, root).replace(&version, "\"<version>\"");
+    let text = without_folders(text, &[(root, "<root>")]).replace(&version, "\"<version>\"");
     [
         (r#"("(?:elapsed_ms|created_at|last_run_at)":\s*)\d+"#, "${1}0"),
         (r#""[0-9a-f]{40}""#, "\"<commit>\""),

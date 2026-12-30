@@ -21,6 +21,7 @@ what Codemap can't know about this change.
 
 A config.ts or config.js of the working tree never runs: Codemap reads plain
 values from its text. If that isn't enough, the config of the merge base counts.
+That one runs if it has to, because it is the side that you already trust.
 
 Order: files outside the change that use the declaration, then the difference
 in lines. Added declarations that nothing outside the change but tests uses and

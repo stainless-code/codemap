@@ -14,7 +14,6 @@ use fancy_regex::Regex;
 pub struct Globs {
     included: Matcher,
     excluded: Matcher,
-    /// The folder that all patterns share, `""` for the root.
     start: String,
 }
 
@@ -35,6 +34,12 @@ impl Globs {
             included: Matcher::new(included),
             excluded: Matcher::new(excluded),
         }
+    }
+
+    /// The folder that all patterns share, `""` for the root. The search begins
+    /// here, so a disk that ignores case finds this folder in any spelling.
+    pub fn start(&self) -> &str {
+        &self.start
     }
 
     /// The files below `root`, in no particular order.

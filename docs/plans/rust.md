@@ -271,13 +271,13 @@ Whoever goes back to 0.18.1 gets a new index at the first command, and keeps the
 
 `src/` has 340 test files. We ran all of them against the Rust program and noted which test asks it.
 
-| Tests                                                              | At the switch                                                       | Before it                                                                                                                    |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 36 files only start the program (371 tests)                        | Stay, in a folder of their own, and start the Rust program directly | Can be done now                                                                                                              |
-| 125 files start it and also call functions of `src/` (3,246 tests) | What asks the program stays, the rest goes                          | File by file. 578 tests in these two groups never ask it: they pass against Rust and prove nothing                           |
-| 12 files with shared cases (596 tests)                             | Go with `src/`. Their JSON files stay, as the expected answers      | Write the last cases, because only the TypeScript version can. From then on, a person checks each new expected answer        |
-| 167 files never start it (3,070 tests)                             | Go with `src/`                                                      | **Open:** each lane goes through those of its area and names what no Rust test covers. A green count doesn't show these gaps |
-| `scripts/**/*.test.*`, `npm/*.test.ts`                             | Stay, as far as their scripts do                                    | Those that import from `src/test-helpers` need the helpers in another place                                                  |
+| Tests                                                              | At the switch                                                                                 | Before it                                                                                                                   |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 36 files only start the program (371 tests)                        | Stay, in a folder of their own, and start the Rust program directly                           | Can be done now                                                                                                             |
+| 123 files start it and also call functions of `src/` (3,241 tests) | What asks the program stays, the rest goes                                                    | File by file. 573 tests in these two groups don't ask it themselves, so they prove little or nothing about Rust             |
+| 12 files with shared cases (592 tests)                             | Go with `src/`. Their JSON files stay, as the expected answers                                | Write the last cases, because only the TypeScript version can. From then on, a person checks each new expected answer       |
+| 169 files never start it (3,079 tests)                             | Go with `src/`. 16 of them build an index and read its rows: they stay, and start the program | [`unit-tests.md`](../../rust/tasks/unit-tests.md) says for each what holds its behaviour in Rust. **No line may be `open`** |
+| `scripts/**/*.test.*`, `npm/*.test.ts`                             | Stay, as far as their scripts do                                                              | Those that import from `src/test-helpers` need the helpers in another place                                                 |
 
 Until `src/` goes, the outside tests can still ask both versions.
 
@@ -320,7 +320,7 @@ Step 7 comes after npm and not with it, because the Action and the tap would oth
 ### What must be true before step 6
 
 - [ ] `bun rust/tasks/count-outside.ts` says `Open: 0`, and the owner has read [`wanted-differences.md`](../../rust/tasks/wanted-differences.md). The differences stand in the release notes
-- [ ] Each lane has gone through the tests that never ask the program, and nothing important is left without a Rust test
+- [ ] No line in [`unit-tests.md`](../../rust/tasks/unit-tests.md) is `open`, and nothing important is left without a Rust test
 - [ ] The [limits after stage 4](#limits-set-before-we-start) hold, and no everyday job is over its limit, measured against 0.18.1 on a quiet machine
 - [ ] The release test passes with the packages as npm has them, not with a build from the checkout: on macOS, Linux and Windows, with an upgrade from 0.18.1 and the way back
 - [ ] `bun run known-answers` has no case that got worse

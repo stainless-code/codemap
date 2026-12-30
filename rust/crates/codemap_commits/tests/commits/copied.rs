@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::thread;
 
 use codemap_commits::BaseIndex;
-use codemap_index::run_update;
+use codemap_index::{run_files, run_update};
 
 use crate::base::Project;
 use crate::repository::{CODE, Repository};
@@ -125,6 +126,35 @@ fn nothing_of_the_project_itself_is_in_a_copy() {
     let before = fs::read(&project.config.database).unwrap();
     assert!(project.compare(&commit, "own records"));
     assert_eq!(fs::read(&project.config.database).unwrap(), before);
+}
+
+/// The project is edited and indexed all the time, and none of that may be in an
+/// index of the commit.
+#[test]
+fn what_is_indexed_meanwhile_is_not_in_a_copy() {
+    const BASES: usize = 12;
+    let names: Vec<String> = (0..150).map(|n| format!("src/f{n}.ts")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (&**name, CODE)).collect();
+    let repository = Repository::new(&files);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    let project = repository.project("", "{}");
+    project.index();
+    let count = || -> i64 {
+        let sql = "SELECT count(*) FROM symbols WHERE name LIKE 'leaked%'";
+        project.new_base(&commit).db.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    let leaked: Vec<i64> = thread::scope(|scope| {
+        let bases = scope.spawn(|| (0..BASES).map(|_| count()).collect());
+        for (turn, name) in names.iter().cycle().enumerate() {
+            if bases.is_finished() {
+                break;
+            }
+            repository.write(&[(name, &format!("export function leaked{turn}() {{}}\n"))]);
+            run_files(&project.config, std::slice::from_ref(name), &mut |_| ()).unwrap();
+        }
+        bases.join().unwrap()
+    });
+    assert_eq!(leaked, [0; BASES]);
 }
 
 #[test]
