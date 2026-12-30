@@ -97,7 +97,8 @@ fn write(
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let started = Instant::now();
-    let is_idle = plan.is_empty() && matches!(plan.scope, Scope::Project);
+    let has_changed = !plan.is_empty();
+    let is_idle = !has_changed && matches!(plan.scope, Scope::Project);
     let are_packages_installed = plan.are_packages_installed();
     let Plan { snapshot, skips_churn, scope, moved } = plan;
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, changes } =
@@ -128,7 +129,9 @@ fn write(
         have_files_moved: moves.have_files_moved() || !relinked.changed.is_empty(),
         ..compare_links(db, &links)?
     };
-    link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
+    if has_changed {
+        link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
+    }
     if !read.is_empty() || !deleted.is_empty() {
         copies::read_shared(db, config, &texts)?;
         copies::find(db, &config.clones, session)?;
