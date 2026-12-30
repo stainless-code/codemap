@@ -10,7 +10,7 @@ use codemap_project::Config;
 use codemap_project::config;
 use rustc_hash::FxHashSet;
 
-pub(crate) fn tsconfig(config: &Config) -> Tsconfig {
+pub fn tsconfig(config: &Config) -> Tsconfig {
     match &config.tsconfig {
         config::Tsconfig::Nearest => Tsconfig::Nearest,
         config::Tsconfig::One(path) => Tsconfig::File(path.clone()),
@@ -21,6 +21,22 @@ pub(crate) fn tsconfig(config: &Config) -> Tsconfig {
 /// To ask where an import leads, by the settings of the project.
 pub fn modules(config: &Config) -> Modules {
     Modules::new(&config.root, tsconfig(config))
+}
+
+/// Two indexes of `commit` with the same text here hold the same rows, as far as
+/// the settings decide it.
+pub fn settings_of(config: &Config, commit: &str) -> String {
+    let nothing = ResolverInputs {
+        fingerprint: String::new(),
+        installed: String::new(),
+        tsconfig_files: Vec::new(),
+        tracked_manifests: Vec::new(),
+    };
+    let clones = serde_json::to_string(&config.clones).expect("plain values");
+    format!(
+        "{}{clones}",
+        with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
+    )
 }
 
 /// `manifests` are those of the project if somebody has already looked.
