@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
-    AutoIndexed, Choose, Freshness, Need, Opened, Part, Problem, Running, has_index,
+    AutoIndexed, Choose, Freshness, Memory, Need, Opened, Part, Problem, Running, has_index,
     has_whole_index, open_current, open_if_current, open_only_imports, open_part,
 };
 use codemap_project::{Config, Refusal};
@@ -49,11 +49,17 @@ pub(crate) struct Index {
     /// For the index of another commit
     base_run: Helper,
     pub(crate) watch: Watch,
+    memory: Memory,
 }
 
 impl Index {
     pub(crate) fn new() -> Self {
-        Self { run: Helper::new(), base_run: Helper::new(), watch: Watch::default() }
+        Self {
+            run: Helper::new(),
+            base_run: Helper::new(),
+            watch: Watch::default(),
+            memory: Memory::default(),
+        }
     }
 
     /// The index for an answer, up to date unless the config forbids that.
@@ -121,10 +127,12 @@ impl Index {
             if let Some(newer) = newer_version(config) {
                 return Err(newer);
             }
+            let mut commit = None;
             let opened = if config.auto_index && !need.no_update {
-                let db = open_if_current(config, &need)
+                let db = open_if_current(config, &need, &self.memory)
                     .map_err(|problem| why_unreadable(config, need, &problem))?;
-                db.map(|db| Opened { db, freshness: None })
+                commit = db.as_ref().map(|(_, commit)| commit.clone());
+                db.map(|(db, _)| Opened { db, freshness: None })
             } else {
                 // A run of this call has stored what was chosen for it.
                 let chosen = || Ok(part.clone());
@@ -141,7 +149,11 @@ impl Index {
                 let has_news = freshness.is_some() || auto_indexed.is_some();
                 let freshness = match freshness {
                     Some(freshness) => freshness,
-                    None => Freshness::read(&db, config).map_err(broken)?,
+                    None => match commit {
+                        Some(commit) => Freshness::read_at(&db, commit),
+                        None => Freshness::read(&db, config),
+                    }
+                    .map_err(broken)?,
                 };
                 let mut freshness = Freshness { auto_indexed, ..freshness };
                 self.watch.describe(&mut freshness, config.auto_index);

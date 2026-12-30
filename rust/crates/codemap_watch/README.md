@@ -14,7 +14,7 @@ loop {
 
 ## It only rings
 
-It never says which files have changed, and nobody trusts it when it is silent. Each question looks at the files itself (`open_current`), and the watcher only has that done before somebody asks. So these known traps cost a moment, and never a wrong answer:
+It never says which files have changed, and nobody trusts it when it is silent. Each question looks at the files itself (`open_current`, or `Memory` in a server), and the watcher only has that done before somebody asks. So these known traps cost a moment, and never a wrong answer:
 
 - **macOS** reports late under load, and drops reports of large bursts.
 - **Linux** drops them too when too many wait.

@@ -13,6 +13,7 @@ use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
 use crate::imports_only::read_imports_until;
 use crate::inspect::{State, inspect};
+use crate::memory::Memory;
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
@@ -88,7 +89,7 @@ fn open_with(
         }
         Ok(seen) => seen,
     };
-    if let Some(Seen { state: State::Current, db }) = seen {
+    if let Some(Seen { state: State::Current { .. }, db }) = seen {
         return Ok(Opened { db, freshness: None });
     }
 
@@ -136,14 +137,22 @@ pub fn open_only_imports(
     Ok(Some(Opened { db, freshness: Some(freshness) }))
 }
 
-/// The index if it is up to date. This waits for nobody and changes nothing,
-/// for a server, whose runs are programs of their own.
-pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection>, Problem> {
-    let seen = match Seen::now(config, need) {
-        Err(error) if can_replace(config, &error) => return Ok(None),
-        seen => seen?,
+/// The index if it is up to date, with the commit that is checked out. This waits
+/// for nobody and changes nothing, for a server, whose runs are programs of their
+/// own. `memory` is that of the server.
+pub fn open_if_current(
+    config: &Config,
+    need: &Need,
+    memory: &Memory,
+) -> Result<Option<(Connection, String)>, Problem> {
+    let look = || match Seen::now(config, need) {
+        Err(error) if can_replace(config, &error) => Ok(None),
+        seen => Ok(seen?.and_then(|Seen { state, db }| match state {
+            State::Current { commit } => Some((db, commit)),
+            State::Behind(_) | State::Unusable => None,
+        })),
     };
-    Ok(seen.filter(|seen| matches!(seen.state, State::Current)).map(|seen| seen.db))
+    memory.recall_or(config, need, look)
 }
 
 /// Whether there is an index of the whole project, also one that is out of date.
@@ -234,7 +243,7 @@ fn update_once(
         };
         let done = match state {
             State::Unusable => None,
-            State::Current => {
+            State::Current { .. } => {
                 drop(db);
                 Some(None)
             }

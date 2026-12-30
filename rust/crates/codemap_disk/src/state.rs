@@ -108,18 +108,14 @@ impl Remembered {
             return None;
         }
         let is_old = |state: &State| clock.is_after(state);
-        // What is missing was not there before either if its folder is old.
-        let is_old_folder = |path: &Path| {
-            let above = path.ancestors().skip(1).find_map(|folder| fs::metadata(folder).ok());
-            above.is_some_and(|found| is_old(&State::of(&found)))
-        };
         let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
         notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         let places = notes.into_iter().map(|(path, was)| {
             let place = Place::now(&path);
             let is_sure = match (was, &place.own) {
                 (Was::There, Some(own)) => is_old(own) && place.target.as_ref().is_none_or(is_old),
-                (Was::Missing, None) => is_old_folder(&path),
+                // The look has seen the same.
+                (Was::Missing, None) => true,
                 _ => false,
             };
             is_sure.then(|| (path.into_boxed_path(), place))
@@ -303,8 +299,12 @@ mod tests {
         let (_, notes) = noting(|| exists(&project.at("in/x")));
         project.write("in/x", "");
         assert!(Remembered::of(notes, clock).is_none(), "it is there now");
-        let (_, notes) = noting(|| exists(&project.at("in/y")));
-        assert!(Remembered::of(notes, clock).is_none(), "its folder has changed");
+        let (_, notes) = noting(|| {
+            exists(&project.at("in/x"));
+            fs::remove_file(project.at("in/x")).unwrap();
+            exists(&project.at("in/x"))
+        });
+        assert!(Remembered::of(notes, clock).is_none(), "it went during the look");
     }
 
     #[test]
