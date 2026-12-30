@@ -64,7 +64,8 @@ fn difference(expected: &Value, found: &Value) -> Option<String> {
         };
         let (should, is) = (rows_in(expected), rows_in(found));
         let at = (0..should.len().max(is.len())).find(|&at| should.get(at) != is.get(at))?;
-        let show = |rows: &[Value]| rows.get(at).map_or("nothing".to_owned(), Value::to_string);
+        let show =
+            |rows: &[Value]| rows.get(at).map_or_else(|| "nothing".to_owned(), Value::to_string);
         Some(format!("{table}, row {at}\n  - {}\n  + {}", show(&should), show(&is)))
     })
 }
