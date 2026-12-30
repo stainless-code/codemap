@@ -167,7 +167,7 @@ impl Found {
     pub fn to_json(&self) -> String {
         match self {
             Self::Rows(rows) => rows.to_json(),
-            Self::Edits(rows) => js::stringify(&rows.iter().cloned().collect()),
+            Self::Edits(rows) => js::stringify(rows),
         }
     }
 

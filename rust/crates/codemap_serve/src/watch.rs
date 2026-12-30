@@ -18,6 +18,9 @@ use crate::settings::{Place, Settings};
 /// After a look that found nothing, the pause is this many times as long.
 const REST: u32 = 10;
 const LONGEST_REST: Duration = Duration::from_secs(5);
+/// After a look that failed. It doubles each time, for what stays broken.
+const FIRST_PAUSE: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE: Duration = Duration::from_mins(5);
 
 /// What the watcher of a program does right now.
 #[derive(Debug, Default)]
@@ -59,6 +62,7 @@ impl Watch {
             }
         };
         let mut problem = None;
+        let mut pause = FIRST_PAUSE;
         let mut update = |watcher: Option<&Watcher>, first: bool| {
             let started = Instant::now();
             // Nobody has asked, so the config of a new branch doesn't run.
@@ -70,6 +74,7 @@ impl Watch {
             match done {
                 Ok(done) => {
                     problem = None;
+                    pause = FIRST_PAUSE;
                     match done {
                         _ if first => {
                             say(format!("prime catch-up indexed in {}ms", took.as_millis()));
@@ -92,6 +97,8 @@ impl Watch {
                     }
                     problem = Some(reason);
                     self.bell.rest(LONGEST_REST);
+                    self.bell.ring_again_after((took * REST).clamp(pause, LONGEST_PAUSE));
+                    pause = (pause * 2).min(LONGEST_PAUSE);
                 }
             }
         };

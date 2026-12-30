@@ -7,7 +7,8 @@
 `tools::answer` has one arm for each tool. It reads the arguments into a type of its own, opens the index with `server.index.open`, calls the function of the crate that answers, and gives back an `Answer`: the JSON or text, the notes that belong to it, and the freshness of the index. The two servers only differ in how they send it.
 
 - **The arguments were checked** against `src/tools/tools.json` before, with a message for each thing that is wrong. A tool doesn't check them again.
-- **`call.config`** are the settings as the file has them now. `Settings` reads it again if it has changed. For a question about a change it never runs a `config.ts`: that is code which nobody may have read yet.
+- **`call.config`** are the settings as the file has them now. `Settings` reads it again if it has changed. For a question about a change it never runs the `config.ts` of the change: that is code which nobody may have read yet. It does run the one of the commit that it compares with, because that is the side that people trust.
+- **At most 8 calls at once** over MCP, the others wait in order (`turns.rs`). Only `tools/call` and `resources/read` take a turn, so a `ping` or a cancelled call is heard at once.
 - **`call.stop`** is set when the client cancels, leaves, or the server ends. A running query ends by itself. Whatever else takes long asks `is_set()`.
 - **A tool without an arm** says that this version doesn't have it yet.
 
@@ -37,6 +38,7 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 - **`watch_active`** says that it is at work. `pending_sync`, `pending_paths` and `reindex_in_flight` are for `/health`, and for answers with `"autoIndex": false`. An answer that has looked itself has nothing pending.
 - **It never runs a `config.ts`.** Nobody has asked, and the branch that was just checked out may be somebody else's. The next question runs it, as a command would.
+- **A run that fails is made again,** after 1 second, then 2, up to 5 minutes. The change that caused it is reported only once, so without that the index would stay behind until the next one.
 - **With `"autoIndex": false`** it still updates an index that is there, as today.
 
 ## Who may ask
@@ -55,7 +57,9 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 - **`codemap watch` ends at once.** It doesn't finish what is left to do, because the next command does.
 - **A cancelled query ends.** `notifications/cancelled`, or an HTTP client that leaves, stops the SQL that is running. In the TypeScript version it runs to its end, and nobody else gets an answer meanwhile.
 - **Calls don't wait for each other,** so answers may come in another order than the questions. MCP allows that.
-- **A script that closes the input** still gets the answers that take less than half a second.
+- **A script that closes the input** still gets the answers that take less than half a second. Over HTTP it is the same for a client that closes only the side on which it sends, like `printf … | nc -N`. The system doesn't say whether such a client is gone. Node sends it nothing.
+- **`/health` without the token** of a server that has one says only `{"ok":true}`, and no answer without it names the version. In the TypeScript version, everybody gets the version and the state of the index.
+- **A header that comes twice,** if the server reads it, gets status 400. The TypeScript version takes the first `Authorization`.
 - **A server that is told to end** gives running calls 10 seconds.
 - **`serve --port 80`** answers. Clients leave this port out of the `Host` header, which the TypeScript version refuses.
 - **A request without `Host`** in HTTP/1.1, or with one twice, gets status 400.

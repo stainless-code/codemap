@@ -7,12 +7,13 @@ use codemap_impact::{ENTRY_NAME, OFFERS};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::sql::{list, rows};
 
 /// The names that an entry of a package gained or lost.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct PackageNames {
     pub entry: String,
     pub added: Vec<String>,
@@ -20,7 +21,7 @@ pub struct PackageNames {
 }
 
 /// An export that is gone, although files that didn't change import it.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct RemovedExport {
     pub name: String,
     pub file_path: String,

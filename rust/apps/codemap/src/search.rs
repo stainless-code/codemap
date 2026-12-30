@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use codemap_project::{Refusal, TypedPaths};
 use codemap_search::text::{Answer, Limit, Request, Section, Style, open_index, search, to_text};
+use codemap_text::js;
 
 use crate::Project;
 use crate::output::{fail, has_colors, print};
@@ -61,11 +62,7 @@ pub(crate) fn run(project: &Project) -> ExitCode {
     };
     let answer = answer(project, request).map(|(answer, request)| {
         let style = if has_colors() { Style::Colors } else { Style::Plain };
-        if is_json {
-            serde_json::to_string(&answer).expect("only strings and numbers")
-        } else {
-            to_text(&answer, &request, style)
-        }
+        if is_json { js::stringify(&answer) } else { to_text(&answer, &request, style) }
     });
     match answer {
         Ok(text) => {

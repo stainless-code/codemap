@@ -10,10 +10,12 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use codemap_text::js;
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{Refusal, paths, state};
+pub use check::settings_schema;
 pub use source::{Source, find};
 
 const DEFAULT_INCLUDE: [&str; 22] = [
@@ -182,7 +184,7 @@ pub enum Rule {
 }
 
 /// A question whose rows are counted against a limit.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 pub struct Gate {
     #[serde(deserialize_with = "trimmed")]
     pub name: String,
@@ -201,7 +203,7 @@ pub struct Gate {
     pub message: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GateScope {
     #[default]
@@ -212,7 +214,7 @@ pub enum GateScope {
     Changed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GateLevel {
     Error,

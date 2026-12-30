@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use codemap_db::rusqlite::Connection;
-use codemap_index::{CommitToIndex, index_commit, settings_of};
+use codemap_index::{CommitToIndex, base_folder, index_commit, remove_base, settings_of};
 use codemap_modules::Moved;
 use codemap_project::config::{Overrides, UserConfig};
 use codemap_project::{Config, Refusal, git, state};
@@ -19,7 +19,6 @@ use crate::commit::{Commit, CommitFile, FolderMaker, write_empty_files};
 use crate::git::{project_folder, top_of};
 use crate::names::{count, name_paths};
 use cache::Unfinished;
-pub(crate) use cache::folder as cache_folder;
 pub use cache::tidy_cache;
 use files::BaseFiles;
 
@@ -132,7 +131,7 @@ impl Base<'_> {
 
     fn build(&self, entry: &Path) -> Result<Found, Refusal> {
         let state_dir = &self.config.state_dir;
-        fs::create_dir_all(cache::folder(state_dir))
+        fs::create_dir_all(base_folder(state_dir))
             .map_err(|error| state::cannot_write(state_dir, &error))?;
         let mut unfinished = Unfinished::new(state_dir, self.commit);
         let project = project_folder(&self.config.root);
@@ -152,7 +151,7 @@ impl Base<'_> {
             if let Some(found) = self.find(entry) {
                 return Ok(found);
             }
-            cache::remove(entry);
+            remove_base(entry);
             if !unfinished.keep_as(entry) {
                 return Err(Refusal(format!(
                     "cache rename failed for sha {} and no existing entry found.",

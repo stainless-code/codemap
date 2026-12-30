@@ -12,6 +12,7 @@ use codemap_project::{Config, Refusal, paths};
 use codemap_serve::{
     HttpOptions, Place, WatchOptions, check_host, run_http, run_mcp, run_watch, work_from_server,
 };
+use codemap_text::js;
 
 use crate::args::{split_flag, whole_number};
 use crate::output::{note, print};
@@ -51,7 +52,9 @@ pub(crate) fn serve(project: &Project) -> Result<ExitCode, Refusal> {
 /// did goes to stdout.
 pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
     let (config, part) = work_of_server(project)?;
-    // `open_current` waits too, but not longer than a person would.
+    // `open_current` waits too, but not longer than a person would. This ends
+    // when that run is gone, with the server, or after 4 hours: then nobody
+    // believes the lock any more. A call doesn't wait that long for this one.
     while Running::find(&config.state_dir).is_some() {
         thread::sleep(Duration::from_millis(50));
     }
@@ -67,7 +70,7 @@ pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
     };
     let Opened { freshness, .. } = opened.map_err(|problem| Refusal(problem.to_string()))?;
     if let Some(run) = freshness.and_then(|freshness| freshness.auto_indexed) {
-        print(serde_json::to_string(&run).expect("plain values"));
+        print(js::stringify(&run));
     }
     Ok(ExitCode::SUCCESS)
 }

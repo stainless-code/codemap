@@ -1,0 +1,89 @@
+Usage: codemap [options]            Build the index of the project, or update it.
+       codemap <command> [options]  Ask it something. The index updates by itself.
+
+Ask about your code:
+  codemap impact <target>             who uses a function or file, and what it uses
+  codemap show <name>                 where a name is defined, with --source its code
+  codemap search <text>...            every line with a text, and its function
+  codemap trace --from <a> --to <b>   the calls that lead from one function to another
+  codemap explore <name>...           functions with their code, callers and callees
+  codemap file <path>                 symbols, imports, exports and coverage of a file
+
+Check a change:
+  codemap affected [<path>...]        the test files that import what changed
+  codemap changes [--base <ref>]      what a change touches, who uses that, its tests
+  codemap gate [--base <ref>]         the limits in your config. Start with --init
+  codemap pr-comment <report>...      one comment for a pull request, from reports
+
+Ask in SQL or with a recipe:
+  codemap query "<SQL>"               rows of the index
+  codemap query --recipe <id>         rows of a recipe
+  codemap query batch                 several statements at once
+  codemap recipes [<term>]            find a recipe
+  codemap schema                      the tables and columns of the index
+
+Short names of recipes, with the options of query:
+  codemap no-callers                  exported-functions-without-callers
+  codemap deprecated                  deprecated-symbols
+  codemap boundaries                  rule-violations --params kind=boundary
+  codemap most-imported               fan-in
+  codemap least-covered               exports-by-coverage
+
+Change code:
+  codemap rename <old> <new>          rename a symbol. Look first with --dry-run
+  codemap apply <recipe-id>           make the edits of a recipe, or with --rows yours
+
+Load coverage:
+  codemap ingest-coverage <path>      a report from Istanbul, LCOV or V8
+
+Connect agents and programs:
+  codemap agents install              tell coding agents about codemap
+  codemap mcp                         the MCP server
+  codemap serve [--port <n>]          the same tools over HTTP
+  codemap context                     an overview of the project
+  codemap skill [<topic>]             the full guide for agents
+  codemap rule                        the short rule for agents
+  codemap verify --surface <file>     check that cited rows are still true
+
+Look after the index:
+  codemap --files <path>...           update only these files
+  codemap watch                       update it while you edit
+  codemap unlock                      free it after a run that was killed
+  codemap version                     with --json also the version of the answers
+
+Options:
+  --root DIR      Project folder. Default: from the current one up to the root of the
+                  Git repository, the nearest folder with a config in .codemap/,
+                  else the topmost one with an index, else the root of the
+                  repository
+  --config FILE   Config file. Default: config.json, config.ts or config.js in
+                  the state directory
+  --state-dir DIR State directory, for the config, recipes and the index. Default:
+                  .codemap/ in the project
+  --help, -h      Show this help, or that of a command
+
+Options of the index:
+  --full          Read every file again
+  --with-clones   Also look for copied code (until clones changes in the config)
+  --with-churn-lines
+                  Also count added and removed lines in Git's history
+                  (until churn.lines changes in the config)
+  --churn-since REF
+                  Count only commits after REF (before churn.since in the config)
+  --performance   Print time and peak memory of each phase, and the 10 slowest
+                  files of a full rebuild
+
+Paths you type start at the current folder, or else at the project. Paths in
+answers start at the project. CODEMAP_ROOT and CODEMAP_STATE_DIR stand in for
+--root and --state-dir.
+
+--json gives an answer as JSON. context, explore, file, schema and trace always
+do. The npm package has types for all of them.
+
+The exit code is 0 when a command did its work, and 1 after an error. A gate that
+fails, a citation that isn't valid, and rows with query --ci are 1 too.
+
+Example:
+  codemap impact save --in src/store.ts
+
+The options of a command: codemap <command> --help

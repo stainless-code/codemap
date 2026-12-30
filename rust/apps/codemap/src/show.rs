@@ -6,7 +6,7 @@ use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths, paths};
 use codemap_search::show::{Answer, Asked, Invalid, Lookup, Match, read_typed_query};
-use codemap_text::removed_message;
+use codemap_text::{js, removed_message};
 
 use crate::Project;
 use crate::open::open_part_of_index;
@@ -182,7 +182,7 @@ fn answer(project: &Project, options: &Options) -> Result<ExitCode, Refusal> {
         ))),
         _ => {
             if options.is_json {
-                print(serde_json::to_string(&answer).expect("only strings and numbers"));
+                print(js::stringify(&answer));
             } else {
                 print_answer(&answer);
             }

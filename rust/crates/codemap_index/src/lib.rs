@@ -1,6 +1,7 @@
 //! Fills the index of a project: reads all files, and writes their rows and
 //! everything that is derived from them in one transaction.
 
+mod bases;
 mod changes;
 mod churn;
 mod commit;
@@ -34,8 +35,9 @@ use std::time::SystemTime;
 
 use codemap_project::Config;
 
+pub use bases::{UNFINISHED, base_folder, remove_base, remove_old_bases, start_of_base_names};
 pub use commit::{CommitToIndex, index_commit};
-pub use coverage::IndexCoverage;
+pub use coverage::{Extent, IndexCoverage};
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;

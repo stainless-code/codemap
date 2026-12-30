@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{ErrorKind, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::thread;
@@ -18,6 +18,8 @@ const MAX_AGE: i64 = 4 * 60 * 60 * 1000;
 const MAX_AGE_UNREADABLE: i64 = 5000;
 /// How long an answer waits for another run.
 const MAX_WAIT: Duration = Duration::from_secs(30);
+/// How long somebody else may need to remove a lock.
+const MAX_REMOVAL: Duration = Duration::from_secs(1);
 
 /// Only one run at a time writes to an index. The TypeScript version reads and
 /// writes the same file.
@@ -59,11 +61,9 @@ impl Running {
 
     /// Deletes the lock of a run that was stopped from outside.
     pub fn forget(state_dir: &Path, pid: u32) {
-        let lock = state_dir.join(LOCK);
-        if Content::read(&lock).is_some_and(|content| content.pid == pid) {
-            // The next run removes what is left.
-            drop(fs::remove_file(lock));
-        }
+        let is_its = |held: Option<&Content>| held.is_some_and(|held| held.pid == pid);
+        // The next run removes what is left.
+        drop(remove_if(&state_dir.join(LOCK), is_its));
     }
 }
 
@@ -110,18 +110,17 @@ impl Lock {
     /// `codemap unlock`: removes what a stopped run left. `false` if there is
     /// nothing. With `is_forced`, the run may still be going on.
     pub fn remove(state_dir: &Path, is_forced: bool) -> Result<bool, Refusal> {
-        let path = state_dir.join(LOCK);
-        if let Some(held) = Content::read(&path).filter(|held| !is_forced && !held.is_stale()) {
+        let mut runs = None;
+        let removed = remove_if(&state_dir.join(LOCK), |held| {
+            runs = held.filter(|held| !is_forced && !held.is_stale()).map(|held| held.pid);
+            runs.is_none()
+        });
+        if let Some(pid) = runs {
             return Err(Refusal(format!(
-                "Index lock held by live pid {}. Use `codemap unlock --force` to remove anyway.",
-                held.pid
+                "Index lock held by live pid {pid}. Use `codemap unlock --force` to remove anyway."
             )));
         }
-        match fs::remove_file(&path) {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(state::cannot_write(state_dir, &error)),
-        }
+        removed.map_err(|error| state::cannot_write(state_dir, &error))
     }
 
     fn try_acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Failure> {
@@ -136,10 +135,12 @@ impl Lock {
         }
         let holder = lock.read();
         let pid = holder.as_ref().map_or_else(|| "unknown".to_owned(), |held| held.pid.to_string());
-        if holder.map_or_else(|| lock.is_left_over(), |held| held.is_stale()) {
+        let is_dead = |held: Option<&Content>| {
+            held.map_or_else(|| is_left_over(&lock.path), Content::is_stale)
+        };
+        if is_dead(holder.as_ref()) && remove_if(&lock.path, is_dead).is_ok_and(|removed| removed) {
             report(Line::Note(format!("[codemap] removing stale index lock (pid {pid})")));
-            let created = fs::remove_file(&lock.path).and_then(|()| lock.create());
-            if created.is_ok() {
+            if lock.create().is_ok() {
                 return Ok(lock);
             }
         }
@@ -174,15 +175,66 @@ impl Lock {
     fn read(&self) -> Option<Content> {
         Content::read(&self.path)
     }
+}
 
-    fn is_left_over(&self) -> bool {
-        let written = fs::metadata(&self.path).and_then(|found| found.modified());
-        written.is_ok_and(|written| {
-            written
-                .elapsed()
-                .is_ok_and(|age| age.as_millis() > u128::from(MAX_AGE_UNREADABLE.unsigned_abs()))
-        })
+/// Whether nobody will write into this empty lock any more.
+fn is_left_over(lock: &Path) -> bool {
+    let written = fs::metadata(lock).and_then(|found| found.modified());
+    written.is_ok_and(|written| {
+        written
+            .elapsed()
+            .is_ok_and(|age| age.as_millis() > u128::from(MAX_AGE_UNREADABLE.unsigned_abs()))
+    })
+}
+
+/// Deletes the lock of another program. `false` if there is none, or `is_wanted`
+/// says no.
+///
+/// Between the look and the deletion, somebody else could delete it too and
+/// take the lock. That new lock would be gone, and two runs would write at once.
+/// So only one program at a time does both.
+fn remove_if(lock: &Path, is_wanted: impl FnOnce(Option<&Content>) -> bool) -> io::Result<bool> {
+    if !lock.exists() {
+        return Ok(false);
     }
+    let folder = lock.parent().expect("the state folder");
+    let ends_at = Instant::now() + MAX_REMOVAL;
+    let _alone = loop {
+        match alone(folder) {
+            Err(_) if Instant::now() < ends_at => thread::sleep(Duration::from_millis(5)),
+            alone => break alone?,
+        }
+    };
+    if !is_wanted(Content::read(lock).as_ref()) {
+        return Ok(false);
+    }
+    match fs::remove_file(lock) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        removed => removed.map(|()| true),
+    }
+}
+
+/// One program at a time gets this, and the system takes it back when the
+/// program ends. It is the folder itself, so nothing is left over.
+#[cfg(unix)]
+fn alone(folder: &Path) -> io::Result<File> {
+    use std::fs::TryLockError;
+    let folder = File::open(folder)?;
+    match folder.try_lock() {
+        Err(TryLockError::WouldBlock) => Err(ErrorKind::WouldBlock.into()),
+        // Some network drives have no such locks, but everything else works.
+        Err(TryLockError::Error(_)) | Ok(()) => Ok(folder),
+    }
+}
+
+/// Windows doesn't lock a folder. This file is gone as soon as it is closed.
+#[cfg(not(unix))]
+fn alone(folder: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    let mut options = File::options();
+    options.write(true).create(true).truncate(true);
+    options.share_mode(0).custom_flags(DELETE_ON_CLOSE).open(folder.join("index.lock.alone"))
 }
 
 impl Drop for Lock {
@@ -229,6 +281,8 @@ pub fn is_alive(pid: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Barrier, Mutex};
+
     use super::*;
 
     fn acquire(folder: &Path) -> Result<Lock, String> {
@@ -247,6 +301,49 @@ mod tests {
         assert!(first.read().is_some(), "the refused run must not delete the lock");
         drop(first);
         assert!(acquire(folder.path()).is_ok());
+    }
+
+    fn leave_dead_lock(folder: &Path) {
+        let dead = r#"{"pid":999999999,"started_at":"2999-01-01T00:00:00.000Z"}"#;
+        fs::write(folder.join(LOCK), dead).unwrap();
+    }
+
+    /// Two runs see the same dead lock. The second one must not delete the lock
+    /// that the first one has taken meanwhile.
+    #[test]
+    fn a_lock_cannot_change_hands_between_look_and_deletion() {
+        let folder = tempfile::tempdir().unwrap();
+        leave_dead_lock(folder.path());
+
+        let mut other = None;
+        let removed = remove_if(&folder.path().join(LOCK), |held| {
+            other = Some(acquire(folder.path()));
+            held.is_some_and(Content::is_stale)
+        });
+
+        assert!(removed.unwrap());
+        assert!(other.unwrap().is_err(), "the other run would have lost its lock");
+        assert!(acquire(folder.path()).is_ok());
+    }
+
+    #[test]
+    fn a_dead_lock_goes_to_one_of_many() {
+        let folder = tempfile::tempdir().unwrap();
+        for _ in 0..200 {
+            leave_dead_lock(folder.path());
+            let start = Barrier::new(6);
+            let locks = Mutex::new(Vec::new());
+            thread::scope(|scope| {
+                for _ in 0..6 {
+                    scope.spawn(|| {
+                        start.wait();
+                        let lock = acquire(folder.path()).ok();
+                        locks.lock().unwrap().extend(lock);
+                    });
+                }
+            });
+            assert_eq!(locks.into_inner().unwrap().len(), 1);
+        }
     }
 
     #[test]

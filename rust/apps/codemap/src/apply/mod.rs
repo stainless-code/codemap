@@ -51,7 +51,7 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
 
 fn show(answer: &Answer, options: &Options) -> ExitCode {
     if options.is_json {
-        print(serde_json::to_string(answer).expect("an answer is plain data"));
+        print(js::stringify(answer));
     } else {
         print(print::describe(answer, name_of(options), options.is_dry_run));
     }

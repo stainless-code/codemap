@@ -2,9 +2,10 @@
 
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_modules::ResolutionCoverage;
 use codemap_project::{Config, GitTree, git};
+use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::changes::{self, Look};
 use crate::coverage::IndexCoverage;
@@ -13,7 +14,8 @@ use crate::run::Mode;
 use crate::settings;
 
 /// `index_freshness` in the answers.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[schemars(rename = "IndexFreshness")]
 #[expect(clippy::struct_excessive_bools, reason = "the fields of the answer")]
 pub struct Freshness {
     pub coverage: IndexCoverage,
@@ -35,15 +37,14 @@ pub struct Freshness {
     pub unindexed_change_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_incompatible: Option<bool>,
-    /// How many imports lead somewhere, as `meta` has it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolution_coverage: Option<Value>,
+    pub resolution_coverage: Option<ResolutionCoverage>,
     /// The index was updated for this answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_indexed: Option<AutoIndexed>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct AutoIndexed {
     pub mode: Mode,
     pub files: usize,
@@ -55,7 +56,6 @@ impl Freshness {
     pub fn read(db: &Connection, config: &Config) -> rusqlite::Result<Self> {
         let head_commit = Some(git::head(&config.root)).filter(|head| !head.is_empty());
         let last_indexed_commit = meta(db, "last_indexed_commit")?;
-        let stored = meta(db, "resolution_coverage")?;
         let parse_error_files =
             db.query_row("SELECT count(DISTINCT file_path) FROM parse_errors", [], |row| {
                 row.get(0)
@@ -76,7 +76,7 @@ impl Freshness {
             disk_ahead_of_index: None,
             unindexed_change_count: None,
             history_incompatible: None,
-            resolution_coverage: stored.and_then(|text| serde_json::from_str(&text).ok()),
+            resolution_coverage: ResolutionCoverage::stored(db)?,
             auto_indexed: None,
         };
         freshness.warn();

@@ -6,12 +6,13 @@ use codemap_impact::{ClassMembers, Place, find_module_object_uses};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::compare::Side;
 use crate::sql::{list, rows};
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
 pub struct Uses {
     /// The first in each file, those outside of the change first. Without tests.
     pub places: Vec<Place>,
