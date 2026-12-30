@@ -34,9 +34,16 @@ pub fn erase(db: &mut Connection) -> rusqlite::Result<Erased> {
 }
 
 fn empty_with_saved(old: &Connection) -> rusqlite::Result<(Connection, Vec<&'static str>)> {
-    let mut empty = Connection::open_in_memory()?;
     // SQLite can't change it in a file that has a log.
     let page_size: i64 = old.pragma_query_value(None, "page_size", |row| row.get(0))?;
+    let mut empty = empty_with(page_size)?;
+    let lost = saved::take_over(old, &mut empty);
+    empty.execute_batch("VACUUM")?;
+    Ok((empty, lost))
+}
+
+pub(crate) fn empty_with(page_size: i64) -> rusqlite::Result<Connection> {
+    let empty = Connection::open_in_memory()?;
     empty.pragma_update(None, "page_size", page_size)?;
     empty.pragma_update(None, "foreign_keys", false)?;
     create_tables(&empty)?;
@@ -46,9 +53,7 @@ fn empty_with_saved(old: &Connection) -> rusqlite::Result<(Connection, Vec<&'sta
     )?;
     // If this run stops now, the next one starts anew too.
     set_meta(&empty, "schema_version", "0")?;
-    let lost = saved::take_over(old, &mut empty)?;
-    empty.execute_batch("VACUUM")?;
-    Ok((empty, lost))
+    Ok(empty)
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_project::{Config, Refusal, find_files};
 
 use crate::coverage::{self, IndexCoverage};
-use crate::database::{check_database, check_link};
+use crate::database::{can_replace, check_database, check_link, with_repair};
 use crate::draft::Draft;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
@@ -79,10 +79,15 @@ fn open_with(
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need, choose);
     }
-    let seen = Seen::now(config, need).or_else(|error| {
-        check_database(config)?;
-        Err(Problem::from(error))
-    })?;
+    let seen = match Seen::now(config, need) {
+        // The run that follows replaces it.
+        Err(error) if can_replace(config, &error) => None,
+        Err(error) => {
+            check_database(config)?;
+            return Err(error.into());
+        }
+        Ok(seen) => seen,
+    };
     if let Some(Seen { state: State::Current, db }) = seen {
         return Ok(Opened { db, freshness: None });
     }
@@ -134,7 +139,10 @@ pub fn open_only_imports(
 /// The index if it is up to date. This waits for nobody and changes nothing,
 /// for a server, whose runs are programs of their own.
 pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection>, Problem> {
-    let seen = Seen::now(config, need)?;
+    let seen = match Seen::now(config, need) {
+        Err(error) if can_replace(config, &error) => return Ok(None),
+        seen => seen?,
+    };
     Ok(seen.filter(|seen| matches!(seen.state, State::Current)).map(|seen| seen.db))
 }
 
@@ -199,8 +207,21 @@ fn update(
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
     let mut session = Session::wait(config, report)?;
+    let mut seen = seen;
+    with_repair(config, &mut session, |session| {
+        update_once(config, need, seen.take(), choose, session)
+    })
+}
+
+fn update_once(
+    config: &Config,
+    need: &Need,
+    seen: Option<Seen>,
+    choose: Option<Choose>,
+    session: &mut Session,
+) -> Result<Option<(Mode, usize)>, Problem> {
     let mut has_all = has_all(config)?;
-    let copy = if has_all { None } else { worktree::start(config, &mut session) };
+    let copy = if has_all { None } else { worktree::start(config, session) };
     has_all |= copy.is_some();
     if has_all {
         let config = copy.as_ref().map_or(config, Draft::config);
@@ -219,7 +240,7 @@ fn update(
             }
             State::Behind(snapshot) => {
                 let plan = Plan::new(*snapshot, !need.churn);
-                let indexed = write_changes(db, &config, plan, &mut session)?;
+                let indexed = write_changes(db, &config, plan, session)?;
                 Some(Some((indexed.mode, indexed.files)))
             }
         };
@@ -230,17 +251,23 @@ fn update(
     }
     if let Some(choose) = choose.filter(|_| !has_all)
         && let Some(part) = choose()?
-        && let Some(Indexed { mode, files, .. }) = write_part(config, &part, &mut session)?
+        && let Some(Indexed { mode, files, .. }) = write_part(config, &part, session)?
     {
         return Ok(Some((mode, files)));
     }
-    let Indexed { mode, files, .. } = write_new(config, &[], &mut session)?;
+    let Indexed { mode, files, .. } = write_new(config, &[], session)?;
     Ok(Some((mode, files)))
 }
 
 /// Whether the index holds the whole project, as it was at some time.
 pub(crate) fn has_all(config: &Config) -> rusqlite::Result<bool> {
-    Ok(config.database.exists() && is_complete(&codemap_db::open_read_only(&config.database)?)?)
+    if !config.database.exists() {
+        return Ok(false);
+    }
+    match codemap_db::open_read_only(&config.database).and_then(|db| is_complete(&db)) {
+        Err(error) if can_replace(config, &error) => Ok(false),
+        has_all => has_all,
+    }
 }
 
 fn is_complete(db: &Connection) -> rusqlite::Result<bool> {
@@ -254,7 +281,7 @@ fn open_as_it_is(config: &Config, need: &Need, choose: Option<Choose>) -> Result
             "{} could not read the index ({}): {}. A locked or damaged index cannot answer a whole-index read — retry once it is free, or rebuild it with `codemap --full`.",
             need.reader,
             config.database.display(),
-            codemap_db::message(&error)
+            codemap_db::words_of(&error)
         ))
     };
     check_link(config)?;

@@ -382,6 +382,25 @@ fn a_damaged_or_locked_index_is_not_copied() {
     assert_eq!(notes, repository.not_copied("file is not a database"));
 }
 
+/// The damage shows only in the copy, when the update reads it.
+#[test]
+fn a_copy_that_turns_out_to_be_damaged_is_given_up() {
+    let repository = Repository::small();
+    let main = config(&repository.main).database;
+    let db = Connection::open(&main).unwrap();
+    let sql = "SELECT (rootpage - 1) * 4096 FROM sqlite_schema WHERE name = 'symbols'";
+    let start: i64 = db.query_row(sql, [], |row| row.get(0)).unwrap();
+    let start = usize::try_from(start).unwrap();
+    db.close().unwrap();
+    let mut bytes = fs::read(&main).unwrap();
+    bytes[start..start + 4096].fill(0);
+    fs::write(&main, bytes).unwrap();
+    let worktree = repository.worktree("one", "HEAD");
+    fs::write(worktree.join("a.ts"), "export const other = 1;\n").unwrap();
+    let notes = repository.update(&worktree);
+    assert_eq!(notes.last().unwrap(), "The copy is damaged, so codemap makes a new index.");
+}
+
 #[test]
 fn an_index_is_copied_while_it_is_written() {
     let repository = Repository::small();
