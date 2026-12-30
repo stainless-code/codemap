@@ -1,6 +1,6 @@
 # codemap_edits
 
-`apply` and `rename`: the only part of codemap that writes into files of other people. Port of `apply-*.ts`, `rename-*.ts`, `edit-rows.ts`, `migrate-check.ts`, `stale-import-rows.ts` and `line-edits.ts`.
+`apply`, `rename` and `move`: the only part of codemap that writes into files of other people. Port of `apply-*.ts`, `rename-*.ts`, `edit-rows.ts`, `migrate-check.ts`, `stale-import-rows.ts` and `line-edits.ts`.
 
 ```rust
 let request = Request { config, recipe, values: &values, mode: Mode::Apply, consent, is_forced, commits };
@@ -41,6 +41,15 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`rename/skipped.rs`** and **`uses.rs`** list places that may mean the symbol and that no row changes, such as `(await import("./lib")).fn()`. They follow module objects through the tree of the file.
 - **`rename/taken_out.rs`** decides about `const { fn } = require("./lib")`, where a variable has the name only because it comes out of its module.
 - **`rename/words.rs`** refuses a new name that is a word of the language at one of the places, such as `async` in `for (async of list)`. For these 26 names it parses each changed file again before anything is written.
+
+## Move
+
+`move_files` gives a file a new place and corrects the imports. It has no TypeScript version. All paths in `MoveAnswer` are those after the move, in a dry run too, so both say the same.
+
+- **`moving/plan.rs`** decides which file goes where, and refuses.
+- **`moving/names.rs`** asks two resolvers about each name of a module: one for the project as it is, one for the project after the move (`Modules::after_move`). A name that leads to the same file as before stays, every other one gets a new text from `name_like`, or is listed with a reason. So a name also changes if the moved file would stand in front of its target: `./lib` becomes `./lib/index` when `lib.ts` comes.
+- **`moving/read.rs`** and **`module_names.rs`** find the names in a file. The files are those that import a moved one, the moved ones themselves, and those with a text such as `vi.mock(` that may name one.
+- **The edits are rows for `apply`,** and the new places are one more kind of change in `replace.rs`: first all texts are replaced at the old places, then the files get the new ones. Nothing is ever replaced there. If one step fails, everything goes back, and a folder that was made for the move is taken away again.
 
 ## Differences
 

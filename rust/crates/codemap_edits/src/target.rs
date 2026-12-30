@@ -53,6 +53,26 @@ impl Root<'_> {
         }
     }
 
+    /// The place of a new file, below the real folder of the project.
+    pub(crate) fn find_new(&self, path: &str) -> Result<String, (String, Reason)> {
+        let absolute = paths::resolve(self.named, path);
+        let refuse = |reason| Err((path.to_owned(), reason));
+        let Some(written) = paths::below(self.named, &absolute).filter(|it| !it.is_empty()) else {
+            return refuse(Reason::OutsideOfProject);
+        };
+        let folder = written.rsplit_once('/').map_or("", |(folder, _)| folder);
+        if self.leaves_by_a_link(folder) {
+            return refuse(Reason::OutsideOfProject);
+        }
+        let name = absolute.file_name().unwrap_or_default();
+        let real = paths::canonical(absolute.parent().unwrap_or(&absolute)).join(name);
+        match paths::below(self.real, &real) {
+            Some(real) if is_in_git_folder(&real) => refuse(Reason::GitMetadata),
+            Some(real) => Ok(real),
+            None => refuse(Reason::OutsideOfProject),
+        }
+    }
+
     /// Also if a later link leads back, and if one leads nowhere.
     fn leaves_by_a_link(&self, path: &str) -> bool {
         let mut current = self.named.to_owned();

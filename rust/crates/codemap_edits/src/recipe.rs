@@ -6,14 +6,14 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use codemap_answers::{Rows, errors, sql};
-use codemap_modules::{Modules, Tsconfig};
+use codemap_modules::{Modules, Planned, Tsconfig};
 use codemap_project::{Config, config, find_files, paths};
 use rusqlite::Connection;
 use rusqlite::types::Value;
 use rustc_hash::FxHashSet;
 
 use crate::answer::{Answer, Mode};
-use crate::apply::apply;
+use crate::apply::{NewPlaces, apply};
 use crate::ask::Ask;
 use crate::commit::check_is_clean;
 use crate::imports::{self, Fill, For};
@@ -105,7 +105,8 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
         let skipped = skipped.check(known, &rows)?;
         (rows, skipped)
     };
-    let mut answer = apply(Some(db), &config.root, &rows, pass.mode, &before_write)?;
+    let places = NewPlaces::default();
+    let mut answer = apply(Some(db), &config.root, &rows, places, pass.mode, &before_write)?;
     answer.skipped_uses = skipped;
     Ok(answer)
 }
@@ -238,13 +239,20 @@ pub fn rename_refusal(
     LazyProject::new(config).open(db).refusal(&Rename::of(values))
 }
 
-fn modules_of(config: &Config) -> Modules {
-    let tsconfig = match &config.tsconfig {
+pub(crate) fn modules_of(config: &Config) -> Modules {
+    Modules::new(&config.root, tsconfig_of(config))
+}
+
+pub(crate) fn modules_after(config: &Config, planned: Planned) -> Modules {
+    Modules::after_move(&config.root, tsconfig_of(config), planned)
+}
+
+fn tsconfig_of(config: &Config) -> Tsconfig {
+    match &config.tsconfig {
         config::Tsconfig::Nearest => Tsconfig::Nearest,
         config::Tsconfig::One(path) => Tsconfig::File(path.clone()),
         config::Tsconfig::Off => Tsconfig::None,
-    };
-    Modules::new(&config.root, tsconfig)
+    }
 }
 
 /// `in_file` and `define_in` as the index writes them. A path outside of the

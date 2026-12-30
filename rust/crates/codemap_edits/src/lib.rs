@@ -11,6 +11,7 @@ mod imports;
 mod line_edits;
 mod migrate;
 mod module_names;
+mod moving;
 mod recipe;
 mod rename;
 mod replace;
@@ -25,6 +26,9 @@ pub use commit::commit;
 pub use evidence::evidence_hash;
 pub use imports::{For, RECIPES as FILLED_RECIPES};
 pub use line_edits::{Claim, Refused, claim, occurrences};
+pub use moving::{
+    ChangedName, LeftAlone, MoveAnswer, MoveRequest, MoveSummary, MovedFile, move_files,
+};
 pub use recipe::{
     Consent, Recipe, Request, apply_recipe, fill_rows, preview_recipe, rename_refusal,
 };

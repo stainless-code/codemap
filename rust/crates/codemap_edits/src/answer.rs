@@ -128,6 +128,7 @@ reasons! {
     EvidenceStale = "evidence stale",
     EvidenceUnverifiable = "evidence unverifiable",
     InvalidEvidence = "invalid evidence_hash",
+    NewPlaceTaken = "new place is taken",
 }
 
 impl Reason {

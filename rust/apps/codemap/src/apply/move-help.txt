@@ -1,0 +1,19 @@
+Usage:
+  codemap move <path> <new path> [--dry-run | --yes] [--json]
+
+Gives a file a new place, and corrects every import that leads to it and every
+import in it. Each new name is written like the old one: relative or by an alias,
+with or without an ending.
+
+Without an option, it says what would change, and asks in a terminal. Places that
+codemap can't correct are listed by file and line. All paths in the answer are
+those after the move.
+
+Options:
+  --dry-run   only say what would change
+  --yes       do it without a question
+  --json      answer as JSON
+
+Examples:
+  codemap move src/a.ts src/lib/a.ts
+  codemap move src/a.ts src/lib/ --yes

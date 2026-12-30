@@ -10,6 +10,8 @@ use codemap_text::hash;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
+pub(crate) use sources::escape;
+
 use crate::ask::Ask;
 use crate::rows::{Row, text, whole_number};
 use crate::target::Root;

@@ -1,0 +1,593 @@
+//! `codemap move`, through the program. The compiler says whether it is right.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+const STRICT: &str = r#""noEmit": true, "strict": true, "skipLibCheck": true, "types": [], "target": "esnext", "allowJs": true, "checkJs": true"#;
+
+struct Project {
+    _folder: tempfile::TempDir,
+    root: PathBuf,
+}
+
+/// What a move did, after a dry run that said the same.
+struct Moved {
+    project: Project,
+    answer: Value,
+}
+
+fn text(output: &Output) -> String {
+    let all = [output.stdout.as_slice(), output.stderr.as_slice()].concat();
+    String::from_utf8(all).unwrap()
+}
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let project = Self { _folder: folder, root };
+        for (path, code) in files {
+            project.write(path, code);
+        }
+        project
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.root.join(path)).unwrap()
+    }
+
+    fn has(&self, path: &str) -> bool {
+        self.root.join(path).exists()
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_codemap"))
+            .current_dir(&self.root)
+            .env_remove("CODEMAP_ROOT")
+            .env_remove("CODEMAP_STATE_DIR")
+            .args(["--root", self.root.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    /// All files but those of codemap, with their texts.
+    fn files(&self) -> Vec<(String, Vec<u8>)> {
+        let mut files = Vec::new();
+        let mut folders = vec![self.root.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let entry = entry.unwrap();
+                let kind = entry.file_type().unwrap();
+                let name = entry.file_name();
+                if kind.is_dir() {
+                    if name != ".codemap" && name != ".git" {
+                        folders.push(entry.path());
+                    }
+                } else if let Ok(text) = fs::read(entry.path()) {
+                    let path = entry.path();
+                    let below = path.strip_prefix(&self.root).unwrap().to_str().unwrap().to_owned();
+                    files.push((below.replace('\\', "/"), text));
+                }
+            }
+        }
+        files.sort();
+        files
+    }
+
+    /// What the compiler says, where the packages of this repository are installed.
+    fn compile(&self) -> String {
+        let tsc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/.bin/tsc");
+        if !tsc.exists() || cfg!(windows) || !self.has("tsconfig.json") {
+            return String::new();
+        }
+        text(&Command::new(tsc).current_dir(&self.root).args(["-p", "."]).output().unwrap())
+    }
+
+    fn links(&self) -> String {
+        let tables = "SELECT path, content_hash, '', '' FROM files
+            UNION ALL SELECT file_path, source, resolved_path, line_number FROM imports
+            UNION ALL SELECT file_path, re_export_source, re_export_resolved_path, name FROM exports
+            UNION ALL SELECT file_path, source_text, resolved_path, line_start FROM dynamic_imports
+            UNION ALL SELECT from_path, to_path, kind, '' FROM dependencies ORDER BY 1, 2, 3, 4";
+        let output = self.run(&["query", "--json", tables]);
+        assert!(output.status.success(), "{}", text(&output));
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn json(&self, args: &[&str]) -> Value {
+        let output = self.run(args);
+        let answer = serde_json::from_slice(&output.stdout);
+        answer.unwrap_or_else(|_| panic!("{args:?}: {}", text(&output)))
+    }
+
+    fn check_move(self, from: &str, to: &str) -> Moved {
+        assert_eq!(self.compile(), "", "before the move");
+        let before = self.files();
+        let mut dry = self.json(&["move", from, to, "--json"]);
+        assert_eq!(self.files(), before, "a dry run writes nothing");
+        let answer = self.json(&["move", from, to, "--json", "--yes"]);
+        assert_eq!(answer["applied"], true, "{answer}");
+        for field in ["mode", "applied"] {
+            dry[field] = answer[field].clone();
+        }
+        assert_eq!(dry, answer, "a dry run says the same");
+        let updated = self.links();
+        assert!(self.run(&["--full"]).status.success());
+        assert_eq!(updated, self.links(), "an updated index is a new one");
+        Moved { project: self, answer }
+    }
+}
+
+impl Moved {
+    /// `file: after` for each import that changed.
+    fn changed(&self) -> Vec<String> {
+        let changed = self.answer["changed"].as_array().unwrap().iter();
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        changed.map(|it| format!("{}: {}", text(&it["file_path"]), text(&it["after"]))).collect()
+    }
+
+    fn left_alone(&self) -> Vec<String> {
+        let left = self.answer["left_alone"].as_array().unwrap().iter();
+        left.map(|it| {
+            let (path, text) = (it["file_path"].as_str().unwrap(), it["text"].as_str().unwrap());
+            format!("{path}:{} {text}", it["line_start"])
+        })
+        .collect()
+    }
+}
+
+/// Moves in a project that compiles before and after it.
+fn moved(files: &[(&str, &str)], from: &str, to: &str) -> Moved {
+    let moved = Project::new(files).check_move(from, to);
+    assert_eq!(moved.project.compile(), "", "after the move\n{}", moved.answer);
+    moved
+}
+
+fn tsconfig(options: &str) -> String {
+    format!("{{ \"compilerOptions\": {{ {STRICT}, {options} }} }}\n")
+}
+
+#[test]
+fn every_import_of_a_file_follows_it() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        (
+            "src/a.ts",
+            "import { b } from './b';\nimport { c } from \"./deep/c\";\nexport const a = b + c;\nexport type A = number;\n",
+        ),
+        ("src/b.ts", "export const b = 1;\n"),
+        ("src/deep/c.ts", "import type { A } from '../a';\nexport const c: A = 1;\n"),
+        ("src/index.ts", "export * from './a';\nexport { a as again } from \"./a\";\n"),
+        ("main.ts", "import { a } from './src/a';\nimport { again } from './src';\na + again;\n"),
+    ];
+    let moved = moved(&files, "src/a.ts", "src/lib/a.ts");
+    assert_eq!(
+        moved.changed(),
+        [
+            "main.ts: ./src/lib/a",
+            "src/deep/c.ts: ../lib/a",
+            "src/index.ts: ./lib/a",
+            "src/index.ts: ./lib/a",
+            "src/lib/a.ts: ../b",
+            "src/lib/a.ts: ../deep/c",
+        ]
+    );
+    assert_eq!(moved.left_alone(), [""; 0]);
+    let a = moved.project.read("src/lib/a.ts");
+    assert!(a.starts_with("import { b } from '../b';\nimport { c } from \"../deep/c\";\n"), "{a}");
+    assert!(!moved.project.has("src/a.ts"));
+}
+
+#[test]
+fn a_name_keeps_its_ending() {
+    let config = tsconfig(
+        r#""module": "nodenext", "rewriteRelativeImportExtensions": true, "jsx": "preserve""#,
+    );
+    let files = [
+        ("tsconfig.json", &*config),
+        ("package.json", "{ \"type\": \"module\" }\n"),
+        ("src/a.ts", "import { b } from './b.ts';\nexport const a = b;\n"),
+        ("src/b.ts", "export const b = 1;\n"),
+        ("src/view.tsx", "export const view = 1;\n"),
+        ("src/old.js", "export const old = 1;\n"),
+        ("src/lib/index.ts", "export const lib = 1;\n"),
+        (
+            "src/uses.ts",
+            "import { a } from './a.js';\nimport { a as same } from './a.ts';\nimport { view } from './view.js';\nimport { view as v } from './view.jsx';\nimport { old } from './old.js';\nimport { lib } from './lib/index.js';\na + same + view + v + old + lib;\n",
+        ),
+    ];
+    let first = moved(&files, "src/a.ts", "src/new/a.ts");
+    assert_eq!(
+        first.changed(),
+        ["src/new/a.ts: ../b.ts", "src/uses.ts: ./new/a.js", "src/uses.ts: ./new/a.ts"]
+    );
+    for (from, to, names) in [
+        ("src/view.tsx", "view.tsx", ["../view.js", "../view.jsx"].as_slice()),
+        ("src/old.js", "src/older.js", &["./older.js"]),
+        ("src/lib/index.ts", "src/other/index.ts", &["./other/index.js"]),
+        ("src/lib/index.ts", "src/lib.ts", &["./lib.js"]),
+    ] {
+        let expected: Vec<_> = names.iter().map(|name| format!("src/uses.ts: {name}")).collect();
+        assert_eq!(moved(&files, from, to).changed(), expected, "{from} to {to}");
+    }
+}
+
+#[test]
+fn a_folder_stands_for_its_index() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/lib/index.ts", "export const lib = 1;\n"),
+        (
+            "src/lib/in.ts",
+            "import { lib } from '.';\nimport { lib as same } from './index';\nlib + same;\n",
+        ),
+        ("src/lib/deep/in.ts", "import { lib } from '..';\nlib;\n"),
+        (
+            "src/main.ts",
+            "import { lib } from './lib';\nimport { lib as same } from './lib/index';\nlib + same;\n",
+        ),
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/use.ts", "import { a } from './a';\na;\n"),
+    ];
+    let to_folder = moved(&files, "src/lib/index.ts", "src/new/index.ts");
+    assert_eq!(
+        to_folder.changed(),
+        [
+            "src/lib/deep/in.ts: ../../new",
+            "src/lib/in.ts: ../new",
+            "src/lib/in.ts: ../new/index",
+            "src/main.ts: ./new",
+            "src/main.ts: ./new/index",
+        ]
+    );
+    let to_file = moved(&files, "src/lib/index.ts", "src/lib/main.ts");
+    assert_eq!(
+        to_file.changed(),
+        [
+            "src/lib/deep/in.ts: ../main",
+            "src/lib/in.ts: ./main",
+            "src/lib/in.ts: ./main",
+            "src/main.ts: ./lib/main",
+            "src/main.ts: ./lib/main",
+        ]
+    );
+    // `./a` leads to `a/index.ts` too.
+    assert_eq!(moved(&files, "src/a.ts", "src/a/index.ts").changed(), [""; 0]);
+}
+
+#[test]
+fn a_new_neighbour_takes_no_import_away() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/lib/index.ts", "export const lib = 1;\n"),
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/use.ts", "import { lib } from './lib';\nimport { a } from './a';\nlib + a;\n"),
+    ];
+    let moved = moved(&files, "src/a.ts", "src/lib.ts");
+    assert_eq!(moved.changed(), ["src/use.ts: ./lib/index", "src/use.ts: ./lib"]);
+}
+
+#[test]
+fn a_file_goes_there_and_back() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/a.ts", "import { b } from './b';\nexport const a = b;\n"),
+        (
+            "src/b.ts",
+            "import type { a } from './a';\nexport const b = 1;\nexport type B = typeof a;\n",
+        ),
+    ];
+    let there = moved(&files, "src/a.ts", "a.ts");
+    let back = there.project.check_move("a.ts", "src/a.ts");
+    for (path, code) in files {
+        assert_eq!(back.project.read(path), code, "{path}");
+    }
+}
+
+#[test]
+fn a_move_that_can_not_be_changes_nothing() {
+    let files = [
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/b.ts", "import { a } from './a';\na;\n"),
+        ("src/lib/c.ts", "export {};\n"),
+        ("src/logo.svg", "<svg />\n"),
+    ];
+    let project = Project::new(&files);
+    fs::create_dir(project.root.join(".git")).unwrap();
+    let before = project.files();
+    for (from, to, why) in [
+        ("src/a.ts", "src/b.ts", "src/b.ts is there already."),
+        ("src/a.ts", "src/lib", "src/lib is a folder. Did you mean src/lib/a.ts?"),
+        ("src/a.ts", "src/a.ts", "src/a.ts is there already."),
+        ("src/a.ts", "../a.ts", "path escapes project root."),
+        ("src/a.ts", ".git/a.ts", ".git/a.ts: path targets Git metadata."),
+        ("src/no.ts", "src/yes.ts", "src/no.ts: file missing."),
+        (
+            "src/logo.svg",
+            "logo.svg",
+            "src/logo.svg isn't in the index, so codemap can't say who uses it.",
+        ),
+    ] {
+        let output = project.run(&["move", from, to, "--yes"]);
+        let said = text(&output);
+        assert!(!output.status.success() && said.contains("codemap move: "), "{said}");
+        assert!(said.contains(why), "{from} to {to}: {said}");
+        assert_eq!(project.files(), before);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_nobody_may_write_to_stops_the_whole_move() {
+    use std::os::unix::fs::PermissionsExt;
+    let files = [
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/b.ts", "import { a } from './a';\na;\n"),
+        ("locked/c.ts", "export {};\n"),
+    ];
+    let project = Project::new(&files);
+    let before = project.files();
+    let locked = project.root.join("locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let output = project.run(&["move", "src/a.ts", "locked/deep/a.ts", "--yes"]);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    // Root may write everywhere.
+    if !output.status.success() {
+        assert!(text(&output).contains("No file was changed."), "{}", text(&output));
+        assert_eq!(project.files(), before);
+    }
+}
+
+#[test]
+fn a_person_reads_the_same_as_a_program() {
+    let files = [
+        ("src/a.ts", "import './gone';\nexport const a = 1;\n"),
+        ("src/b.ts", "import { a } from './a';\na;\n"),
+    ];
+    let project = Project::new(&files);
+    let say = |args: &[&str]| String::from_utf8(project.run(args).stdout).unwrap();
+    let said = say(&["move", "src/a.ts", "src/lib/"]);
+    let expected = "move: would move src/a.ts to src/lib/a.ts
+move: would correct 1 import in 1 file
+  - src/b.ts:1 ./a -> ./lib/a
+move: 1 place left alone, to check by hand:
+  - src/lib/a.ts:1 ./gone (it leads to no file)
+Nothing was written. Add --yes to do it.
+";
+    assert_eq!(said, expected);
+    let said = say(&["move", "src/a.ts", "src/lib/", "--yes"]);
+    let expected = expected
+        .replace("would move", "moved")
+        .replace("would correct", "corrected")
+        .replace("Nothing was written. Add --yes to do it.\n", "");
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn an_alias_stays_an_alias() {
+    let config = tsconfig(
+        r##""module": "esnext", "moduleResolution": "bundler", "paths": { "@/*": ["./src/*"], "@lib/*": ["./src/lib/*"], "$old": ["./src/old.ts"] }"##,
+    );
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/lib/b.ts", "export const b = 1;\n"),
+        ("src/old.ts", "export const old = 1;\n"),
+        (
+            "src/uses.ts",
+            "import { a } from '@/a';\nimport { b } from '@lib/b';\nimport { b as same } from '@/lib/b.js';\na + b + same;\n",
+        ),
+        ("src/fixed.ts", "import { old } from '$old';\nold;\n"),
+    ];
+    for (from, to, names) in [
+        ("src/a.ts", "src/new/a.ts", ["src/uses.ts: @/new/a"].as_slice()),
+        ("src/uses.ts", "src/deep/uses.ts", &[]),
+        ("src/lib/b.ts", "src/lib/c.ts", &["src/uses.ts: @lib/c", "src/uses.ts: @/lib/c.js"]),
+        // `@lib` doesn't have it any more, `@` does.
+        ("src/lib/b.ts", "src/b.ts", &["src/uses.ts: @/b", "src/uses.ts: @/b.js"]),
+        // No alias leads out of `src`.
+        ("src/a.ts", "a.ts", &["src/uses.ts: ../a"]),
+    ] {
+        assert_eq!(moved(&files, from, to).changed(), names, "{from} to {to}");
+    }
+    // The tsconfig has a line for this file, so that one has to change.
+    let fixed = Project::new(&files).check_move("src/old.ts", "src/older.ts");
+    assert_eq!(fixed.changed(), [""; 0]);
+    let left = fixed.left_alone();
+    assert!(left.contains(&"src/fixed.ts:1 $old".to_owned()), "{left:?}");
+}
+
+#[test]
+fn a_private_name_of_a_package_stays_one() {
+    let config = tsconfig(r#""module": "nodenext""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        (
+            "package.json",
+            "{ \"type\": \"module\", \"imports\": { \"#lib/*.js\": \"./src/lib/*.ts\", \"#one\": \"./src/one.ts\" } }\n",
+        ),
+        ("src/lib/a.ts", "export const a = 1;\n"),
+        ("src/one.ts", "export const one = 1;\n"),
+        ("src/uses.ts", "import { a } from '#lib/a.js';\na;\n"),
+        ("src/fixed.ts", "import { one } from '#one';\none;\n"),
+    ];
+    let deeper = moved(&files, "src/lib/a.ts", "src/lib/deep/b.ts");
+    assert_eq!(deeper.changed(), ["src/uses.ts: #lib/deep/b.js"]);
+    assert_eq!(moved(&files, "src/lib/a.ts", "src/a.ts").changed(), ["src/uses.ts: ./a.js"]);
+    let fixed = Project::new(&files).check_move("src/one.ts", "src/two.ts");
+    assert!(fixed.left_alone().contains(&"src/fixed.ts:1 #one".to_owned()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_package_of_the_project_keeps_its_name() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("package.json", "{ \"workspaces\": [\"packages/*\"] }\n"),
+        (
+            "packages/core/package.json",
+            "{ \"name\": \"@app/core\", \"exports\": { \".\": \"./src/index.ts\", \"./*\": \"./src/*.ts\" } }\n",
+        ),
+        ("packages/core/src/index.ts", "export * from './a';\n"),
+        ("packages/core/src/a.ts", "export const a = 1;\n"),
+        ("packages/plain/package.json", "{ \"name\": \"plain\", \"main\": \"./src/index.ts\" }\n"),
+        ("packages/plain/src/index.ts", "export const plain = 1;\n"),
+        ("packages/plain/src/b.ts", "export const b = 1;\n"),
+        (
+            "packages/app/package.json",
+            "{ \"name\": \"app\", \"dependencies\": { \"@app/core\": \"*\", \"plain\": \"*\" } }\n",
+        ),
+        (
+            "packages/app/src/main.ts",
+            "import { a } from '@app/core/a';\nimport { a as same } from '@app/core';\nimport { plain } from 'plain';\nimport { b } from 'plain/src/b';\na + same + plain + b;\n",
+        ),
+    ];
+    let project = || {
+        let project = Project::new(&files);
+        fs::create_dir_all(project.root.join("node_modules/@app")).unwrap();
+        for (name, folder) in [("@app/core", "core"), ("plain", "plain")] {
+            let place = project.root.join("node_modules").join(name);
+            std::os::unix::fs::symlink(project.root.join("packages").join(folder), place).unwrap();
+        }
+        project
+    };
+    let main = |name: &str| format!("packages/app/src/main.ts: {name}");
+    for (from, to, names) in [
+        (
+            "packages/core/src/a.ts",
+            "packages/core/src/deep/a.ts",
+            [main("@app/core/deep/a"), "packages/core/src/index.ts: ./deep/a".to_owned()]
+                .as_slice(),
+        ),
+        ("packages/plain/src/b.ts", "packages/plain/b.ts", &[main("plain/b")]),
+        ("packages/app/src/main.ts", "packages/app/main.ts", &[]),
+    ] {
+        let moved = project().check_move(from, to);
+        assert_eq!(moved.changed(), names, "{from} to {to}");
+        assert_eq!(moved.project.compile(), "", "{from} to {to}");
+    }
+    let entry = project().check_move("packages/plain/src/index.ts", "packages/plain/src/main.ts");
+    assert_eq!(entry.changed(), [""; 0]);
+    assert!(entry.left_alone().contains(&"packages/app/src/main.ts:3 plain".to_owned()));
+}
+
+#[test]
+fn every_way_to_name_a_module_is_corrected() {
+    let config = tsconfig(r#""module": "nodenext""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("globals.d.ts", "declare const vi: any, jest: any, mock: any;\ndeclare function require(name: string): any;\ndeclare namespace require { function resolve(name: string): string; }\ndeclare class URL { constructor(path: string, base: string); }\ninterface ImportMeta { url: string; resolve(name: string): string; }\n"),
+        ("src/a.cts", "export const a = 1;\nexport interface Known { b: 1 }\n"),
+        ("src/lone.d.ts", "declare const lone: number;\n"),
+        (
+            "src/common.cts",
+            "import whole = require('./a.cjs');\nconst { a } = require(`./a.cjs`);\nrequire.resolve(\"./a.cjs\");\nwhole.a + a;\n",
+        ),
+        (
+            "src/tests.mts",
+            "/// <reference path=\"./lone.d.ts\" />\nimport type { Known } from './a.cjs';
+export type T = import('./a.cjs').Known | typeof import(\"./a.cjs\") | Known;
+declare module './a.cjs' { interface Known { c?: 1 } }
+vi.mock('./a.cjs', async () => ({ ...(await vi.importActual('./a.cjs')), a: 2 }));
+jest.mock('./a.cjs'); jest.requireActual('./a.cjs'); jest.unmock('./a.cjs');
+mock.module('./a.cjs', () => ({}));
+export const load = () => import('./a.cjs');
+new URL('./a.cts', import.meta.url); new URL('a.cts', import.meta.url); new URL('./a.cjs', import.meta.url);
+import.meta.resolve('./a.cjs');
+lone;
+",
+        ),
+        (
+            "src/docs.js",
+            "/** @import { Known } from './a.cjs' */\n/**\n * @param {import(\"./a.cjs\").Known} known\n * @returns {Known}\n */\nexport const same = (known) => known;\n",
+        ),
+        ("src/texts.ts", "const text = './a.cjs';\ntext;\n// import './a.cjs'\nexport {};\n"),
+    ];
+    let moved = moved(&files, "src/a.cts", "src/lib/b.cts");
+    assert_eq!(moved.project.read("src/texts.ts"), files[7].1);
+    for (path, text) in &files[4..7] {
+        let expected = text.replace("a.cjs", "lib/b.cjs").replace("a.cts", "lib/b.cts");
+        assert_eq!(moved.project.read(path), expected, "{path}");
+    }
+    let tests = files[5]
+        .1
+        .replace("./a.c", "../a.c")
+        .replace("'a.c", "'../a.c")
+        .replace("./lone", "../lone");
+    let itself = Project::new(&files).check_move("src/tests.mts", "src/deep/tests.mts");
+    assert_eq!(itself.project.read("src/deep/tests.mts"), tests);
+    assert_eq!(itself.project.compile(), "");
+}
+
+#[test]
+fn files_with_scripts_and_stylesheets_are_corrected() {
+    let code =
+        "import { a } from './a';\nimport b from \"./b.vue\";\nimport raw from './a.ts?raw';\n";
+    let vue = format!(
+        "<template>\n  <p>import x from './a'</p>\n</template>\n<script setup lang=\"ts\">\n{code}</script>\n"
+    );
+    let svelte = format!("<script>\n{code}</script>\n<p>{{a}}</p>\n");
+    let astro = format!("---\n{code}---\n<p>{{a}}</p>\n");
+    let mdx = format!("{code}\n# Text\n\n`import './a'`\n");
+    let files = [
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/b.vue", "<template><p /></template>\n"),
+        ("src/view.vue", &*vue),
+        ("src/view.svelte", &svelte),
+        ("src/view.astro", &astro),
+        ("src/view.mdx", &mdx),
+        ("src/base.css", "a { color: red }\n"),
+        (
+            "src/all.css",
+            "@import './base.css';\n@import url(base.css) screen;\n@import url(\"./base.css\");\n",
+        ),
+    ];
+    let moved = Project::new(&files).check_move("src/a.ts", "src/lib/a.ts");
+    for (path, text) in &files[2..6] {
+        let expected = text.replacen("from './a'", "from './lib/a'", 1);
+        // In Vue, the first one is only a text.
+        let expected = if *path == "src/view.vue" {
+            text.replace("{ a } from './a'", "{ a } from './lib/a'")
+        } else {
+            expected
+        };
+        let expected = expected.replace("./a.ts?raw", "./lib/a.ts?raw");
+        assert_eq!(moved.project.read(path), expected, "{path}");
+    }
+    let vue = Project::new(&files).check_move("src/view.vue", "view.vue").project.read("view.vue");
+    assert!(vue.contains("{ a } from './src/a'") && vue.contains("\"./src/b.vue\""), "{vue}");
+    let moved = Project::new(&files).check_move("src/base.css", "src/my styles/it's.css");
+    let expected = "@import './my styles/it\\'s.css';\n@import url(my\\ styles/it\\'s.css) screen;\n@import url(\"./my styles/it's.css\");\n";
+    assert_eq!(moved.project.read("src/all.css"), expected);
+    let moved = Project::new(&files).check_move("src/all.css", "styles/all.css");
+    let expected = "@import '../src/base.css';\n@import url(../src/base.css) screen;\n@import url(\"../src/base.css\");\n";
+    assert_eq!(moved.project.read("styles/all.css"), expected);
+}
+
+#[test]
+fn a_text_that_is_put_together_is_left_alone() {
+    let files = [
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/b.ts", "import('./' + 'a');\nnew URL('./a.ts', base);\nimport './a';\n"),
+    ];
+    let moved = Project::new(&files).check_move("src/a.ts", "src/c.ts");
+    assert_eq!(moved.changed(), ["src/b.ts: ./c"]);
+    assert_eq!(moved.left_alone(), ["src/b.ts:1 ./a", "src/b.ts:2 ./a.ts"]);
+}
