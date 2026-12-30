@@ -109,6 +109,11 @@ impl Server {
         self.life.end(reason, patience, || self.index.stop(&self.settings.place.state_dir));
     }
 
+    /// The client has closed its input, but may still read.
+    pub(crate) fn finish(&self, reason: &str) {
+        self.life.finish(reason, PATIENCE, || self.index.stop(&self.settings.place.state_dir));
+    }
+
     /// Read again for each question, so that a new recipe is there at once.
     pub(crate) fn catalog(&self) -> Catalog {
         let catalog = Catalog::load(&self.settings.place.state_dir);

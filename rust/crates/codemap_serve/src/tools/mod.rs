@@ -5,6 +5,7 @@ mod arguments;
 mod changes;
 mod context;
 mod coverage;
+mod elsewhere;
 mod gate;
 mod graph;
 mod query;
@@ -123,6 +124,7 @@ pub(crate) fn answer(
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
+    elsewhere::refuse(&call.config, &args)?;
     match tool.name() {
         "affected" => graph::answer_affected(server, args, call),
         "apply" => apply::answer(server, args, call),
@@ -203,4 +205,27 @@ fn whole_number<'de, D: Deserializer<'de>>(value: D) -> Result<Option<u32>, D::E
 /// here is ours.
 fn read<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, Failure> {
     serde_json::from_value(args).map_err(|error| Failure::new(500, error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One tool that a client doesn't take can cost it all tools of a server, and
+    /// each client pays for the whole list in every conversation.
+    #[test]
+    fn every_client_takes_every_tool() {
+        let mut size = 0;
+        for tool in Tool::all() {
+            let (name, schema) = (tool.name(), tool.schema());
+            assert_eq!(schema["type"], "object", "{name}");
+            for union in ["anyOf", "oneOf", "allOf", "not", "enum"] {
+                assert!(schema.get(union).is_none(), "{name}: {union}");
+            }
+            assert!(name.len() <= 40, "{name}");
+            assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{name}");
+            size += tool.definition().to_string().len();
+        }
+        assert!(size < 32 * 1024, "{size}");
+    }
 }

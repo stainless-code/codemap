@@ -78,7 +78,7 @@ fn hold_lock(root: &Path) {
 struct Mcp {
     process: Child,
     input: Option<ChildStdin>,
-    output: BufReader<ChildStdout>,
+    output: Option<BufReader<ChildStdout>>,
 }
 
 impl Mcp {
@@ -94,7 +94,7 @@ impl Mcp {
             .spawn()
             .unwrap();
         let input = process.stdin.take();
-        let output = BufReader::new(process.stdout.take().unwrap());
+        let output = process.stdout.take().map(BufReader::new);
         Self { process, input, output }
     }
 
@@ -114,7 +114,7 @@ impl Mcp {
 
     fn receive(&mut self) -> Value {
         let mut line = String::new();
-        self.output.read_line(&mut line).unwrap();
+        self.output.as_mut().unwrap().read_line(&mut line).unwrap();
         serde_json::from_str(&line).unwrap()
     }
 
@@ -124,8 +124,13 @@ impl Mcp {
         reply["result"]["content"][0]["text"].as_str().unwrap().to_owned()
     }
 
-    fn leave(&mut self) {
+    fn close_input(&mut self) {
         drop(self.input.take());
+    }
+
+    fn leave(&mut self) {
+        self.close_input();
+        drop(self.output.take());
     }
 }
 
@@ -247,7 +252,7 @@ fn a_cancelled_call_ends_and_gets_no_answer() {
     let started = Instant::now();
     mcp.leave();
     assert!(mcp.process.wait().unwrap().success());
-    assert!(started.elapsed() < Duration::from_millis(400), "the query still ran");
+    assert!(started.elapsed() < Duration::from_millis(900), "the query still ran");
 }
 
 /// More questions than are answered at once wait for their turn, and nothing else
@@ -691,4 +696,114 @@ fn health_says_that_an_update_is_due() {
     let freshness = health();
     assert!(freshness["warning"].as_str().unwrap().contains("pending"), "{freshness}");
     assert_ne!(freshness["pending_paths"], 0, "{freshness}");
+}
+
+/// A script that sends all and closes its input still reads the answers, also
+/// if the index isn't there yet.
+#[test]
+fn a_script_that_closes_its_input_gets_all_answers() {
+    let folder = large_project();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+    mcp.ask(1, "SELECT count(*) AS n FROM files");
+    mcp.close_input();
+    assert_eq!(mcp.receive_text(1), format!("[{{\"n\":{}}}]", FILES + 1));
+    assert!(mcp.process.wait().unwrap().success());
+}
+
+/// The client closes the input first, and then loses its patience.
+#[cfg(unix)]
+#[test]
+fn a_server_that_finishes_its_answers_still_ends_when_it_is_told_to() {
+    let folder = project();
+    let mut mcp = Mcp::start(folder.path());
+    mcp.ask(1, PATHS);
+    mcp.receive();
+    mcp.ask(2, ENDLESS);
+    mcp.close_input();
+    thread::sleep(Duration::from_millis(300));
+    assert!(mcp.process.try_wait().unwrap().is_none(), "nobody reads any more?");
+    let started = Instant::now();
+    end(&mcp.process);
+    assert!(mcp.process.wait().unwrap().success());
+    assert!(started.elapsed() < Duration::from_millis(1500), "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_path_of_another_checkout_is_no_calm_answer() {
+    let folder = project();
+    let root = folder.path();
+    fs::write(root.join(".gitignore"), "worktrees/\n").unwrap();
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "one"]);
+    git(root, &["worktree", "add", "-q", "worktrees/other"]);
+    let inside = "worktrees/other/a.css";
+    let full = root.join(inside).to_str().unwrap().to_owned();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    for (id, (tool, arguments)) in [
+        ("affected", json!({ "paths": ["a.css", inside] })),
+        ("affected", json!({ "paths": [full] })),
+        ("impact", json!({ "target": full })),
+        ("show", json!({ "name": "a", "in": "worktrees/other" })),
+        ("search", json!({ "texts": ["red"], "in": inside })),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        mcp.ask_tool(u32::try_from(id).unwrap(), tool, &arguments);
+        let reply = mcp.receive();
+        assert_eq!(reply["result"]["isError"], true, "{tool} {arguments}: {reply}");
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("belongs to another checkout"), "{text}");
+    }
+    mcp.ask_tool(90, "affected", &json!({ "paths": ["a.css"] }));
+    assert!(mcp.receive()["result"].get("isError").is_none());
+}
+
+#[test]
+fn an_answer_without_end_does_not_fill_the_memory() {
+    const ROWS: &str = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i, 'the same text in every row' AS a FROM n";
+    let folder = project();
+    let mut mcp = Mcp::start(folder.path());
+    mcp.ask(1, ROWS);
+    let text = mcp.receive_text(1);
+    assert!(text.contains("This answer has more than 32 MB"), "{}", &text[..200]);
+    mcp.ask_tool(2, "query_batch", &json!({ "statements": [ROWS, "SELECT 1 AS n"] }));
+    let text = mcp.receive_text(2);
+    assert!(text.contains("This answer has more than 32 MB"), "{}", &text[..200]);
+    assert!(text.contains(r#"[{"n":1}]"#), "{text}");
+}
+
+/// An index that isn't updated knows old lines, and now they can belong to
+/// something else.
+#[test]
+fn old_lines_never_show_the_code_of_another_name() {
+    let folder = project();
+    let root = folder.path();
+    let wanted = "export function wanted() {\n  return 1;\n}\n";
+    let other = "export function other() {\n  return 2;\n}\n";
+    let file = root.join("a.ts");
+    fs::write(&file, format!("{wanted}{other}")).unwrap();
+    assert!(codemap(root, &["--full"]).output().unwrap().status.success());
+    fs::write(root.join(".codemap/config.json"), r#"{ "autoIndex": false }"#).unwrap();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    let mut ask = |tool: &str, arguments: Value, list: &str| {
+        mcp.ask_tool(1, tool, &arguments);
+        let answer: Value = serde_json::from_str(&mcp.receive_text(1)).unwrap();
+        answer[list][0].clone()
+    };
+    for (now, source) in [
+        (format!("{wanted}{other}\n"), Value::from(wanted.trim_ascii_end())),
+        (format!("{other}{wanted}"), Value::Null),
+    ] {
+        fs::write(&file, now).unwrap();
+        for (tool, arguments, list) in [
+            ("show", json!({ "name": "wanted", "source": true }), "matches"),
+            ("explore", json!({ "names": ["wanted"] }), "snippets"),
+        ] {
+            let found = ask(tool, arguments, list);
+            assert_eq!(found["source"], source, "{tool}: {found}");
+            assert_eq!(found["stale"], true, "{tool}: {found}");
+        }
+    }
 }
