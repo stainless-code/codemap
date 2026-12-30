@@ -9,6 +9,9 @@ pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
+  codemap query [--json] --recipe <id>
+  codemap recipes [<term>] [--json]   # browse or search recipes
+  codemap schema [--compact]          # tables and columns of the index
   codemap mcp
   codemap serve [--host <ip>] [--port <n>] [--token <secret>]
   codemap impact <target> [--json]

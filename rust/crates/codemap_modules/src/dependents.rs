@@ -31,10 +31,13 @@ pub struct Dependents {
     pub importers: IndexMap<String, String>,
 }
 
-struct NamedImport {
-    file: String,
-    specifier: String,
-    resolved: Option<String>,
+/// An import by the name of a package, or through an alias.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedImport {
+    pub file: String,
+    pub specifier: String,
+    pub resolved: Option<String>,
+    pub is_type_only: bool,
 }
 
 pub struct PackageDependents<'a> {
@@ -46,12 +49,12 @@ pub struct PackageDependents<'a> {
 }
 
 const IMPORTS: &str = "
-    SELECT file_path, source, resolved_path, 0 FROM imports
+    SELECT file_path, source, resolved_path, 0, is_type_only FROM imports
     UNION ALL
-    SELECT file_path, re_export_source, re_export_resolved_path, 1
+    SELECT file_path, re_export_source, re_export_resolved_path, 1, 0
     FROM exports WHERE re_export_source IS NOT NULL
     UNION ALL
-    SELECT file_path, source_text, resolved_path, 0
+    SELECT file_path, source_text, resolved_path, 0, 0
     FROM dynamic_imports WHERE source_kind = 'literal' AND source_text IS NOT NULL";
 
 impl<'a> PackageDependents<'a> {
@@ -75,7 +78,12 @@ impl<'a> PackageDependents<'a> {
                 // The index doesn't say where a re-export leads outside of it.
                 resolved = modules.resolve(&file, specifier, ImportKind::Import);
             }
-            of_package.push(NamedImport { file, specifier: specifier.to_owned(), resolved });
+            of_package.push(NamedImport {
+                file,
+                specifier: specifier.to_owned(),
+                resolved,
+                is_type_only: row.get(4)?,
+            });
         }
         Ok(Self { modules, project_files, imports, known: Memo::default() })
     }
@@ -95,6 +103,38 @@ impl<'a> PackageDependents<'a> {
         groups.filter(is_concerned).collect()
     }
 
+    /// All imports that could lead to code of a package of the project, but
+    /// don't.
+    pub fn unfollowed(&self) -> Vec<&NamedImport> {
+        let mut folders: Vec<&str> =
+            self.project_files.iter().map(|file| folder_of(file)).collect();
+        folders.sort_unstable();
+        folders.dedup();
+        let mut seen = FxHashSet::default();
+        let mut unfollowed = Vec::new();
+        for package in folders.into_iter().flat_map(|folder| self.modules.packages_around(folder)) {
+            if seen.insert(package.folder().to_owned()) {
+                unfollowed
+                    .extend(self.open_imports(&package).filter(|import| self.can_use_code(import)));
+            }
+        }
+        unfollowed
+    }
+
+    fn can_use_code(&self, NamedImport { specifier, resolved, .. }: &NamedImport) -> bool {
+        let ending = specifier.rsplit_once('.').map_or("", |(_, ending)| ending);
+        let is_declared = |path: &String| is_declaration(path) && self.project_files.contains(path);
+        !ending.eq_ignore_ascii_case("css")
+            && ending != "json"
+            && !resolved.as_ref().is_some_and(is_declared)
+    }
+
+    fn open_imports(&self, package: &OwnPackage) -> impl Iterator<Item = &NamedImport> {
+        let build = Build::of(self, package);
+        let named = self.imports.get(package.name()).map_or(&[][..], Vec::as_slice);
+        named.iter().filter(move |import| self.is_open(package, import, &build))
+    }
+
     /// The `package.json` around `file` that nobody can read, up to the project.
     pub fn unreadable_around(&self, file: &str) -> Vec<String> {
         let packages = self.modules.resolver.packages();
@@ -110,10 +150,8 @@ impl<'a> PackageDependents<'a> {
     fn of_package(&self, package: &OwnPackage) -> Rc<[Rc<Dependents>]> {
         self.known.get(package.folder(), || {
             let mut groups: IndexMap<Vec<String>, IndexMap<String, String>> = IndexMap::new();
-            let build = Build::of(self, package);
             let mut sources_of: FxHashMap<&str, Vec<String>> = FxHashMap::default();
-            let named = self.imports.get(package.name()).map_or(&[][..], Vec::as_slice);
-            for import in named.iter().filter(|import| self.is_open(package, import, &build)) {
+            for import in self.open_imports(package) {
                 let sources = sources_of
                     .entry(&import.specifier)
                     .or_insert_with(|| self.sources_of(package, &import.specifier));
@@ -131,7 +169,7 @@ impl<'a> PackageDependents<'a> {
 
     /// Whether the import doesn't lead to source of the package.
     fn is_open(&self, package: &OwnPackage, import: &NamedImport, build: &Build) -> bool {
-        let NamedImport { file, specifier, resolved } = import;
+        let NamedImport { file, specifier, resolved, .. } = import;
         let is_project_file = |path: &str| self.project_files.contains(path);
         let meant =
             self.modules.packages_meant_by(file, specifier, resolved.as_deref(), is_project_file);
@@ -177,14 +215,14 @@ impl<'a> PackageDependents<'a> {
 }
 
 /// Where the source of a file could be that Git tracks although it was built.
-struct Build<'a> {
-    folder: &'a str,
+struct Build {
+    folder: String,
     /// The package itself and what is in it.
     folders: Vec<String>,
 }
 
-impl<'a> Build<'a> {
-    fn of(dependents: &PackageDependents, package: &'a OwnPackage) -> Self {
+impl Build {
+    fn of(dependents: &PackageDependents, package: &OwnPackage) -> Self {
         let folder = package.folder();
         let mut folders = vec![folder.to_owned()];
         let entries = std::fs::read_dir(dependents.modules.root.join(folder));
@@ -195,7 +233,7 @@ impl<'a> Build<'a> {
                 folders.push(join(folder, &name.to_string_lossy()));
             }
         }
-        Self { folder, folders }
+        Self { folder: folder.to_owned(), folders }
     }
 
     /// `lib/a.js` beside `src/a.ts`.
@@ -203,7 +241,7 @@ impl<'a> Build<'a> {
         let Some(name) = JAVASCRIPT.iter().find_map(|end| path.strip_suffix(end)) else {
             return false;
         };
-        let inside = match self.folder {
+        let inside = match &*self.folder {
             "." => name.to_owned(),
             folder => relative(Path::new(folder), Path::new(name)),
         };

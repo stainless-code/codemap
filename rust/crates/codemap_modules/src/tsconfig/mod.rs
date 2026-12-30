@@ -140,6 +140,17 @@ impl Tsconfigs {
         })
     }
 
+    pub(crate) fn has_alias_into_project(&self, file: &Path, specifier: &str) -> bool {
+        let is_own = |target: &String| {
+            !Path::new(target).components().any(|part| part.as_os_str() == "node_modules")
+        };
+        self.is_alias(file, specifier)
+            && self
+                .all_mappings_for(file)
+                .iter()
+                .any(|mapping| mapping.mapped(specifier).iter().any(is_own))
+    }
+
     fn mappings_beside(&self, path: &Path) -> Rc<[Rc<Mapping>]> {
         self.applicable.get(path, || {
             self.with_siblings(path).iter().map(|path| self.mapping_of(path)).collect()
@@ -278,6 +289,18 @@ impl Tsconfigs {
             }
         }
         inputs.into_iter().collect()
+    }
+
+    /// Those of `inputs_of` that aren't there.
+    pub(crate) fn missing_inputs_for(&self, files: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+        let configs: IndexSet<PathBuf> = match &self.setting {
+            Tsconfig::None => IndexSet::new(),
+            Tsconfig::File(path) => IndexSet::from([path.clone()]),
+            Tsconfig::Nearest => files.filter_map(|file| self.nearest_to(folder(&file))).collect(),
+        };
+        let mut inputs = self.inputs_of(configs.into_iter().collect());
+        inputs.retain(|input| !input.is_file());
+        inputs
     }
 
     fn read(&self, path: &Path) -> Option<Rc<TsconfigFile>> {

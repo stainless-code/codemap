@@ -183,6 +183,24 @@ pub fn list_new_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal>
     list(root, &["--others", "--exclude-standard"], &[])
 }
 
+/// Those that a sparse checkout leaves out.
+pub fn files_not_checked_out(root: &Path) -> Vec<String> {
+    let is_sparse =
+        folder_of_repository(root).is_some_and(|dir| dir.join("info/sparse-checkout").exists());
+    if !is_sparse {
+        return Vec::new();
+    }
+    let listed = command(root).args(["ls-files", "-t", "-z"]).output();
+    let listed = listed.map_or_else(|_| Vec::new(), |output| output.stdout);
+    listed
+        .split(|byte| *byte == 0)
+        // Git marks them with an S.
+        .filter_map(|record| record.strip_prefix(b"S "))
+        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .filter(|path| !root.join(path).exists())
+        .collect()
+}
+
 fn list(
     root: &Path,
     which: &[&str],

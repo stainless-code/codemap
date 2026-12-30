@@ -74,7 +74,7 @@ impl Statement<'_> {
             values: self.values,
             changed_files: changed_files.as_ref(),
         };
-        let rows = question.rows(&open.db)?;
+        let rows = question.rows(&open.db, &server.project.config)?;
         if *summary == Some(true) {
             let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
             let findings = match group {

@@ -13,6 +13,7 @@ mod row_key;
 mod schema;
 pub mod signals;
 mod surface;
+mod tables;
 
 pub use baselines::{
     Baseline, compare_with_baseline, drop_baseline, list_baselines, save_baseline,
@@ -21,7 +22,7 @@ pub use changed::files_changed_since;
 pub use diff::{Difference, diff_rows, introduced_rows, path_columns};
 pub use findings::Findings;
 pub use groups::{GroupBy, RowGroup, group_rows};
-pub use notices::{Notices, why_no_base};
+pub use notices::{Notices, UnsafeLists, why_no_base};
 pub use question::Question;
 pub use row_key::{add_row_keys, row_key};
 pub use schema::read_schema;
