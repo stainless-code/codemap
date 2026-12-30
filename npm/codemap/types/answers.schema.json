@@ -3765,6 +3765,17 @@
           "minimum": 0,
           "description": "Rows of files that aren't in the index any more."
         },
+        "stripped_prefix": {
+          "type": "string",
+          "description": "The folder that was dropped from the start of the paths, because the\nreport comes from a checkout elsewhere."
+        },
+        "possible_prefixes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CoveragePrefix"
+          },
+          "description": "Folders that somebody can pass as the prefix to strip, when it isn't clear\nwhich one is right."
+        },
         "format": {
           "$ref": "#/$defs/CoverageFormat"
         }
@@ -3820,6 +3831,25 @@
         "unmatched_files",
         "outside_root"
       ]
+    },
+    "CoveragePrefix": {
+      "type": "object",
+      "properties": {
+        "prefix": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files of the report are in the index without it."
+        }
+      },
+      "required": [
+        "prefix",
+        "files"
+      ],
+      "description": "A folder that isn't here, at the start of the paths in a report."
     },
     "CoverageFormat": {
       "type": "string",
