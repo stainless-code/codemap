@@ -35,6 +35,7 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 
 - **`watch_active`** says that it is at work. `pending_sync`, `pending_paths` and `reindex_in_flight` are for `/health`, and for answers with `"autoIndex": false`. An answer that has looked itself has nothing pending.
 - **It never runs a `config.ts`.** Nobody has asked, and the branch that was just checked out may be somebody else's. The next question runs it, as a command would.
+- **A run that fails is made again,** after 1 second, then 2, up to 5 minutes. The change that caused it is reported only once, so without that the index would stay behind until the next one.
 - **With `"autoIndex": false`** it still updates an index that is there, as today.
 
 ## Who may ask

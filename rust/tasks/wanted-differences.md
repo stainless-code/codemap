@@ -17,3 +17,8 @@ A test belongs here only if somebody has decided that the other answer is better
 
 - CLI transports > refuses `codemap show` on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
 - CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` without an index makes none. It reads the imports of all files into memory, so the refusal says that there is no index, not that it is partial.
+
+## src/application/http-server.test.ts
+
+- HTTP server > starts one watcher on the first tool call, not on /health, and keeps it: `codemap serve` watches from the start. The test hands over a watcher of its own, which another program can't use.
+- HTTP server > answers the first lookup from the watcher's first look, and checks for every later one: It counts the calls of a function inside the TypeScript version.
