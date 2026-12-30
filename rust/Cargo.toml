@@ -15,6 +15,7 @@ codemap_answers = { path = "crates/codemap_answers" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_glob = { path = "crates/codemap_glob" }
+codemap_impact = { path = "crates/codemap_impact" }
 codemap_index = { path = "crates/codemap_index" }
 codemap_js = { path = "crates/codemap_js" }
 codemap_modules = { path = "crates/codemap_modules" }

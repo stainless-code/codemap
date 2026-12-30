@@ -1,8 +1,10 @@
 mod args;
+mod impact;
 mod index;
 mod open;
 mod output;
 mod query;
+mod typed;
 
 use std::env;
 use std::path::PathBuf;
@@ -45,6 +47,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
         Some("--help" | "-h") => print(args::USAGE),
         Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
         Some("query") => return Ok(query::run(&project)),
+        Some("impact") => return Ok(impact::run(&project)),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)

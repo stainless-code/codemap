@@ -3,6 +3,8 @@ use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
+use serde::Serialize;
+
 /// A reader such as `head` may stop early, which is no failure.
 pub(crate) fn print(line: impl Display) {
     drop(writeln!(io::stdout(), "{line}"));
@@ -21,6 +23,10 @@ pub(crate) fn fail(reason: impl Display, as_json: bool) -> ExitCode {
         note(reason);
     }
     ExitCode::FAILURE
+}
+
+pub(crate) fn json(answer: &impl Serialize) -> String {
+    serde_json::to_string(answer).expect("an answer has only plain values")
 }
 
 pub(crate) fn has_colors() -> bool {

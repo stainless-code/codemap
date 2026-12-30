@@ -1,0 +1,650 @@
+//! Puts the answer of `impact` together from the walk and from what it left open.
+
+pub(crate) mod groups;
+pub(crate) mod notes;
+mod reach;
+mod text;
+
+use std::cmp::Reverse;
+
+use codemap_project::Config;
+use codemap_text::locale_compare;
+use indexmap::{IndexMap, IndexSet};
+use rusqlite::Connection;
+use rustc_hash::FxHashSet;
+use serde::Serialize;
+
+use crate::coverage::ResolutionCoverage;
+use crate::folders::{FOLDERS_NAMED, group_by_folder};
+use crate::left_out::missing_calls_note;
+use crate::line_code::{CodeReader, LeftOut};
+use crate::place::Place;
+use crate::possible_calls::{NotChecked, PossibleCalls, find_possible_calls};
+use crate::properties::{PropertyUses, find_property_uses};
+use crate::sql::{has_rows, is_false, is_zero};
+use crate::subtypes::find_unresolved_subtypes;
+use crate::target_kind::{NoFunction, PropertyKind, read_no_function};
+use crate::test_files::find_test_files;
+use crate::walk::{
+    Backend, BaseMember, CallerWalk, Direction, Directions, Edge, Kind, SkippedBackend, Target,
+    Termination, UseAt, Via, WalkOptions, WalkedImpact, WalkedNode, count_kinds, defining_files,
+    not_defined, walk_impact,
+};
+use crate::{Error, in_snapshot};
+use groups::{DirectRows, Group, group_of};
+use reach::Reach;
+
+const DEFAULT_SHOWN: usize = 50;
+/// The counts are of all rows, so the walk goes on when the list is full.
+const WALKED_AT_LEAST: usize = 500;
+/// So few direct callers need no overview by folder.
+const FEW_ROWS: usize = 10;
+const LINES_NAMED: usize = 5;
+
+/// What to ask. All but the target can stay as it is.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ImpactQuestion<'a> {
+    /// `save`, `Store.save` or `src/store.ts`
+    pub target: &'a str,
+    /// Only the definition in this file or folder.
+    pub in_path: Option<&'a str>,
+    pub direction: Directions,
+    pub via: Via,
+    /// How many steps, without a limit for `0`. The default is 3.
+    pub depth: Option<u32>,
+    /// How many rows to list. The default is 50.
+    pub limit: Option<usize>,
+    /// Leaves out what only calls an interface or a base class.
+    pub skip_via_base: bool,
+    /// No rows, only the counts.
+    pub is_summary: bool,
+    /// What `Freshness` of the index warns of.
+    pub index_warning: Option<&'a str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Impact {
+    pub answer: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<Folder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more_folders: Option<MoreFolders>,
+    pub target: Target,
+    pub direction: Directions,
+    pub via: &'static [Backend],
+    pub depth_limit: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped_backends: Vec<SkippedBackend>,
+    /// Members of interfaces and base classes that the target stands in for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub base_members: Vec<BaseMember>,
+    pub matches: Vec<ImpactMatch>,
+    pub summary: Summary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub possible_calls: Option<PossibleCalls>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_checked: Option<NotChecked>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Folder {
+    pub folder: String,
+    #[serde(flatten)]
+    pub callers: Callers,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct MoreFolders {
+    pub folders: usize,
+    #[serde(flatten)]
+    pub callers: Callers,
+}
+
+/// How many direct callers there are.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Callers {
+    pub direct: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub uncertain: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ImpactMatch {
+    pub depth: u32,
+    pub direction: Direction,
+    pub edge: Edge,
+    pub kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub file_path: String,
+    /// Where it is defined. For a use, where that is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_start: Option<u32>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub via_base: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub by_name: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub not_followed: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub call_lines: Vec<u32>,
+    /// If there is more than one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calls: Option<usize>,
+    /// The code of the first call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
+    /// The code of a use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Summary {
+    pub nodes: usize,
+    pub max_depth_reached: u32,
+    pub by_kind: IndexMap<Kind, usize>,
+    pub terminated_by: Termination,
+    /// Uses of a property.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uses: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uses_by_name: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uses_without_call: Option<usize>,
+}
+
+/// Who calls or uses the target, what it calls, and what is behind that.
+///
+/// Without `project`, the answer shows no code and doesn't say which files
+/// aren't read.
+pub fn find_impact(
+    db: &Connection,
+    project: Option<&Config>,
+    question: &ImpactQuestion,
+) -> Result<Impact, Error> {
+    in_snapshot(db, || answer(db, project, question))
+}
+
+fn answer(
+    db: &Connection,
+    project: Option<&Config>,
+    question: &ImpactQuestion,
+) -> Result<Impact, Error> {
+    let limit = question.limit.unwrap_or(DEFAULT_SHOWN);
+    let most = limit.max(WALKED_AT_LEAST);
+    let files = match question.in_path {
+        Some(path) => defining_files(db, question.target, path)?,
+        None => None,
+    };
+    let options = WalkOptions {
+        target: question.target,
+        direction: question.direction,
+        via: question.via,
+        depth: question.depth,
+        limit: Some(most),
+        skip_via_base: question.skip_via_base,
+        files,
+    };
+    let (mut walk, mut callers) = walk_impact(db, options)?;
+    let mut rows = std::mem::take(&mut walk.matches);
+    let target = &walk.target;
+    if target.kind == Kind::Symbol && rows.is_empty() && target.matched_in.is_empty() {
+        return Err(not_defined(db, &[&target.name])?);
+    }
+    let target_ids: Vec<_> =
+        callers.iter().flat_map(|callers| callers.file_of_target.keys().copied()).collect();
+    let property_uses = if callers.is_some() && target.property_kind.is_some() && !target.is_private
+    {
+        Some(find_property_uses(db, &target_ids, most, &places_of_calls(&rows))?)
+    } else {
+        None
+    };
+    let is_graph_broken = rows.is_empty() && walk.warning.is_some();
+    let no_function = if callers.is_some() && DirectRows::among(&rows).callers() == 0 {
+        read_no_function(db, &target_ids)?
+    } else {
+        None
+    };
+    let is_indexed = target.kind == Kind::Symbol
+        || has_rows(db, "SELECT 1 FROM files WHERE path = ?", [&target.name])?;
+
+    let mut gaps: Vec<String> =
+        question.index_warning.map(notes::outdated_index_note).into_iter().collect();
+    let mut doubts = if let Some(callers) = &mut callers {
+        if let Some(project) = project {
+            gaps.extend(missing_calls_note(db, project)?);
+        }
+        if !rows.is_empty() {
+            gaps.extend(unfollowed_callers_note(db)?);
+        }
+        let found = Checked { no_function: &no_function, property_uses: &property_uses, gaps };
+        check_callers(db, &walk, &rows, callers, found)?
+    } else {
+        check_importers(db, &walk, is_indexed, gaps)?
+    };
+
+    let uses = std::mem::take(&mut doubts.uses);
+    let summary = summarize(&walk, &rows, &uses, property_uses.is_some(), doubts.terminated_by);
+    let is_sure = is_indexed && !is_graph_broken && doubts.of_target.is_empty() && uses.is_empty();
+    rows.extend(uses);
+    let tests = find_test_files(db, rows.iter().map(|row| &*row.file_path))?;
+    sort_nearest_first(&mut rows, &walk.target, &tests);
+    let shown = if question.is_summary { Vec::new() } else { nearest_rows(&rows, limit) };
+    let (matches, left_out) = with_code(db, project, &shown)?;
+    let direct = DirectRows::among(&rows);
+    let nobody = IndexMap::new();
+    let reach = Reach {
+        walk: &walk,
+        rows: &rows,
+        direct: &direct,
+        tests: &tests,
+        file_of_target: callers.as_ref().map_or(&nobody, |callers| &callers.file_of_target),
+        is_indexed,
+        is_recursive: callers.as_ref().is_some_and(|callers| callers.is_recursive),
+        is_sure,
+        no_function: no_function.as_ref(),
+        are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
+    };
+    let mut answer = reach.describe();
+    if !question.is_summary && shown.len() < rows.len() {
+        let (shown, all) = (shown.len(), rows.len());
+        answer.push_str(&if doubts.terminated_by == Termination::Limit {
+            format!(
+                " Shown: the nearest {shown} of at least {all} rows, a higher `limit` shows more."
+            )
+        } else {
+            format!(" Shown: the nearest {shown} of {all} rows, `limit` {all} shows all.")
+        });
+    }
+    let (folders, more_folders) = count_folders(&direct);
+    doubts.warnings.extend(walk.warning);
+    doubts.notes.extend(notes::left_out_code_notes(&left_out));
+    let joined = |texts: Vec<String>| (!texts.is_empty()).then(|| texts.join(" "));
+    Ok(Impact {
+        answer,
+        warning: joined(doubts.warnings),
+        note: joined(doubts.notes),
+        folders,
+        more_folders,
+        target: walk.target,
+        direction: walk.direction,
+        via: walk.via,
+        depth_limit: walk.depth_limit,
+        skipped_backends: walk.skipped_backends.into_iter().collect(),
+        base_members: walk.base_members,
+        matches,
+        summary,
+        possible_calls: doubts.possible_calls,
+        not_checked: doubts.not_checked,
+    })
+}
+
+/// The lines of the direct callers. They aren't uses of a property as well.
+fn places_of_calls(rows: &[WalkedNode]) -> FxHashSet<Place> {
+    let mut places = FxHashSet::default();
+    for row in rows.iter().filter(|row| row.depth == 1 && row.edge != Edge::CreatedBy) {
+        let lines = row.calls.iter().flat_map(|calls| &calls.lines);
+        places.extend(
+            lines.map(|line| Place { file_path: row.file_path.clone(), line_start: *line }),
+        );
+    }
+    places
+}
+
+fn summarize(
+    walk: &WalkedImpact,
+    rows: &[WalkedNode],
+    uses: &[WalkedNode],
+    are_of_property: bool,
+    terminated_by: Termination,
+) -> Summary {
+    let summary = Summary {
+        nodes: rows.len(),
+        max_depth_reached: walk.max_depth_reached,
+        by_kind: count_kinds(rows),
+        terminated_by,
+        uses: None,
+        uses_by_name: None,
+        uses_without_call: None,
+    };
+    if uses.is_empty() {
+        return summary;
+    }
+    let nodes = rows.len() + uses.len();
+    let by_name = uses.iter().filter(|row| row.by_name).count();
+    Summary {
+        nodes,
+        max_depth_reached: walk.max_depth_reached.max(1),
+        by_kind: IndexMap::from([(Kind::Symbol, nodes)]),
+        uses: are_of_property.then_some(uses.len()),
+        uses_by_name: are_of_property.then_some(by_name),
+        uses_without_call: (!are_of_property).then_some(uses.len()),
+        ..summary
+    }
+}
+
+/// What could be missing in the answer.
+struct Doubts {
+    uses: Vec<WalkedNode>,
+    /// Those that are about the target, not about what is behind it.
+    of_target: Vec<String>,
+    warnings: Vec<String>,
+    notes: Vec<String>,
+    terminated_by: Termination,
+    possible_calls: Option<PossibleCalls>,
+    not_checked: Option<NotChecked>,
+}
+
+/// What is known when the callers are checked.
+struct Checked<'a> {
+    no_function: &'a Option<NoFunction>,
+    property_uses: &'a Option<PropertyUses>,
+    gaps: Vec<String>,
+}
+
+fn check_callers(
+    db: &Connection,
+    walk: &WalkedImpact,
+    rows: &[WalkedNode],
+    callers: &mut CallerWalk,
+    Checked { no_function, property_uses, gaps }: Checked,
+) -> Result<Doubts, Error> {
+    let WalkedImpact { target, terminated_by, .. } = walk;
+    let terminated_by = *terminated_by;
+    if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
+        return Ok(Doubts {
+            uses: Vec::new(),
+            of_target: Vec::new(),
+            warnings: Vec::new(),
+            notes: gaps,
+            terminated_by,
+            possible_calls: None,
+            not_checked: None,
+        });
+    }
+    let name = &target.name;
+    let is_open = terminated_by == Termination::Exhausted;
+    let own_classes = callers.open.classes_of_target();
+    let found = find_possible_calls(db, &mut callers.open, !is_open)?;
+    let may_miss_one = found.possible_calls.is_some() || rows.iter().any(|row| row.not_followed);
+    let direct = found.possible_calls.as_ref().map_or(0, |calls| calls.direct);
+
+    let mut unread = Vec::new();
+    unread.extend(callers.has_skipped_bases.then(|| notes::SKIPPED_BASES.to_owned()));
+    let by_itself = found.may_be_imported_by_itself;
+    unread.extend(by_itself.then(|| notes::imported_by_itself_note(name)));
+    unread.extend(target.is_private.then(|| notes::private_property_note(target)));
+    unread.extend(notes::private_namesakes_note(target));
+    if let Some(property_uses) = property_uses {
+        unread.extend(notes::uses_of_others_note(name, property_uses));
+        let is_property = target.property_kind == Some(PropertyKind::Property);
+        unread.extend(is_property.then(|| notes::object_keys_note(name)));
+    }
+    unread.extend(gaps);
+
+    let warnings =
+        found.possible_calls.as_ref().map_or_else(Vec::new, notes::missing_callers_warnings);
+    let mut created_by = Vec::new();
+    for row in rows.iter().filter(|row| row.depth == 1) {
+        let caller = (row.name.as_deref().unwrap_or_default(), &*row.file_path);
+        if !(own_classes.contains(&(caller.0.to_owned(), caller.1.to_owned()))
+            && is_class(db, row.symbol_id)?)
+        {
+            created_by.push(caller);
+        }
+    }
+    let unchecked = found.not_checked.as_ref().map_or_else(Vec::new, |not_checked| {
+        notes::unchecked_of_target(name, not_checked, &created_by)
+    });
+    let target_ids: Vec<_> = callers.file_of_target.keys().copied().collect();
+    let unresolved = find_unresolved_subtypes(db, name, &target_ids)?;
+
+    let has_open_ends = found.not_checked.is_some()
+        || property_uses.is_some()
+        || !found.uses.is_empty()
+        || !unread.is_empty();
+    let terminated_by = if property_uses.as_ref().is_some_and(|found| found.is_cut) {
+        Termination::Limit
+    } else if is_open && may_miss_one {
+        Termination::CallersMayBeMissing
+    } else if is_open && has_open_ends {
+        Termination::NotEverythingChecked
+    } else {
+        terminated_by
+    };
+    let uses = match property_uses {
+        Some(property_uses) => property_uses
+            .uses
+            .iter()
+            .map(|one| row_of_use(one.place.clone(), one.column_start, name.clone(), one.by_name))
+            .collect(),
+        None => found
+            .uses
+            .into_iter()
+            .map(|one| {
+                let by_name = callers.ids_from_object.contains(&one.symbol_id);
+                row_of_use(one.place, one.column_start, one.name, by_name)
+            })
+            .collect(),
+    };
+    let mut of_target = if direct > 0 { warnings.clone() } else { Vec::new() };
+    of_target.extend_from_slice(&unchecked);
+    of_target.extend_from_slice(&unread);
+    let mut notes = Vec::new();
+    if !unchecked.is_empty() {
+        notes.push(notes::unchecked_note(&unchecked, direct > 0));
+    }
+    notes.extend(unread);
+    notes.extend(notes::unresolved_subtypes_note(name, &unresolved));
+    Ok(Doubts {
+        uses,
+        of_target,
+        warnings,
+        notes,
+        terminated_by,
+        possible_calls: found.possible_calls,
+        not_checked: found.not_checked,
+    })
+}
+
+fn is_class(db: &Connection, symbol_id: Option<i64>) -> rusqlite::Result<bool> {
+    has_rows(db, "SELECT 1 FROM symbols WHERE id = ? AND kind = 'class'", [symbol_id])
+}
+
+fn row_of_use(place: Place, column_start: u32, name: String, by_name: bool) -> WalkedNode {
+    WalkedNode {
+        line_start: Some(place.line_start),
+        by_name,
+        used_at: Some(UseAt { column_start, name }),
+        ..WalkedNode::new(1, Direction::Up, Edge::UsedBy, Kind::Symbol, place.file_path)
+    }
+}
+
+fn unfollowed_callers_note(db: &Connection) -> rusqlite::Result<Option<String>> {
+    let coverage = ResolutionCoverage::read(db)?;
+    let broken = coverage.filter(|coverage| coverage.graph_empty_warning().is_some());
+    Ok(broken.map(|coverage| {
+        let imports = coverage.unresolved + coverage.not_indexed;
+        notes::unfollowed_imports_note("A caller", imports, &coverage)
+    }))
+}
+
+fn check_importers(
+    db: &Connection,
+    walk: &WalkedImpact,
+    is_indexed: bool,
+    gaps: Vec<String>,
+) -> rusqlite::Result<Doubts> {
+    let is_asked =
+        walk.target.kind == Kind::File && walk.direction != Directions::Down && is_indexed;
+    let coverage = if is_asked { ResolutionCoverage::read(db)? } else { None };
+    let mut notes = gaps;
+    if let Some(coverage) = coverage.filter(|coverage| coverage.unresolved > 0) {
+        let imports = coverage.unresolved;
+        notes.push(notes::unfollowed_imports_note("An importer", imports, &coverage));
+    }
+    Ok(Doubts {
+        uses: Vec::new(),
+        of_target: notes.clone(),
+        warnings: Vec::new(),
+        notes,
+        terminated_by: walk.terminated_by,
+        possible_calls: None,
+        not_checked: None,
+    })
+}
+
+/// Near rows before far ones, callers before callees, certain ones before
+/// others, code before tests, and files near the target first.
+fn sort_nearest_first(rows: &mut Vec<WalkedNode>, target: &Target, tests: &FxHashSet<String>) {
+    let folders_in_common = |file: &str| {
+        let common = |target: &String| {
+            let same = file.split('/').zip(target.split('/')).take_while(|(a, b)| a == b);
+            same.count()
+        };
+        target.matched_in.iter().map(common).max().unwrap_or(0)
+    };
+    let mut keyed: Vec<_> = std::mem::take(rows)
+        .into_iter()
+        .map(|row| {
+            let key = (
+                row.depth,
+                row.direction == Direction::Down,
+                rank_of(&row),
+                row.uncertainty(),
+                tests.contains(&row.file_path),
+                Reverse(folders_in_common(&row.file_path)),
+            );
+            (key, row)
+        })
+        .collect();
+    let first_line = |row: &WalkedNode| match &row.calls {
+        Some(calls) => calls.lines[0],
+        None => row.used_at.as_ref().and(row.line_start).unwrap_or(0),
+    };
+    keyed.sort_by(|(a_key, a), (b_key, b)| {
+        let name = |row: &WalkedNode| row.name.clone().unwrap_or_default();
+        a_key
+            .cmp(b_key)
+            .then_with(|| locale_compare(&a.file_path, &b.file_path))
+            .then_with(|| first_line(a).cmp(&first_line(b)))
+            .then_with(|| locale_compare(&name(a), &name(b)))
+    });
+    rows.extend(keyed.into_iter().map(|(_, row)| row));
+}
+
+fn rank_of(row: &WalkedNode) -> u8 {
+    match group_of(row.edge) {
+        Group::Holders => 1,
+        Group::Subtypes => 2,
+        Group::Uses => 3,
+        _ => 0,
+    }
+}
+
+/// If not all fit, callers go before uses, and those before callees.
+fn nearest_rows(rows: &[WalkedNode], limit: usize) -> Vec<&WalkedNode> {
+    if rows.len() <= limit {
+        return rows.iter().collect();
+    }
+    let indexes = 0..rows.len();
+    let (uses, mut others): (Vec<_>, Vec<_>) =
+        indexes.partition(|index| rows[*index].used_at.is_some());
+    others.truncate(limit);
+    let (up, down): (Vec<_>, Vec<_>) =
+        others.into_iter().partition(|index| rows[*index].direction == Direction::Up);
+    let mut kept: Vec<_> = up.into_iter().chain(uses).chain(down).take(limit).collect();
+    kept.sort_unstable();
+    kept.into_iter().map(|index| &rows[index]).collect()
+}
+
+fn count_folders(direct: &DirectRows) -> (Vec<Folder>, Option<MoreFolders>) {
+    let groups = [Group::Certain, Group::ViaBase, Group::ByName, Group::Importers];
+    let all: Vec<_> = groups.iter().flat_map(|group| direct.of(*group)).copied().collect();
+    if all.len() <= FEW_ROWS {
+        return (Vec::new(), None);
+    }
+    let mut folders = group_by_folder(&all, |row| &row.file_path);
+    let others = folders.split_off(folders.len().min(FOLDERS_NAMED));
+    let folders = folders
+        .into_iter()
+        .map(|(folder, inside)| Folder { folder, callers: count_callers(&inside) })
+        .collect();
+    let more = (!others.is_empty()).then(|| {
+        let inside: Vec<_> = others.iter().flat_map(|(_, inside)| inside).copied().collect();
+        MoreFolders { folders: others.len(), callers: count_callers(&inside) }
+    });
+    (folders, more)
+}
+
+fn count_callers(rows: &[&WalkedNode]) -> Callers {
+    let is_uncertain =
+        |row: &&&WalkedNode| matches!(row.edge, Edge::CalledViaBase | Edge::CalledByName);
+    let uncertain = rows.iter().filter(is_uncertain).count();
+    Callers { direct: rows.len() - uncertain, uncertain }
+}
+
+/// The rows as the answer shows them, and the files whose code couldn't be read.
+fn with_code(
+    db: &Connection,
+    project: Option<&Config>,
+    rows: &[&WalkedNode],
+) -> rusqlite::Result<(Vec<ImpactMatch>, Vec<(String, LeftOut)>)> {
+    let has_code =
+        |row: &&&WalkedNode| row.depth == 1 && (row.calls.is_some() || row.used_at.is_some());
+    let direct: Vec<_> = rows.iter().filter(has_code).map(|row| &*row.file_path).collect();
+    let mut reader = match project {
+        Some(project) if !direct.is_empty() => {
+            Some(CodeReader::open(db, &project.root, direct.into_iter())?)
+        }
+        _ => None,
+    };
+    let mut left_out: IndexMap<String, LeftOut> = IndexMap::new();
+    let mut read = |file: &str, line, column, name: &str| match reader
+        .as_mut()?
+        .read(file, line, column, name)
+    {
+        Ok(code) => Some(code),
+        Err(why) => {
+            left_out.insert(file.to_owned(), why);
+            None
+        }
+    };
+    let mut matches = Vec::new();
+    for row in rows {
+        let mut shown = ImpactMatch {
+            depth: row.depth,
+            direction: row.direction,
+            edge: row.edge,
+            kind: row.kind,
+            name: row.name.clone(),
+            file_path: row.file_path.clone(),
+            line_start: row.line_start,
+            via_base: row.via_base,
+            by_name: row.by_name,
+            not_followed: row.not_followed,
+            call_lines: Vec::new(),
+            calls: None,
+            call: None,
+            code: None,
+        };
+        if let Some(UseAt { column_start, name }) = &row.used_at {
+            let line = row.line_start.unwrap_or(1);
+            shown.code = read(&row.file_path, line, *column_start, name);
+        } else if let Some(calls) = row.calls.as_ref().filter(|_| row.depth == 1) {
+            let lines: IndexSet<_> = calls.lines.iter().copied().collect();
+            shown.call_lines = lines.into_iter().take(LINES_NAMED).collect();
+            shown.calls = Some(calls.lines.len()).filter(|calls| *calls > 1);
+            let first = &calls.first;
+            shown.call =
+                read(&first.file_path, first.line_start, first.column_start, &first.callee_name);
+        }
+        matches.push(shown);
+    }
+    Ok((matches, left_out.into_iter().collect()))
+}

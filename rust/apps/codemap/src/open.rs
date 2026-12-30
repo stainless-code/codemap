@@ -12,16 +12,21 @@ use crate::output::note;
 /// `may_index`, unless the config forbids it, makes a new index if there is
 /// none that can answer.
 pub(crate) fn open_index(config: &Config, reader: &str, may_index: bool) -> Result<Index, Refusal> {
-    let index = match Index::open(config, reader) {
+    let index = find_index(config, reader, may_index)?;
+    index.freshness.notes().iter().for_each(note);
+    Ok(index)
+}
+
+/// Like [`open_index`], for an answer that says itself what the index misses.
+pub(crate) fn find_index(config: &Config, reader: &str, may_index: bool) -> Result<Index, Refusal> {
+    match Index::open(config, reader) {
         Err(Unusable::Absent | Unusable::Old | Unusable::Unfinished)
             if may_index && config.auto_index =>
         {
-            make(config, reader)?
+            make(config, reader)
         }
-        index => index?,
-    };
-    index.freshness.notes().iter().for_each(note);
-    Ok(index)
+        index => Ok(index?),
+    }
 }
 
 fn make(config: &Config, reader: &str) -> Result<Index, Refusal> {
