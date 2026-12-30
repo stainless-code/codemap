@@ -73,8 +73,6 @@ const UNREAD_COLUMNS_OF_TABLES: Record<string, readonly string[]> = {
   scopes: ["line_end"],
   imports: ["line_end"],
   import_specifiers: [
-    "line",
-    "column_start",
     "column_end",
     "imported_line",
     "imported_column",
@@ -84,12 +82,9 @@ const UNREAD_COLUMNS_OF_TABLES: Record<string, readonly string[]> = {
   exports: [
     "kind",
     "is_default",
-    "line_start",
     "line_end",
-    "column_start",
     "column_end",
     "statement_line_start",
-    "is_type_only",
   ],
   dynamic_imports: [
     "column_start",

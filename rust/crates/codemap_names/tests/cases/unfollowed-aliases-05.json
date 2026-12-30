@@ -23,11 +23,11 @@
 ["src/shop.ts",0,"module",null,1,null]]},
 "imports": {"columns": ["id","file_path","source","kind","specifiers","line_number"], "rows": [
 [1,"src/shop.ts","@/lib/price","import","[\"price\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"src/shop.ts",1,"@/lib/price","price","price","named"]]},
-"exports": {"columns": ["id","file_path","name","re_export_source","local_line","local_column","is_re_export"], "rows": [
-[1,"src/index.ts","*","@@/src/lib/price",null,null,1],
-[2,"src/lib/price.ts","price",null,1,16,0]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"src/shop.ts",1,"@/lib/price",1,9,"price","price","named"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","line_start","column_start","local_line","local_column","is_re_export"], "rows": [
+[1,"src/index.ts","*","@@/src/lib/price",1,0,null,null,1],
+[2,"src/lib/price.ts","price",null,1,16,1,16,0]]},
 "dynamic_imports": {"columns": ["id","file_path","line_start","source_kind","source_text"], "rows": [
 [1,"src/lazy.ts",1,"literal","~/lib/price"]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind"], "rows": [

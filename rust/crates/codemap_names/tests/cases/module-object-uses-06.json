@@ -35,18 +35,18 @@
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"View.vue","./in-template","import","in-template.ts","[\"shown\"]",2],
 [2,"main.ts","./barrel","import","barrel.ts","[\"* as all\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"View.vue",1,"./in-template","shown","shown","named"],
-[2,"main.ts",2,"./barrel","*","all","namespace"]]},
-"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","local_line","local_column","is_re_export"], "rows": [
-[1,"api.ts","taken",null,null,null,1,16,0],
-[2,"api.ts","idle",null,null,null,2,16,0],
-[3,"api.ts","default",null,null,"main",3,24,0],
-[4,"barrel.ts","renamed","./api","api.ts","taken",1,9,1],
-[5,"barrel.ts","idle","./api","api.ts","idle",1,27,1],
-[6,"barrel.ts","main","./api","api.ts","default",1,33,1],
-[7,"in-template.ts","shown",null,null,null,1,16,0],
-[8,"in-template.ts","lost",null,null,null,2,16,0]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"View.vue",1,"./in-template",2,9,"shown","shown","named"],
+[2,"main.ts",2,"./barrel",1,12,"*","all","namespace"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","line_start","column_start","local_line","local_column","is_re_export"], "rows": [
+[1,"api.ts","taken",null,null,null,1,16,1,16,0],
+[2,"api.ts","idle",null,null,null,2,16,2,16,0],
+[3,"api.ts","default",null,null,"main",3,7,3,24,0],
+[4,"barrel.ts","renamed","./api","api.ts","taken",1,18,1,9,1],
+[5,"barrel.ts","idle","./api","api.ts","idle",1,27,1,27,1],
+[6,"barrel.ts","main","./api","api.ts","default",1,44,1,33,1],
+[7,"in-template.ts","shown",null,null,null,1,16,1,16,0],
+[8,"in-template.ts","lost",null,null,null,2,16,2,16,0]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write","unindexed_scope_local_id"], "rows": [
 [1,"barrel.ts","taken",1,9,"value",0,0],
 [2,"barrel.ts","renamed",1,18,"value",0,0],

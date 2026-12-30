@@ -47,19 +47,19 @@
 [6,"src/routes/+page.svelte","$app/environment","import",null,"[\"browser\"]",8],
 [7,"src/routes/+page.svelte","zod","import",null,"[\"z\"]",9],
 [8,"src/service-worker.ts","$service-worker","import",null,"[\"version\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"src/cart.ts",1,"$lib/price.js","price","price","named"],
-[2,"src/routes/+page.svelte",2,"$lib/price","price","price","named"],
-[3,"src/routes/+page.svelte",3,"$lib/Button.svelte","default","Button","default"],
-[4,"src/routes/+page.svelte",4,"$lib/labels.json","default","labels","default"],
-[5,"src/routes/+page.svelte",5,"$lib/logo.svg","default","logo","default"],
-[6,"src/routes/+page.svelte",6,"$app/environment","browser","browser","named"],
-[7,"src/routes/+page.svelte",7,"zod","z","z","named"],
-[8,"src/service-worker.ts",8,"$service-worker","version","version","named"]]},
-"exports": {"columns": ["id","file_path","name","local_line","local_column"], "rows": [
-[1,"src/environment.ts","own",1,13],
-[2,"src/lib/price.ts","price",1,16],
-[3,"src/zod.ts","own",1,13]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"src/cart.ts",1,"$lib/price.js",1,9,"price","price","named"],
+[2,"src/routes/+page.svelte",2,"$lib/price",2,9,"price","price","named"],
+[3,"src/routes/+page.svelte",3,"$lib/Button.svelte",5,7,"default","Button","default"],
+[4,"src/routes/+page.svelte",4,"$lib/labels.json",6,7,"default","labels","default"],
+[5,"src/routes/+page.svelte",5,"$lib/logo.svg",7,7,"default","logo","default"],
+[6,"src/routes/+page.svelte",6,"$app/environment",8,9,"browser","browser","named"],
+[7,"src/routes/+page.svelte",7,"zod",9,9,"z","z","named"],
+[8,"src/service-worker.ts",8,"$service-worker",1,9,"version","version","named"]]},
+"exports": {"columns": ["id","file_path","name","line_start","column_start","local_line","local_column"], "rows": [
+[1,"src/environment.ts","own",1,13,1,13],
+[2,"src/lib/price.ts","price",1,16,1,16],
+[3,"src/zod.ts","own",1,13,1,13]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","is_write"], "rows": [
 [1,"src/cart.ts","price",1,9,"value",0],
 [2,"src/cart.ts","register",2,0,"value",0],

@@ -32,11 +32,14 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
         let binding = match (file, texts.known_name(row.text(2)?)) {
             (Some(file), Some(name)) => {
                 let space = if row.text(4)? == "type" { Space::Type } else { Space::Value };
-                let is_export = space == Space::Value
-                    && !row.get::<_, bool>(7)?
-                    && index.exports.is_site(file, row.get(5)?, row.get(6)?);
+                let is_write: bool = row.get(7)?;
+                let link = if space == Space::Type || is_write {
+                    None
+                } else {
+                    index.links.at(file, row.get(5)?, row.get(6)?)
+                };
                 index.resolve(Site {
-                    is_export,
+                    link,
                     hidden_from: row.get(8)?,
                     is_qualifier: row.get(9)?,
                     ..Site::new(file, name, Some(row.get(3)?), space)

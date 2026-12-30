@@ -37,14 +37,14 @@
 ["provider.ts",6,"class",0,7,"Fallback"]]},
 "imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","line_number"], "rows": [
 [1,"child.ts","./barrel","import","barrel.ts","[\"* as NS\"]",1]]},
-"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind"], "rows": [
-[1,"child.ts",1,"./barrel","*","NS","namespace"]]},
-"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","local_line","local_column","is_re_export"], "rows": [
-[1,"barrel.ts","*","./provider","provider.ts",null,null,null,1],
-[2,"provider.ts","Base",null,null,null,1,13,0],
-[3,"provider.ts","Shape",null,null,null,2,17,0],
-[4,"provider.ts","API",null,null,null,3,17,0],
-[5,"provider.ts","default",null,null,"Fallback",7,21,0]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","line","column_start","imported_name","local_name","kind"], "rows": [
+[1,"child.ts",1,"./barrel",1,12,"*","NS","namespace"]]},
+"exports": {"columns": ["id","file_path","name","re_export_source","re_export_resolved_path","re_export_imported_name","line_start","column_start","local_line","local_column","is_re_export","is_type_only"], "rows": [
+[1,"barrel.ts","*","./provider","provider.ts",null,1,0,null,null,1,0],
+[2,"provider.ts","Base",null,null,null,1,13,1,13,0,0],
+[3,"provider.ts","Shape",null,null,null,2,17,2,17,0,1],
+[4,"provider.ts","API",null,null,null,3,17,3,17,0,0],
+[5,"provider.ts","default",null,null,"Fallback",7,7,7,21,0,0]]},
 "references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_qualifier"], "rows": [
 [1,"child.ts","NS",1,12,"value",0,0],
 [2,"child.ts","Base",2,23,"member",1,0],

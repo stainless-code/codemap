@@ -14,10 +14,9 @@ const HERITAGE: &str = "
            child_kind = 'class' AND relation = 'extends', base_simple_name, base_qualified_name
     FROM type_heritage WHERE base_qualified_name IS NOT '(expression)' ORDER BY id";
 
-// Of a class and a namespace with one name, the class is the base.
 const DEFAULTS: &str = "
-    SELECT file_path, id, kind FROM symbols
-    WHERE is_default_export = 1 ORDER BY kind = 'class' DESC, id";
+    SELECT file_path, id, kind, scope_local_id = 0 FROM symbols
+    WHERE is_default_export = 1 ORDER BY id";
 
 const UPDATE: &str = "
     UPDATE type_heritage SET base_file_path = ?, base_symbol_id = ?, resolution_kind = ?
@@ -144,15 +143,23 @@ fn load_clauses(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Vec<(i64
 fn load_defaults(
     db: &Connection,
     texts: &mut Texts,
-) -> rusqlite::Result<FxHashMap<File, (i64, Kind)>> {
+) -> rusqlite::Result<FxHashMap<File, Vec<DefaultExport>>> {
     let mut statement = db.prepare(DEFAULTS)?;
     let mut rows = statement.query([])?;
-    let mut defaults = FxHashMap::default();
+    let mut defaults: FxHashMap<File, Vec<DefaultExport>> = FxHashMap::default();
     while let Some(row) = rows.next()? {
-        let symbol = (row.get(1)?, Kind::from(row.text(2)?));
-        defaults.entry(row.file(0, texts)?).or_insert(symbol);
+        let symbol =
+            DefaultExport { id: row.get(1)?, kind: Kind::from(row.text(2)?), is_top: row.get(3)? };
+        defaults.entry(row.file(0, texts)?).or_default().push(symbol);
     }
     Ok(defaults)
+}
+
+/// A symbol behind `export default`. An interface and a class can share it.
+struct DefaultExport {
+    id: i64,
+    kind: Kind,
+    is_top: bool,
 }
 
 enum Root<'a> {
@@ -164,8 +171,7 @@ enum Root<'a> {
 
 struct Resolver<'a> {
     index: &'a Index,
-    /// The symbol behind `export default` of a file.
-    defaults: FxHashMap<File, (i64, Kind)>,
+    defaults: FxHashMap<File, Vec<DefaultExport>>,
 }
 
 impl Resolver<'_> {
@@ -234,8 +240,11 @@ impl Resolver<'_> {
     }
 
     fn default_of(&self, file: File, space: Space) -> Option<i64> {
-        let &(id, kind) = self.defaults.get(&file)?;
-        (space.fit(kind) != Fit::Other).then_some(id)
+        let defaults = self.defaults.get(&file)?;
+        let has_top = defaults.iter().any(|symbol| symbol.is_top);
+        let candidates = defaults.iter().filter(|symbol| symbol.is_top || !has_top);
+        let best = candidates.min_by_key(|symbol| space.fit(symbol.kind))?;
+        (space.fit(best.kind) != Fit::Other).then_some(best.id)
     }
 
     fn published(&self, file: File, name: Name, space: Space) -> Option<i64> {
