@@ -104,17 +104,11 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 
 - **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
 - **A list in brackets in `pnpm-workspace.yaml` is read,** as in `packages: ["packages/*"]`, also over many lines. There, the packages of the project aren't found.
+- **A workflow may have Windows line ends.** There, no line with `run:` in it is read as a command, so each package in it is only a possible mention.
 
 ## Bugs in the TypeScript version
 
 Copied, unless it says so, so that both give the same rows. To be fixed there first.
-
-1. **A workflow with Windows line ends has no commands.** Every package in it is only a possible mention, because `.` in `SCRIPT_KEY` doesn't match `\r`.
-
-   ```yaml
-   steps:
-     - run: vite build
-   ```
 
 1. **A script with a number as its name hides the lines of the others.** JavaScript lists `"1"` first, and the search for the text only goes forward. `vite` gets no line here:
 
