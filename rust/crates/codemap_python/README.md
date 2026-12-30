@@ -18,11 +18,12 @@ if is_python(path, first_line) {
 
 - **Symbols:** `function`, `class`, `method`, `getter` (`@property`, `@cached_property`), `setter`, `property` for a name that a class assigns, `const` and `var` for one of the module (`const` if it is in capitals or `Final`), and `type`. The names in a function are its own business. A symbol starts at its first decorator.
 - **`is_exported`** is a name of the module without `_` in front, or one in `__all__`.
-- **`exports`** has every name that a module offers, because Python lets others import all of them. `kind` is `internal` if nobody is meant to: a name with `_`, or one that the module only imports for its own use. An `__init__.py` passes on what it imports from its own package.
-- **Imports** have the source as it is written, `..models`, and one row for each file that they load. So `from . import a, b` has two rows if both are modules, `.a` with the name `* as a` and `.b`, like `import * as a from "./a"`. `import a.b` has the name `a.b`, and a second row for `a` if the code uses something else of it. Those below `if TYPE_CHECKING:` are `is_type_only`. `importlib.import_module("a")` is in `dynamic_imports`.
+- **`exports`** has every name that a module offers, because Python lets others import all of them. `kind` is `internal` if nobody is meant to: a name with `_`, or one that the module only imports for its own use. An `__init__.py` passes on what it imports from its own package, unless its `__all__` is complete and leaves the name out. After `from .shapes import Point` it has the name `shapes` too, as in Python, and that row is `internal`.
+- **Imports** have the source as it is written, `..models`, and one row for each file that they load. So `from . import a, b` has two rows if both are modules, `.a` with the name `* as a` and `.b`, like `import * as a from "./a"`. `import a.b` has the name `a.b`, and a second row for `a` if the code uses something else of it. Those below `if TYPE_CHECKING:` are `is_type_only`, those in a function have the `kind` `lazy`: they run when the function does, so a cycle over one is `lazy` too. `importlib.import_module("a")` is in `dynamic_imports`.
 - **References** follow the scopes of Python: a class body isn't seen from its methods, a comprehension has its own names, `global` and `nonlocal` count. Uses of variables of a function are left out.
-- **Calls** have the name as it is written, `self.client.send`. A call that begins at a variable of a function has no `scope_local_id`, because nobody knows what the variable holds. So a parameter `load` never counts as the function `load` that the file imports. A decorator is a call by the function that it decorates.
+- **Calls** have the name as it is written, `self.client.send`. A call that begins at a variable of a function has no `scope_local_id`, because nobody knows what the variable holds. So a parameter `load` never counts as the function `load` that the file imports. A decorator is a call by the function that it decorates. What pytest calls for a parameter of a test, or for `usefixtures("db")`, is a call with the `provenance` `fixture`.
 - **Bases** of a class are in `type_heritage`, `unresolved` or `qualified-unresolved` like those of JavaScript that lead nowhere.
+- **What the file starts or changes:** `runtime_markers` has the `kind` `main` for `if __name__ == "__main__":`, and `sys-path` for a folder that it adds to `sys.path`.
 - **Tests:** functions and classes of pytest, and classes of unittest, which are those with a base that ends in `TestCase`. `@skip` counts as skipped, `@skipIf` and `@skipUnless…` as conditional.
 - **Notes** such as `TODO:` count in comments and docstrings, not in other strings.
 - **Complexity** follows the rules for JavaScript. `elif`, `except`, each `for` and `if` of a comprehension, each `case` but `case _`, and each `and` and `or` are one more way. Cognitive complexity counts `elif` and `else` once, however deep they are. A function in another one counts for itself.
@@ -38,11 +39,52 @@ Codemap runs no Python and reads no environment. It looks where Python would loo
 4. The standard library goes before a folder without code, and before an own module of the same name unless Python starts beside it. Nothing hides what is built into Python, such as `sys`.
 5. A name that the project doesn't have is a package that is installed. A relative one, or one below a package of the project, is missing.
 
-These rules were tried out with Python 3.13. What a program changes when it runs, such as `sys.path`, isn't followed.
+6. A folder that the file itself, or a `conftest.py` above it, adds to `sys.path`, `site.addsitedir` or `monkeypatch.syspath_prepend` comes before all of these. Only a literal path counts, or one that starts at `__file__`. Any other leads nowhere, and a `sys-path` marker without a folder says so.
 
-## What isn't for Python
+These rules were tried out with Python 3.13. Names that a `.py` makes only when it runs, such as those of protobuf, lead to the `.pyi` beside it.
 
-`package-usage` and `package-mismatches` are about packages of npm, `migrate-deprecated`, `migrate-import-source` and `rename-preview` edit files, and so do `rename` and `apply`. They leave Python out and say so. `find-jsx-usages`, `migrate-jsx-prop` and `visibility-tags` are about things that Python doesn't have.
+**Which of two answers.** Where Python leaves it open, codemap takes what a Python developer expects:
+
+- An import that could mean an installed package or a module of the project means the one of the project.
+- Of several definitions of a name, the last one counts, and an undecorated one before those with `@overload`. In `try: import a` and `except ImportError: a = None`, it is the import.
+- `package.module` leads to the module, also when another file has loaded it.
+- A name in a `*` import comes from the last module that has it.
+
+## Which test gets which fixture
+
+As pytest looks for it: the class, the file, each `conftest.py` from the inside out, plugins of the project that `pytest_plugins` names. One that nobody in the project has is of an installed plugin. A fixture that asks for its own name means the next one outside. `affected` follows that, and a changed `conftest.py` or `__init__.py` also reaches everything that Python or pytest loads after it. The answer says how many of the chosen tests come only from there.
+
+## What nobody uses
+
+`unimported-exports`, `exported-functions-without-callers` and `unreached-files` say `no`, `possibly` or `unknown`, with the reason and the place. The words are in [`unimported-exports.md`](../../../templates/recipes/unimported-exports.md#how-sure-a-row-is). By default only `no` is listed, and the answer says what was left out. [`uncertain.sql`](../codemap_query/src/tables/uncertain.sql) has the rules, among them:
+
+- **A decorator** may keep what it gets, except those that are known to give it back, such as `@cache`.
+- **A string** names a module or something in it only with its whole dotted name: `"app.tasks.clean"`. A bare word in a string counts for nothing.
+- **From outside:** `[project.scripts]` and other entry points, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `application` in a `wsgi.py`, and each module without `_` in a package that others can install and that nothing in the project imports.
+- **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file, so it counts for nothing, and the list can be wrong there.
+
+## What works
+
+Each line has a test in `apps/codemap/tests`: `python_links.rs`, `python_recipes.rs`, `python_lessons.rs` or `python.rs`.
+
+| Question                                                                                                                                           | Python                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `impact`, `trace`, `explore`, `call-path`, `find-call-sites`                                                                                       | Yes. A call on an object of which nobody knows the class is named as possible      |
+| `importers-of-file`, `find-import-sites`, `find-export-sites`, `find-dynamic-imports`, `fan-in`, `fan-out`, `find-barrel-files`                    | Yes                                                                                |
+| `circular-imports`                                                                                                                                 | Yes, `static` for imports that run at once, `lazy` if one of them is in a function |
+| `affected`                                                                                                                                         | Yes, with fixtures, `conftest.py` and `__init__.py`                                |
+| `unimported-exports`, `exported-functions-without-callers`, `unreached-files`                                                                      | Yes, with `used`, `why` and `seen_at`                                              |
+| `unused-imports`                                                                                                                                   | Yes. `apply unused-imports` leaves Python out and says how many                    |
+| `gate`, `rule-violations`, `boundaries`                                                                                                            | Yes                                                                                |
+| `type-ancestors`, `type-descendants`                                                                                                               | Yes, for classes of the project                                                    |
+| `public-api`, `deprecated-symbols`                                                                                                                 | Yes, with `__all__`, `@deprecated("…")` and `.. deprecated::`                      |
+| `show`, `search`, `find-references`, `find-symbol-references`, `find-by-param-type`, `find-decorator-usage`, `env-var-audit`, sizes, copies, tests | Yes                                                                                |
+| `changes`                                                                                                                                          | **No.** It says how many Python files it didn't compare                            |
+| `rename`, `apply`, `migrate-deprecated`, `migrate-import-source`, `rename-preview`                                                                 | **No.** Codemap doesn't edit Python yet, and they say so                           |
+| `package-usage`, `package-mismatches`                                                                                                              | **No.** They are about packages of npm, and say so                                 |
+| `find-jsx-usages`, `migrate-jsx-prop`, `visibility-tags`                                                                                           | They are about things that Python doesn't have                                     |
+
+**What stays open without types.** `x.save()` on a parameter, or on a variable of a function, leads to no method. `impact` names such places as possible callers. An annotation that names one class would be enough for many of them. That is level 3.
 
 ## The parser
 
@@ -76,4 +118,20 @@ cargo test -p codemap_python
 bun run known-answers --program rust/target/fast/codemap --data scripts/known-answers/python
 ```
 
-The known answers were written with Python's own `ast` and by reading, before the first line of this crate.
+The known answers were written with Python's own `ast`, its import finders, a language server and by reading, before the first line of the code that they ask for.
+
+| Project       | Cases | Things in the answers |
+| ------------- | ----: | --------------------: |
+| aiohttp       |    10 |                   151 |
+| django        |    12 |                    99 |
+| flask         |    13 |                    91 |
+| healthchecks  |    16 |                   527 |
+| httpie        |     8 |                   124 |
+| httpx         |     9 |                   109 |
+| opentelemetry |    11 |                   100 |
+
+All are right on 31 December 2026: nothing is missing and nothing is wrong. Beside them, three lists of whole projects were compared once:
+
+- **Imports,** with Python's own finders: 13,271 links in five projects. 3 were missing, tests of Flask that add a folder to `sys.path`, which codemap follows since then.
+- **Calls,** with the language server of basedpyright: 1,049 links that codemap makes, picked at random. 4 led to another place, and each of these was right or as good when read by hand.
+- **Unused names,** with `ast`: codemap calls 5,764 names unused, for example in Django 2,328. No other file imports one of them. 6 are used through a module that codemap doesn't see: a test loads `eachdist.py` with `spec_from_file_location`, and another one puts a module into a global variable.

@@ -190,6 +190,24 @@ const LESSONS: &[Lesson] = &[
         ("tests/conftest.py", "from helpers.db import db_fixture\n"),
         ("tests/test_a.py", "def test_a(db_fixture): pass\n"),
     ], asks: &[(CALLS, &["db_fixture pytest.fixture -> library", "test_a db_fixture -> helpers/db.py db_fixture"])] },
+    // 8: only the full name says which package it is, and nobody has read what is installed.
+    Lesson { number: 8, files: &[
+        ("google/cloud/own.py", "x = 1\n"),
+        ("a.py", "from google.cloud import bigquery\nfrom google.cloud import own\n"),
+    ], asks: &[(IMPORTS, &["a.py google.cloud -> ?", "a.py google.cloud.own -> google/cloud/own.py"])] },
+    // 12 and 22 need the type of a parameter. The call stays open, and `impact` names it.
+    Lesson { number: 12, files: &[
+        ("models.py", "class Thing:\n    def visible(self): pass\n"),
+        ("a.py", "from models import Thing as ThingModel\ndef f(row: ThingModel):\n    row.visible()\n"),
+    ], asks: &[(CALLS, &["f row.visible -> ?"])] },
+    Lesson { number: 22, files: &[
+        ("a.py", "class Base:\n    def step(self): ...\nclass A(Base):\n    def step(self): ...\ndef run(s: Base):\n    s.step()\n"),
+    ], asks: &[(CALLS, &["run s.step -> ?"])] },
+    Lesson { number: 33, files: &[
+        ("tool.py", "print(1)\n"),
+        ("lost.py", "print(1)\n"),
+        ("tests/test_a.py", "import subprocess, sys\ndef test_run(): subprocess.run([sys.executable, 'tool.py'], check=True)\n"),
+    ], asks: &[("query --recipe unreached-files", &["lost.py no no_use_found"])] },
     // Not in the list of others, but in OpenTelemetry: a module that a tool wrote.
     Lesson { number: 41, files: &[
         ("app/common_pb2.py", "globals()['Value'] = 1\n"),
