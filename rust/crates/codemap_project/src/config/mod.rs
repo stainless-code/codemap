@@ -514,6 +514,7 @@ pub(crate) struct FileSettings {
     /// Also those that Git tracks.
     pub(crate) exclude_dir_names: Vec<String>,
     pub(crate) skip_bundled_files: bool,
+    pub(crate) python: bool,
 }
 
 impl UserConfig {
@@ -529,6 +530,7 @@ impl UserConfig {
                 .clone()
                 .unwrap_or_else(|| owned(&ALWAYS_EXCLUDE)),
             skip_bundled_files: self.skip_bundled_files != Some(false),
+            python: self.python == Some(true),
         }
     }
 

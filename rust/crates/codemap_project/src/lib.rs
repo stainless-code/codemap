@@ -7,6 +7,7 @@ pub mod git;
 pub mod jsonc;
 pub mod paths;
 mod root;
+mod scripts;
 mod spelling;
 pub mod state;
 mod tree;
