@@ -622,8 +622,12 @@ fn a_server_ends_when_nobody_reads_its_answers() {
         .unwrap();
     drop(process.stdout.take());
     let mut input = process.stdin.take().unwrap();
-    writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })).unwrap();
-    wait_until("the server ends", || process.try_wait().unwrap().is_some());
+    // On macOS, a program that another test starts at this moment can hold the
+    // output for a while. So one answer that nobody reads isn't enough.
+    wait_until("the server ends", || {
+        let _ = writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }));
+        process.try_wait().unwrap().is_some()
+    });
 }
 
 /// Another program can still hold the input, so its end alone isn't enough.
