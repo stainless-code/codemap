@@ -1045,6 +1045,11 @@ interface IngestCoverageAnswer {
   /** Rows of files that aren't in the index any more. */
   pruned_orphans: number;
   /**
+   * The folder of the project that relative paths count from, because the
+   * report of a package lies there.
+   */
+  counted_from?: string;
+  /**
    * The folder that was dropped from the start of the paths, because the
    * report comes from a checkout elsewhere.
    */
