@@ -734,39 +734,67 @@ export function resolveNamespaceValueMember(
   );
 }
 
-function declarationInSpace(
+type NameUse = "value" | "type" | "qualifier";
+
+const RANKS_BY_USE: Record<
+  NameUse,
+  { value: number; type: number; both: number; namespace: number }
+> = {
+  value: { value: 0, both: 0, namespace: 1, type: 2 },
+  type: { type: 0, both: 0, namespace: 1, value: 1 },
+  qualifier: { type: 0, both: 0, namespace: 0, value: 1 },
+};
+
+function declarationFor(
+  use: NameUse,
   declarations: readonly IndexedSymbol[],
   first: IndexedSymbol,
-  kind: ReferenceRow["kind"],
 ): IndexedSymbol {
-  if (first.scope_local_id !== 0) return first;
-  if (kind === "type") {
-    if (!first.moduleSignature) return first;
-    return (
-      declarations.find(
-        (entry) => entry.scope_local_id === 0 && !entry.moduleSignature,
-      ) ?? first
-    );
+  const isBoth = first.kind === "class" || first.kind === "enum";
+  if (first.scope_local_id !== 0 || isBoth) return first;
+  const rankOf = (symbol: IndexedSymbol): number => {
+    if (symbol.kind === "namespace") return RANKS_BY_USE[use].namespace;
+    const isType = matchesReferenceSpace(symbol, "type");
+    const isValue = matchesReferenceSpace(symbol, "value");
+    if (!isType && !isValue) return Infinity;
+    const space = isType ? (isValue ? "both" : "type") : "value";
+    return RANKS_BY_USE[use][space];
+  };
+  let best = first;
+  for (const other of declarations) {
+    if (other.scope_local_id === 0 && rankOf(other) < rankOf(best)) {
+      best = other;
+    }
   }
-  if (!["interface", "type", "namespace"].includes(first.kind)) return first;
-  return declarations.find((entry) => entry.moduleSignature) ?? first;
+  return best;
 }
 
-export function mergedNamespaceOfSignature(
+const useOf = (kind: ReferenceRow["kind"], isQualifier: boolean): NameUse =>
+  kind !== "type" ? "value" : isQualifier ? "qualifier" : "type";
+
+export function mergedNamespaceOf(
   ctx: BindingIndexContext,
   symbol: IndexedSymbol,
 ): IndexedSymbol | undefined {
-  if (!symbol.moduleSignature) return undefined;
   return ctx
     .symbolsInFile(symbol.file_path)
     ?.get(symbol.name)
     ?.find(
       (candidate) =>
         candidate.kind === "namespace" &&
-        candidate.scope_local_id === 0 &&
+        candidate.scope_local_id === symbol.scope_local_id &&
         !candidate.globalAugmentation,
     );
 }
+
+interface Link {
+  kinds: readonly ReferenceRow["kind"][];
+  isImport: boolean;
+}
+
+const EXPORT: Link = { kinds: ["value", "type"], isImport: false };
+const TYPE_EXPORT: Link = { kinds: ["type", "value"], isImport: false };
+const TYPE_IMPORT: Link = { kinds: ["type"], isImport: true };
 
 interface ImportSpec {
   source: string;
@@ -788,11 +816,7 @@ export interface BindingIndexContext {
   ensureNamespaceIndexForFile: (file: string) => void;
   importsByFile: Map<string, Map<string, ImportSpec>>;
   depsByFile: Map<string, Map<string, string>>;
-  /**
-   * Local identifier of `export { Foo }` / `export default Foo`. The export
-   * publishes whatever the name denotes, so it binds in both lookup spaces.
-   */
-  isExportSite: (file: string, line: number, column: number) => boolean;
+  linkAt: (file: string, line: number, column: number) => Link | undefined;
   exportGraph: ReturnType<typeof loadExportGraph>;
 }
 
@@ -1013,16 +1037,33 @@ export function loadBindingIndexContext(
     local_name: string;
     linked_import_id: number | null;
     resolved_path: string | null;
+    line: number;
+    column: number;
+    is_type_only: number;
   }>(
     db,
     `SELECT s.file_path, s.source, s.imported_name, s.local_name,
+              s.line, s.column_start AS "column", s.is_type_only,
               i.id AS linked_import_id, i.resolved_path
        FROM import_specifiers s LEFT JOIN imports i ON i.id = s.import_id WHERE 1`,
     filePaths,
     "s.file_path",
     " ORDER BY s.id",
   );
+  const linksByFile = new Map<string, Map<string, Link>>();
+  const addLink = (
+    row: { file_path: string; line: number; column: number },
+    link: Link,
+  ): void => {
+    let links = linksByFile.get(row.file_path);
+    if (!links) {
+      links = new Map();
+      linksByFile.set(row.file_path, links);
+    }
+    links.set(`${row.line}:${row.column}`, link);
+  };
   for (const r of impRows) {
+    if (r.is_type_only === 1) addLink(r, TYPE_IMPORT);
     let m = importsByFile.get(r.file_path);
     if (!m) {
       m = new Map();
@@ -1057,26 +1098,24 @@ export function loadBindingIndexContext(
     m.set(r.source, r.resolved_path);
   }
 
-  const exportSites = new Map<string, Set<string>>();
   const exportRows = bindingRows<{
     file_path: string;
-    local_line: number | null;
-    local_column: number | null;
+    line: number;
+    column: number;
+    is_type_only: number;
   }>(
     db,
-    `SELECT file_path, local_line, local_column FROM exports
-     WHERE is_re_export = 0 AND local_line IS NOT NULL AND local_column IS NOT NULL`,
+    `SELECT file_path, is_type_only,
+            IIF(is_re_export = 1, line_start, local_line) AS line,
+            IIF(is_re_export = 1, column_start, local_column) AS "column"
+     FROM exports
+     WHERE (is_re_export = 0 AND local_line IS NOT NULL AND local_column IS NOT NULL
+         OR is_re_export = 1 AND is_type_only = 1)`,
     filePaths,
     "file_path",
   );
   for (const r of exportRows) {
-    if (r.local_line === null || r.local_column === null) continue;
-    let sites = exportSites.get(r.file_path);
-    if (!sites) {
-      sites = new Set();
-      exportSites.set(r.file_path, sites);
-    }
-    sites.add(`${r.local_line}:${r.local_column}`);
+    addLink(r, r.is_type_only === 1 ? TYPE_EXPORT : EXPORT);
   }
 
   return {
@@ -1088,8 +1127,8 @@ export function loadBindingIndexContext(
     ensureNamespaceIndexForFile,
     importsByFile,
     depsByFile,
-    isExportSite: (file, line, column) =>
-      exportSites.get(file)?.has(`${line}:${column}`) ?? false,
+    linkAt: (file, line, column) =>
+      linksByFile.get(file)?.get(`${line}:${column}`),
     exportGraph: loadExportGraph(db, filePaths !== undefined),
   };
 }
@@ -1477,18 +1516,6 @@ function findMergedSpaceMember(
   );
 }
 
-function findTypeSpaceMember(
-  candidates: readonly IndexedSymbol[],
-  inScope: (candidate: IndexedSymbol) => boolean,
-): IndexedSymbol | undefined {
-  return candidates.find(
-    (candidate) =>
-      inScope(candidate) &&
-      matchesReferenceSpace(candidate, "type") &&
-      !matchesReferenceSpace(candidate, "value"),
-  );
-}
-
 function findNamespaceInScope(
   ref: Pick<ReferenceRow, "file_path" | "scope_local_id">,
   { scopeParents }: BindingIndexContext,
@@ -1525,12 +1552,14 @@ function resolveOne(
   ctx: BindingIndexContext,
 ): BindingRow {
   const { symbolsInFile, scopeParents, importsByFile, depsByFile } = ctx;
-  const exportSite =
-    ref.kind !== "type" &&
-    ref.is_write === 0 &&
-    ctx.isExportSite(ref.file_path, ref.line_start, ref.column_start);
+  const link =
+    ref.kind === "type" || ref.is_write === 1
+      ? undefined
+      : ctx.linkAt(ref.file_path, ref.line_start, ref.column_start);
+  const kinds = link?.kinds ?? [ref.kind];
+  const isQualifier = ref.is_qualifier === 1;
   const fileSymbols = symbolsInFile(ref.file_path);
-  const candidates = fileSymbols?.get(ref.name);
+  const candidates = link?.isImport ? undefined : fileSymbols?.get(ref.name);
   if (candidates?.length) {
     const parents = scopeParents.get(ref.file_path);
     const groups = ctx.namespaceGroups.get(ref.file_path);
@@ -1540,19 +1569,19 @@ function resolveOne(
       const atScope = (c: IndexedSymbol) => c.scope_local_id === scope;
       const localAtScope = (c: IndexedSymbol) =>
         atScope(c) && !c.globalAugmentation;
-      let candidate =
-        findScopeSpaceMember(candidates, localAtScope, ref.kind) ??
-        findScopeSpaceMember(candidates, atScope, ref.kind);
-      if (!candidate && exportSite) {
-        candidate =
-          findTypeSpaceMember(candidates, localAtScope) ??
-          findTypeSpaceMember(candidates, atScope);
+      let candidate: IndexedSymbol | undefined;
+      for (const kind of kinds) {
+        const first =
+          findScopeSpaceMember(candidates, localAtScope, kind) ??
+          findScopeSpaceMember(candidates, atScope, kind);
+        if (!first) continue;
+        candidate = declarationFor(useOf(kind, isQualifier), candidates, first);
+        break;
       }
       if (!candidate && groups) {
         candidate = findMergedSpaceMember(candidates, scope, groups, ref.kind);
       }
       if (candidate) {
-        candidate = declarationInSpace(candidates, candidate, ref.kind);
         if (
           candidate.kind === "function" &&
           candidate.body_line_count == null
@@ -1577,7 +1606,7 @@ function resolveOne(
       scope = parents?.get(scope) ?? null;
     }
   }
-  if (ref.is_qualifier === 1 && ref.unindexed_scope_local_id === null) {
+  if (isQualifier && ref.unindexed_scope_local_id === null) {
     const namespace = findNamespaceInScope(ref, ctx, candidates ?? []);
     if (namespace) {
       return {
@@ -1609,7 +1638,7 @@ function resolveOne(
         ctx,
         targetFile,
         imp.imported_name,
-        ref.kind,
+        useOf(kinds[0]!, isQualifier),
       );
       if (exported) {
         return {
@@ -1657,7 +1686,7 @@ export function resolveExportedSymbol(
   ctx: BindingIndexContext,
   targetFile: string,
   exportName: string,
-  kind: ReferenceRow["kind"] = "value",
+  use: NameUse = "value",
 ): { symbol: SymbolEntry | undefined; reExported: boolean } | null {
   const { exportGraph, symbolsInFile } = ctx;
   exportGraph.loadFile(targetFile);
@@ -1680,7 +1709,7 @@ export function resolveExportedSymbol(
   );
   const first = declarations?.find((entry) => entry.scope_local_id === 0);
   const symbol =
-    declarations && first && declarationInSpace(declarations, first, kind);
+    declarations && first && declarationFor(use, declarations, first);
   return { symbol, reExported: resolved !== null };
 }
 

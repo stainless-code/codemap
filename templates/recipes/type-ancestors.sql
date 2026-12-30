@@ -16,6 +16,7 @@ start_symbols AS (
       WHERE s2.name = s.name
         AND s2.file_path = s.file_path
         AND s2.kind IN ('class', 'interface')
+        AND (p.kind_filter IS NULL OR p.kind_filter = '' OR s2.kind = p.kind_filter)
       ORDER BY CASE WHEN s2.scope_local_id = 0 THEN 0 ELSE 1 END, s2.id
       LIMIT 1
     )

@@ -9,8 +9,8 @@ base_symbols AS (
   WHERE s.kind IN ('class', 'interface', 'type')
     AND s.name = p.symbol_name
     AND (p.file_path IS NULL OR p.file_path = '' OR s.file_path = p.file_path)
-    AND s.id = (
-      SELECT s2.id
+    AND s.scope_local_id = (
+      SELECT s2.scope_local_id
       FROM symbols s2
       WHERE s2.name = s.name
         AND s2.file_path = s.file_path
