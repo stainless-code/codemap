@@ -120,6 +120,23 @@ pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     Some(top.join(link.strip_prefix("gitdir: ")?.trim_ascii_end()))
 }
 
+/// If Git failed because the clone lacks files of `commit`, in a sentence.
+pub fn missing_files(commit: &str, stderr: &str) -> Option<String> {
+    static MISSING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"could not fetch [0-9a-f]+ from promisor remote|unable to read (?:tree |sha1 file of .*)?\(?[0-9a-f]{40}|failed to unpack tree object|not a tree object")
+            .expect("a valid pattern")
+    });
+    if !MISSING.is_match(stderr) {
+        return None;
+    }
+    let is_warning = |line: &&str| line.to_ascii_lowercase().starts_with("warning:");
+    let mut lines = stderr.split('\n').map(js::trim_end);
+    let reason = lines.find(|line| !line.is_empty() && !is_warning(line)).unwrap_or_default();
+    Some(format!(
+        "The files of the base commit {commit} aren't in this clone, and Git could not download them. Git says: {reason}"
+    ))
+}
+
 pub(crate) fn tracks_files_in(folder: &Path) -> bool {
     let started = command(folder)
         .args(["ls-files", "-z", "--", "."])
