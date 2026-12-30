@@ -20,6 +20,7 @@ mod settings;
 use std::time::SystemTime;
 
 pub use coverage::IndexCoverage;
+pub use fingerprint::modules;
 pub use freshness::{AutoIndexed, Freshness};
 pub use lock::Lock;
 pub use open::{Need, Opened, open_current};

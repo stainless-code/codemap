@@ -10,9 +10,7 @@ use std::time::{Duration, Instant};
 use codemap_clones::Found;
 use codemap_db::rusqlite::{self, Connection, ErrorCode};
 use codemap_db::{FileStore, SCHEMA_VERSION, set_meta};
-use codemap_modules::{
-    Coverage, ExportGraph, Fingerprint, Modules, ResolverInputs, write_re_export_chains,
-};
+use codemap_modules::{Coverage, ExportGraph, Fingerprint, ResolverInputs, write_re_export_chains};
 use codemap_names::Names;
 use codemap_project::config::{Boundary, Clones, DEFAULT_INCLUDE, Rule};
 use codemap_project::{
@@ -209,7 +207,7 @@ impl<'a> Run<'a> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
         let files = self.store_files(db, lock, phases, report)?;
-        let modules = Modules::new(&self.config.root, fingerprint::tsconfig(self.config));
+        let modules = fingerprint::modules(self.config);
         // Before the lookup indexes, which would have to follow each change.
         phases.enter(Phase::Insert);
         modules.resolve_imports(db)?;
