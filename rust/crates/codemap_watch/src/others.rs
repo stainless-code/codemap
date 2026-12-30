@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use notify::event::ModifyKind;
 use notify::{Event, EventKind, RecursiveMode, Watcher, recommended_watcher};
 
 use crate::Bell;
@@ -16,8 +17,13 @@ pub(crate) fn watch(places: Arc<Places>, bell: Arc<Bell>) -> Result<(), String> 
         Ok(event) if event.need_rescan() => bell.ring_for_all(),
         Ok(Event { kind: EventKind::Access(_), .. }) => {}
         Ok(event) => {
-            let paths = event.paths.iter().map(|path| &**path);
-            paths.filter(|path: &&Path| places.matters(path)).for_each(|path| bell.ring(path));
+            // Windows also reports the folder of a file that comes or goes, even
+            // if Git ignores the file. A folder with another name isn't `Any`.
+            let may_be_only_a_folder =
+                cfg!(windows) && event.kind == EventKind::Modify(ModifyKind::Any);
+            let counts =
+                |path: &&Path| places.matters(path) && !(may_be_only_a_folder && path.is_dir());
+            event.paths.iter().map(|path| &**path).filter(counts).for_each(|path| bell.ring(path));
         }
         Err(error) => bell.fail(error.to_string()),
     };

@@ -25,6 +25,8 @@ codemap_query.workspace = true
 codemap_recipes.workspace = true
 codemap_search.workspace = true
 codemap_serve.workspace = true
-codemap_text.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+codemap_text.workspace = true

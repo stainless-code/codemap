@@ -4,6 +4,7 @@ use codemap_text::js;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::search::MOST_HITS;
 use super::{Opened, read};
 use crate::answer::{Answer, Failure, PLAIN, SARIF};
 use crate::index::Open;
@@ -30,7 +31,7 @@ enum Wanted {
 pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Args { base, format } = read(args)?;
     let config = &call.config;
-    let limits = match &base {
+    let mut limits = match &base {
         None => Limits::of_project(config),
         Some(name) => {
             let location = server.settings.place.location();
@@ -42,6 +43,7 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     if let Some(base) = limits.base_index(config) {
         server.index.prepare_base(&base, call)?;
     }
+    limits.search_bounds = Some(call.stop.bounds(MOST_HITS));
     let mut opened = Opened::default();
     let open = || opened.take(open(server, limits.need_churn(), call));
     let found = run_gates(&limits, config, open, &mut |line| log(line));

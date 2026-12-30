@@ -13,8 +13,8 @@ use std::{fs, thread};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::FromSql;
 use codemap_index::{
-    Extent, Freshness, Mode, Need, Opened, Part, open_current, open_part, run_files, run_full,
-    run_update,
+    Extent, Freshness, Mode, Need, Opened, Part, open_current, open_imports, open_part, run_files,
+    run_full, run_update,
 };
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal};
@@ -624,6 +624,30 @@ fn a_question_that_must_not_update_needs_all_its_files() {
         "The index is partial — 1 of 2 files (scoped to a) and does not cover this run's files (b.ts) — and automatic indexing is off, so this run would answer from incomplete data. Run `codemap --full` for a complete index, or drop `--no-auto-index`."
     );
     assert!(open_current(&project.updated, &need, &mut |_| ()).is_err());
+}
+
+#[test]
+fn a_question_about_imports_needs_no_index() {
+    let project = Project::empty();
+    for (path, texts) in variants() {
+        project.write(&path, &texts[0]);
+    }
+    project.write("late.ts", "export const load = () => import(\"./early\");");
+    project.write("early.test.ts", "describe(\"early\", () => {});");
+    project.write("early.ts", "");
+    let Opened { db, freshness } = open_imports(&project.updated, &NEED, &mut |_| ()).unwrap();
+    assert_eq!(freshness.unwrap().auto_indexed.unwrap().mode, Mode::Imports);
+    assert!(!project.updated.database.exists());
+    let links = rows::read(&db);
+
+    run_full(&project.new, false, &mut |_| ()).unwrap();
+    let Opened { db, freshness } = open_imports(&project.new, &NEED, &mut |_| ()).unwrap();
+    assert!(freshness.is_none());
+    let all = rows::read(&db);
+    for table in ["imports", "exports", "dynamic_imports", "test_suites", "dependencies"] {
+        assert_eq!(links[table], all[table], "{table}");
+        assert!(!all[table].is_empty(), "{table}");
+    }
 }
 
 /// Both share the tokens of their text. In `a.ts` a parser gives up on it.

@@ -486,7 +486,7 @@ interface AutoIndexed {
   elapsed_ms: number;
 }
 
-type IndexMode = "full" | "incremental" | "scoped";
+type IndexMode = "full" | "incremental" | "scoped" | "imports";
 
 interface SampleMarker {
   file_path: string;

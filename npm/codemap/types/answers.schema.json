@@ -1814,6 +1814,11 @@
           "type": "string",
           "const": "scoped",
           "description": "Only what an answer needs, in an index that doesn't hold the whole project."
+        },
+        {
+          "type": "string",
+          "const": "imports",
+          "description": "Only who imports whom, in memory."
         }
       ]
     },

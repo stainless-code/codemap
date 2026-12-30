@@ -1,7 +1,5 @@
 //! Paths that somebody types in a subfolder start there, not at the project.
 
-#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
-
 use std::fs;
 use std::process::Command;
 

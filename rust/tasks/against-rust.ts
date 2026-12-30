@@ -17,6 +17,8 @@ const CODEMAP_VERSION = childProcess
   .trim();
 mock.module("../../src/version", () => ({ CODEMAP_VERSION }));
 useServersOf(program, CODEMAP_VERSION);
+// For the few tests that expect something else of this version.
+process.env["CODEMAP_IN_RUST"] = "1";
 
 type Command = readonly string[];
 

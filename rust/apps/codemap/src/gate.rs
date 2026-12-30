@@ -10,7 +10,7 @@ use codemap_commits::Location;
 use codemap_db::rusqlite::Connection;
 use codemap_index::{Freshness, Need, Opened, has_index};
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal};
+use codemap_project::{Config, Refusal, state};
 use codemap_text::js;
 use serde_json::json;
 
@@ -130,7 +130,7 @@ impl Request {
             return self.init(project);
         }
         let mut warn = |line: &str| note(line);
-        let place = project.location()?;
+        let place = project.find_location()?;
         let location = Location {
             root: &place.root,
             state_dir: &place.state_dir,
@@ -145,6 +145,8 @@ impl Request {
             Some(name) => {
                 let limits = Limits::of_base(location, name, &mut warn)?;
                 let config = limits.config(location, &overrides, &mut warn)?;
+                // Not before it is clear that the folder is one to write to.
+                state::prepare(&config.state_dir)?;
                 (limits, config)
             }
         };

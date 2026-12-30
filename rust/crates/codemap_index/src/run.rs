@@ -62,6 +62,8 @@ pub enum Mode {
     Incremental,
     /// Only what an answer needs, in an index that doesn't hold the whole project.
     Scoped,
+    /// Only who imports whom, in memory.
+    Imports,
 }
 
 impl fmt::Display for Mode {
@@ -70,6 +72,7 @@ impl fmt::Display for Mode {
             Self::Full => "full",
             Self::Incremental => "incremental",
             Self::Scoped => "scoped",
+            Self::Imports => "imports",
         })
     }
 }

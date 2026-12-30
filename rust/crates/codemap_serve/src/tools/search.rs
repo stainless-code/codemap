@@ -45,7 +45,7 @@ pub(super) fn answer(args: Value, call: &Call) -> Result<Answer, Failure> {
         limit: args
             .limit
             .map_or(Limit::Choice, |limit| usize::try_from(limit).map_or(Limit::All, Limit::Most)),
-        most: Some(MOST),
+        bounds: Some(call.stop.bounds(MOST)),
         ..Request::default()
     };
     let config = &call.config;

@@ -16,7 +16,7 @@ use codemap_text::js;
 
 use crate::Project;
 use crate::args::whole_number;
-use crate::open::open_index;
+use crate::open::open_imports;
 use crate::output::{fail, note, print};
 
 const USAGE: &str = include_str!("help/affected.txt");
@@ -120,7 +120,7 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         )));
     }
     let need = Need { reader: "This query", churn: false, no_update: request.no_auto_index };
-    let db = open_index(&config, &need)?;
+    let db = open_imports(&config, &need)?;
     let test_glob = request
         .test_glob
         .as_ref()

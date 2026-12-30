@@ -38,6 +38,7 @@ It waits until 250 ms have passed without a change, but not longer than 2 second
 ## The systems
 
 - **Linux** has a watch for each folder, and a limit for each user (`fs.inotify.max_user_watches`). So folders that Git ignores get none. The crate `notify` would watch them all, so this part talks to the system itself, with `rustix`, which has it without `unsafe`. A new folder is watched first and read afterwards, so nothing is missed in between.
+- **Windows** also reports a folder as changed when a file in it comes or goes. That doesn't ring: the file is reported too, and Git may ignore it.
 - **macOS and Windows** report a whole tree at the cost of one folder. That is the crate [`notify`](https://crates.io/crates/notify). It passes on when the system has dropped something, which Node hides. Its licence is CC0-1.0.
 
 An idle `codemap watch` takes no time of the processor and 11 MB (cal.com with 7,700 files, macOS, December 2026).

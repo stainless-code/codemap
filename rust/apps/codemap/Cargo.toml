@@ -20,6 +20,7 @@ codemap_db.workspace = true
 codemap_impact.workspace = true
 codemap_edits.workspace = true
 codemap_index.workspace = true
+codemap_pin.workspace = true
 codemap_plan.workspace = true
 codemap_project.workspace = true
 codemap_serve.workspace = true
@@ -28,7 +29,6 @@ codemap_recipes.workspace = true
 codemap_search.workspace = true
 codemap_text.workspace = true
 rustc-hash.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
@@ -36,4 +36,5 @@ codemap_db.workspace = true
 codemap_types.workspace = true
 dunce.workspace = true
 regex.workspace = true
+serde.workspace = true
 tempfile.workspace = true

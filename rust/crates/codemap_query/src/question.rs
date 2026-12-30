@@ -4,7 +4,7 @@ use codemap_db::rusqlite::types::Value;
 use codemap_edits::{FILLED_RECIPES, For, fill_rows};
 use codemap_project::Config;
 use codemap_recipes::Recipe;
-use codemap_search::text::{Most, Request};
+use codemap_search::text::{Bounds, Request};
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
@@ -26,8 +26,8 @@ pub struct Question<'a> {
     /// What to look for in the files, for the table `hits`. A recipe has it in
     /// its parameters.
     pub search: Option<&'a Request>,
-    /// How much `hits` may hold. A server has other questions to answer, too.
-    pub most_hits: Option<Most>,
+    /// How far that search may go, on a server.
+    pub search_bounds: Option<&'a Bounds>,
     /// All files that there are, if Git can't list them: the folder of an old
     /// commit is no repository.
     pub files: Option<&'a [String]>,

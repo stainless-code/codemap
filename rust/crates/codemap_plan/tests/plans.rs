@@ -6,8 +6,8 @@ use std::fs;
 
 use codemap_index::run_full;
 use codemap_plan::{BadPath, NeedsAll, Note, Plan, Unusable};
-use codemap_project::Config;
 use codemap_project::config::Overrides;
+use codemap_project::{Config, git};
 use codemap_recipes::{Catalog, Values, parse_values};
 use tempfile::TempDir;
 
@@ -170,4 +170,23 @@ fn knows_every_kind_of_import() {
     ]);
     let files = project.files("importers-of-file", "target=src/x.ts");
     assert_eq!(files, ["src/barrel.ts", "src/lazy.ts", "src/type.ts", "src/x.ts"]);
+}
+
+/// When nobody can list the files, only a recipe without a plan has an answer.
+#[test]
+fn makes_no_plan_when_only_the_whole_project_is_enough() {
+    let project = Project::new(&[("a.ts", "export const run = 1;")]);
+    let catalog = Catalog::load(&project.config.state_dir);
+    let mut name = Values::new();
+    parse_values("name=run", &mut name);
+    let part_for = |recipe: &str| {
+        let recipe = catalog.find(recipe).unwrap();
+        let values = recipe.resolve(&name, None).unwrap();
+        Plan::part_for(&project.config, &recipe, &values)
+    };
+    assert_eq!(part_for("find-references").unwrap().unwrap().files, ["a.ts"]);
+    assert!(git::command(&project.config.root).args(["init", "-q"]).status().unwrap().success());
+    fs::write(project.config.root.join(".git/index"), "broken").unwrap();
+    assert!(part_for("find-references").is_err());
+    assert!(part_for("find-export-sites").unwrap().is_none());
 }
