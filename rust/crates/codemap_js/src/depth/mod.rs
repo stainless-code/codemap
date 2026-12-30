@@ -39,7 +39,7 @@ impl Stack {
     }
 
     const fn for_tokens(tokens: usize) -> Self {
-        Self(STACK_FOR_ANY_FILE + tokens.saturating_mul(STACK_PER_TOKEN))
+        Self(tokens.saturating_mul(STACK_PER_TOKEN).saturating_add(STACK_FOR_ANY_FILE))
     }
 
     pub(crate) fn run<T>(self, read: impl FnOnce() -> T) -> T {
@@ -118,6 +118,12 @@ const fn kinds() -> [u8; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On 32 bits, two million tokens are enough for that.
+    #[test]
+    fn too_many_tokens_are_never_a_small_stack() {
+        assert!(Stack::for_tokens(usize::MAX).0 > LARGEST_STACK);
+    }
 
     /// Each has more signs than there is stack for, if all of them were open.
     #[test]
