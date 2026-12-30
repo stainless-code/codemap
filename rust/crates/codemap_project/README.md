@@ -1,6 +1,6 @@
 # codemap_project
 
-A project: its root, its state folder, its config, what Git says about it, and which files count. Port of `project-root.ts`, `state-dir.ts`, `config.ts`, `config-schema.ts`, `config-text.ts`, `git-tree.ts` (`listGitFiles`), `tracked-exceptions.ts`, `bundled-files.ts` and `collectFiles`.
+A project: its root, its state folder, its config, what Git says about it, and which files count. Port of `project-root.ts`, `state-dir.ts`, `config.ts`, `config-schema.ts`, `config-text.ts`, `git-tree.ts`, `tracked-exceptions.ts`, `bundled-files.ts` and `collectFiles`.
 
 Both versions read `tests/configs.json` (`src/config-cases.test.ts`).
 
