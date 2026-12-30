@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::changes::{self, Look};
 use crate::coverage::IndexCoverage;
 use crate::inspect::{self, State};
+use crate::run::Mode;
 use crate::settings;
 
 /// `index_freshness` in the answers.
@@ -44,8 +45,7 @@ pub struct Freshness {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AutoIndexed {
-    /// `full` or `incremental`
-    pub mode: &'static str,
+    pub mode: Mode,
     pub files: usize,
     pub elapsed_ms: u64,
 }
@@ -100,20 +100,26 @@ impl Freshness {
         if freshness.warning.is_some() {
             return Ok(freshness);
         }
-        let (tree, look) = GitTree::read_beside(&config, || Look::at(db, &config));
-        let is_moved = inspect::is_moved(db, &config)?;
-        let changes = changes::find(db, &config, tree.as_ref(), look?, is_moved)?;
-        let count = changes.as_ref().map(changes::Changes::count);
-        freshness.disk_ahead_of_index = Some(count != Some(0));
-        freshness.unindexed_change_count = Some(count.unwrap_or(0));
-        freshness.history_incompatible = Some(count.is_none());
-        freshness.warn();
+        freshness.count_changes(db, &config)?;
         if freshness.warning.is_none() {
             freshness.warning = Some(format!(
                 "Index is stale; run `codemap` to refresh it before trusting {results}."
             ));
         }
         Ok(freshness)
+    }
+
+    /// How many files differ from the index.
+    pub fn count_changes(&mut self, db: &Connection, config: &Config) -> rusqlite::Result<()> {
+        let (tree, look) = GitTree::read_beside(config, || Look::at(db, config));
+        let is_moved = inspect::is_moved(db, config)?;
+        let changes = changes::find(db, config, tree.as_ref(), look?, is_moved)?;
+        let count = changes.as_ref().map(changes::Changes::count);
+        self.disk_ahead_of_index = Some(count != Some(0));
+        self.unindexed_change_count = Some(count.unwrap_or(0));
+        self.history_incompatible = Some(count.is_none());
+        self.warn();
+        Ok(())
     }
 
     /// Sets the warning again, after a field has changed.

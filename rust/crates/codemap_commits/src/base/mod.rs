@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use codemap_db::rusqlite::Connection;
-use codemap_index::{index_commit, settings_of};
+use codemap_index::{CommitToIndex, index_commit, settings_of};
 use codemap_modules::Moved;
 use codemap_project::config::{Overrides, UserConfig};
 use codemap_project::{Config, Refusal, git, state};
@@ -64,11 +64,37 @@ struct Found {
 
 impl Base<'_> {
     pub fn open(&self) -> Result<BaseIndex, Refusal> {
-        let entry = cache::entry(&self.config.state_dir, self.commit, &self.identity());
+        let entry = self.entry();
         let found = match self.find(&entry) {
             Some(found) => found,
             None => self.build(&entry)?,
         };
+        self.read(found)
+    }
+
+    /// The index of the project, and this one. `open` opens the first one and
+    /// brings it up to date. A new base starts with a copy of it, so then it runs
+    /// before, and again after that: files may have changed meanwhile.
+    pub fn open_with<T>(
+        &self,
+        open: impl Fn() -> Result<T, Refusal>,
+    ) -> Result<(T, Result<BaseIndex, Refusal>), Refusal> {
+        let entry = self.entry();
+        let base = match self.find(&entry) {
+            Some(found) => self.read(found),
+            None => {
+                drop(open()?);
+                self.build(&entry).and_then(|found| self.read(found))
+            }
+        };
+        Ok((open()?, base))
+    }
+
+    fn entry(&self) -> PathBuf {
+        cache::entry(&self.config.state_dir, self.commit, &self.identity())
+    }
+
+    fn read(&self, found: Found) -> Result<BaseIndex, Refusal> {
         let database = database_in(&found.root);
         let db = codemap_db::open_read_only(&database).map_err(|error| {
             Refusal(format!("the index of the base commit can't be opened ({error})."))
@@ -164,7 +190,8 @@ impl Base<'_> {
 
     fn index(&self, root: &Path, moved: &[Moved]) -> Result<(), Refusal> {
         let config = self.config_in(root)?;
-        index_commit(&config, self.commit, moved).map_err(|problem| Refusal(problem.to_string()))
+        let target = CommitToIndex { config: &config, commit: self.commit, moved };
+        index_commit(target, self.config).map_err(|problem| Refusal(problem.to_string()))
     }
 
     fn config_in(&self, root: &Path) -> Result<Config, Refusal> {

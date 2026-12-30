@@ -4,4 +4,7 @@
 
 mod base;
 mod changed;
+mod copied;
 mod repository;
+#[path = "../../../codemap_index/tests/updates/rows.rs"]
+mod rows;

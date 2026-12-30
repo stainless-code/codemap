@@ -15,18 +15,18 @@ use codemap_recipes::{Catalog, Recipe, Resolved, is_list_limit, no_limits};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::changes::{GateChanges, Trial};
-use super::limits::{Limits, refuse_committed_index};
+use super::limits::{BaseLimits, Limits, refuse_committed_index};
 use super::result::{BrokenGate, CountedGate, GateOutcome, GateResult, Status};
 use crate::cycles::{CycleRow, GrownCycle, compare_cycles};
 
 pub const STARTER_HINT: &str = "`codemap gate --init` shows gates to start with.";
 
-/// `open` gives the index of the project. It only runs if there is a gate to
-/// ask.
+/// `open` gives the index of the project, up to date. It only runs if there is
+/// a gate to ask, and twice if the base has no index yet.
 pub fn run_gates(
     limits: &Limits,
     config: &Config,
-    open: impl FnOnce() -> Result<Connection, Refusal>,
+    open: impl Fn() -> Result<Connection, Refusal>,
 ) -> Result<GateResult, Refusal> {
     if limits.base.is_some() {
         refuse_committed_index(config)?;
@@ -92,7 +92,7 @@ impl<'a> Run<'a> {
     fn prepare(
         limits: &'a Limits,
         config: &'a Config,
-        open: impl FnOnce() -> Result<Connection, Refusal>,
+        open: impl Fn() -> Result<Connection, Refusal>,
     ) -> Result<Self, Refusal> {
         let has = |scope| limits.all().find(|gate| gate.scope == Some(scope));
         let (introduced, changed) = (has(GateScope::Introduced), has(GateScope::Changed));
@@ -108,13 +108,14 @@ impl<'a> Run<'a> {
             changed_since(place_of(config), &base.commit, false)
                 .map_err(|Refusal(reason)| reason.replacen("--changed-since", "--base", 1))
         });
-        let index = base.filter(|_| introduced.is_some()).map(|base| {
-            Base { config, commit: &base.commit, user: &base.user, with_all_files: false }
-                .open()
-                .map_err(|reason| format!("--base: {reason}"))
-        });
-        // Last, so that it shows what was there when all else was read.
-        let db = open()?;
+        let (db, index) = match base.filter(|_| introduced.is_some()) {
+            None => (open()?, None),
+            Some(BaseLimits { commit, user, .. }) => {
+                let base = Base { config, commit, user, with_all_files: false };
+                let (db, index) = base.open_with(open)?;
+                (db, Some(index.map_err(|reason| format!("--base: {reason}"))))
+            }
+        };
         Ok(Self { limits, config, db, base: index, changed_files, moved: OnceCell::new() })
     }
 

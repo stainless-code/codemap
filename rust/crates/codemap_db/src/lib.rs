@@ -1,5 +1,6 @@
 //! The index: its schema, how it is opened, and how a rebuild replaces it.
 
+mod copy;
 mod insert;
 pub mod rows;
 mod store;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
+pub use copy::{copy, delete, forget_recorded};
 pub use insert::{Insert, Values};
 pub use rusqlite;
 use rusqlite::{
@@ -194,6 +196,21 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;
          PRAGMA ignore_check_constraints = OFF;",
     )?;
+    result
+}
+
+/// Everything that an update writes, in one transaction. `files` is about how
+/// many change: more of them need more memory at once.
+pub fn update<T, E: From<rusqlite::Error>>(
+    db: &mut Connection,
+    files: usize,
+    write: impl FnOnce(&Transaction) -> Result<T, E>,
+) -> Result<T, E> {
+    let megabytes = (files / 4).clamp(16, 256);
+    db.execute_batch(&format!("PRAGMA cache_size = -{}", megabytes * 1024))?;
+    db.execute_batch(CONDITIONS_OFF)?;
+    let result = replace(db, write);
+    db.execute_batch("PRAGMA ignore_check_constraints = OFF")?;
     result
 }
 

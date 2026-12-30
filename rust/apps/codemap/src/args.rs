@@ -7,11 +7,14 @@ use codemap_text::js;
 pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 
 This is the next version of codemap. It has these commands so far:
-  codemap [--root DIR] [--config FILE] --full
+  codemap [--root DIR] [--config FILE] [--full]
+  codemap [--root DIR] [--config FILE] --files <paths...>
   codemap query [--json] "<SQL>"
   codemap query [--json] --recipe <id>
   codemap recipes [<term>] [--json]   # browse or search recipes
   codemap schema [--compact]          # tables and columns of the index
+  codemap show <name> [--kind KIND] [--in PATH] [--source] [--json]
+  codemap context [--compact] [--for "<intent>"] [--include-snippets]
   codemap mcp
   codemap serve [--host <ip>] [--port <n>] [--token <secret>]
   codemap impact <target> [--json]
@@ -20,9 +23,9 @@ This is the next version of codemap. It has these commands so far:
   codemap pr-comment <report>... [--json]
   codemap trace --from <symbol> --to <symbol>
   codemap explore <name>...
-  codemap affected [<path>...]
   codemap search <text>... [--regex] [-i] [-w] [--in PATH] [--json]
   codemap ingest-coverage <path> [--runtime] [--json]
+  codemap affected [<path>...]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
   codemap rule
@@ -43,6 +46,7 @@ Options:
                   else the topmost one with an index, else the root of the
                   repository
   --full          Full rebuild
+  --files PATHS   Only these files
   --performance   Print time and peak memory of each phase, and the 10 slowest
                   files of a full rebuild
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
@@ -103,16 +107,39 @@ pub(crate) struct IndexOptions {
     pub(crate) overrides: Overrides,
     /// `--performance`
     pub(crate) measures: bool,
+    pub(crate) run: Run,
+}
+
+pub(crate) enum Run {
+    /// What has changed since the last run.
+    Update,
+    /// `--full`
+    Full,
+    /// `--files`, as they were typed
+    Files(Vec<String>),
 }
 
 pub(crate) fn read_index_options(rest: &[String]) -> Result<IndexOptions, Refusal> {
     let mut overrides = Overrides::default();
     let mut measures = false;
-    let mut is_full = false;
+    let mut run = Run::Update;
+    if let [first, named @ ..] = rest
+        && first == "--files"
+    {
+        if let Some(option) = named.iter().find(|name| name.starts_with('-')) {
+            return Err(refusal(&format!(
+                "unexpected option \"{option}\" after --files\n{FOR_HELP}"
+            )));
+        }
+        if named.is_empty() {
+            return Err(refusal(&format!("--files requires at least one path\n{FOR_HELP}")));
+        }
+        return Ok(IndexOptions { overrides, measures, run: Run::Files(named.to_vec()) });
+    }
     let mut left = rest.iter();
     while let Some(arg) = left.next() {
         match &**arg {
-            "--full" => is_full = true,
+            "--full" => run = Run::Full,
             "--with-clones" => overrides.clones = true,
             "--with-churn-lines" => overrides.churn_lines = true,
             "--churn-since" => {
@@ -123,7 +150,7 @@ pub(crate) fn read_index_options(rest: &[String]) -> Result<IndexOptions, Refusa
             }
             "--performance" => measures = true,
             "--files" => {
-                return Err(refusal(&format!("this version doesn't have {arg} yet. {FOR_HELP}")));
+                return Err(refusal(&format!("{arg} must be the first index option\n{FOR_HELP}")));
             }
             arg if arg.starts_with('-') => {
                 return Err(refusal(&format!("unknown option \"{arg}\"\n{FOR_HELP}")));
@@ -131,11 +158,7 @@ pub(crate) fn read_index_options(rest: &[String]) -> Result<IndexOptions, Refusa
             arg => return Err(refusal(&format!("unexpected argument \"{arg}\"\n{FOR_HELP}"))),
         }
     }
-    if is_full {
-        Ok(IndexOptions { overrides, measures })
-    } else {
-        Err(refusal("this version can't update an index yet. Run `codemap --full`."))
-    }
+    Ok(IndexOptions { overrides, measures, run })
 }
 
 pub(crate) fn refusal(message: &str) -> Refusal {

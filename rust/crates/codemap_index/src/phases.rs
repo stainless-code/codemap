@@ -70,6 +70,10 @@ impl Memory {
 }
 
 impl Phases {
+    pub(crate) fn none() -> Self {
+        Self(None)
+    }
+
     pub(crate) fn start(is_wanted: bool) -> io::Result<Self> {
         if !is_wanted {
             return Ok(Self(None));

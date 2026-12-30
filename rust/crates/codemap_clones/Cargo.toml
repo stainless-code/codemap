@@ -17,6 +17,7 @@ workspace = true
 codemap_db.workspace = true
 codemap_js.workspace = true
 codemap_text.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]

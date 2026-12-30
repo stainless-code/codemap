@@ -426,7 +426,8 @@ impl<'a> Check<'a, '_> {
                JOIN bindings b ON b.reference_id = r.id
                JOIN symbols s ON s.id = b.resolved_symbol_id
                WHERE r.name = ? AND r.kind = 'jsx' AND s.name = r.name
-                 AND s.file_path = COALESCE(?, s.file_path) LIMIT 1"#,
+                 AND s.file_path = COALESCE(?, s.file_path)
+               ORDER BY r.file_path, r.line_start LIMIT 1"#,
             params![old_name, define_in],
             |row| row.get(0),
         );

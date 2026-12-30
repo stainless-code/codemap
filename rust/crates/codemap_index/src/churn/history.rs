@@ -10,6 +10,7 @@ use codemap_project::git::{self, LocalHistory};
 use codemap_project::{DiskSpelling, fold, paths};
 use codemap_text::js;
 use rustc_hash::{FxHashMap, FxHashSet};
+use unicode_normalization::UnicodeNormalization;
 
 use super::{Row, computed_now};
 
@@ -48,7 +49,7 @@ impl Default for Lines {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Detail {
+pub(super) enum Detail {
     Contents,
     Names,
     Commits,
@@ -56,7 +57,7 @@ enum Detail {
 }
 
 impl Detail {
-    fn of(root: &Path, counts_lines: bool) -> Self {
+    pub(super) fn of(root: &Path, counts_lines: bool) -> Self {
         match git::local_history(root) {
             LocalHistory::Commits => Self::Commits,
             _ if !counts_lines => Self::NoLines,
@@ -66,24 +67,52 @@ impl Detail {
     }
 }
 
+/// The last commit, with its day.
+pub(super) fn head(root: &Path) -> Option<(String, i64)> {
+    let head = git::ask(root, &["rev-list", "-1", "--timestamp", "HEAD"])?;
+    let (time, commit) = head.split_once(' ')?;
+    Some((commit.to_owned(), day_of(time.parse().unwrap_or(0))))
+}
+
+/// The files that the commits between two others have changed. Nothing if Git
+/// doesn't know one of them.
+pub(super) fn changed_since(
+    root: &Path,
+    commit: &str,
+    head: &str,
+    counted: &FxHashSet<String>,
+) -> Option<Vec<String>> {
+    let top = find_top(root).ok()?;
+    // Also what only the old one has, after a switch to another branch.
+    let range = format!("{commit}...{head}");
+    let log = Log { root, top: &top, range: &range, counted, reads_only_counted: false };
+    let files = log.read(Detail::NoLines).ok()?;
+    Some(files.into_keys().collect())
+}
+
+/// Files that Git is asked for by name. With more, reading the whole history is
+/// faster.
+const MOST_NAMES: usize = 30;
+
+/// Only the files in `counted` get rows. `is_part` says that these are few of
+/// the project.
 pub(super) fn read(
     root: &Path,
     since: Option<&str>,
     counts_lines: bool,
     counted: &FxHashSet<String>,
+    is_part: bool,
 ) -> Outcome {
     let top = match find_top(root) {
         Ok(top) => top,
         Err(outcome) => return outcome,
     };
-    let head = git::ask(root, &["rev-list", "-1", "--timestamp", "HEAD"]);
-    let head = head.as_deref().and_then(|line| line.split_once(' '));
-    let (day, head) =
-        head.map_or((0, ""), |(time, commit)| (day_of(time.parse().unwrap_or(0)), commit));
+    let (head, day) = head(root).unwrap_or_default();
     let mut detail = Detail::of(root, counts_lines);
-    let start = if head.is_empty() { "HEAD" } else { head };
+    let start = if head.is_empty() { "HEAD" } else { &head };
     let range = since.map_or_else(|| start.to_owned(), |since| format!("{since}..{start}"));
-    let log = Log { root, top: &top, range: &range, counted };
+    let reads_only_counted = is_part && counted.len() <= MOST_NAMES;
+    let log = Log { root, top: &top, range: &range, counted, reads_only_counted };
     loop {
         let files =
             if detail == Detail::Commits { Ok(FxHashMap::default()) } else { log.read(detail) };
@@ -95,7 +124,7 @@ pub(super) fn read(
                 };
             }
             Ok(files) => {
-                return Outcome::Read(History { head: head.to_owned(), day, files, detail });
+                return Outcome::Read(History { head, day, files, detail });
             }
             Err(reason) if lacks_objects(&reason) => {
                 detail = if detail == Detail::Contents { Detail::Names } else { Detail::Commits };
@@ -153,9 +182,35 @@ struct Log<'a> {
     top: &'a Path,
     range: &'a str,
     counted: &'a FxHashSet<String>,
+    reads_only_counted: bool,
 }
 
 impl Log<'_> {
+    /// What Git looks at, one in each line.
+    fn places(&self, prefix: &str) -> String {
+        if !self.reads_only_counted {
+            return if prefix.is_empty() { ".".to_owned() } else { format!(":(literal){prefix}") };
+        }
+        let ignores_case = DiskSpelling::of(self.root).is_some();
+        let mut places: Vec<String> = self
+            .counted
+            .iter()
+            .flat_map(|path| {
+                let path =
+                    if prefix.is_empty() { path.clone() } else { format!("{prefix}/{path}") };
+                if !ignores_case {
+                    return vec![format!(":(literal){path}")];
+                }
+                // Git can hold an accent in another form than the disk.
+                let forms = [path.nfc().collect(), path.nfd().collect(), path];
+                forms.map(|form: String| format!(":(icase,literal){form}")).to_vec()
+            })
+            .collect();
+        places.sort_unstable();
+        places.dedup();
+        places.join("\n")
+    }
+
     fn read(&self, detail: Detail) -> Result<FxHashMap<String, Commits>, String> {
         let changes = if detail == Detail::Contents { "--numstat" } else { "--name-status" };
         let prefix = paths::below(&paths::canonical(self.top), &paths::canonical(self.root))
@@ -172,10 +227,9 @@ impl Log<'_> {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| error.to_string())?;
-        let folder = if prefix.is_empty() { ".".to_owned() } else { format!(":(literal){prefix}") };
         if let Some(mut input) = git.stdin.take() {
             // Git that ends early closes its input, and its answer tells the rest.
-            drop(input.write_all(format!("--\n{folder}\n").as_bytes()));
+            drop(input.write_all(format!("--\n{}\n", self.places(&prefix)).as_bytes()));
         }
         let mut errors = git.stderr.take().expect("it is a pipe");
         let reason = thread::spawn(move || {
@@ -259,18 +313,24 @@ impl Log<'_> {
     }
 }
 
+impl Detail {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Contents => "contents",
+            Self::Names => "names",
+            Self::Commits => "commits",
+            Self::NoLines => "no-lines",
+        }
+    }
+}
+
 impl History {
     pub(super) fn lacks_file_lists(&self) -> bool {
         self.detail == Detail::Commits
     }
 
     pub(super) fn detail(&self) -> &'static str {
-        match self.detail {
-            Detail::Contents => "contents",
-            Detail::Names => "names",
-            Detail::Commits => "commits",
-            Detail::NoLines => "no-lines",
-        }
+        self.detail.name()
     }
 
     /// In the order of the paths.
@@ -310,7 +370,7 @@ fn number(count: usize) -> f64 {
 
 /// A commit counts less the older it is, seen from the last commit.
 #[expect(clippy::suboptimal_flops, reason = "the rounding of JavaScript")]
-fn weigh(days: &[i64], today: i64, half_life_days: f64) -> (f64, Option<&'static str>) {
+pub(super) fn weigh(days: &[i64], today: i64, half_life_days: f64) -> (f64, Option<&'static str>) {
     let (mut recent, mut older) = (0.0, 0.0);
     for day in days {
         let age = f64::from(u32::try_from(today - day).unwrap_or(0));

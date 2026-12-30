@@ -1,9 +1,11 @@
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::sql::Columns;
+use super::Loaded;
+use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
 const MAX_DEPTH: u32 = 10;
@@ -34,29 +36,44 @@ pub(crate) struct Exports {
     /// The targets of `export *`, each once, also when none could be resolved.
     stars: FxHashMap<File, Vec<File>>,
     origins: RefCell<FxHashMap<(Place, Modules), Option<Place>>>,
+    loaded: Rc<Loaded>,
 }
 
 const EXPORTS: &str = "
     SELECT file_path, name, is_re_export = 1 AND re_export_source <> '',
            re_export_resolved_path, re_export_imported_name
-    FROM exports ORDER BY id";
+    FROM exports";
 
 impl Exports {
-    pub(super) fn load(db: &Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
-        let mut local = FxHashMap::default();
-        let mut named = FxHashMap::default();
-        let mut stars: FxHashMap<File, Vec<File>> = FxHashMap::default();
-        let mut statement = db.prepare(EXPORTS)?;
-        let mut rows = statement.query([])?;
+    pub(super) fn new(loaded: &Rc<Loaded>) -> Self {
+        Self {
+            local: FxHashMap::default(),
+            named: FxHashMap::default(),
+            stars: FxHashMap::default(),
+            origins: RefCell::default(),
+            loaded: Rc::clone(loaded),
+        }
+    }
+
+    pub(super) fn read(
+        &mut self,
+        db: &Connection,
+        texts: &mut Texts,
+        files: &Chosen,
+    ) -> rusqlite::Result<()> {
+        let is_chosen = files.condition("file_path");
+        let mut statement =
+            db.prepare_cached(&format!("{EXPORTS} WHERE {is_chosen} ORDER BY id"))?;
+        let mut rows = statement.query(files.params())?;
         while let Some(row) = rows.next()? {
             let file = row.file(0, texts)?;
             let name = row.name(1, texts)?;
             let target = row.optional_file(3, texts)?;
             let imported = row.optional_text(4)?.map(|text| texts.name(text));
             if row.get::<_, Option<bool>>(2)? != Some(true) {
-                local.insert((file, name), imported.unwrap_or(name));
+                self.local.insert((file, name), imported.unwrap_or(name));
             } else if name == Name::STAR {
-                let targets = stars.entry(file).or_default();
+                let targets = self.stars.entry(file).or_default();
                 if let Some(target) = target
                     && !targets.contains(&target)
                 {
@@ -65,22 +82,26 @@ impl Exports {
             } else {
                 let is_module = imported.is_none();
                 let name_there = imported.unwrap_or(name);
-                named.insert((file, name), ReExport { file: target, name: name_there, is_module });
+                self.named
+                    .insert((file, name), ReExport { file: target, name: name_there, is_module });
             }
         }
-        Ok(Self { local, named, stars, origins: RefCell::default() })
+        Ok(())
     }
 
     /// The name of the declaration that the file itself publishes as `name`.
     pub(crate) fn local(&self, file: File, name: Name) -> Option<Name> {
+        self.loaded.look(file);
         self.local.get(&(file, name)).copied()
     }
 
     pub(crate) fn re_export(&self, file: File, name: Name) -> Option<ReExport> {
+        self.loaded.look(file);
         self.named.get(&(file, name)).copied()
     }
 
     pub(crate) fn has_stars(&self, file: File) -> bool {
+        self.loaded.look(file);
         self.stars.contains_key(&file)
     }
 
@@ -92,7 +113,9 @@ impl Exports {
             return known;
         }
         let origin = self.follow((file, name), modules);
-        self.origins.borrow_mut().insert(key, origin);
+        if !self.loaded.is_missing_any() {
+            self.origins.borrow_mut().insert(key, origin);
+        }
         origin
     }
 

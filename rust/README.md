@@ -24,13 +24,14 @@ crates/codemap_project  root, config, Git, and which files count
 crates/codemap_serve    `mcp` and `serve`: the tools for agents and scripts
 crates/codemap_query    `query`: asks a question, and what is done with its rows
 crates/codemap_recipes  the recipes of codemap and of a project, with their parameters
-crates/codemap_search   `search`: every line with a text, and the function it is in
+crates/codemap_search   `search` for a text and the function around it, `show`, `context`
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
 tasks/compare.ts        compares two indexes row by row
 tasks/compare-impact.ts compares the answers of impact in both versions
 tasks/extract           prints what single files hold, for the comparison
 tasks/modules           fills the part of codemap_modules in an index again
 tasks/names             runs codemap_names on an index, and on shaken ones
+tasks/updates.ts        edits a project at random; an updated index has to equal a new one
 ../npm                  the list of platforms, the npm packages, archives and the formula
 ```
 
@@ -64,4 +65,4 @@ The settings follow [oxc](https://github.com/oxc-project/oxc), [Vite+](https://g
 - **A lint is silenced** only with `#[expect(…, reason = "…")]`, on the smallest item.
 - **No `unsafe`** of our own.
 - **Panics are bugs, but they stay alive.** The release unwinds, because a parser of others may panic on a strange file, and that file must not end the run. oxc aborts instead.
-- **Cases before unit tests.** A stylesheet in `tests/cases` is tested with both versions. A unit test is for what a case can't show. Small projects are in `apps/codemap/tests/projects.json`: both versions index them, and have to say and store the same.
+- **Cases before unit tests.** A stylesheet in `tests/cases` is tested with both versions. A unit test is for what a case can't show. Small projects are in `apps/codemap/tests/projects.json`: both versions index them, and have to say and store the same. What a command prints is in `apps/codemap/tests/commands`: write the steps and the arguments, `just cases` fills in the answers.

@@ -207,3 +207,69 @@ fn an_answer_from_a_current_index_waits_for_nobody() {
     project.write(".codemap/index.lock", &lock.to_string());
     assert_eq!(project.classes(), ("a.css a, lib/b.css b".to_owned(), false));
 }
+
+/// What a run prints, without times and sizes.
+fn said(answer: &Answer) -> String {
+    let lines = answer.out.split('\n').take_while(|line| !line.contains("Codemap ("));
+    lines.map(str::trim_ascii).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_run_says_what_it_does() {
+    let project = Project::new();
+    assert_eq!(
+        said(&project.codemap(&[])),
+        "Incremental: 0 changed, 0 deleted\nIndex is up to date"
+    );
+    project.write("a.css", ".changed {}");
+    project.delete("lib/b.css");
+    assert_eq!(
+        said(&project.codemap(&[])),
+        "Incremental: 1 changed, 1 deleted\nRemoved 1 deleted files from index"
+    );
+    assert_eq!(project.classes(), ("a.css changed".to_owned(), false));
+
+    project.write(".codemap/config.json", r#"{"include":["lib/**"]}"#);
+    assert_eq!(said(&project.codemap(&[])), "Full rebuild requested...");
+}
+
+#[test]
+fn only_the_named_files_are_read() {
+    let project = Project::new();
+    project.write("a.css", ".changed {}");
+    project.write("lib/b.css", ".other {}");
+    let answer = project.codemap(&["--files", "a.css"]);
+    assert_eq!(said(&answer), "Targeted reindex: 1 files");
+    let sql = "SELECT group_concat(name ORDER BY name) AS names FROM css_classes";
+    let query = ["query", "--json", "--no-auto-index", sql];
+    assert_eq!(project.codemap(&query).out, "[{\"names\":\"b,changed\"}]\n");
+    project.assert_classes("a.css changed, lib/b.css other");
+}
+
+/// Then it holds only these, and says so until a whole run.
+#[test]
+fn named_files_without_an_index_give_a_part_of_one() {
+    let project = Project::new();
+    fs::remove_file(project.root.join(".codemap/index.db")).unwrap();
+    project.codemap(&["--files", "a.css"]);
+    let query = ["query", "--json", "--no-auto-index", "SELECT name FROM css_classes"];
+    let refused = project.codemap(&query).out;
+    assert!(refused.contains("The index is partial — 1 of 2 files —"), "{refused}");
+    project.assert_classes("a.css a, lib/b.css b");
+}
+
+#[test]
+fn a_named_file_has_to_be_one() {
+    let project = Project::new();
+    for (path, reason) in [
+        ("lib", "\"lib\" is a folder, not a file. Name the files to index."),
+        ("../x.css", "\"../x.css\" is not a file inside the project "),
+        #[cfg(unix)]
+        ("a.css/", "\"a.css/\" can't be read (not a directory). Name the files to index."),
+        ("gone.css", "nothing was indexed."),
+    ] {
+        let Answer { out, notes } = project.codemap(&["--files", path]);
+        assert_eq!(out, "");
+        assert!(notes.contains(reason), "{path}: {notes}");
+    }
+}

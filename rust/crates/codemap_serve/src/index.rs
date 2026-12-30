@@ -233,7 +233,7 @@ impl Index {
 /// A run says on stdout what it did, or nothing if there was nothing to do.
 fn read_report(report: &str) -> Option<AutoIndexed> {
     let report: Value = serde_json::from_str(report).ok()?;
-    let mode = ["full", "incremental"].into_iter().find(|mode| report["mode"] == *mode)?;
+    let mode = serde_json::from_value(report["mode"].clone()).ok()?;
     let files = usize::try_from(report["files"].as_u64()?).ok()?;
     Some(AutoIndexed { mode, files, elapsed_ms: report["elapsed_ms"].as_u64()? })
 }
