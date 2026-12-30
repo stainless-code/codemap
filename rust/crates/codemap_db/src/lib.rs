@@ -36,10 +36,77 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if !is_readable(&db) && !has_wal(path) {
+        // SQLite wants to write beside the file, which fails in a folder that
+        // can't be written to. Without a `-wal`, the file alone is complete.
+        db = Connection::open_with_flags(
+            immutable(path),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?;
+    }
     db.busy_timeout(BUSY)?;
     db.execute_batch(SETTINGS)?;
     Ok(db)
+}
+
+fn is_readable(db: &Connection) -> bool {
+    db.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(())).is_ok()
+}
+
+fn has_wal(path: &Path) -> bool {
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    Path::new(&wal).exists()
+}
+
+fn immutable(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let path = path.replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+    let start = if path.starts_with('/') { "" } else { "/" };
+    format!("file://{start}{path}?immutable=1")
+}
+
+/// These hold what people and commands wrote, so a rebuild keeps them.
+const KEPT: &str = "'query_baselines', 'coverage', 'recipe_recency'";
+
+/// Deletes the index, so that [`create_tables`] can start anew.
+pub fn drop_index(db: &Connection) -> rusqlite::Result<()> {
+    let drops: Vec<String> = db
+        .prepare(&format!(
+            "SELECT format('DROP %s \"%w\"', type, name) FROM sqlite_schema
+             WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
+               AND name NOT IN ({KEPT})
+             ORDER BY type DESC"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    drops.iter().try_for_each(|drop| db.execute_batch(drop))
+}
+
+/// Whether another version of codemap wrote this index.
+pub fn is_outdated(db: &Connection) -> rusqlite::Result<bool> {
+    let has_meta = db.table_exists(None, "meta")?;
+    let version = if has_meta { meta(db, "schema_version")? } else { None };
+    Ok(version.is_some_and(|version| version != SCHEMA_VERSION))
+}
+
+/// Deletes the index of another version, also from the free pages of the file.
+/// Gives `false` if another program is still reading it.
+pub fn erase(db: &mut Connection) -> rusqlite::Result<bool> {
+    db.busy_timeout(Duration::from_secs(2))?;
+    rebuild(db, |db| {
+        drop_index(db)?;
+        db.execute_batch(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT) STRICT, WITHOUT ROWID",
+        )?;
+        // If this run stops now, the next one starts anew too.
+        set_meta(db, "schema_version", "0")
+    })?;
+    db.execute_batch("VACUUM")?;
+    let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    db.busy_timeout(BUSY)?;
+    Ok(busy == 0)
 }
 
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {
@@ -110,5 +177,35 @@ mod tests {
 
         assert!(failed.is_err());
         assert_eq!(meta(&db, "schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
+    }
+
+    #[test]
+    fn a_new_index_keeps_what_people_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut db = open(&folder.path().join("index.db")).unwrap();
+        create_tables(&db).unwrap();
+        create_indexes(&db).unwrap();
+        db.execute_batch(
+            "CREATE TABLE evented_calls (a);
+             INSERT INTO recipe_recency (recipe_id, last_run_at) VALUES ('fan-in', 1);",
+        )
+        .unwrap();
+        set_meta(&db, "schema_version", "12").unwrap();
+        assert!(is_outdated(&db).unwrap());
+
+        assert!(erase(&mut db).unwrap());
+
+        let left: String = db
+            .query_row(
+                "SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_schema
+                 WHERE type = 'table' AND name NOT LIKE 'sqlite%' ORDER BY name)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, "coverage meta query_baselines recipe_recency");
+        let kept: i64 =
+            db.query_row("SELECT count(*) FROM recipe_recency", [], |row| row.get(0)).unwrap();
+        assert_eq!(kept, 1);
     }
 }
