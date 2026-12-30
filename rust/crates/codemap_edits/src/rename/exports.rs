@@ -6,7 +6,7 @@ use std::rc::Rc;
 use indexmap::IndexSet;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::modules::{Lookup, Module};
+use super::modules::{Lookup, Module, NAMESPACES};
 
 struct Export {
     name: String,
@@ -177,13 +177,12 @@ impl<'a> Exports<'a> {
 
     /// `import * as name from`
     fn imported_namespace(&self, file: &str, name: &str) -> Option<Rc<str>> {
-        let found = self.lookup.ask.list(
-            "SELECT i.source, i.resolved_path
-             FROM import_specifiers s JOIN imports i ON i.id = s.import_id
-             WHERE s.file_path = ? AND s.local_name = ? AND s.kind = 'namespace'",
-            [file, name],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        let sql = format!(
+            "SELECT source, resolved_path FROM {NAMESPACES} WHERE file_path = ? AND local_name = ?"
         );
+        let found = self.lookup.ask.list(&sql, [file, name], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        });
         let (source, path) = found.first()?;
         self.lookup.follow(file, source, path.as_deref())?.file
     }

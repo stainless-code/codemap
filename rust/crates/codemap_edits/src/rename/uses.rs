@@ -1,7 +1,7 @@
 //! Uses of the symbol through a module that code holds as an object, for
 //! example `(await import("./lib")).fn()`. The index doesn't link them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use codemap_js::oxc::ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentTarget,
@@ -11,9 +11,9 @@ use codemap_js::oxc::ast::ast::{
     FunctionType, IdentifierReference, ImportDeclarationSpecifier, ImportNamespaceSpecifier,
     JSXElementName, JSXMemberExpression, JSXMemberExpressionObject, MemberExpression,
     ObjectExpression, ObjectProperty, ObjectPropertyKind, Program, PropertyDefinition, PropertyKey,
-    Statement, StaticMemberExpression, TSExternalModuleDeclaration, TSImportType,
-    TSImportTypeQualifier, TSIndexedAccessType, TSLiteral, TSQualifiedName, TSType, TSTypeName,
-    TSTypeQuery, TSTypeQueryExprName, VariableDeclarator,
+    Statement, StaticMemberExpression, TSExternalModuleDeclaration, TSImportEqualsDeclaration,
+    TSImportType, TSImportTypeQualifier, TSIndexedAccessType, TSLiteral, TSModuleReference,
+    TSQualifiedName, TSType, TSTypeName, TSTypeQuery, TSTypeQueryExprName, VariableDeclarator,
 };
 use codemap_js::oxc::ast_visit::{Visit, walk};
 use codemap_js::oxc::span::GetSpan;
@@ -40,6 +40,16 @@ pub(crate) struct Use {
     pub(crate) column: u32,
     /// `{ fn } = lib` takes it out by its name. Rows only see the variable.
     pub(crate) is_key: bool,
+    /// The place names a variable that code like `{ fn } = lib` sets.
+    pub(crate) variable: Option<Variable>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Variable {
+    pub(crate) scope: u32,
+    /// It always comes out of `require("./lib")` or `import("./lib")` itself, as
+    /// `{ fn }`, and `./lib` is certain to have the symbol.
+    pub(crate) is_certain: bool,
 }
 
 pub(crate) fn find_uses(
@@ -59,7 +69,7 @@ pub(crate) fn find_uses(
         imported: FxHashMap::default(),
         local: FxHashMap::default(),
         loaders: FxHashMap::default(),
-        taken_out: BTreeSet::new(),
+        taken_out: BTreeMap::new(),
         takes_from_import: false,
         unknown_receivers: Vec::new(),
         has_escaped: false,
@@ -124,8 +134,9 @@ struct Finder<'q, 'a> {
     local: FxHashMap<Local, Module>,
     /// Functions that give back a module.
     loaders: FxHashMap<Local, Module>,
-    /// The scopes in which `fn` is a variable with the symbol in it.
-    taken_out: BTreeSet<u32>,
+    /// The scopes in which `fn` is a variable with the symbol in it, with
+    /// [`Variable::is_certain`].
+    taken_out: BTreeMap<u32, bool>,
     takes_from_import: bool,
     /// `x.fn` where nobody knows what `x` is.
     unknown_receivers: Vec<u32>,
@@ -133,6 +144,13 @@ struct Finder<'q, 'a> {
     has_escaped: bool,
     /// Names whose place says what happens to them, such as `L` in `L.fn`.
     followed: FxHashSet<u32>,
+}
+
+/// What a pattern such as `{ fn }` takes apart.
+struct Origin {
+    module: Module,
+    /// `require("./lib")` or `import("./lib")` itself, not a variable.
+    is_direct: bool,
 }
 
 /// A name in the code, with its byte.
@@ -156,7 +174,7 @@ impl<'a> Finder<'_, 'a> {
         let old_name = self.question.old_name;
         for (place, name) in self.names.0.iter().filter(|(_, name)| name.text == old_name) {
             let is_meant = match name.scope {
-                Some(scope) => self.taken_out.contains(&scope),
+                Some(scope) => self.taken_out.contains_key(&scope),
                 None => self.takes_from_import && name.is_imported,
             };
             if is_meant
@@ -167,7 +185,13 @@ impl<'a> Finder<'_, 'a> {
         }
         let place = |(start, is_key)| {
             let place = self.source.lines.position(start);
-            Use { line: place.line, column: place.column, is_key }
+            let name = self.names.0.get(&(place.line, place.column));
+            let scope = name.filter(|name| name.text == old_name).and_then(|name| name.scope);
+            let variable = scope.and_then(|scope| {
+                let is_certain = *self.taken_out.get(&scope)?;
+                Some(Variable { scope, is_certain })
+            });
+            Use { line: place.line, column: place.column, is_key, variable }
         };
         self.found.into_iter().map(place).collect()
     }
@@ -212,9 +236,7 @@ impl<'a> Finder<'_, 'a> {
     fn value_of(&self, (name, start): Word) -> Option<Module> {
         match self.local_at(start) {
             Some(local) => self.local.get(&local).cloned(),
-            None if self.name_at(start).is_some_and(|name| name.is_imported) => {
-                self.imported.get(name).cloned()
-            }
+            None if self.name_at(start).is_some() => self.imported.get(name).cloned(),
             None => None,
         }
     }
@@ -266,6 +288,28 @@ impl<'a> Finder<'_, 'a> {
             .or_else(|| if is_loader(self.called_name(call)) { given() } else { None })
             .or_else(|| self.evaluate_type(types?))
             .or_else(|| self.evaluate(last?))
+    }
+
+    fn origin(&self, node: &Expression<'a>) -> Option<Origin> {
+        Some(Origin { module: self.evaluate(node)?, is_direct: self.is_direct(node) })
+    }
+
+    fn is_direct(&self, node: &Expression<'a>) -> bool {
+        match node {
+            Expression::AwaitExpression(node) => self.is_direct(&node.argument),
+            Expression::TSAsExpression(node) => self.is_direct(&node.expression),
+            Expression::TSNonNullExpression(node) => self.is_direct(&node.expression),
+            Expression::TSSatisfiesExpression(node) => self.is_direct(&node.expression),
+            Expression::TSTypeAssertion(node) => self.is_direct(&node.expression),
+            Expression::ImportExpression(_) => true,
+            Expression::CallExpression(call) => {
+                let path = call.arguments.first().and_then(Argument::as_expression);
+                matches!(self.called_name(call), "require" | "requireActual" | "importActual")
+                    && self.loader_of(&call.callee).is_none()
+                    && path.is_some_and(|path| string_text(self.arena, path).is_some())
+            }
+            _ => false,
+        }
     }
 
     fn loader_of(&self, callee: &Expression<'a>) -> Option<&Module> {
@@ -367,22 +411,23 @@ impl<'a> Finder<'_, 'a> {
         }
     }
 
-    fn bind(&mut self, pattern: &BindingPattern<'a>, of: &Module) {
+    fn bind(&mut self, pattern: &BindingPattern<'a>, of: &Origin) {
         match pattern {
-            BindingPattern::BindingIdentifier(name) => self.bind_name(name.span.start, of),
+            BindingPattern::BindingIdentifier(name) => self.bind_name(name.span.start, &of.module),
             BindingPattern::AssignmentPattern(pattern) => self.bind(&pattern.left, of),
             BindingPattern::ObjectPattern(pattern) => {
                 for property in &pattern.properties {
                     let BindingProperty { key, value, shorthand, computed, .. } = property;
                     let Some(key) = self.key_of(key, *computed) else { continue };
-                    if let Some(member) = self.read(of, key) {
-                        self.bind(value, &member);
+                    if let Some(module) = self.read(&of.module, key) {
+                        self.bind(value, &Origin { module, ..*of });
                     }
                     let target = match value {
                         BindingPattern::AssignmentPattern(pattern) => &pattern.left,
                         value => value,
                     };
                     self.keep_local_uses(
+                        of,
                         key,
                         *shorthand,
                         target
@@ -395,10 +440,10 @@ impl<'a> Finder<'_, 'a> {
         }
     }
 
-    fn assign(&mut self, target: &AssignmentTarget<'a>, of: &Module) {
+    fn assign(&mut self, target: &AssignmentTarget<'a>, of: &Origin) {
         match target {
             AssignmentTarget::AssignmentTargetIdentifier(name) => {
-                self.bind_name(name.span.start, of);
+                self.bind_name(name.span.start, &of.module);
             }
             AssignmentTarget::ObjectAssignmentTarget(pattern) => {
                 for property in &pattern.properties {
@@ -409,14 +454,14 @@ impl<'a> Finder<'_, 'a> {
         }
     }
 
-    fn assign_property(&mut self, property: &AssignmentTargetProperty<'a>, of: &Module) {
+    fn assign_property(&mut self, property: &AssignmentTargetProperty<'a>, of: &Origin) {
         match property {
             AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(property) => {
                 let name = word_of(&property.binding);
-                if let Some(member) = self.read(of, name) {
+                if let Some(member) = self.read(&of.module, name) {
                     self.bind_name(name.1, &member);
                 }
-                self.keep_local_uses(name, true, Some(name));
+                self.keep_local_uses(of, name, true, Some(name));
             }
             AssignmentTargetProperty::AssignmentTargetPropertyProperty(property) => {
                 let Some(key) = self.key_of(&property.name, property.computed) else { return };
@@ -426,26 +471,36 @@ impl<'a> Finder<'_, 'a> {
                     }
                     target => target.as_assignment_target(),
                 };
-                if let (Some(member), Some(target)) = (self.read(of, key), target) {
-                    self.assign(target, &member);
+                if let (Some(module), Some(target)) = (self.read(&of.module, key), target) {
+                    self.assign(target, &Origin { module, ..*of });
                 }
                 let name = match target {
                     Some(AssignmentTarget::AssignmentTargetIdentifier(name)) => Some(word_of(name)),
                     _ => None,
                 };
-                self.keep_local_uses(key, false, name);
+                self.keep_local_uses(of, key, false, name);
             }
         }
     }
 
     /// After `{ fn } = lib`, the variable `fn` is the symbol too.
-    fn keep_local_uses(&mut self, key: Word, is_shorthand: bool, target: Option<Word>) {
+    fn keep_local_uses(
+        &mut self,
+        of: &Origin,
+        key: Word,
+        is_shorthand: bool,
+        target: Option<Word>,
+    ) {
         let old_name = self.question.old_name;
         let Some(is_key) = self.found.get_mut(&key.1).filter(|_| key.0 == old_name) else { return };
         *is_key |= is_shorthand;
         let same_name = target.filter(|(name, _)| *name == old_name);
         let scope = same_name.and_then(|(_, start)| self.name_at(start)?.scope);
-        self.taken_out.extend(scope);
+        let Some(scope) = scope else { return };
+        let Module { file, package } = &of.module;
+        let has_symbol = file.as_ref().is_some_and(|file| self.question.exports.publishes(file));
+        let is_certain = of.is_direct && is_shorthand && has_symbol && package.is_none();
+        *self.taken_out.entry(scope).or_insert(true) &= is_certain;
     }
 
     fn key_of(&self, key: &PropertyKey<'a>, is_computed: bool) -> Option<Word<'a>> {
@@ -608,7 +663,7 @@ impl<'a> Visit<'a> for Finder<'_, 'a> {
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
         let name = it.id.get_binding_identifier();
         if let Some(value) = &it.init {
-            if let Some(of) = self.evaluate(value) {
+            if let Some(of) = self.origin(value) {
                 self.bind(&it.id, &of);
             }
             self.bind_loader(name, returned_by(value));
@@ -616,20 +671,18 @@ impl<'a> Visit<'a> for Finder<'_, 'a> {
         }
         let types = it.type_annotation.as_ref();
         let typed = types.and_then(|types| self.evaluate_type(&types.type_annotation));
-        if let Some(name) = name {
-            if let Some(of) = typed {
-                self.bind_name(name.span.start, &of);
-            }
-            self.followed.insert(name.span.start);
+        if let Some(module) = typed {
+            self.bind(&it.id, &Origin { module, is_direct: false });
         }
+        self.followed.extend(name.map(|name| name.span.start));
         walk::walk_variable_declarator(self, it);
     }
 
     fn visit_formal_parameter(&mut self, it: &FormalParameter<'a>) {
         let types = it.type_annotation.as_ref();
         let typed = types.and_then(|types| self.evaluate_type(&types.type_annotation));
-        if let (Some(of), Some(name)) = (typed, it.pattern.get_binding_identifier()) {
-            self.bind_name(name.span.start, &of);
+        if let Some(module) = typed {
+            self.bind(&it.pattern, &Origin { module, is_direct: false });
         }
         walk::walk_formal_parameter(self, it);
     }
@@ -642,7 +695,7 @@ impl<'a> Visit<'a> for Finder<'_, 'a> {
     }
 
     fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {
-        if let Some(of) = self.evaluate(&it.right) {
+        if let Some(of) = self.origin(&it.right) {
             self.assign(&it.left, &of);
         }
         if it.left.as_member_expression().is_some() {
@@ -686,7 +739,7 @@ impl<'a> Visit<'a> for Finder<'_, 'a> {
         let name = self.called_name(it);
         if name == "then"
             && let Some(of) =
-                it.callee.as_member_expression().and_then(|it| self.evaluate(it.object()))
+                it.callee.as_member_expression().and_then(|it| self.origin(it.object()))
             && let Some(parameter) = first.and_then(parameters_of).and_then(|it| it.items.first())
         {
             self.bind(&parameter.pattern, &of);
@@ -740,6 +793,27 @@ impl<'a> Visit<'a> for Finder<'_, 'a> {
         if let JSXMemberExpressionObject::MemberExpression(member) = &it.object {
             self.visit_jsx_member_expression(member);
         }
+    }
+
+    /// `import L = require("./lib")`, `import inner = L.fn`
+    fn visit_ts_import_equals_declaration(&mut self, it: &TSImportEqualsDeclaration<'a>) {
+        let of = match &it.module_reference {
+            TSModuleReference::ExternalModuleReference(module) => {
+                self.resolve(string(self.arena, module.expression.value))
+            }
+            TSModuleReference::IdentifierReference(name) => {
+                self.followed.insert(name.span.start);
+                self.value_of(word_of(name))
+            }
+            TSModuleReference::QualifiedName(name) => self
+                .evaluate_name(&name.left)
+                .and_then(|of| self.member(&of, name.right.name.as_str())),
+        };
+        if let Some(of) = of {
+            self.imported.insert(it.id.name.as_str(), of);
+        }
+        self.followed.insert(it.id.span.start);
+        walk::walk_ts_import_equals_declaration(self, it);
     }
 
     fn visit_import_namespace_specifier(&mut self, _: &ImportNamespaceSpecifier<'a>) {}
