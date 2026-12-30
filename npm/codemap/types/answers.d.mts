@@ -6,7 +6,8 @@ export type AnswerFormat = 1;
 /**
  * What each command prints as JSON. The key is the command with the options
  * that change the form of the answer, without `--json`. A command that fails
- * prints an `ErrorAnswer` instead.
+ * prints an `ErrorAnswer` instead. The short names of recipes, such as
+ * `no-callers`, answer as `query`. SARIF has a schema of its own.
  *
  * The MCP and HTTP tools give the same answers. An object from them can have
  * `index_freshness` too, as in `GET /health`.
@@ -759,7 +760,7 @@ interface CountedGate {
 
 /** What to do with the rows, for agents. */
 interface RecipeAction {
-  /** Such as `review` or `delete-file`. */
+  /** What it is for, such as `review-uses`. */
   type: string;
   description?: string;
   command?: string;

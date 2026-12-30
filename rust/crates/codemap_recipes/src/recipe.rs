@@ -18,7 +18,7 @@ pub type Action = Map<String, Value>;
 #[schemars(rename = "RecipeAction")]
 #[expect(dead_code, reason = "it only describes an `Action`")]
 pub struct ActionSchema {
-    /// Such as `review` or `delete-file`.
+    /// What it is for, such as `review-uses`.
     r#type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,

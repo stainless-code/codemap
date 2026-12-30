@@ -39,6 +39,7 @@ fn every_command_is_named_and_explains_itself() {
 
     commands.remove("version");
     let helps: Vec<(&str, String)> = thread::scope(|scope| {
+        #[expect(clippy::needless_collect, reason = "all of them start at once")]
         let asked: Vec<_> =
             commands.iter().map(|name| (*name, scope.spawn(|| help(&[*name])))).collect();
         asked.into_iter().map(|(name, help)| (name, help.join().unwrap())).collect()

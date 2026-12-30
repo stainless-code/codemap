@@ -19,7 +19,8 @@ use schemars::JsonSchema;
 
 /// What each command prints as JSON. The key is the command with the options
 /// that change the form of the answer, without `--json`. A command that fails
-/// prints an `ErrorAnswer` instead.
+/// prints an `ErrorAnswer` instead. The short names of recipes, such as
+/// `no-callers`, answer as `query`. SARIF has a schema of its own.
 ///
 /// The MCP and HTTP tools give the same answers. An object from them can have
 /// `index_freshness` too, as in `GET /health`.
