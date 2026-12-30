@@ -1,0 +1,31 @@
+{
+  "kind": "unused exports",
+  "question": "Which public names of aiohttp/helpers.py does no other file use, tests and examples included?",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=aiohttp/helpers.py,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "EMPTY_SCHEMA_SET",
+    "HTTP_SCHEMA_SET",
+    "WS_SCHEMA_SET",
+    "CTL",
+    "SEPARATORS",
+    "json_re",
+    "ProxyInfo",
+    "EnsureOctetStream",
+    "not_qtext_re",
+    "QCONTENT",
+    "quoted_string",
+    "BaseKey"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

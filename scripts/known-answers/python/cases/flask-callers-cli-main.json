@@ -1,0 +1,22 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `main` (src/flask/cli.py) directly? One is below `if __name__ == \"__main__\"`.",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "impact",
+      "main",
+      "--in",
+      "src/flask/cli.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": ["src/flask/__main__.py#(top)", "src/flask/cli.py#(top)"],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

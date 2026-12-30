@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `format_trace_id` (opentelemetry-api/src/opentelemetry/trace/span.py) directly? The package `opentelemetry.trace` passes it on, and one caller says `trace_api.format_trace_id`.",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "impact",
+      "format_trace_id",
+      "--in",
+      "opentelemetry-api/src/opentelemetry/trace/span.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "opentelemetry-api/src/opentelemetry/trace/propagation/tracecontext.py#TraceContextTextMapPropagator.inject",
+    "opentelemetry-api/src/opentelemetry/trace/span.py#SpanContext.__repr__",
+    "opentelemetry-api/tests/propagators/test_global_httptextformat.py#TestDefaultGlobalPropagator.test_propagation",
+    "opentelemetry-sdk/src/opentelemetry/sdk/logs/_internal/__init__.py#ReadableLogRecord.to_json",
+    "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py#ReadableSpan._format_context",
+    "propagator/opentelemetry-propagator-jaeger/src/opentelemetry/propagators/jaeger/__init__.py#_format_uber_trace_id"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

@@ -1,0 +1,47 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `redirect` (src/flask/helpers.py) directly? Most take it from the package `flask`, and `App.redirect` is another function.",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "impact",
+      "redirect",
+      "--in",
+      "src/flask/helpers.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    [
+      "examples/tutorial/flaskr/auth.py#login_required.wrapped_view",
+      "examples/tutorial/flaskr/auth.py#login_required"
+    ],
+    "examples/tutorial/flaskr/auth.py#register",
+    "examples/tutorial/flaskr/auth.py#login",
+    "examples/tutorial/flaskr/auth.py#logout",
+    "examples/tutorial/flaskr/blog.py#create",
+    "examples/tutorial/flaskr/blog.py#update",
+    "examples/tutorial/flaskr/blog.py#delete",
+    "tests/test_helpers.py#test_redirect_no_app",
+    "tests/test_helpers.py#test_redirect_with_app",
+    [
+      "tests/test_regression.py#test_aborting.index",
+      "tests/test_regression.py#test_aborting"
+    ],
+    [
+      "tests/test_signals.py#test_flash_signal.index",
+      "tests/test_signals.py#test_flash_signal"
+    ],
+    [
+      "tests/test_testing.py#test_redirect_session.index",
+      "tests/test_testing.py#test_redirect_session"
+    ]
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

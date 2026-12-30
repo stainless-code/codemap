@@ -1,0 +1,25 @@
+{
+  "kind": "imports",
+  "question": "Which files are in a ring of imports that Python runs when it loads them?",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": ["query", "--json", "--recipe", "circular-imports"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "aiohttp/__init__.py",
+    "aiohttp/client.py",
+    "aiohttp/client_middleware_digest_auth.py",
+    "aiohttp/client_middlewares.py",
+    "aiohttp/client_proto.py",
+    "aiohttp/client_reqrep.py",
+    "aiohttp/client_ws.py",
+    "aiohttp/connector.py",
+    "aiohttp/formdata.py",
+    "aiohttp/http.py",
+    "aiohttp/multipart.py",
+    "aiohttp/tracing.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep; rings found with Tarjan's algorithm. Imports in functions and below `if TYPE_CHECKING` don't count"
+}

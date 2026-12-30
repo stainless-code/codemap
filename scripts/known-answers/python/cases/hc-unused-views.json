@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which functions of hc/api/views.py does nobody use? `urls.py` names the views.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "exported-functions-without-callers",
+      "--params",
+      "file_path=hc/api/views.py,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [],
+  "found": "basedpyright (all references): each view is in hc/api/urls.py, or in hc/front/urls.py"
+}

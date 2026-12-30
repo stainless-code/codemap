@@ -15,6 +15,12 @@ Read the numbers by kind of question, not the total: 27 of the 77 cases ask the 
 
 **Python** has cases of its own in `python/`, for the Rust version: `bun run known-answers --program rust/target/fast/codemap --data scripts/known-answers/python`. They ask what level 1 of [the plan](../../docs/plans/rust.md#levels-of-a-language) promises: what is in a file, tests, copied code, imports as they are written and calls by name. They were written before the first line of the extractor.
 
+The 46 cases about Flask, Healthchecks, OpenTelemetry and aiohttp ask for level 2: who calls a function, who imports a file, what a change reaches, what nobody uses. They were written before the first line that follows an import, and by three judges. `found` names the one of each case:
+
+- **Where an import leads:** Python's own finders (`importlib.machinery`), which look for files and run nothing. Compared with `git grep`.
+- **Who uses a name:** the language server of basedpyright, asked for all references.
+- **Who gets a fixture:** Python's `ast` and the rule that pytest documents.
+
 ## The rules
 
 Change a rule only together with a new `last-release.json`.

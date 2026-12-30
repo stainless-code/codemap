@@ -1,0 +1,34 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `entry_points` (opentelemetry-api/src/opentelemetry/util/_importlib_metadata.py) directly? `importlib.metadata` has a function of the same name.",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "impact",
+      "entry_points",
+      "--in",
+      "opentelemetry-api/src/opentelemetry/util/_importlib_metadata.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "exporter/opentelemetry-exporter-http-transport/src/opentelemetry/exporter/http/transport/__init__.py#_load_http_transport_factory",
+    "exporter/opentelemetry-exporter-otlp-proto-grpc/src/opentelemetry/exporter/otlp/proto/grpc/exporter.py#_load_credential_provider",
+    "exporter/opentelemetry-exporter-otlp-proto-http/src/opentelemetry/exporter/otlp/proto/http/_common/__init__.py#_load_session_from_envvar",
+    "opentelemetry-api/src/opentelemetry/context/__init__.py#_load_runtime_context",
+    "opentelemetry-api/src/opentelemetry/propagate/__init__.py#_load_propagators",
+    "opentelemetry-api/src/opentelemetry/util/_providers.py#_load_provider",
+    "opentelemetry-configuration/src/opentelemetry/configuration/_common.py#load_entry_point",
+    "opentelemetry-sdk/src/opentelemetry/sdk/_configuration/__init__.py#_import_config_components",
+    "opentelemetry-sdk/src/opentelemetry/sdk/_configuration/__init__.py#_import_opamp",
+    "opentelemetry-sdk/src/opentelemetry/sdk/error_handler/__init__.py#GlobalErrorHandler.__exit__",
+    "opentelemetry-sdk/src/opentelemetry/sdk/resources/__init__.py#_build_resource_detectors"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}
