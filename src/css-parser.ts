@@ -232,8 +232,11 @@ function stringifyToken(token: TokenOrValue): string {
     if (t?.type === "string") return `"${t.value}"`;
     return "value" in t ? String(t.value) : "";
   }
-  if (token.type === "var") return `var(${token.value.name})`;
-  if (token.type === "env") return `env(${token.value.name})`;
+  if (token.type === "var") return `var(${token.value.name.ident})`;
+  if (token.type === "env") {
+    const { name } = token.value;
+    return `env(${name.type === "custom" ? name.ident : name.value})`;
+  }
   return "";
 }
 
