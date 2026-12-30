@@ -18,7 +18,7 @@ params:
     type: string
     required: false
     default: ""
-    description: Optional file_path prefix filter (empty = all indexed paths)
+    description: Optional file_path prefix, for example a folder such as src/lib/ (default ""; a literal prefix, not a LIKE pattern)
   - name: min_body_lines
     type: number
     required: false

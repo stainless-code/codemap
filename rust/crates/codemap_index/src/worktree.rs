@@ -8,6 +8,7 @@ use codemap_project::{Config, git, paths};
 
 use crate::copy::{Fit, copy, fit};
 use crate::draft::Draft;
+use crate::open::open;
 use crate::run::Problem;
 use crate::session::Session;
 
@@ -37,7 +38,8 @@ pub(crate) fn start(config: &Config, session: &mut Session) -> Option<Draft> {
 
 fn draft_from(database: &Path, config: &Config) -> Result<Draft, Problem> {
     let draft = Draft::new(config)?;
-    copy(database, &draft.config().database, Some(&config.database))?;
+    // It follows the files afterwards, so it may be newer than what was compared.
+    let _is_exact = copy(&open(database)?, &draft.config().database, Some(&config.database))?;
     Ok(draft)
 }
 

@@ -454,8 +454,9 @@ export default {};
   expect(gateAtBase(root)).toMatchObject({
     code: 1,
     changes: {
-      unread:
-        "Codemap can't tell whether this change alters a gate: it would have to run the config file for that. The version at the merge base counts until the merge.",
+      unread: expect.stringMatching(
+        /^Codemap can't tell whether this change alters a gate.* run the config file.* The version at the merge base counts until the merge\.$/,
+      ),
     },
     gates: [{ count: 2, max: 1 }],
   });

@@ -4,6 +4,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod project;
+mod shown;
 
 use std::fs;
 use std::path::Path;
@@ -11,9 +12,10 @@ use std::thread;
 
 use codemap_types::Checker;
 use project::{Answer, codemap};
-use regex::{Captures, Regex};
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
+use shown::without_folders;
 
 /// Each command has a file of cases there.
 const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/commands");
@@ -136,23 +138,13 @@ fn first_difference<'a>(is: &'a str, should: &'a str) -> (&'a str, &'a str) {
     (shown(is), shown(should))
 }
 
-/// Without the folder, the version and the times.
+/// Without the folders, the version and the times.
 fn as_shown(answer: Answer, root: &Path, top: &Path) -> Answer {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
-    // JSON writes each `\` of a path on Windows twice.
-    let folders = [(root, "<root>"), (top, "<top>")].map(|(folder, name)| {
-        let folder = folder.to_str().unwrap();
-        (folder.replace('\\', r"\\"), folder, name)
-    });
-    let below = Regex::new(r#"<(?:root|top)>[^\s"]+"#).unwrap();
     let time = Regex::new(r" in \d+ms\b").unwrap();
     let saved = Regex::new(r#""created_at":\d+"#).unwrap();
     let shown = |text: String| {
-        let text = folders.iter().fold(text, |text, (in_json, folder, name)| {
-            text.replace(in_json, name).replace(folder, name)
-        });
-        let text = below
-            .replace_all(&text, |path: &Captures| path[0].replace(r"\\", "/").replace('\\', "/"));
+        let text = without_folders(&text, &[(root, "<root>"), (top, "<top>")]);
         let text = text.replace(&version, "\"<version>\"");
         let text = time.replace_all(&text, " in <time>");
         saved.replace_all(&text, r#""created_at":0"#).into_owned()

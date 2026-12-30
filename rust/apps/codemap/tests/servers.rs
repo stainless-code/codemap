@@ -622,8 +622,12 @@ fn a_server_ends_when_nobody_reads_its_answers() {
         .unwrap();
     drop(process.stdout.take());
     let mut input = process.stdin.take().unwrap();
-    writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })).unwrap();
-    wait_until("the server ends", || process.try_wait().unwrap().is_some());
+    // A program that another test starts right now can hold the output for a moment.
+    // Then an answer still finds a reader, so there has to be a next one.
+    wait_until("the server ends", || {
+        drop(writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })));
+        process.try_wait().unwrap().is_some()
+    });
 }
 
 /// Another program can still hold the input, so its end alone isn't enough.
@@ -632,10 +636,10 @@ fn a_server_ends_when_nobody_reads_its_answers() {
 fn a_server_ends_when_its_client_is_killed() {
     let folder = project();
     let program = env!("CARGO_BIN_EXE_codemap");
-    // `dash` gives a program in the background no input, before it looks at `<&0`.
-    let script = "exec 3<&0; \"$0\" --root \"$1\" mcp --no-watch <&3 & echo $!; wait";
+    // Many shells give a program in the background an empty input.
+    let start = "exec 3<&0; \"$0\" --root \"$1\" mcp --no-watch <&3 & echo $!; wait";
     let mut client = Command::new("sh")
-        .args(["-c", script, program])
+        .args(["-c", start, program])
         .arg(folder.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

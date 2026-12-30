@@ -508,4 +508,17 @@ mod tests {
         assert_eq!(strings_in(text, true), [("a", 0), ("b\\'c", 3), ("d$", 11), ("é", 23)]);
         assert_eq!(strings_in(text, false).len(), 2);
     }
+    /// Such as a picture in a setting.
+    #[test]
+    fn a_name_is_found_after_a_very_long_word() {
+        const LENGTH: usize = 5_000_000;
+        let mut sought = SoughtNames::default();
+        sought.add("zod", "zod", None, None);
+        for (before, word, after) in [("\"", "x", "\""), ("", "ab12", "")] {
+            let word = word.repeat(LENGTH / word.len());
+            let text = format!(r#"{{ "a": {before}{word}{after}, "plugins": ["zod"] }}"#);
+            let found = names_in_file("tool.config.json", &text, &sought);
+            assert_eq!(found.keys().collect::<Vec<_>>(), ["zod"]);
+        }
+    }
 }

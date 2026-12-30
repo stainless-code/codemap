@@ -14,7 +14,7 @@ FROM jsx_attributes a
 JOIN jsx_elements e ON e.id = a.element_id
 JOIN params p ON a.name = p.old_name
 WHERE a.value_kind != 'spread'
-  AND (p.in_file IS NULL OR e.file_path LIKE p.in_file || '%')
+  AND (COALESCE(p.in_file, '') = '' OR instr(e.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
   AND (p.component_name IS NULL OR e.component_name = p.component_name)
   -- An element can't carry the same attribute twice.
   AND NOT EXISTS (

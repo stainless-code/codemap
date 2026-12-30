@@ -40,6 +40,7 @@ pub(crate) use markdown::{COMMAND, describe, describe_cycle, is_without_facts};
 pub use nearest_test::{Nearest, NearestTest};
 pub use packages::{ChangedPackage, MentionPlace, PackageFileChange};
 pub use settings::SettingsOfChange;
+pub(crate) use settings::cannot_tell;
 pub use uses::Uses;
 
 pub const DEFAULT_BASE: &str = "HEAD";

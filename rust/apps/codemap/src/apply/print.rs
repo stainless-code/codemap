@@ -79,8 +79,10 @@ fn skipped_uses(answer: &Answer, name: &str) -> Vec<String> {
     let noun = if skipped.len() == 1 { "use" } else { "uses" };
     let change = if name == "rename-preview" { "renamed" } else { "changed" };
     let first = format!("apply: {} possible {noun} not {change} — check by hand:", skipped.len());
-    let places =
-        skipped.iter().map(|place| format!("  - {}:{}", place.file_path, place.line_start));
+    let places = skipped.iter().map(|place| {
+        let reason = place.reason.as_ref().map_or_else(String::new, |it| format!(" ({it})"));
+        format!("  - {}:{}{reason}", place.file_path, place.line_start)
+    });
     std::iter::once(first).chain(places).collect()
 }
 

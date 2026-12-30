@@ -88,6 +88,45 @@ fn an_index_of_an_older_version_is_made_again() {
     assert_eq!(text(&names), "[{\"name\":\"second\"}]\n");
 }
 
+/// It had the text of all files, which may have a password in it.
+#[test]
+fn an_old_index_stays_until_nobody_reads_it_and_leaves_what_was_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let index = root.join(".codemap/index.db");
+    fs::write(root.join("a.ts"), "export function first() {}\n").unwrap();
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    assert!(
+        codemap(root, &["query", "--save-baseline=mine", "SELECT 1"]).status().unwrap().success()
+    );
+    let reader = codemap_db::open(&index).unwrap();
+    reader
+        .execute_batch(
+            "CREATE VIRTUAL TABLE source_fts USING fts5(file_path, content);
+             INSERT INTO source_fts VALUES ('a.ts', 'an-old-password');
+             UPDATE meta SET value = '45' WHERE key = 'schema_version';
+             BEGIN; SELECT count(*) FROM source_fts;",
+        )
+        .unwrap();
+
+    let refused = codemap(root, &[]).output().unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    let reason = "can't be removed, because another program is reading it. Stop that program";
+    assert!(text(&refused).contains(reason), "{}", text(&refused));
+
+    drop(reader);
+    let run = codemap(root, &[]).output().unwrap();
+    assert!(run.status.success(), "{}", text(&run));
+    let sql = "SELECT (SELECT name FROM query_baselines) AS saved, name FROM symbols";
+    let rows = codemap(root, &["query", "--json", sql]).output().unwrap();
+    assert_eq!(text(&rows), "[{\"saved\":\"mine\",\"name\":\"first\"}]\n");
+    for entry in fs::read_dir(root.join(".codemap")).unwrap().flatten() {
+        let bytes = fs::read(entry.path()).unwrap_or_default();
+        let has_text = bytes.windows(15).any(|part| part == b"an-old-password");
+        assert!(!has_text, "{}", entry.path().display());
+    }
+}
+
 #[test]
 fn a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index() {
     let folder = tempfile::tempdir().unwrap();
@@ -250,6 +289,14 @@ fn a_query_without_an_index_makes_one() {
     assert!(notes.starts_with("Auto-indexed (full) 1 file(s) in "), "{notes}");
     assert_eq!(first.stdout, b"[{\"path\":\"a.css\"}]\n");
     assert_eq!(second.stdout, first.stdout);
+}
+
+#[test]
+fn a_batch_without_input_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let run = codemap(folder.path(), &["query", "batch", "--stdin"]).output().unwrap();
+    assert_eq!(text(&run), "{\"error\":\"codemap query batch: stdin was empty.\"}\n");
+    assert_eq!(run.status.code(), Some(1));
 }
 
 #[test]

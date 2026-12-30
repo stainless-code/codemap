@@ -186,7 +186,7 @@ describe("resolveRenameAlias", () => {
 
   it("errors on missing --in-file operand", () => {
     expect(renameError(["rename", "a", "b", "--in-file"])).toContain(
-      '"--in-file" requires a path prefix',
+      '"--in-file" requires a file or a folder',
     );
   });
 

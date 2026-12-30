@@ -84,6 +84,16 @@ const WAYS = {
   "beside Node.js": ["--import", "data:text/javascript,process.execve=null"],
 };
 
+/** The launcher does nothing for a moment after it has started the program. */
+const SLOW_START = `data:text/javascript,${encodeURIComponent(`
+import childProcess from "node:child_process";
+const { spawn } = childProcess;
+childProcess.spawn = (...args) => {
+  const child = spawn(...args);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  return child;
+};`)}`;
+
 describe.each(Object.entries(WAYS))("%s", (_, flags) => {
   const launcher = install(here);
 
@@ -102,27 +112,22 @@ describe.each(Object.entries(WAYS))("%s", (_, flags) => {
     });
   });
 
-  test.if(process.platform !== "win32")(
-    "a signal ends the program",
-    async () => {
-      const child = Bun.spawn(
-        [
-          node,
-          ...flags,
-          launcher,
-          "-e",
-          "console.log(process.pid); setInterval(() => {}, 1000)",
-        ],
-        { stdout: "pipe" },
-      );
-      const { value } = await child.stdout.getReader().read();
-      const pid = Number(new TextDecoder().decode(value));
-      child.kill("SIGTERM");
-      await child.exited;
-      expect(child.signalCode).toBe("SIGTERM");
-      expect(() => process.kill(pid, 0)).toThrow();
-    },
-  );
+  test.if(process.platform !== "win32").each([
+    ["a signal", []],
+    ["a signal right after the start", ["--import", SLOW_START]],
+  ])("%s ends the program", async (_, more) => {
+    const script = "console.log(process.pid); setInterval(() => {}, 1000)";
+    const child = Bun.spawn([node, ...flags, ...more, launcher, "-e", script], {
+      stdout: "pipe",
+    });
+    const { value } = await child.stdout.getReader().read();
+    const pid = Number(new TextDecoder().decode(value));
+    child.kill("SIGTERM");
+    await child.exited;
+    expect(child.signalCode).toBe("SIGTERM");
+    // It throws when there is no such program, and ends one that is left.
+    expect(() => process.kill(pid, "SIGKILL")).toThrow();
+  });
 });
 
 describe("without the program", () => {

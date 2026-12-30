@@ -73,9 +73,7 @@ function fail(message) {
 }
 
 function startBeside(program, args) {
-  const child = require("node:child_process").spawn(program, args, {
-    stdio: "inherit",
-  });
+  // Before the start, or a signal could end only this process.
   const isTerminal = require("node:tty").isatty(0);
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => {
@@ -83,6 +81,9 @@ function startBeside(program, args) {
       if (signal !== "SIGINT" || !isTerminal) child.kill(signal);
     });
   }
+  const child = require("node:child_process").spawn(program, args, {
+    stdio: "inherit",
+  });
   child.on("error", (error) =>
     fail(`can't start ${program}: ${error.message}`),
   );

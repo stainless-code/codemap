@@ -122,6 +122,24 @@ fn git_switches_ignores_and_commits() {
     project.assert_classes("a.css a, ignored.css ignored, lib/b.css b");
 }
 
+/// Nobody has edited the file, so only the rules of Git say that it is gone.
+#[test]
+fn an_indexed_file_is_ignored() {
+    let project = Project::new();
+    project.write("src/client.ts", "import { on } from './events';\non();\n");
+    project.write("src/events/index.ts", "export function on() {}\n");
+    project.codemap(&["--full"]);
+    let count = || {
+        let sql = "SELECT (SELECT count(*) FROM files WHERE path LIKE 'src/events/%') AS files,
+                          (SELECT count(*) FROM dependencies) AS dependencies";
+        project.codemap(&["query", "--json", "--no-auto-index", sql]).out
+    };
+    assert_eq!(count().trim_ascii(), r#"[{"files":1,"dependencies":1}]"#);
+    project.write(".gitignore", "/src/events/\n");
+    project.codemap(&[]);
+    assert_eq!(count().trim_ascii(), r#"[{"files":0,"dependencies":0}]"#);
+}
+
 #[test]
 fn a_file_that_git_does_not_look_at_is_edited() {
     let project = Project::new();
@@ -291,17 +309,48 @@ fn a_named_file_has_to_be_one() {
     }
 }
 
+#[test]
+fn a_command_that_refuses_leaves_no_state_folder() {
+    let project = Project::new();
+    project.write("broken.json", "{");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = elsewhere.path().join("state");
+    let outside = outside.to_str().unwrap();
+    let query = ["query", "--recipe", "large-functions"];
+    for (state, command, reason) in [
+        (outside, &["gate", "--base", "HEAD"][..], "must be inside the repository"),
+        (outside, &[&query[..], &["--base", "HEAD"]].concat(), "must be inside the repository"),
+        ("new", &["gate", "--base", "nope"], "cannot resolve \"nope\""),
+        ("new", &["--config", "broken.json", "gate"], "broken.json"),
+        ("new", &["changes", "--base", "nope"], "cannot resolve \"nope\""),
+        ("new", &[&query[..], &["--base", "nope"]].concat(), "cannot resolve \"nope\""),
+    ] {
+        let answer = project.codemap(&[&["--state-dir", state], command].concat());
+        assert!(answer.notes.contains(reason), "{command:?}: {}", answer.notes);
+        assert!(!project.root.join(state).exists(), "{command:?} left {state}");
+    }
+}
+
 /// They hold old texts of files, which may have a password in them.
 #[test]
 fn the_first_run_removes_the_commits_of_another_version() {
-    for args in [&[][..], &["query", "--json", "SELECT 1"], &["--full"]] {
+    let commands = [
+        &[][..],
+        &["--full"],
+        &["query", "--json", "SELECT 1"],
+        &["gate"],
+        &["mcp"],
+        &["impact", "a"],
+    ];
+    for (args, has_index) in commands.into_iter().flat_map(|args| [(args, true), (args, false)]) {
         let project = Project::new();
-        fs::remove_file(project.root.join(".codemap/index.db")).unwrap();
+        if !has_index {
+            fs::remove_file(project.root.join(".codemap/index.db")).unwrap();
+        }
         let old = ".codemap/audit-cache/v53.4-0123456789012345678901234567890123456789";
         project.write(&format!("{old}/secret.ts"), "export const password = 1;");
         project.codemap(args);
-        assert!(project.root.join(".codemap/index.db").exists(), "{args:?}");
-        assert!(!project.root.join(old).exists(), "{args:?}");
+        assert!(!project.root.join(old).exists(), "{args:?}, with an index: {has_index}");
     }
 }
 

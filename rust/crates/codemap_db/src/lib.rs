@@ -406,7 +406,6 @@ mod tests {
                 let source = open_read_only(&path).unwrap();
                 source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema;").unwrap();
                 copy(&source, &to).unwrap();
-                drop(source);
                 let copied = open(&to).unwrap();
                 let read = |row: &rusqlite::Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?));
                 let (least, most, rows): (i64, i64, i64) =
@@ -418,6 +417,25 @@ mod tests {
             is_done.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         assert_eq!(states.into_iter().collect::<Vec<_>>(), [(true, 400, "ok".to_owned())]);
+    }
+
+    #[test]
+    fn a_copy_knows_whether_somebody_wrote_meanwhile() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.db");
+        let to = unfinished(&path);
+        let writer = open(&path).unwrap();
+        writer.execute_batch("CREATE TABLE t (n)").unwrap();
+        let read = || {
+            let source = open_read_only(&path).unwrap();
+            source.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema;").unwrap();
+            source
+        };
+        assert!(copy(&read(), &to).unwrap());
+        let before = read();
+        writer.execute("INSERT INTO t VALUES (1)", []).unwrap();
+        assert!(!copy(&before, &to).unwrap());
+        assert!(copy(&read(), &to).unwrap());
     }
 
     #[test]

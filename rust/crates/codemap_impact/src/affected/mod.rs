@@ -184,7 +184,8 @@ pub fn changed_paths(root: &Path, written: impl IntoIterator<Item = String>) -> 
     for path in written {
         let path = without_dot(js::trim(&path)).trim_end_matches('/');
         let mut in_project = paths::in_project(root, path);
-        if Path::new(path).has_root() && (in_project.is_empty() || in_project.starts_with("../")) {
+        let is_outside = matches!(&*in_project, "" | "..") || in_project.starts_with("../");
+        if Path::new(path).has_root() && is_outside {
             path.clone_into(&mut in_project);
         } else if let Some(spelling) = &spelling {
             in_project = spelling.spell(&in_project);

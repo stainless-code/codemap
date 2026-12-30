@@ -18,7 +18,7 @@ params:
   - name: in_file
     type: string
     required: false
-    description: Optional file_path prefix filter on output rows.
+    description: Only edits in this file, or in the files of this folder.
   - name: require_deprecated
     type: boolean
     required: false
@@ -48,7 +48,7 @@ codemap apply migrate-deprecated --params symbol=now,replacement=Date.now,requir
 Each row names an exact column and a whole name, so `nowish` stays as it is when you migrate `now`.
 
 - **A plain name** (`replacement=clock`): the import, and every use behind it. `import { now as n }` becomes `import { clock as n }`, `{ now }` becomes `{ now: clock }`, `L.now()` becomes `L.clock()`. Your replacement must be exported by every module that the changed imports name, directly or with `export *`.
-- **A path** (`replacement=Date.now`): every use, also behind an alias, a default import or a namespace. The import stays. Remove it with [`unused-imports`](./unused-imports.md).
+- **A path** (`replacement=Date.now`): every use, also behind an alias, a default import or a namespace. An imported `clock` in `clock.now` counts only if the file of the deprecated symbol imports the same one. The import stays. Remove it with [`unused-imports`](./unused-imports.md).
 - If a file already imports the replacement, only the uses change, and the old import stays.
 
 `.vue`, `.svelte`, `.astro` and `.mdx` files stay as they are, because Codemap reads only their imports. `codemap apply` lists the lines with the name in those that import it.
@@ -59,9 +59,10 @@ The deprecated declaration, the uses inside it and its exports stay. The replace
 
 `codemap apply` names file and line of these places in `skipped_uses` (also in the terminal, over MCP and HTTP). `codemap query` only returns the edits.
 
-- Files where the new name already means something else, or that export the old name (`import { now }` + `export { now }`). Such a file is left whole.
+- Files where the new name already means something else, such as a file with a `Date` of its own for `Date.now`, or that export the old name (`import { now }` + `export { now }`). Such a file is left whole.
 - Default imports, when the replacement is a plain name.
 - `export { now } from "./a"` in a barrel that does not export the replacement, and the imports through it.
+- Files that would get the name of a type for a value, or of a value for a type.
 - Uses in the deprecated file itself, when the replacement is not declared or imported there.
 - Uses right in a `namespace` block, and the dynamic uses that [`rename-preview`](./rename-preview.md) lists.
 
