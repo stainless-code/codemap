@@ -2,19 +2,22 @@
 //! config, a command in a script, a pattern that loads a whole folder.
 
 mod comments;
-mod files;
 mod names;
 mod patterns;
 mod scan;
 
-use codemap_project::{Config, paths};
+use codemap_project::config::DEFAULT_EXCLUDE;
+use codemap_project::{Config, Refusal, paths};
+use codemap_search::files;
 use rayon::prelude::*;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
 use comments::Comments;
-use files::Files;
 use names::Names;
+
+/// A larger file was written by a tool.
+const BIGGEST: u64 = 1_000_000;
 
 /// One text that names one file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,18 +48,26 @@ pub fn find_mentions(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let files = Files::list(config)?;
     let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
-    let found: Vec<Vec<Mention>> = files
-        .paths
+    let found: Vec<Vec<Mention>> = text_files(config)?
         .par_iter()
         .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
-        .filter_map(|path| Some((path, files.read(path)?)))
-        .map(|(path, text)| mentions_in(&text, path, &names))
+        .map_init(Vec::new, |bytes, path| {
+            files::read(&config.root, path, BIGGEST, bytes).ok()?;
+            Some(mentions_in(&String::from_utf8_lossy(bytes), path, &names))
+        })
+        .flatten()
         .collect();
     let mut mentions: Vec<Mention> = found.into_iter().flatten().collect();
     mentions.extend(names.imports_of_folders(db)?);
     Ok(mentions)
+}
+
+/// Also those in folders that only this project excludes.
+fn text_files(config: &Config) -> Result<Vec<String>, Refusal> {
+    let mut config = config.clone();
+    config.exclude_dir_names.retain(|name| DEFAULT_EXCLUDE.contains(&&**name));
+    files::list(&config, None)
 }
 
 fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
@@ -124,7 +135,7 @@ impl LineCounter<'_> {
 #[derive(Debug)]
 pub enum Problem {
     Index(rusqlite::Error),
-    Project(codemap_project::Refusal),
+    Project(Refusal),
 }
 
 impl From<rusqlite::Error> for Problem {
@@ -133,8 +144,8 @@ impl From<rusqlite::Error> for Problem {
     }
 }
 
-impl From<codemap_project::Refusal> for Problem {
-    fn from(refusal: codemap_project::Refusal) -> Self {
+impl From<Refusal> for Problem {
+    fn from(refusal: Refusal) -> Self {
         Self::Project(refusal)
     }
 }
