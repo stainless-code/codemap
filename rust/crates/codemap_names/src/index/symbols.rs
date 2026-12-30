@@ -82,7 +82,8 @@ impl Symbol {
 const FEW: usize = 32;
 
 pub(crate) struct Symbols {
-    /// By file, then name, then id, with the quoted modules of a name last.
+    /// By file, then name, then id. Behind the own declarations of a name come
+    /// those for everybody, and then the quoted modules.
     all: Vec<Symbol>,
     named: FxHashMap<(File, Name), Range<u32>>,
     /// Only for names that a file declares often: from the first to the last
@@ -102,7 +103,7 @@ pub(crate) struct DefaultExport {
 const SYMBOLS: &str = "
     SELECT id, file_path, name, line_start, scope_local_id, kind, is_exported = 1,
            body_line_count IS NOT NULL,
-           CASE WHEN kind = 'namespace' OR (
+           CASE WHEN kind = 'namespace' OR signature GLOB 'global *' OR (
              kind = 'function' AND body_line_count IS NULL AND scope_local_id = 0
            ) THEN signature END,
            is_default_export = 1
@@ -150,7 +151,8 @@ impl Symbols {
             });
         }
         all.sort_unstable_by_key(|symbol| {
-            (symbol.file, symbol.name, symbol.form == Form::QuotedModule, symbol.id)
+            let last = (symbol.form == Form::QuotedModule, symbol.is_global());
+            (symbol.file, symbol.name, last, symbol.id)
         });
         let mut start = codemap_text::count(self.all.len());
         for group in all.chunk_by(|a, b| (a.file, a.name) == (b.file, b.name)) {
@@ -181,7 +183,8 @@ impl Symbols {
         self.defaults.get(&file).map_or(&[], Vec::as_slice)
     }
 
-    /// The declarations that a name can lead to, in the order of the file.
+    /// The declarations that a name can lead to, in the order of the file, with
+    /// those of `declare global` last.
     pub(crate) fn named(&self, file: File, name: Name) -> &[Symbol] {
         let declared = self.declared(file, name);
         let quoted = declared.partition_point(|symbol| symbol.form != Form::QuotedModule);
@@ -204,8 +207,8 @@ fn form_of(kind: Kind, signature: Option<&str>) -> Form {
     let Some(signature) = signature else { return Form::Plain };
     match kind {
         Kind::Namespace if is_quoted_module(signature) => Form::QuotedModule,
-        Kind::Namespace if is_global_augmentation(signature) => Form::Global,
-        Kind::Function if !is_global_augmentation(signature) => Form::Signature,
+        _ if is_global_augmentation(signature) => Form::Global,
+        Kind::Function => Form::Signature,
         _ => Form::Plain,
     }
 }

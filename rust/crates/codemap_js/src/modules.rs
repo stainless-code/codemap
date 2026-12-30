@@ -63,6 +63,15 @@ impl<'a> Modules<'a> {
         self.open.last().is_some_and(|module| module.outer_scopes.is_some())
     }
 
+    /// The signature of the declaration at hand, which says if everybody can see it.
+    pub(crate) fn mark_global(&self, cx: &Context<'a>, signature: &'a str) -> &'a str {
+        if self.is_global_augmentation() && self.is_directly_in(cx) {
+            cx.arena.alloc_concat_strs_array(["global ", signature])
+        } else {
+            signature
+        }
+    }
+
     /// The declaration at hand stands in a module, not in a function there.
     pub(crate) fn is_directly_in(&self, cx: &Context<'a>) -> bool {
         self.open.last().is_some_and(|module| module.scope_id == cx.scopes.declaration_id())
