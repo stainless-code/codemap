@@ -28,7 +28,17 @@
     "opentelemetry-sdk/src/opentelemetry/sdk/_configuration/__init__.py#_import_config_components",
     "opentelemetry-sdk/src/opentelemetry/sdk/_configuration/__init__.py#_import_opamp",
     "opentelemetry-sdk/src/opentelemetry/sdk/error_handler/__init__.py#GlobalErrorHandler.__exit__",
-    "opentelemetry-sdk/src/opentelemetry/sdk/resources/__init__.py#_build_resource_detectors"
+    "opentelemetry-sdk/src/opentelemetry/sdk/resources/__init__.py#_build_resource_detectors",
+    "opentelemetry-api/tests/util/test__importlib_metadata.py#TestEntryPoints.test_entry_points",
+    "opentelemetry-api/tests/util/test__importlib_metadata.py#TestEntryPoints.test_uniform_behavior",
+    [
+      "opentelemetry-sdk/tests/resources/test_resources.py#TestOTELResourceDetector.test_otel_detector_appended_last.side_effect",
+      "opentelemetry-sdk/tests/resources/test_resources.py#TestOTELResourceDetector.test_otel_detector_appended_last"
+    ],
+    [
+      "opentelemetry-sdk/tests/resources/test_resources.py#TestServiceInstanceIdResourceDetector.test_service_instance_detector_ordering.entry_points_side_effect",
+      "opentelemetry-sdk/tests/resources/test_resources.py#TestServiceInstanceIdResourceDetector.test_service_instance_detector_ordering"
+    ]
   ],
-  "found": "basedpyright 1.40.3 (all references), read by hand"
+  "found": "basedpyright 1.40.3 (all references), which misses uses in packages that share a folder without __init__.py; completed with Python's ast (calls through a name that the file imports), read by hand"
 }

@@ -20,7 +20,9 @@
   "answer": [
     "opentelemetry-sdk/src/opentelemetry/sdk/logs/_internal/__init__.py#ReadableLogRecord.to_json",
     "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py#ReadableSpan.to_json",
-    "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py#ReadableSpan._format_events"
+    "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py#ReadableSpan._format_events",
+    "opentelemetry-sdk/tests/test_util.py#TestUtilFunctions.test_ns_to_iso_str",
+    "opentelemetry-sdk/tests/trace/test_trace.py#TestSpanProcessor.test_attributes_to_json"
   ],
-  "found": "basedpyright 1.40.3 (all references), read by hand"
+  "found": "basedpyright 1.40.3 (all references), which misses uses in packages that share a folder without __init__.py; completed with Python's ast (calls through a name that the file imports), read by hand"
 }
