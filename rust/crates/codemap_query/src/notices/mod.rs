@@ -7,6 +7,7 @@ mod missing;
 mod unclear;
 mod unread;
 mod unsafe_list;
+mod untied;
 
 use codemap_answers::errors;
 use codemap_db::rusqlite::types::Value;
@@ -65,6 +66,7 @@ impl Question<'_> {
         messages.extend(UnsafeLists::new(db, config).notices(self.recipe_id())?);
         messages.extend(unread::crowded_folder(self, db)?);
         messages.extend(unclear::exports(self, db, config)?);
+        messages.extend(untied::uses(self, db)?);
         if self.recipe.is_none() {
             messages.extend(member_calls::find(db, self.sql)?);
         }
