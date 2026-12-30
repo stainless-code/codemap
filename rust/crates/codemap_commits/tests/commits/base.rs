@@ -396,6 +396,7 @@ mod links {
         let project = repository.project("", "{}");
         let base = project.open(&commit);
         assert!(base.config.root.join("node_modules/lib/keep.txt").exists());
+        drop(base);
         fs::remove_dir_all(project.cache()).unwrap();
         assert!(outside.path().join("keep.txt").exists());
     }
