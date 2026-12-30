@@ -147,6 +147,7 @@ import type { FoldersLook, ImportFolders } from "./import-folders";
 import { readMeta } from "./index-coverage";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
+import { persistNitroFolders } from "./nitro-folders";
 import { TIME_STEP_MS } from "./outer-files";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
@@ -1672,12 +1673,9 @@ export async function indexFiles(
   setMeta(db, META_PROJECT_ROOT, root);
 
   persistFileBarrelFlags(db, update?.parsed);
-  persistPackages(
-    db,
-    root,
-    update?.changed ?? safeFilePaths,
-    update?.filesMoved ?? true,
-  );
+  const clearedPaths = update?.changed ?? safeFilePaths;
+  persistPackages(db, root, clearedPaths, update?.filesMoved ?? true);
+  persistNitroFolders(db, root, clearedPaths);
 
   let wholeIndex: BindingIndexContext | undefined;
   if (update === undefined) {

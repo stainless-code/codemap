@@ -316,6 +316,16 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       banned_import_rules: { holds: "The setting `rules`, for imports." },
       banned_call_rules: { holds: "The setting `rules`, for calls." },
       entry_file_globs: { holds: "The setting `entryFiles`." },
+      nitro_folders: {
+        holds: "Server folders of Nitro, for each config.",
+        columns: {
+          file_path: "The `nitro.config.*` or `vite.config.*`",
+          app: "The folder of the config",
+          origin:
+            "The option that names the folder, or `server` and `root` for the usual ones",
+          folder: 'From the root of the project, `""` for the root itself',
+        },
+      },
       framework_entry_files: {
         holds: "A view: files that something loads without an import.",
         columns: {

@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 # Single FTP root — don't overlap uploads.
 concurrency:
@@ -137,3 +138,10 @@ jobs:
               done
             done
           fi
+
+      # Last, so that the website is out also when an issue on /roadmap is closed.
+      - name: Check the issues of the roadmap
+        if: steps.gate.outputs.release != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run docs:roadmap

@@ -69,6 +69,7 @@ Code and commands that load files by a pattern or a folder count too:
 For files in these places, use `entryFiles`:
 
 - A path or pattern that comes from a parameter, another file or the working folder, and a folder that a framework or a plugin reads by itself, such as the `dirs` of a Vite plugin.
+- In Nitro: folders with another name (`apiDir`, `routesDir`), a `rootDir`, a `serverDir` that is computed, imported or comes from a spread, the plugin `nitro` under another name, and the file `server.ts`, which version 3 finds by its name. With `serverDir: false`, `server/` counts all the same. What `ignore` leaves out counts as loaded.
 - A folder or pattern that code reads and then loads: `readdir`, `glob`, `fast-glob`, `Bun.Glob`, `requireAll`, `requireDir`.
 - Folders and patterns in settings: `entities` and `migrations` of an ORM, `entry` of a build tool, `dir` of `@fastify/autoload`.
 - `import.meta.webpackContext`, the option `base` of `import.meta.glob`, and `jiti` or `tsImport` with a variable.
