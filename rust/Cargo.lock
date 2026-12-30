@@ -254,7 +254,6 @@ dependencies = [
 name = "codemap_impact"
 version = "0.0.0"
 dependencies = [
- "codemap_db",
  "codemap_modules",
  "codemap_names",
  "codemap_project",
@@ -365,6 +364,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

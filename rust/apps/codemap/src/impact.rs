@@ -5,13 +5,12 @@ use std::process::ExitCode;
 use codemap_impact::{Directions, Impact, ImpactQuestion, Via, find_impact};
 use codemap_index::{Freshness, Need, Opened};
 use codemap_project::config::Overrides;
-use codemap_project::{Refusal, paths};
+use codemap_project::{Refusal, TypedPaths, paths};
 
 use crate::Project;
 use crate::args::whole_number;
 use crate::open::find_index;
 use crate::output::{fail, json, note, print};
-use crate::typed::TypedPaths;
 
 const USAGE: &str = include_str!("help/impact.txt");
 

@@ -19,3 +19,4 @@ codemap_text.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
+sha2.workspace = true

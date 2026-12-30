@@ -25,6 +25,3 @@ rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-
-[dev-dependencies]
-codemap_db.workspace = true
