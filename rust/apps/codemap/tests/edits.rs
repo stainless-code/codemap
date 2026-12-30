@@ -145,11 +145,15 @@ fn write(root: &Path, files: &[(&str, &str)]) {
 /// What the compiler says, where the packages of the TypeScript version are
 /// installed.
 fn compile(root: &Path, files: &[(&str, &str)]) -> String {
+    compile_as(root, files, "--module nodenext")
+}
+
+fn compile_as(root: &Path, files: &[(&str, &str)], module: &str) -> String {
     let tsc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/.bin/tsc");
     if !tsc.exists() || cfg!(windows) {
         return String::new();
     }
-    let options = "--noEmit --strict --allowJs --checkJs --target esnext --module nodenext";
+    let options = format!("--noEmit --strict --allowJs --checkJs --target esnext {module}");
     let paths = files.iter().map(|(path, _)| path);
     let output =
         Command::new(tsc).current_dir(root).args(options.split(' ')).args(paths).output().unwrap();
@@ -545,4 +549,188 @@ fn a_commit_has_only_the_files_of_the_run() {
     assert_eq!(git(&["diff", "--cached", "--name-only"]), "src/other.ts\n");
     assert_eq!(git(&["show", ":src/other.ts"]), "staged\n");
     assert_eq!(read(root, "src/other.ts"), "not staged\n");
+}
+
+// Faults that other tools had, see `rust/tasks/lessons.md`.
+
+#[test]
+fn an_import_for_types_in_the_docs_of_javascript_stays() {
+    let lib = "export class Box {}\nexport class Cup {}\nexport class Pot {}\nexport class Mug {}\nexport class Jar {}\nexport class Old {}\n";
+    let code = "import { Box, Cup, Pot, Mug, Jar, Old } from './a.js';
+/** Old
+ * @type {Box} */
+export const x = {};
+/** @param {Array<Cup>} a
+ * @returns {Promise<Pot>} Old */
+export async function f(a) { return a[0]; }
+f([]);
+/** @typedef {{ a: { b: 1 }, c: Mug,
+ *   d: Jar }} T */
+";
+    let files = [("a.js", lib), ("b.js", code)];
+    let (folder, said) = apply(&files, "unused-imports", "include_type_only=1");
+    assert_eq!(read(folder.path(), "b.js"), code.replace(", Old }", " }"), "{said}");
+    assert_eq!(compile(folder.path(), &files), "");
+}
+
+#[test]
+fn a_file_stays_a_module_without_its_imports() {
+    let bundler = "--module esnext --moduleResolution bundler --moduleDetection auto";
+    let own = [
+        ("a.ts", "export const x = 1, z = 2;\n"),
+        (
+            "b.ts",
+            "// first\nimport { x } from './a';\nimport {\n  z,\n} from './a';\ndeclare module './c' { interface C { b: 2 } }\ndeclare global { interface Window { my: 1 } }\n",
+        ),
+        ("c.ts", "import { x } from './a'\nexport interface C { a: 1 }\n"),
+        (
+            "d.ts",
+            "import type { C } from './c';\nexport const f = (c: C, w: Window) => c.a + c.b + w.my;\n",
+        ),
+        ("e.ts", "import { x } from './a'\nconst name = 1;\n"),
+    ];
+    let (folder, said) = apply(&own, "unused-imports", "include_type_only=0");
+    let root = folder.path();
+    assert_eq!(compile_as(root, &own, bundler), "", "{said}");
+    let changed = read(root, "b.ts");
+    assert!(changed.starts_with("// first\nexport {};\n\n"), "{changed}");
+    assert_eq!(read(root, "c.ts"), "\nexport interface C { a: 1 }\n");
+    assert_eq!(read(root, "e.ts"), "export {}\nconst name = 1;\n");
+}
+
+#[test]
+fn a_moved_module_is_listed_where_a_text_names_it() {
+    let code = "import { a } from './old';
+vi.mock('./old', () => ({ a: 2 }));
+jest.unmock('./old');
+const b = jest.requireActual<typeof import('./old')>('./old');
+const c = require.resolve('./old');
+const d = new URL('./old', import.meta.url);
+export type {} from './old';
+const no = ['./old', f('./old'), './older'];
+a;
+declare module './old' {}
+";
+    let files = [
+        ("b.test.ts", code),
+        ("c.ts", "vi.doMock(`./old`);\n"),
+        ("old.ts", "export const a = 1;\n"),
+    ];
+    let (folder, said) =
+        apply(&files, "migrate-import-source", "old_source=./old,new_source=./new");
+    assert_eq!(read(folder.path(), "b.test.ts"), code.replacen("./old", "./new", 1));
+    let lines = [2, 3, 4, 5, 6, 7, 10].map(|line| format!("  - b.test.ts:{line}\n")).concat();
+    assert!(said.contains(&format!("by hand:\n{lines}  - c.ts:1\n")), "{said}");
+}
+
+#[test]
+fn a_rename_names_the_other_half_of_a_declaration_file() {
+    let files = [
+        ("lib/x.d.ts", "export function listen(): void;\nexport function other(): void;\n"),
+        (
+            "lib/x.js",
+            "export function listen() {}\nexport function other() { const listen = 1; }\n",
+        ),
+        ("index.d.ts", "export { listen } from './lib/x.js';\n"),
+        ("index.js", "export { listen } from './lib/x.js';\n"),
+        ("use.ts", "import { listen } from './index.js';\nlisten();\n"),
+    ];
+    for (one, other) in [("lib/x.d.ts", "lib/x.js"), ("lib/x.js", "lib/x.d.ts")] {
+        let (_folder, said) =
+            rename(&files, &["listen", "hear", "--define-in", one, "--define-line", "1"]);
+        assert!(said.contains(&format!("  - {other}:1\n")), "{one}: {said}");
+    }
+    let (_folder, said) = rename(&files, &["listen", "hear", "--define-in", "lib/x.d.ts"]);
+    for place in ["index.d.ts:1", "index.js:1", "use.ts:1", "use.ts:2"] {
+        assert!(said.contains(place), "{said}");
+    }
+    // The variable inside has no other half.
+    let (_folder, said) =
+        rename(&files, &["listen", "hear", "--define-in", "lib/x.js", "--define-line", "2"]);
+    assert!(!said.contains("by hand"), "{said}");
+}
+
+#[test]
+fn a_rename_lists_uses_in_a_file_with_16_bits_for_each_letter() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    write(root, &[("a.ts", "export const old = 1;\n")]);
+    let code = "\u{feff}import { old } from './a';\r\n\r\nold;\r\n";
+    let little: Vec<u8> = code.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let big: Vec<u8> = code.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    fs::write(root.join("big.ts"), &big).unwrap();
+    fs::write(root.join("little.ts"), &little).unwrap();
+    let output = codemap(root, &["rename", "old", "fresh", "--yes"]).output().unwrap();
+    let said = text(&output);
+    let expected = "  - big.ts:1\n  - big.ts:3\n  - little.ts:1\n  - little.ts:3\n";
+    assert!(said.contains(expected), "{said}");
+    assert_eq!(fs::read(root.join("little.ts")).unwrap(), little);
+}
+
+#[test]
+fn a_rename_changes_the_right_one_of_two_names() {
+    let cases = [
+        // An interface and an imported value.
+        (
+            "import { value as old } from './v.js';\nexport interface old { n: number }\nexport class C implements old { n = old; }\n",
+            "import { value as old } from './v.js';\nexport interface fresh { n: number }\nexport class C implements fresh { n = old; }\n",
+        ),
+        // Defaults in patterns are uses, not keys.
+        (
+            "const old = 1;\nexport const f = ({ v = old, x: { y = old } }: any, [z = old]: any[]) => v + y + z;\n",
+            "const fresh = 1;\nexport const f = ({ v = fresh, x: { y = fresh } }: any, [z = fresh]: any[]) => v + y + z;\n",
+        ),
+        (
+            "export const f = ({ a, ...old }: any) => ({ a, old, ...old });\n",
+            "export const f = ({ a, ...fresh }: any) => ({ a, old: fresh, ...fresh });\n",
+        ),
+        (
+            "namespace old { export const enum E { A = 'a' } }\nexport const a: old.E = old.E.A;\n",
+            "namespace fresh { export const enum E { A = 'a' } }\nexport const a: fresh.E = fresh.E.A;\n",
+        ),
+        (
+            "export interface old { a?: 1 }\nexport const a: import('./a.js').old = {};\n",
+            "export interface fresh { a?: 1 }\nexport const a: import('./a.js').fresh = {};\n",
+        ),
+        // Members of other objects.
+        (
+            "export const old = 1;\nexport const o = { x: { old: 2 } };\no.x.old + o.x['old'] + old;\n",
+            "export const fresh = 1;\nexport const o = { x: { old: 2 } };\no.x.old + o.x['old'] + fresh;\n",
+        ),
+        (
+            "export const old = 1;\r\n// b\nold;\r\nexport const t = `x\n\ty ${old}\r\n  z`;\n",
+            "export const fresh = 1;\r\n// b\nfresh;\r\nexport const t = `x\n\ty ${fresh}\r\n  z`;\n",
+        ),
+        ("const old = {};\nexport default old;\n", "const fresh = {};\nexport default fresh;\n"),
+    ];
+    let passed_on = "export { default as old } from './a.js';\n";
+    for (code, expected) in cases {
+        let files = [("a.ts", code), ("v.ts", "export const value = 1;\n"), ("b.ts", passed_on)];
+        let files = if code.contains("default") { &files[..] } else { &files[..2] };
+        assert_eq!(compile_new(files), "", "{code}");
+        let (folder, said) = rename(files, &["old", "fresh", "--define-in", "a.ts"]);
+        assert_eq!(read(folder.path(), "a.ts"), expected, "{said}");
+        assert_eq!(compile(folder.path(), files), "", "{code}");
+        if code.contains("default") {
+            assert_eq!(read(folder.path(), "b.ts"), passed_on);
+        }
+    }
+}
+
+#[test]
+fn what_stands_beside_an_unused_import_stays() {
+    let import = "import { x } from './a.js';\n";
+    let around = [
+        ("#!/usr/bin/env node\n/*\n * Licence\n */\n", "// about y\nexport const y = 1;\n"),
+        (
+            "// @ts-check\n/** File */\n",
+            "@dec\nexport class A {}\ndeclare function dec(a: any): any;\n",
+        ),
+    ];
+    for (before, after) in around {
+        let code = format!("{before}{import}{after}");
+        let files = [("a.ts", "export const x = 1;\n"), ("b.ts", &*code)];
+        let (folder, said) = apply(&files, "unused-imports", "include_type_only=0");
+        assert_eq!(read(folder.path(), "b.ts"), format!("{before}\n{after}"), "{said}");
+    }
 }

@@ -164,7 +164,7 @@ fn answer(project: &Project, request: Request) -> Result<(), Refusal> {
     let config = project.config(&Overrides::default())?;
     let need = Need { reader: "This query", churn: batch.reads_churn(), no_update: !auto_index };
     let db = open_index(&config, &need)?;
-    let answers = batch.answer(&db, &config);
+    let answers = batch.answer(&db, &config, None);
     let text = format!("[{}]", answers.texts.join(","));
     print(if is_compact { text } else { pretty(&text) });
     answers.messages.iter().for_each(note);

@@ -47,7 +47,9 @@ httparse = "1"
 indexmap = "2"
 junction = "2"
 # The version that lightningcss 1.33.0 on npm is built from. Raise both together.
-lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor"] }
+lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = [
+  "visitor",
+] }
 memchr = "2"
 memory-stats = { version = "1", features = ["always_use_statm"] }
 notify = "9"
@@ -71,6 +73,7 @@ ruff_text_size = "=0.0.25"
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 rustc-hash = "2"
 rustix = { version = "1", default-features = false, features = [
+  "event",
   "fs",
   "process",
   "std",

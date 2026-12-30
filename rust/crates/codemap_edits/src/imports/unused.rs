@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use codemap_js::oxc::ast::ast::{ImportDeclaration, ImportDeclarationSpecifier, Statement};
-use codemap_js::oxc::span::GetSpan;
+use codemap_js::oxc::span::{GetSpan, Span};
 use codemap_js::{Allocator, Source};
 use codemap_modules::Jsx;
 use codemap_text::js;
@@ -14,7 +14,9 @@ use serde_json::Value;
 use super::names::{Specifier, without};
 use super::{set, without_edit_columns};
 use crate::line_edits::byte_at;
+use crate::rename::skipped::uses_type_in_docs;
 use crate::rows::{Row, text, whole_number};
+use crate::sources::is_module_statement;
 
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
@@ -25,6 +27,8 @@ pub(super) struct UnusedImports {
     for_jsx: FxHashSet<String>,
     /// TypeScript counts `{@link Name}` as a use.
     linked: FxHashSet<String>,
+    /// The comments of JSDoc in JavaScript, where they hold the types.
+    docs: Vec<String>,
 }
 
 /// One of the names in `edit_payload`.
@@ -63,16 +67,22 @@ impl UnusedImports {
             Regex::new(r"\{@link(?:code|plain)?\s+([\p{ID_Start}$_][\p{ID_Continue}$]*)")
                 .expect("a valid pattern")
         });
+        let is_javascript =
+            [".js", ".jsx", ".mjs", ".cjs"].iter().any(|ending| path.ends_with(ending));
+        let mut docs = Vec::new();
         let mut linked = FxHashSet::default();
         let mut for_jsx = FxHashSet::default();
-        if jsx.is_some() || text.contains("{@link") {
+        if jsx.is_some() || text.contains("{@link") || (is_javascript && text.contains("/**")) {
             let arena = Allocator::default();
             let source = Source::read(&arena, path, &text);
             let comments = source.iter().flat_map(|source| &source.program.comments);
             let blocks: Vec<_> = comments.filter(|comment| comment.is_block()).collect();
             for comment in blocks.iter().filter(|comment| comment.is_jsdoc()) {
-                let links = LINK.captures_iter(comment.content_span().source_text(&text));
-                linked.extend(links.map(|link| link[1].to_owned()));
+                let comment = comment.content_span().source_text(&text);
+                linked.extend(LINK.captures_iter(comment).map(|link| link[1].to_owned()));
+                if is_javascript {
+                    docs.push(comment.to_owned());
+                }
             }
             if let Some(jsx) = jsx {
                 let blocks: Vec<_> =
@@ -80,7 +90,7 @@ impl UnusedImports {
                 for_jsx = names_for_jsx(&blocks.join("\n"), &jsx());
             }
         }
-        Self { path: path.to_owned(), text, for_jsx, linked }
+        Self { path: path.to_owned(), text, for_jsx, linked, docs }
     }
 
     pub(super) fn rows(&self, row: &Row, line: u64) -> Vec<Row> {
@@ -90,7 +100,11 @@ impl UnusedImports {
             .and_then(|names| names.iter().map(Name::of).collect());
         let last_line = row.get("line_end").and_then(whole_number);
         let (Some(names), Some(last_line)) = (names, last_line) else { return Vec::new() };
-        let is_unused = |name: &&Name| name.is_unused && !self.for_jsx.contains(&name.text);
+        let is_unused = |name: &&Name| {
+            name.is_unused
+                && !self.for_jsx.contains(&name.text)
+                && !self.docs.iter().any(|comment| uses_type_in_docs(comment, &name.text))
+        };
         let unused: Vec<&str> =
             names.iter().filter(is_unused).map(|name| name.text.as_str()).collect();
         if unused.is_empty() {
@@ -134,6 +148,38 @@ impl UnusedImports {
             row
         };
         changes.into_iter().flatten().map(to_row).collect()
+    }
+
+    /// `rows` are all of this file. Without its last import, it may be a script,
+    /// whose names are there for all files and whose `declare module` replaces a
+    /// module. An `export {}` keeps it what it is.
+    pub(super) fn keep_module(&self, rows: &mut [Row]) {
+        let is_empty =
+            |row: &&Row| text(row, "after_pattern").is_some_and(|after| js::trim(after).is_empty());
+        let emptied: FxHashSet<u64> = rows
+            .iter()
+            .filter(is_empty)
+            .filter_map(|row| row.get("line_start").and_then(whole_number))
+            .collect();
+        let arena = Allocator::default();
+        let source =
+            if emptied.is_empty() { None } else { Source::read(&arena, &self.path, &self.text) };
+        let Some(source) = source else { return };
+        let line = |span: Span| u64::from(source.lines.line(span.start));
+        let statements = source.program.body.iter().filter(|it| is_module_statement(it));
+        let spans: Vec<Span> = statements.map(GetSpan::span).collect();
+        let Some(first) = spans.first().copied() else { return };
+        if !spans.iter().all(|span| emptied.contains(&line(*span))) {
+            return;
+        }
+        let is_first =
+            |row: &&mut Row| row.get("line_start").and_then(whole_number) == Some(line(first));
+        if let Some(row) = rows.iter_mut().find(is_first) {
+            let mark = text(row, "after_pattern").unwrap_or_default();
+            let end = if first.source_text(&self.text).ends_with(';') { ";" } else { "" };
+            let after = format!("{mark}export {{}}{end}");
+            set(row, &[("after_pattern", after.into())]);
+        }
     }
 
     fn cut_line(&self, line: u64, names: &[Name], removed: &[&str]) -> Option<Change<'_>> {

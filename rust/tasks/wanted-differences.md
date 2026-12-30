@@ -25,6 +25,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - MCP transports > selects a declared testReads test over MCP affected: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > answers MCP affected from changed_since on an unindexed repo: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
 - MCP transports > refuses MCP show on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
+- MCP transports > refuses MCP affected on a damaged index, also with an empty path list: A damaged index in codemap's own place is replaced by a new one, and the question is answered. With `databasePath`, or with automatic indexing off, it is still refused.
 - CLI transports > refuses `codemap show` on a partial index with automatic indexing off: The partial index has every file with this name, so `show` answers from it, as recipes do.
 - CLI transports > answers `codemap affected --stdin` and refuses it with automatic indexing off: `affected` makes no index, so the refusal says that there is no index, not that it is partial.
 

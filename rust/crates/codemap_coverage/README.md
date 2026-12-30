@@ -11,6 +11,9 @@ let summary = ingest(&mut db, &config.root, &request)?;
 
 ## Differences
 
+- **Code that Node.js compiles while it runs,** such as TypeScript with an `enum`, or `dist/a.js` with a source map. `NODE_V8_COVERAGE` has the places of the code that ran. They are led back with the source map that Node.js writes beside them (`source_map.rs`). The TypeScript version takes them for places in the source: in our example, a function that never ran has 75 %. Without a usable map a file is left out: `skipped.compiled_files`. The same goes for an Istanbul report that still has an `inputSourceMap`.
+- **Files that changed after the report was written** are named (`changed_files`), because its lines may belong to other functions by now. Less than a second doesn't count. Later answers say so too: `OUTDATED_FILES` is for the recipes about coverage and for `codemap file`. The index keeps one time for all reports, that of the last one. So a file from an older report that changed before the last one was written isn't noticed.
+- **`SF:file:///…/a.ts`, and `src\a.ts` from Windows on another system,** are found.
 - **Several records about one file count once.** Two reports that were put together with `cat`, or one with a record for each test:
 
   ```text

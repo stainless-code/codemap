@@ -87,6 +87,11 @@ impl Program {
                 "{error}; this version has its own Node, which needs glibc and doesn't run on musl systems such as Alpine"
             );
         }
+        if cfg!(unix) && error.kind() == std::io::ErrorKind::PermissionDenied {
+            return format!(
+                "the downloaded program isn't allowed to run: {error}. If its disk allows no programs (noexec), set XDG_CACHE_HOME to a folder on another one"
+            );
+        }
         error.to_string()
     }
 

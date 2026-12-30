@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use codemap_answers::errors;
+use codemap_index::{Line, replace_if_damaged};
 use codemap_project::{Config, Refusal};
 use codemap_recipes::{Catalog, Recipe, record_run};
 
@@ -109,6 +110,11 @@ impl Server {
         self.life.end(reason, patience, || self.index.stop(&self.settings.place.state_dir));
     }
 
+    /// The client has closed its input, but may still read.
+    pub(crate) fn finish(&self, reason: &str) {
+        self.life.finish(reason, PATIENCE, || self.index.stop(&self.settings.place.state_dir));
+    }
+
     /// Read again for each question, so that a new recipe is there at once.
     pub(crate) fn catalog(&self) -> Catalog {
         let catalog = Catalog::load(&self.settings.place.state_dir);
@@ -151,6 +157,23 @@ impl Server {
         } else {
             self.call(stop)?
         };
-        tools::answer(self, tool, args, &call)
+        let answer = tools::answer(self, tool, args, &call);
+        if codemap_db::has_met_damage() {
+            self.replace_damaged_index();
+        }
+        answer
+    }
+
+    /// The answer is lost, but the next one isn't.
+    fn replace_damaged_index(&self) {
+        let Ok(config) = self.settings.without_running() else { return };
+        let mut tell = |line| {
+            if let Line::Note(line) = line {
+                log(line);
+            }
+        };
+        if let Err(problem) = replace_if_damaged(&config, &mut tell) {
+            log(problem.to_string());
+        }
     }
 }

@@ -10,7 +10,7 @@ use crate::copy::{Fit, copy, fit};
 use crate::draft::Draft;
 use crate::open::open;
 use crate::run::Problem;
-use crate::session::Session;
+use crate::session::{Copying, Session};
 
 struct Nearest {
     database: PathBuf,
@@ -21,10 +21,13 @@ struct Nearest {
 /// so. The copy still has to follow the files: until then it has what somebody
 /// wrote in the other worktree. Whoever calls this holds the lock.
 pub(crate) fn start(config: &Config, session: &mut Session) -> Option<Draft> {
+    if session.copying == Copying::GivenUp {
+        return None;
+    }
     let Nearest { database, fit } = nearest(config)?;
     let copied = match fit {
         Fit::Misfit(reason) => Err(reason),
-        Fit::Changed(_) => draft_from(&database, config).map_err(|error| error.to_string()),
+        Fit::Changed(_) => draft_from(&database, config).map_err(|problem| problem.about_a_copy()),
     };
     let from = database.display();
     session.note(match &copied {
@@ -33,6 +36,9 @@ pub(crate) fn start(config: &Config, session: &mut Session) -> Option<Draft> {
             format!("Making a new index. The one in {from} can't be copied: {reason}.")
         }
     });
+    if copied.is_ok() {
+        session.copying = Copying::Done;
+    }
     copied.ok()
 }
 

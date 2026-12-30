@@ -41,6 +41,7 @@ Each row carries `source` (the module specifier), `unused_names` (a JSON array o
 
 - **Exact line edits** — the recipe emits indexed positions (line, specifier columns); the shared query boundary reads the current source file on disk, but only when the path is in the index, to fill `before_pattern` and `after_pattern`. Quotes, spacing, `import type`, aliases (`foo as bar`), `type Foo` inside braces, `default, { named }` imports, and import attributes (`with { type: "json" }`) match the source as written. In a query, a changed or missing file omits the row; in apply, it reaches the apply engine as the `file content changed since rows were computed` or `file missing` conflict.
 - **One row per changed line** — a statement on one line gives one row that removes every unused name (for example `import { used, a, b }` becomes `import { used }`). A statement over several lines gives one row per line that changes, each with the statement's `unused_names`. When every name is unused, its lines are emptied; run your formatter to drop the blank lines.
+- **The last import of a file** becomes `export {}` when nothing else makes the file a module. Without it, its names could be there for all files, and its `declare module "x"` would replace the types of `x`.
 - **All names unused** — when every specifier on the line is unused and the import statement is alone on its line, `after_pattern` is `""` (or the line's leading U+FEFF when line 1 starts with a BOM) and the line's content is deleted. Mixed default + named imports drop the default and its comma, or the named braces when no named binding remains.
 - **Left out (no row):** imports with a namespace or side-effect companion, two statements on one line, a comment inside or beside a statement over several lines, a comment or other code beside a statement on one line, and an edit that would not parse. Apply those by hand.
 
@@ -57,6 +58,7 @@ Each row carries `source` (the module specifier), `unused_names` (a JSON array o
 ## Names that are kept
 
 - **`React` with classic JSX.** In a file with JSX, `React` (or the factory that `jsxFactory` or `@jsx` names) is kept unless the JSX is compiled the automatic way: a tsconfig with `jsx` set to `react-jsx`, `react-jsxdev` or `preserve`, or the matching pragma. A file without a tsconfig that says so keeps it. If your own build compiles `preserve` JSX the classic way, check `React` rows before you apply them.
+- **Types in JSDoc of JavaScript files,** such as `@param {Name} x`. There they are the only types.
 - **`{@link Name}`.** TypeScript counts it as a use, so the name stays. It is in `unused_names` and `link_only_names`. When a statement has nothing else to remove, its row has no edit, and apply passes it by.
 
 ## False positives (review required)

@@ -110,3 +110,17 @@ fn a_program_of_another_version_is_not_kept() {
         "{errors}"
     );
 }
+
+/// As on a disk that allows no programs, which a home folder can be.
+#[test]
+fn says_what_helps_when_the_download_may_not_run() {
+    let pinned = Pinned::new(PROGRAM, |unpacked| {
+        let program = unpacked.join("codemap");
+        fs::set_permissions(program, fs::Permissions::from_mode(0o644)).unwrap();
+    });
+    let refused = pinned.run(&["query"]);
+    let errors = String::from_utf8(refused.stderr).unwrap();
+    assert_eq!(refused.status.code(), Some(1), "{errors}");
+    assert!(errors.contains("noexec"), "{errors}");
+    assert!(errors.contains("set XDG_CACHE_HOME"), "{errors}");
+}

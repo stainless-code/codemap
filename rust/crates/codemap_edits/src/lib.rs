@@ -10,6 +10,7 @@ mod evidence;
 mod imports;
 mod line_edits;
 mod migrate;
+mod module_names;
 mod recipe;
 mod rename;
 mod replace;
