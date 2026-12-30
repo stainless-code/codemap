@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use codemap_db::unfollowed::OTHER_LANGUAGES;
 use codemap_modules::{Loads, Modules};
 use indexmap::IndexSet;
 use rusqlite::Connection;
@@ -21,6 +22,18 @@ pub struct GoneFiles {
 /// the change.
 const BARE: &str =
     "source NOT LIKE './%' AND source NOT LIKE '../%' AND source != '.' AND source != '..'";
+
+/// The modules that files in Python name and that aren't there. `from a import b`
+/// may have meant the module `a.b`.
+const PYTHON: &str = "
+    SELECT i.file_path, i.source FROM files f CROSS JOIN imports i ON i.file_path = f.path
+    WHERE f.language = 'python' AND i.resolved_path IS NULL
+    UNION
+    SELECT s.file_path, rtrim(s.source, '.') || iif(s.source GLOB '*.', s.source, '.')
+             || s.imported_name
+    FROM files f CROSS JOIN import_specifiers s ON s.file_path = f.path AND s.kind = 'named'
+    WHERE f.language = 'python'
+    ORDER BY 1, 2";
 
 /// Of `changed`, only those that are gone count.
 pub fn find_gone_files(
@@ -66,13 +79,22 @@ pub fn find_gone_files(
     ];
     for (query, loads) in queries {
         let sql = format!(
-            "SELECT file_path, source FROM ({query}) WHERE resolved_path IS NULL OR ({BARE})"
+            "SELECT file_path, source FROM ({query}) WHERE (resolved_path IS NULL OR ({BARE}))
+               AND file_path NOT IN {OTHER_LANGUAGES}"
         );
         let imports: Vec<(String, String)> =
             rows(db, &sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
         for (importer, specifier) in imports {
             if let Some(path) = paths.meant_by(&importer, &specifier, loads) {
                 add(path, importer);
+            }
+        }
+    }
+    for (importer, module) in rows(db, PYTHON, [], |row| Ok((row.get(0)?, row.get(1)?)))? {
+        let (importer, module): (String, String) = (importer, module);
+        for path in &gone {
+            if modules.python_module_was_in(&importer, &module, path) {
+                add(path, importer.clone());
             }
         }
     }

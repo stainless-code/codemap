@@ -77,6 +77,26 @@ fn an_import_leads_from_a_function_to_its_callers_and_tests() {
     assert_eq!(tests_for(&root, "shop/other.py"), ["tests/test_other.py"]);
 
     // The module moves, and one more function calls it.
+    let before = ["shop/cart.py", "shop/price.py"].map(|path| root.join(path));
+    let texts = before.each_ref().map(|path| fs::read(path).unwrap());
+    fs::remove_file(&before[1]).unwrap();
+    assert_eq!(tests_for(&root, "shop/price.py"), ["tests/test_cart.py"]);
+    write(
+        &root,
+        "shop/cart.py",
+        "from . import price\n\ndef pay(cart):\n    return price.total(cart)\n",
+    );
+    assert_eq!(tests_for(&root, "shop/price.py"), ["tests/test_cart.py"]);
+    write(
+        &root,
+        "shop/cart.py",
+        "import shop.price\n\ndef pay(cart):\n    return shop.price.total(cart)\n",
+    );
+    assert_eq!(tests_for(&root, "shop/price.py"), ["tests/test_cart.py"]);
+    assert_eq!(tests_for(&root, "shop/pric.py"), [""; 0]);
+    for (path, text) in before.iter().zip(texts) {
+        fs::write(path, text).unwrap();
+    }
     fs::remove_file(root.join("shop/price.py")).unwrap();
     write(&root, "shop/money/__init__.py", "from .sums import total\n");
     write(&root, "shop/money/sums.py", "def total(items):\n    return sum(items)\n");
@@ -212,4 +232,56 @@ fn a_test_uses_the_fixtures_that_its_parameters_name() {
     assert_eq!(callers(&root, "app --in tests/web/more/conftest.py").len(), 1);
     fs::remove_file(root.join("tests/web/more/conftest.py")).unwrap();
     assert_eq!(callers(&root, near).len(), 2);
+}
+
+/// `test`, or `test <- file` with the file that is loaded without an import.
+fn reached_tests(root: &Path, file: &str) -> Vec<String> {
+    let answer = ask(root, &format!("affected {file} --json"));
+    let text = |value: &Value| value.as_str().map(ToOwned::to_owned);
+    let shown = |one: &Value| match text(&one["loaded_through"]) {
+        Some(through) => format!("{} <- {through}", text(&one["test_path"]).unwrap()),
+        None => text(&one["test_path"]).unwrap(),
+    };
+    answer.as_array().unwrap().iter().map(shown).collect()
+}
+
+#[test]
+fn a_change_also_reaches_tests_that_import_nothing_of_it() {
+    let (_folder, root) = project(&[
+        ("shop/__init__.py", "from .setup import start\n"),
+        ("shop/setup.py", "def start(): pass\n"),
+        ("shop/cart.py", "def pay(): pass\n"),
+        ("shop/web/__init__.py", ""),
+        ("shop/web/page.py", "def show(): pass\n"),
+        ("db.py", "def connect(): pass\n"),
+        ("tests/conftest.py", "import db\n"),
+        ("tests/test_cart.py", "from shop.cart import pay\ndef test_pay(): pay()\n"),
+        ("tests/web/conftest.py", ""),
+        ("tests/web/test_page.py", "from shop.web.page import show\ndef test_show(): show()\n"),
+        ("tests/web/helper.py", ""),
+        ("other/test_db.py", "import db\ndef test_db(): pass\n"),
+        ("other/test_none.py", "def test_none(): pass\n"),
+    ]);
+    assert_eq!(
+        reached_tests(&root, "db.py"),
+        [
+            "other/test_db.py",
+            "tests/test_cart.py <- tests/conftest.py",
+            "tests/web/test_page.py <- tests/conftest.py",
+        ]
+    );
+    let in_web = "tests/web/test_page.py <- tests/web/conftest.py";
+    assert_eq!(reached_tests(&root, "tests/web/conftest.py"), [in_web]);
+    assert_eq!(
+        reached_tests(&root, "shop/setup.py"),
+        ["tests/test_cart.py <- shop/__init__.py", "tests/web/test_page.py <- shop/__init__.py",]
+    );
+    let in_web = "tests/web/test_page.py <- shop/web/__init__.py";
+    assert_eq!(reached_tests(&root, "shop/web/__init__.py"), [in_web]);
+    let said = codemap(&root, &["affected", "db.py"]).err;
+    let sentence = "2 more test files need `tests/conftest.py`, which pytest loads without an import in the test (`loaded_through`).";
+    assert!(said.contains(sentence), "{said}");
+    fs::remove_file(root.join("tests/web/conftest.py")).unwrap();
+    let in_web = "tests/web/test_page.py <- tests/web/conftest.py";
+    assert_eq!(reached_tests(&root, "tests/web/conftest.py"), [in_web]);
 }

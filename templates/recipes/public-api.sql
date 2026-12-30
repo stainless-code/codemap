@@ -26,6 +26,7 @@ named AS (
   FROM walk w
   JOIN exports e ON e.file_path = w.file
   WHERE e.name != '*' AND NOT (w.via_star = 1 AND e.name = 'default')
+    AND e.kind <> 'internal'
 ),
 unknown AS (
   SELECT DISTINCT '*' AS name, 're-export' AS kind, e.file_path, e.line_start, e.re_export_source

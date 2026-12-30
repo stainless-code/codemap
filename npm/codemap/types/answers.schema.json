@@ -222,6 +222,10 @@
         "package_fallback": {
           "type": "string",
           "description": "The import that only says which package the test needs."
+        },
+        "loaded_through": {
+          "type": "string",
+          "description": "The `conftest.py` or `__init__.py` on the way that pytest or Python loads by\nitself. No import leads to the test."
         }
       },
       "required": [

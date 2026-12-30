@@ -111,6 +111,7 @@ unimported AS (
    AND s.line_number = 0
   WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader IN ('import', 'whole object'))
     AND e.is_default = 0
+    AND e.kind <> 'internal'
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix

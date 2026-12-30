@@ -3,7 +3,11 @@
   "question": "Which files are in a ring of imports that Python runs when it loads them?",
   "project": "aiohttp",
   "ask": {
-    "codemap": ["query", "--json", "--recipe", "circular-imports"]
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path FROM module_cycles WHERE kind = 'static'"
+    ]
   },
   "unit": "files",
   "with_tests": true,

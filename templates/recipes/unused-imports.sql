@@ -43,6 +43,7 @@ marked AS (
           FROM exports ex
           WHERE ex.file_path = s.file_path
             AND ex.name = s.local_name
+            AND ex.kind <> 'internal'
         )
       THEN 1
       ELSE 0

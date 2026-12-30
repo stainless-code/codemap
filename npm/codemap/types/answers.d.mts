@@ -96,6 +96,11 @@ interface AffectedTest {
   impact_depth: number;
   /** The import that only says which package the test needs. */
   package_fallback?: string;
+  /**
+   * The `conftest.py` or `__init__.py` on the way that pytest or Python loads by
+   * itself. No import leads to the test.
+   */
+  loaded_through?: string;
 }
 
 interface AffectedAnswer {

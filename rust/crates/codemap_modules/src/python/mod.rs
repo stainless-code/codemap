@@ -126,6 +126,26 @@ impl PythonModules {
         Ok(found)
     }
 
+    /// Whether a file would be the module if it were there.
+    pub(crate) fn could_be_in(&self, file: &str, module: &str, path: &str) -> bool {
+        let name = module.trim_start_matches('.');
+        let dots = module.len() - name.len();
+        let place = name.replace('.', "/");
+        let is_there = |start: &str| {
+            let stem = if place.is_empty() { start.to_owned() } else { below(start, &place) };
+            let rest = path.strip_prefix(&*stem);
+            rest.is_some_and(|rest| {
+                matches!(rest, "" | ".py" | ".pyi" | "/__init__.py" | "/__init__.pyi")
+            }) || stem.strip_prefix(path).is_some_and(|rest| rest.starts_with('/'))
+        };
+        if dots == 0 {
+            return self.starts_of(file).iter().any(|start| is_there(&start.folder));
+        }
+        let above =
+            (0..dots).try_fold(file, |folder, _| (!folder.is_empty()).then(|| around(folder)));
+        above.is_some_and(is_there)
+    }
+
     /// Where a new file could change an answer that leads to no file.
     pub(crate) fn folders_of(&self, file: &str, module: &str) -> Vec<String> {
         let mut folders: Vec<String> = Vec::new();

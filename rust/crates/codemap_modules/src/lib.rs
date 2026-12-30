@@ -95,6 +95,13 @@ impl Modules {
         self.resolver.resolve(file, specifier, kind)
     }
 
+    /// Whether `module`, as a file in Python names it, would have been in the file
+    /// `gone`, or below the folder `gone`.
+    pub fn python_module_was_in(&self, file: &str, module: &str, gone: &str) -> bool {
+        let python = self.resolver.python.as_ref();
+        python.is_some_and(|python| python.could_be_in(file, module, gone))
+    }
+
     /// Whether an import that leads to no file belongs to a library.
     pub fn is_library(&self, file: &str, specifier: &str) -> bool {
         match self.resolver.python_target(file, specifier) {
