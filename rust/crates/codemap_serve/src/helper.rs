@@ -7,7 +7,7 @@ use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{self, Child, ChildStdin, Stdio};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,8 +18,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::answer::Failure;
+use crate::checkout::Call;
 use crate::log;
-use crate::server::Call;
+use crate::runs::{self, Runs};
 
 /// How often a waiting call looks around.
 const LOOK: Duration = Duration::from_millis(50);
@@ -27,6 +28,13 @@ const LOOK: Duration = Duration::from_millis(50);
 /// Does one piece of work at a time.
 #[derive(Debug)]
 pub(crate) struct Helper {
+    runs: Arc<Runs>,
+    shared: Arc<Shared>,
+}
+
+/// With the thread that listens to the run.
+#[derive(Debug)]
+struct Shared {
     state: Mutex<State>,
     has_ended: Condvar,
 }
@@ -54,6 +62,7 @@ struct Run {
     child: Child,
     /// The run ends when this is closed.
     _input: ChildStdin,
+    _turn: runs::Run,
 }
 
 /// What a helper does, with the settings that count for it. It never loads the
@@ -75,30 +84,41 @@ pub(crate) struct Done {
 }
 
 impl Helper {
-    pub(crate) const fn new() -> Self {
-        Self { state: Mutex::new(State::NEW), has_ended: Condvar::new() }
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) fn new(runs: &Arc<Runs>) -> Self {
+        let shared = Shared { state: Mutex::new(State::NEW), has_ended: Condvar::new() };
+        Self { runs: Arc::clone(runs), shared: Arc::new(shared) }
     }
 
     /// Waits for the run that is going on, or for a new one. `not_yet` says how
     /// far it is when the call can't wait any longer. A crash is an error only for
     /// the call that the run began with, because the others can try it again.
     pub(crate) fn run(
-        &'static self,
+        &self,
         work: Work,
         call: &Call,
         not_yet: impl FnOnce() -> String,
     ) -> Result<Done, Failure> {
-        let mut state = self.state();
-        let is_own = state.run.is_none();
-        self.start(&mut state, work)?;
+        let mut state = self.shared.state();
         let before = state.ended;
+        let mut has_begun = state.run.is_some();
+        let mut is_own = false;
+        let mut waiting = None;
         loop {
             if call.stop.is_set() || state.is_stopped {
                 return Err(Failure::cancelled());
+            }
+            if !has_begun && state.ended == before {
+                if state.run.is_some() {
+                    has_begun = true;
+                } else if let Some(turn) = self.runs.begin(call.is_question) {
+                    self.start(&mut state, work, turn)?;
+                    (has_begun, is_own) = (true, true);
+                } else if call.is_question && waiting.is_none() {
+                    waiting = Some(self.runs.wait());
+                }
+                if has_begun {
+                    waiting = None;
+                }
             }
             if state.ended > before {
                 return match state.outcome.clone() {
@@ -111,17 +131,14 @@ impl Helper {
                 return Err(Failure::new(503, not_yet()));
             }
             state = self
+                .shared
                 .has_ended
                 .wait_timeout(state, LOOK)
                 .map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state);
         }
     }
 
-    /// Starts a run, unless one is going on.
-    fn start(&'static self, state: &mut State, work: Work) -> Result<(), Failure> {
-        if state.run.is_some() || state.is_stopped {
-            return Ok(());
-        }
+    fn start(&self, state: &mut State, work: Work, turn: runs::Run) -> Result<(), Failure> {
         let Work { command, config, part } = work;
         let started = env::current_exe().and_then(|program| {
             program::command(program)
@@ -143,9 +160,30 @@ impl Helper {
         let order = json!({ "settings": config.user, "part": part });
         // If it has ended already, its exit says more than this.
         drop(writeln!(input, "{order}"));
-        state.run = Some(Run { child, _input: input });
-        thread::spawn(move || self.follow(BufReader::new(errors), output));
+        state.run = Some(Run { child, _input: input, _turn: turn });
+        let shared = Arc::clone(&self.shared);
+        thread::spawn(move || shared.follow(BufReader::new(errors), output));
         Ok(())
+    }
+
+    /// Ends the run that is going on, for good. Gives its number.
+    pub(crate) fn stop(&self) -> Option<u32> {
+        let mut state = self.shared.state();
+        state.is_stopped = true;
+        let run = state.run.take().map(|mut run| {
+            drop(run.child.kill());
+            drop(run.child.wait());
+            run.child.id()
+        });
+        drop(state);
+        self.shared.has_ended.notify_all();
+        run
+    }
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Passes on what the run says, until it ends.
@@ -173,20 +211,6 @@ impl Helper {
         state.ended += 1;
         drop(state);
         self.has_ended.notify_all();
-    }
-
-    /// Ends the run that is going on, for good. Gives its number.
-    pub(crate) fn stop(&self) -> Option<u32> {
-        let mut state = self.state();
-        state.is_stopped = true;
-        let run = state.run.take().map(|mut run| {
-            drop(run.child.kill());
-            drop(run.child.wait());
-            run.child.id()
-        });
-        drop(state);
-        self.has_ended.notify_all();
-        run
     }
 }
 

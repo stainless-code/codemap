@@ -26,6 +26,7 @@ struct Project {
     folder: TempDir,
     root: PathBuf,
     bell: Arc<Bell>,
+    watcher: Option<Watcher>,
 }
 
 impl Project {
@@ -33,7 +34,8 @@ impl Project {
     fn new(below: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let top = paths::canonical(folder.path());
-        let project = Self { root: top.join(below), folder, bell: Arc::new(Bell::default()) };
+        let bell = Arc::new(Bell::default());
+        let project = Self { root: top.join(below), folder, bell, watcher: None };
         project.write("src/lib/a.ts", "export const a = 1;\n");
         project.write("node_modules/x/index.js", "1");
         project.write("generated/deep/g.ts", "1");
@@ -46,8 +48,8 @@ impl Project {
     }
 
     fn watched(below: &str) -> Self {
-        let project = Self::new(below);
-        project.watch();
+        let mut project = Self::new(below);
+        project.watcher = Some(project.watch());
         project
     }
 
@@ -175,8 +177,9 @@ fn a_second_working_tree() {
     let other = tempfile::tempdir().unwrap();
     let root = paths::canonical(other.path()).join("tree");
     git(&project.root, &["worktree", "add", "-q", root.to_str().unwrap(), "-b", "tree"]);
-    let tree = Project { root, folder: other, bell: Arc::new(Bell::default()) };
-    tree.watch();
+    let bell = Arc::new(Bell::default());
+    let mut tree = Project { root, folder: other, bell, watcher: None };
+    tree.watcher = Some(tree.watch());
     git(&tree.root, &["commit", "-qm", "two", "--allow-empty"]);
     tree.rings("a commit, whose files are elsewhere");
     git(&project.root, &["commit", "-qm", "three", "--allow-empty"]);
@@ -213,28 +216,49 @@ fn learns_what_git_ignores() {
 #[cfg(target_os = "linux")]
 #[test]
 fn ignored_folders_are_not_watched() {
-    use std::os::unix::fs::MetadataExt;
-
-    let project = Project::new("");
+    let mut project = Project::new("");
     for round in 0..300 {
         project.write(&format!("generated/more{round}/g.ts"), "1");
     }
-    project.watch();
+    project.watcher = Some(project.watch());
     project.write("generated/deep/g.ts", "2");
     fs::create_dir(project.path("dist")).unwrap();
     fs::remove_dir(project.path("dist")).unwrap();
     project.rings("a folder that Git doesn't ignore");
     project.write("generated/new/deeper/g.ts", "2");
     project.stays_quiet("ignored folders");
-    let own = format!(" ino:{:x} ", fs::metadata(&project.root).unwrap().ino());
-    let watched = fs::read_dir("/proc/self/fdinfo")
-        .unwrap()
-        .flatten()
-        .filter_map(|entry| fs::read_to_string(entry.path()).ok())
-        // Other tests watch too.
-        .find(|info| info.contains(&own))
-        .map(|info| info.matches("inotify wd:").count())
-        .unwrap();
     // The root, src, src/lib, .codemap, .git, logs
-    assert_eq!(watched, 6);
+    assert_eq!(watched_folders(&project.root), 6);
+}
+
+#[cfg(target_os = "linux")]
+fn watched_folders(root: &Path) -> usize {
+    use std::os::unix::fs::MetadataExt;
+
+    let own = format!(" ino:{:x} ", fs::metadata(root).unwrap().ino());
+    let watchers = fs::read_dir("/proc/self/fdinfo").unwrap().flatten();
+    let mut watchers = watchers.filter_map(|entry| fs::read_to_string(entry.path()).ok());
+    // Other tests watch too.
+    let own = watchers.find(|info| info.contains(&own));
+    own.map_or(0, |info| info.matches("inotify wd:").count())
+}
+
+#[test]
+fn a_watcher_that_is_dropped_gives_everything_back() {
+    let mut project = Project::watched("");
+    project.write("src/b.ts", "1");
+    project.rings("a new file");
+    #[cfg(target_os = "linux")]
+    assert_ne!(watched_folders(&project.root), 0);
+    drop(project.watcher.take());
+    #[cfg(target_os = "linux")]
+    {
+        let end = Instant::now() + Duration::from_secs(10);
+        while watched_folders(&project.root) > 0 {
+            assert!(Instant::now() < end, "it still watches");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    project.write("src/b.ts", "2");
+    project.stays_quiet("a project that nobody watches");
 }

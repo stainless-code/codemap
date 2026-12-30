@@ -23,9 +23,9 @@ use serde_json::Value;
 use super::search::MOST_HITS;
 use super::{Tool, check, read};
 use crate::answer::{Answer, Failure, JSON, Notes, PLAIN, SARIF};
+use crate::checkout::{Call, Checkout};
 use crate::index::Open;
 use crate::log;
-use crate::server::{Call, Server};
 
 /// More than any client takes. One question must not take the memory of all.
 const MOST_MEGABYTES: usize = 32;
@@ -267,13 +267,9 @@ impl<'a> Statement<'a> {
     }
 }
 
-pub(super) fn open(
-    server: &'static Server,
-    reads_churn: bool,
-    call: &Call,
-) -> Result<Open, Failure> {
+pub(super) fn open(checkout: &Checkout, reads_churn: bool, call: &Call) -> Result<Open, Failure> {
     let need = Need { reader: "This query", churn: reads_churn, no_update: false };
-    server.index.open(&call.config, &need, call)
+    checkout.index.open(&call.config, &need, call)
 }
 
 fn send(found: Found, open: Open) -> Answer {
@@ -312,14 +308,14 @@ struct One {
     options: Options,
 }
 
-pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn one(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let One { sql, texts, regex, ignore_case, whole_word, r#in, options } = read(args)?;
     if texts.is_none() && (regex || ignore_case || whole_word || r#in.is_some()) {
         let reason = "regex, ignore_case, whole_word and in are for `texts`.";
         return Err(Failure::new(400, reason));
     }
     options.check()?;
-    let open = open(server, sql::reads_churn(&sql), call)?;
+    let open = open(checkout, sql::reads_churn(&sql), call)?;
     let search = texts.map(|texts| Request {
         texts,
         regex,
@@ -333,9 +329,9 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
     Ok(send(found, open))
 }
 
-pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn batch(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let batch: Batch = read(args)?;
-    let open = open(server, batch.reads_churn(), call)?;
+    let open = open(checkout, batch.reads_churn(), call)?;
     let Answers { texts, messages } = batch.answer(&open.db, &call.config, Some(MOST_MEGABYTES));
     let found = Found::json(format!("[{}]", texts.join(",")));
     Ok(send(Found { messages, ..found }, open))
@@ -362,13 +358,13 @@ struct OfRecipe {
 
 /// What the recipe measured at the base, as JSON.
 fn read_base(
-    server: &'static Server,
+    checkout: &Checkout,
     call: &Call,
     question: Question,
     measured: &Measured,
     base: &str,
 ) -> Result<String, Failure> {
-    let place = &server.settings.place;
+    let place = &checkout.settings.place;
     let location = Location {
         root: &place.root,
         state_dir: &place.state_dir,
@@ -376,7 +372,7 @@ fn read_base(
     };
     let mut unprepared = None;
     let prepare = |base: &Base| {
-        server.index.prepare_base(base, call).map_err(|failure| {
+        checkout.index.prepare_base(base, call).map_err(|failure| {
             let reason = failure.message.clone();
             unprepared = Some(failure);
             reason
@@ -387,9 +383,9 @@ fn read_base(
         .map_err(|reason| unprepared.unwrap_or_else(|| failure(reason)))
 }
 
-pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn recipe(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let OfRecipe { recipe: id, params, position, base, options } = read(args)?;
-    let catalog = server.catalog();
+    let catalog = checkout.catalog();
     let recipe =
         catalog.find(&id).ok_or_else(|| Failure::new(404, catalog.unknown(&id, "codemap")))?;
     options.check()?;
@@ -411,7 +407,7 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
                 values: &values.0,
                 ..Question::default()
             };
-            vec![Cell::Text(read_base(server, call, question, measured, base)?)]
+            vec![Cell::Text(read_base(checkout, call, question, measured, base)?)]
         }
         _ => Vec::new(),
     };
@@ -423,9 +419,9 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
     };
     // A position needs all others to compare with.
     let open = if measured.is_some() {
-        server.index.open(&call.config, &need, call)?
+        checkout.index.open(&call.config, &need, call)?
     } else {
-        server.index.open_part(&call.config, &need, &choose, call)?
+        checkout.index.open_part(&call.config, &need, &choose, call)?
     };
     let measured_sql = measured.map(|measured| measured.sql(has_position, base.is_some()));
     let statement = Statement {
@@ -438,6 +434,6 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         options: &options,
     };
     let found = statement.answer(call, &open).map_err(failure)?;
-    Server::remember_run(&call.config, &recipe.id);
+    Checkout::remember_run(&call.config, &recipe.id);
     Ok(send(found, open))
 }

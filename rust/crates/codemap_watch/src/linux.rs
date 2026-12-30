@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::thread;
 
 use rustc_hash::FxHashMap;
+use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, Reader, WatchFlags};
-use rustix::io::Errno;
+use rustix::io::{Errno, write};
 
 use crate::Bell;
 use crate::places::Places;
@@ -29,19 +30,33 @@ const CHANGES: WatchFlags = WatchFlags::CREATE
 /// More folders than this at once are cheaper to ask about as a whole.
 const MOST_NAMED: usize = 200;
 
-pub(crate) fn watch(places: Arc<Places>, bell: Arc<Bell>) -> Result<(), String> {
+/// The thread that waits for the system ends when this is dropped.
+#[derive(Debug)]
+pub(crate) struct Watching(Arc<OwnedFd>);
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        drop(write(&*self.0, &1_u64.to_ne_bytes()));
+    }
+}
+
+pub(crate) fn watch(places: Arc<Places>, bell: Arc<Bell>) -> Result<Watching, String> {
     let system = inotify::init(CreateFlags::CLOEXEC).map_err(explain)?;
-    let mut folders = Folders { system, paths: FxHashMap::default(), places };
+    let end = Arc::new(eventfd(0, EventfdFlags::CLOEXEC).map_err(explain)?);
+    let watching = Watching(Arc::clone(&end));
+    let mut folders = Folders { system, end, paths: FxHashMap::default(), places };
     folders.add_all().map_err(explain)?;
     thread::Builder::new()
         .name("codemap-watch".to_owned())
         .spawn(move || {
-            let error = folders.follow(&bell);
+            let end = folders.follow(&bell);
             // Gives the watched folders back to the system.
             drop(folders);
-            bell.fail(explain(error));
+            if let Err(error) = end {
+                bell.fail(explain(error));
+            }
         })
-        .map(drop)
+        .map(|_| watching)
         .map_err(|error| error.to_string())
 }
 
@@ -55,6 +70,8 @@ fn explain(error: Errno) -> String {
 
 struct Folders {
     system: OwnedFd,
+    /// Something can be read here once nobody needs this any more.
+    end: Arc<OwnedFd>,
     /// By the number that the system gives them.
     paths: FxHashMap<i32, PathBuf>,
     places: Arc<Places>,
@@ -101,23 +118,25 @@ impl Folders {
         }
     }
 
-    /// Comes back when it can't go on.
-    fn follow(&mut self, bell: &Bell) -> Errno {
+    /// Comes back when it can't go on, or nobody needs it any more.
+    fn follow(&mut self, bell: &Bell) -> Result<(), Errno> {
         let mut buffer = vec![MaybeUninit::uninit(); 64 * 1024];
         loop {
-            let news = match self.read(&mut buffer) {
+            let read = match self.wait() {
+                Ok(true) => self.read(&mut buffer),
+                Ok(false) => return Ok(()),
+                Err(error) => Err(error),
+            };
+            let news = match read {
                 Ok(news) => news,
                 Err(Errno::INTR) => continue,
-                Err(error) => return error,
+                Err(error) => return Err(error),
             };
             news.changed.iter().for_each(|path| bell.ring(path));
-            let added = if news.is_incomplete || news.has_new_rules {
-                self.add_all()
+            if news.is_incomplete || news.has_new_rules {
+                self.add_all()?;
             } else {
-                self.add_trees(news.folders.clone())
-            };
-            if let Err(error) = added {
-                return error;
+                self.add_trees(news.folders.clone())?;
             }
             // Not before they are watched: whoever looks now sees what was
             // written into them meanwhile.
@@ -129,7 +148,15 @@ impl Folders {
         }
     }
 
-    /// Waits for the next events.
+    /// Until there are events. Whether somebody still needs them.
+    fn wait(&self) -> Result<bool, Errno> {
+        let mut waiting =
+            [PollFd::new(&*self.end, PollFlags::IN), PollFd::new(&self.system, PollFlags::IN)];
+        poll(&mut waiting, None)?;
+        Ok(waiting[0].revents().is_empty())
+    }
+
+    /// The next events.
     fn read(&mut self, buffer: &mut [MaybeUninit<u8>]) -> Result<News, Errno> {
         let mut news = News::default();
         let mut events = Reader::new(self.system.as_fd(), buffer);

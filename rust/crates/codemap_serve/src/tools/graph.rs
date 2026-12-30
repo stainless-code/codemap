@@ -14,12 +14,12 @@ use serde_json::{Value, json};
 
 use super::{Format, read, whole_number};
 use crate::answer::{Answer, Failure, Notes, PLAIN};
+use crate::checkout::{Call, Checkout};
 use crate::index::Open;
-use crate::server::{Call, Server};
 
-fn open(server: &'static Server, reader: &str, call: &Call) -> Result<Open, Failure> {
+fn open(checkout: &Checkout, reader: &str, call: &Call) -> Result<Open, Failure> {
     let need = Need { reader, churn: false, no_update: false };
-    server.index.open(&call.config, &need, call)
+    checkout.index.open(&call.config, &need, call)
 }
 
 fn in_project(call: &Call, path: Option<String>) -> Option<String> {
@@ -53,12 +53,12 @@ struct ImpactArgs {
 }
 
 pub(super) fn answer_impact(
-    server: &'static Server,
+    checkout: &Checkout,
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
     let args: ImpactArgs = read(args)?;
-    let open = open(server, "codemap impact", call)?;
+    let open = open(checkout, "codemap impact", call)?;
     let in_path = in_project(call, args.r#in);
     let question = ImpactQuestion {
         target: &args.target,
@@ -91,16 +91,16 @@ struct TraceArgs {
 }
 
 pub(super) fn answer_trace(
-    server: &'static Server,
+    checkout: &Checkout,
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
     let TraceArgs { from, to, max_depth, via, budget_chars } = read(args)?;
-    let open = open(server, "codemap trace", call)?;
+    let open = open(checkout, "codemap trace", call)?;
     let question = TraceQuestion { from: &from, to: &to, max_depth, via, budget_chars };
-    let found = trace(&open.db, &call.config, &server.catalog(), &question).map_err(failure)?;
+    let found = trace(&open.db, &call.config, &checkout.catalog(), &question).map_err(failure)?;
     // It is the recipe `call-path` with more around it.
-    Server::remember_run(&call.config, "call-path");
+    Checkout::remember_run(&call.config, "call-path");
     Ok(Answer::json(js::stringify(&found)).with(open))
 }
 
@@ -116,12 +116,12 @@ struct ExploreArgs {
 }
 
 pub(super) fn answer_explore(
-    server: &'static Server,
+    checkout: &Checkout,
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
     let ExploreArgs { names, r#in, depth, kind, budget_chars } = read(args)?;
-    let open = open(server, "codemap explore", call)?;
+    let open = open(checkout, "codemap explore", call)?;
     let in_path = in_project(call, r#in);
     let question = ExploreQuestion {
         names: &names,
@@ -146,7 +146,7 @@ struct AffectedArgs {
 }
 
 pub(super) fn answer_affected(
-    server: &'static Server,
+    checkout: &Checkout,
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
@@ -177,7 +177,7 @@ pub(super) fn answer_affected(
         ));
     } else {
         let need = Need { reader: "codemap affected", churn: false, no_update: false };
-        server.index.open_imports(config, &need, call)?
+        checkout.index.open_imports(config, &need, call)?
     };
     let project = AffectedProject {
         root: &config.root,
@@ -197,6 +197,7 @@ fn answer_of_affected(found: Affected) -> Answer {
         intro: Some(found.answer),
         graph_warning: found.warning,
         warning: found.general_warning,
+        worktree: None,
     };
     Answer { notes, ..Answer::json(js::stringify(&found.matches)) }
 }
