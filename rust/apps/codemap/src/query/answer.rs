@@ -10,6 +10,7 @@ use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, git};
+use codemap_query::format::Folder;
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
     Baseline, CountAnswer, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared,
@@ -213,6 +214,7 @@ impl Answer<'_> {
         let name = self.run.format.name();
         format::unusable_rows(name, rows, self.run.ci).iter().for_each(note);
         let has_rows = !rows.is_empty();
+        let folder = Folder::of(&self.config.root);
         let text = match self.run.format {
             Format::Json => {
                 let is_used = self.shape().needs_actions(rows);
@@ -222,9 +224,9 @@ impl Answer<'_> {
             }
             Format::Text if has_rows => objects_to_table(rows, has_colors()),
             Format::Text => "(no results)".to_owned(),
-            Format::Sarif => format::sarif(rows, recipe),
-            Format::Annotations => format::annotations(rows),
-            Format::Codeclimate => format::codeclimate(rows, recipe),
+            Format::Sarif => format::sarif(rows, recipe, &folder),
+            Format::Annotations => format::annotations(rows, &folder),
+            Format::Codeclimate => format::codeclimate(rows, recipe, &folder),
             Format::Mermaid => format::mermaid(rows, recipe)?,
             Format::Badge => {
                 let group = recipe.and_then(|recipe| recipe.group.as_ref());

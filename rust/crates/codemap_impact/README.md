@@ -42,6 +42,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 ## Differences
 
+- **`impact`, `trace` and `explore` say where a name is that no symbol has,** in the words of `show`: `No indexed file defines "helper", but 1 line of code has it: tool.py:1. Functions are unknown in .py files.` TypeScript stops after the first half.
 - **`affected` without an index reads the imports of all files** and makes no index. The TypeScript version makes one of some files, and misses tests: `apps/web/playwright/trial.e2e.ts` of cal.com for a change of `packages/lib/perf.ts`. `summary.coverage` says `full`, because every file was looked at. In n8n it took 36 s instead of 600 s.
 
   It parses every file of the project and keeps the imports, exports and tests in memory until the answer is there. The next `affected` does the same again. Whoever asks often makes an index first, with `codemap`: all later answers come from that.
@@ -58,6 +59,12 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   ```
 
   If `api` is only handed on, as in `register(api)`, the caller stays certain. Else every `console.log(api)` would cast doubt on all of them.
+
+- **`affected` finds who imports a file that isn't indexed:** a picture, a query, a file that `include` leaves out, or the folder of a submodule. After an edit of `logo.svg`, the TypeScript version says "No test file imports `logo.svg`", although `header.ts` imports it and `header.test.ts` tests that.
+
+- **``import(`./pages/${name}.ts`)`` leaves the answer open.** If the change concerns a file that it may load, `affected` names the place, and `summary.terminated_by` is `"unresolved"`. The TypeScript version says `"exhausted"`, and a CI that runs only the list then misses tests. `import.meta.glob` isn't in the index, so it still goes unnoticed.
+
+- **`git diff --name-only | codemap affected --stdin` reads names in quotes.** Git writes `año.ts` as `"a\303\261o.ts"`. The TypeScript version takes that for the name of the file.
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 

@@ -29,7 +29,7 @@ A file is reached when a chain of imports or names leads to it from a file that 
 
 - **`file_path`** and **`line_count`** say which file, and how much code it holds.
 - **`unreached_importers`** counts the files that import it. All of them are unreached too, so a group that only imports itself is listed in full. Start with the files where it is 0: when they go, the others usually go too.
-- **`named_in`** is the first place, as `file:line`, that names the file but doesn't show that something loads it: a comment, a document such as a README, or another unreached file. Null: nothing names it.
+- **`named_in`** is the first place, as `file:line`, that names the file but doesn't show that something loads it: a comment, a document such as a README, a command that only reads it, or another unreached file. Null: nothing names it.
 
 Rows come in this order: files that nothing names and nothing imports, files that only unreached files import, files that something names. The biggest file is first in each group.
 
@@ -56,7 +56,7 @@ Code and commands that load files by a pattern or a folder count too:
 - `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit. With a variable in the pattern, all files below its fixed start count.
 - `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
 - `join` and `resolve` of a path that starts at `__dirname` or `import.meta.dirname` and has a folder and a variable: `join(__dirname, "setups", name, "setup.mjs")`, also over a `const` or an object of paths in the same file.
-- Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing.
+- Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing. A linter or formatter runs nothing, so neither `eslint src/a.ts` nor `tsc --noEmit src/a.ts` counts, and of `nodemon --watch "src/**" src/main.ts` only the last word does.
 - `handler` in the same files, with a path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
 
 - A name in an unreached file reaches nothing.

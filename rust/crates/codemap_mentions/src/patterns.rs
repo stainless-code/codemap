@@ -15,8 +15,8 @@ use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashMap;
 
-use crate::Place;
 use crate::names::{Fitting, IsNamed, Names};
+use crate::{Place, commands};
 
 /// Stands for a value that isn't known.
 const VARIABLE: char = '\0';
@@ -42,7 +42,7 @@ pub(crate) fn has_commands(path: &str) -> bool {
 pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
     static COMMAND: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
-            r#"(?:^|[^A-Za-z0-9_.-])((?:node|nodemon|bun|deno|tsx|ts-node|esbuild|tsup)[ \t"',\[]+([^\n`&|;<>]*))"#,
+            r#"(?:^|[^A-Za-z0-9_.-])((node|nodemon|bun|deno|tsx|ts-node|esbuild|tsup)[ \t"',\[]+([^\n`&|;<>]*))"#,
         )
     });
     static WORD: LazyLock<Regex> =
@@ -53,8 +53,13 @@ pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<P
     let mut places = Vec::new();
     for command in COMMAND.captures_iter(text) {
         let at = command.get(1).expect("it isn't optional").start();
-        for part in command[2].split(js::is_space) {
-            if let Some(word) = WORD.captures(part) {
+        let mut option = "";
+        // In JSON on one line, the next script starts with its name.
+        let words = command[3].split("\":").next().unwrap_or_default();
+        for part in words.split(js::is_space) {
+            let is_watched = commands::is_watched(&command[2], option);
+            option = part;
+            if let Some(word) = WORD.captures(part).filter(|_| !is_watched) {
                 places.push(Place { at, paths: names.files_run_by(&word[1], named_in) });
             }
         }

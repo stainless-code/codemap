@@ -506,10 +506,12 @@ describe("with the real codemap", () => {
         { exec: CODEMAP, workspace: root },
       );
       const report = readFileSync(outputs["output-file"], "utf8");
-      expect(report).toStartWith("::notice file=entry.ts,line=2::old (const)");
+      expect(report).toStartWith(
+        `::notice file=${folder}entry.ts,line=2::old (const)`,
+      );
       expect(
         stdout.split("\n").filter((line) => line.startsWith("::")),
-      ).toEqual([report.trim().replace("entry.ts", `${folder}entry.ts`)]);
+      ).toEqual([report.trim()]);
     },
   );
 

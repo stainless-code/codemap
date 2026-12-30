@@ -15,4 +15,6 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 
 ## Differences
 
+- **`sarif`, `annotations` and `codeclimate`, also of `gate`, name files from the top of the repository.** GitHub and GitLab look for `packages/a/src/x.ts`, and find no `src/x.ts` of a project in `packages/a`. JSON and tables count from the project.
+- **`package-mismatches` names aliases of the tsconfig that lead to no file,** and lists of unused code are called unsafe if an import fits a folder of the project, as `pg-face/table` fits `src/pg-face/src/table.js`: a bundler can have such an alias.
 - `query batch` says in a sentence what is wrong with its input. TypeScript prints the JSON of its checking library.

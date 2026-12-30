@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 
 use codemap_db::unfollowed::{Unfollowed, language_of};
 use codemap_project::Config;
+use codemap_search::show::where_written;
 use codemap_text::cut_end;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
@@ -152,7 +153,7 @@ fn answer(
         .iter()
         .zip(&found)
         .filter(|(_, each)| !each.is_defined)
-        .map(|(name, _)| format!("\"{name}\""))
+        .map(|(name, _)| *name)
         .collect();
     let symbols = unique(interleave([own, definitions_of(db, &listed)?]));
     let total_snippets = symbols.len();
@@ -163,7 +164,19 @@ fn answer(
     let mut warnings = Vec::new();
     if !missing.is_empty() {
         let place = question.in_path.unwrap_or("the index");
-        warnings.push(format!("No definition of {} in {place}.", missing.join(", ")));
+        let mut nowhere = Vec::new();
+        for name in missing {
+            let places = question.in_path.is_none().then(|| where_written(name, project, db));
+            match places.flatten() {
+                Some(places) => {
+                    warnings.push(format!("No definition of \"{name}\" in {place}, but {places}"));
+                }
+                None => nowhere.push(format!("\"{name}\"")),
+            }
+        }
+        if !nowhere.is_empty() {
+            warnings.push(format!("No definition of {} in {place}.", nowhere.join(", ")));
+        }
         for name in &names {
             warnings.extend(why_no_member(db, name)?);
         }

@@ -6,12 +6,12 @@ use codemap_text::js;
 use serde_json::{Value, json};
 
 use super::message::message;
-use super::{Gate, above_zero, place, text};
+use super::{Folder, Gate, above_zero, text};
 
 const SCHEMA: &str =
     "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json";
 
-pub fn sarif(rows: &[Row], recipe: Option<&Recipe>) -> String {
+pub fn sarif(rows: &[Row], recipe: Option<&Recipe>, folder: &Folder) -> String {
     let id = recipe.map_or("adhoc", |recipe| &recipe.id);
     let rule_id = format!("codemap.{id}");
     let about = recipe.map_or("Ad-hoc SQL query", Recipe::title);
@@ -30,14 +30,19 @@ pub fn sarif(rows: &[Row], recipe: Option<&Recipe>) -> String {
             "ruleId": rule_id,
             "level": "note",
             "message": { "text": message(row, false) },
-            "locations": locations(row, place(row)?),
+            "locations": locations(row, &folder.place(row)?),
         }))
     });
     document(&[rule], results.collect(), &[], &[])
 }
 
 /// `errors` are gates that couldn't run.
-pub fn gate_sarif(gates: &[Gate], notices: &[String], errors: &[String]) -> String {
+pub fn gate_sarif(
+    gates: &[Gate],
+    folder: &Folder,
+    notices: &[String],
+    errors: &[String],
+) -> String {
     let rules: Vec<Value> = gates
         .iter()
         .map(|gate| {
@@ -68,8 +73,8 @@ pub fn gate_sarif(gates: &[Gate], notices: &[String], errors: &[String]) -> Stri
             if !fingerprints.is_empty() {
                 result["partialFingerprints"] = fingerprints.into();
             }
-            if let Some(path) = place(row) {
-                result["locations"] = locations(row, path);
+            if let Some(path) = folder.place(row) {
+                result["locations"] = locations(row, &path);
             }
             result
         })

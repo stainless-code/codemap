@@ -37,6 +37,7 @@ Every row has **`line`** (also as **`line_start`** for the SARIF, annotation and
 - `import`: an import statement or a `require()`.
 - `re-export`: `export { x } from "mod"` or `export * from "mod"`. One row per statement, at the line of the `export` keyword.
 - `lazy`: `import("mod")` with a plain string.
+- `type`: `import("mod").Name` inside a type.
 
 Type-only imports count too. `banned-call` reads calls that are written in the code.
 
@@ -129,7 +130,6 @@ export default defineConfig({
 
 - Boundaries for an import that can't be resolved. In a monorepo whose dependencies aren't installed, that can be every import from one package to another. A `banned-import` on the specifier still works.
 - `import()` with a computed path or a template string. Codemap can't tell which file it loads.
-- `import("mod").Name` inside a type.
 - Re-export chains: a rule matches the module written in the file itself, so a banned `lodash` or a forbidden folder reached through `export * from "./inner"` is not a row. Ban the module in between or follow `re_export_chains`.
 - Rules for one imported name (e.g. "don't import this one named export"): use `unimported-exports` or ad-hoc SQL over `import_specifiers`.
 - Auto-fix. Rows are findings; the call is yours.

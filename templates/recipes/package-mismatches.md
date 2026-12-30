@@ -64,7 +64,7 @@ An import, a script or a config file counts for the nearest `package.json` above
 
 `import_files` counts the files in the whole project that import the package.
 
-`evidence` for `not declared`: whether the import leads to `node_modules`, or that only `@types/x` is declared. `file_path` is the nearest `package.json`, `found_at` the first import below it, `import_files` the number of files below it that import the package. Files without a `package.json` above them are left out. An alias that only a bundler or a framework makes, such as `@theme/Layout` or `@site/src/x` in Docusaurus, looks like a package and appears as `the import does not resolve`.
+`evidence` for `not declared`: whether the import leads to `node_modules`, or that only `@types/x` is declared. `file_path` is the nearest `package.json`, `found_at` the first import below it, `import_files` the number of files below it that import the package. Files without a `package.json` above them are left out. An alias that only a bundler or a framework makes, such as `@theme/Layout` or `@site/src/x` in Docusaurus, looks like a package and appears as `the import does not resolve`. A message names the aliases from `paths` of a tsconfig that lead to a file that isn't there, for example before a tool has written it.
 
 ## What is not seen
 

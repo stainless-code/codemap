@@ -16,6 +16,7 @@ let BaseIndex { db, .. } = base.open()?;
 - **A copy of the index is what was compared, or it is thrown away.** If another run writes to the index of the project meanwhile, it is compared and copied again (`codemap_db::copy`).
 - **An index belongs to a commit and its settings.** Other settings, another folder in the repository or other installed packages make a new one. `tidy_cache` keeps the latest and what another process still builds.
 - **What other versions and stopped runs left goes with the first command that writes to the state folder**, whether somebody asks for a base or not (`codemap_index::remove_old_bases`): it holds old texts of files. A folder whose index a program has open stays until a later command.
+- **A damaged index is made again,** without a word, because nobody saves anything in it. SQLite notices on the first read that a file is cut off. If it meets a hole on the way, that one answer fails, and the entry goes for the next one (`codemap_index::replace_if_damaged`).
 - **`OldSettings`** are the config and recipes of the commit. See below for a `config.ts`.
 - **No checkout, no worktree.** Git writes the files with an index of its own, so the project's `HEAD` and index stay as they are.
 
@@ -35,6 +36,7 @@ Most configs hold plain values, and codemap reads those from the text. Only a co
 
 ## Differences
 
+- **`--changed-since` and `--base` say what helps:** `git fetch --unshallow` in a shallow clone, and `origin/main` if there is no `main`.
 - **A commit can't write or read outside of its copy.** If `.codemap` is a link to another folder in the base commit, `changes --base` of the TypeScript version replaces the `index.db` there.
 - The folder of an index ends in `.6` in place of `.4`: both versions may use the same project, and each removes the entries of the other.
 - The index of a commit never has rows in `file_churn`, also with `churn.file`. No question asks a base for them.
