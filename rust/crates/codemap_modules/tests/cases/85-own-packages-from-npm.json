@@ -1,0 +1,104 @@
+{
+  "files": {
+    "package.json": "{\"workspaces\": [\"packages/*\"], \"dependencies\": {\"ui\": \"^1.0.0\", \"core\": \"*\", \"gone\": \"1\"}}",
+    "packages/ui/package.json": "{\"name\": \"ui\", \"version\": \"2.0.0\", \"main\": \"./a.ts\"}",
+    "packages/ui/a.ts": "import \"core\";",
+    "packages/core/package.json": "{\"name\": \"core\", \"version\": \"1.0.0\", \"main\": \"./a.ts\"}",
+    "packages/core/a.ts": "",
+    "packages/@s/package.json": "{\"name\": \"@s/one\", \"main\": \"./a.ts\"}",
+    "packages/@s/a.ts": "",
+    "packages/twice/package.json": "{\"name\": \"@s/two\"}",
+    "packages/again/package.json": "{\"name\": \"@s/two\"}",
+    "node_modules/core/package.json": "{\"name\": \"core\", \"version\": \"0.9.0\"}",
+    "packages/ui/node_modules/@s/one/package.json": "{\"name\": \"@s/one\"}",
+    "a.ts": "import \"ui\";\nimport \"core\";\nimport \"@s/one\";"
+  },
+  "links": {
+    "node_modules/ui": "packages/ui",
+    "node_modules/@s/one": "packages/@s",
+    "node_modules/@s/two": "packages/twice"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 4,
+      "resolved": 2,
+      "external": 2,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "packages",
+      "packages/@s"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "085d542412b10f8f425b80cc2767be0e7c04249454792ce9ac842bee76c96478"
+  },
+  "libraries": [
+    ["a.ts","ui"],
+    ["a.ts","core"],
+    ["packages/ui/a.ts","core"]
+  ],
+  "rows": {
+    "files": [
+      ["a.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/@s/a.ts","ts",0],
+      ["packages/@s/package.json","json",0],
+      ["packages/again/package.json","json",0],
+      ["packages/core/a.ts","ts",0],
+      ["packages/core/package.json","json",0],
+      ["packages/twice/package.json","json",0],
+      ["packages/ui/a.ts","ts",0],
+      ["packages/ui/package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"a.ts","ui","import",0,"packages/ui/a.ts"],
+      [2,"a.ts","core","import",0,null],
+      [3,"a.ts","@s/one","import",0,"packages/@s/a.ts"],
+      [4,"packages/ui/a.ts","core","import",0,null]
+    ],
+    "import_specifiers": [
+      ["a.ts",1,"","","side-effect",0],
+      ["a.ts",2,"","","side-effect",0],
+      ["a.ts",3,"","","side-effect",0],
+      ["packages/ui/a.ts",4,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["a.ts","packages/@s/a.ts","static"],
+      ["a.ts","packages/ui/a.ts","static"]
+    ],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null],
+      ["packages/@s/package.json","@s/one",0,"export",".","packages/@s/a.ts"],
+      ["packages/@s/package.json","@s/one",0,"package",null,null],
+      ["packages/again/package.json","@s/two",0,"package",null,null],
+      ["packages/core/package.json","core",0,"export",".","packages/core/a.ts"],
+      ["packages/core/package.json","core",0,"package",null,null],
+      ["packages/twice/package.json","@s/two",0,"package",null,null],
+      ["packages/ui/package.json","ui",0,"export",".","packages/ui/a.ts"],
+      ["packages/ui/package.json","ui",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["package.json","core","dependencies","*","core",null,"[]","[]"],
+      ["package.json","gone","dependencies","1","gone",null,null,null],
+      ["package.json","ui","dependencies","^1.0.0","ui",null,"[]","[]"]
+    ],
+    "package_mentions": [
+      ["a.ts","core",2,"core",0],
+      ["a.ts","ui",1,"ui",0],
+      ["packages/ui/a.ts","core",1,"core",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

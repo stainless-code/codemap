@@ -3,6 +3,25 @@
     "node_modules/typescript/package.json": "{\n  \"name\": \"typescript\",\n  \"version\": \"1.0.0\",\n  \"bin\": {\n    \"tsc\": \"t.js\"\n  }\n}\n",
     "package.json": "{\n  \"name\": \"left-pad\",\n  \"keywords\": [\n    \"turbo\"\n  ],\n  \"scripts\": {\n    \"build\": \"tsc -p . && npx eslint@9 --fix\",\n    \"pm2\": \"echo ok\"\n  },\n  \"engines\": {\n    \"lint-staged\": \"1\",\n    \"semantic-release\": \"1\"\n  },\n  \"lint-staged\": [\n    \"semantic-release\"\n  ],\n  \"jest\": {\n    \"testEnvironment\": \"jsdom\",\n    \"reporters\": [\n      \"jest-junit\"\n    ]\n  },\n  \"eslintConfig\": {\n    \"extends\": [\n      \"prettier\",\n      \"plugin:react/recommended\"\n    ],\n    \"plugins\": [\n      \"@typescript-eslint\"\n    ]\n  },\n  \"custom\": {\n    \"note\": \"run it with vercel\"\n  },\n  \"overrides\": {\n    \"cssnano\": \"1\"\n  },\n  \"peerDependenciesMeta\": {\n    \"daisyui\": {\n      \"optional\": true\n    }\n  },\n  \"devDependencies\": {\n    \"@babel/preset-env\": \"1.0.0\",\n    \"@tsconfig/strictest\": \"1.0.0\",\n    \"@types/node\": \"1.0.0\",\n    \"@typescript-eslint/eslint-plugin\": \"1.0.0\",\n    \"cssnano\": \"1.0.0\",\n    \"daisyui\": \"1.0.0\",\n    \"eslint\": \"1.0.0\",\n    \"eslint-config-prettier\": \"1.0.0\",\n    \"eslint-plugin-react\": \"1.0.0\",\n    \"jest-environment-jsdom\": \"1.0.0\",\n    \"jest-junit\": \"1.0.0\",\n    \"left-pad\": \"1.0.0\",\n    \"lint-staged\": \"1.0.0\",\n    \"pm2\": \"1.0.0\",\n    \"prisma-docs\": \"1.0.0\",\n    \"semantic-release\": \"1.0.0\",\n    \"turbo\": \"1.0.0\",\n    \"typescript\": \"1.0.0\",\n    \"vercel\": \"1.0.0\"\n  }\n}\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 0,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "1847ffead54d9926f39da4ec6898e0954617de10e8fdc6e964dff6a8f9519a51"
+  },
   "libraries": [],
   "rows": {
     "files": [

@@ -10,7 +10,7 @@ crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
 tasks/compare.ts        compares two indexes row by row
 tasks/extract           prints what single files hold, for the comparison
-tasks/modules           fills the part of codemap_modules in an index again
+tasks/modules           fills the part of codemap_modules in an index again, for the comparison
 ```
 
 ## Work on it

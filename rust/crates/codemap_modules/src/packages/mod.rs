@@ -16,6 +16,8 @@ use rusqlite::{Connection, params};
 use crate::json::{self, Object};
 use crate::manifest::DEPENDENCY_FIELDS;
 use crate::paths::name_of;
+pub(crate) use lockfile::LOCKFILES;
+
 use facts::PackageFacts;
 use mentions::{Mention, SoughtNames};
 

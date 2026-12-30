@@ -9,6 +9,7 @@ use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use indexmap::IndexSet;
 use oxc_resolver::{ResolveOptions, Resolver};
 use rustc_hash::FxHashSet;
 use serde_json::Value;
@@ -103,21 +104,26 @@ impl Tsconfigs {
         }
     }
 
+    /// Also those of the tsconfigs further above.
+    pub(crate) fn all_mappings_for(&self, file: &Path) -> Vec<Rc<Mapping>> {
+        let nearest = match self.setting {
+            Tsconfig::Nearest => self.nearest_to(folder(file)),
+            _ => return self.mappings_for(file),
+        };
+        let above = |path: &PathBuf| self.nearest_to(folder(path).parent()?);
+        let mut mappings: Vec<_> = std::iter::successors(nearest.clone(), above)
+            .flat_map(|path| self.mappings_beside(&path).to_vec())
+            .collect();
+        mappings.extend(nearest.iter().flat_map(|path| self.referenced_mappings(path, file)));
+        mappings
+    }
+
     /// Whether `paths` of a tsconfig above the file mean an import. A `*` alone
     /// means every import, and so none.
     pub(crate) fn is_alias(&self, file: &Path, specifier: &str) -> bool {
-        let is_alias = |mapping: &Mapping| {
+        self.all_mappings_for(file).iter().any(|mapping| {
             mapping.pattern_for(specifier).is_some_and(|(pattern, ..)| pattern != "*")
-        };
-        if self.mappings_for(file).iter().any(|mapping| is_alias(mapping)) {
-            return true;
-        }
-        let Tsconfig::Nearest = self.setting else {
-            return false;
-        };
-        let above = |path: &PathBuf| self.nearest_to(folder(path).parent()?);
-        std::iter::successors(self.nearest_to(folder(file)), above)
-            .any(|path| self.mappings_beside(&path).iter().any(|mapping| is_alias(mapping)))
+        })
     }
 
     fn mappings_beside(&self, path: &Path) -> Rc<[Rc<Mapping>]> {
@@ -218,6 +224,25 @@ impl Tsconfigs {
             .filter_map(place)
             .filter_map(|folder| Some(resolve(&sources, output.strip_prefix(folder).ok()?)))
             .collect()
+    }
+
+    /// These configs and all that they extend or refer to, by their real paths.
+    /// Also those that are missing.
+    pub(crate) fn inputs_of(&self, configs: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut inputs = IndexSet::new();
+        let mut open = configs;
+        while let Some(path) = open.pop() {
+            if !inputs.insert(real_path(&path)) {
+                continue;
+            }
+            if let Some(file) = self.read(&path) {
+                open.extend(self.bases_of(&path, &file));
+            }
+            if matches!(self.setting, Tsconfig::Nearest) {
+                open.extend(self.references_of(&path));
+            }
+        }
+        inputs.into_iter().collect()
     }
 
     fn read(&self, path: &Path) -> Option<Rc<TsconfigFile>> {

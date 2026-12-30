@@ -9,7 +9,36 @@
     "apps/api/tsconfig.json": "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./lib/*\"]}}}",
     "tsconfig.all.json": "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./apps/web/src/*\"]}}}"
   },
-  "tsconfigPath": null,
+  "config": {
+    "tsconfigPath": null
+  },
+  "given": {
+    "tsconfigPath": null
+  },
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 0,
+      "external": 2,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [],
+    "tracked_manifests": [],
+    "inputs": "5f3641a2a2d495d7ef2cc4f136d29c25960b947de7bda83b97b4dce993036152",
+    "index_fingerprint": [
+      "452a52e7776d2d4d46220abebbf709d03a36031f9dde3cf94a562e72b7405e86",
+      "1c96f0da80bce3f9780c4dc8b1b49153192e24f4db54b51b9e5287dfedf740c7",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "89dde02d2f6d223de3817296a9551fdf2e548195ba5b15bbe078d088f1948d8b"
+    ]
+  },
   "libraries": [
     ["apps/api/lib/server.ts","@/util"],
     ["apps/web/src/page.ts","@/util"]

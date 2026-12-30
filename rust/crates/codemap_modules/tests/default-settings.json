@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 54,
+  "include": [
+    "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+    "**/*.{vue,svelte,astro}",
+    "**/*.css",
+    "**/*.{md,mdx,mdc}",
+    "**/*.{json,yml,yaml,toml,prisma}",
+    "**/*.sh",
+    "**/.*rc",
+    "**/Dockerfile*",
+    "**/Makefile",
+    "**/pre-commit",
+    "**/pre-push",
+    "**/commit-msg",
+    "!**/.npmrc",
+    "!**/.netrc",
+    "!**/.pypirc",
+    "!**/.terraformrc",
+    "!**/.curlrc",
+    "!**/.wgetrc",
+    "!**/.envrc",
+    "!**/.*shrc",
+    "!**/credentials.toml",
+    "!**/secrets.toml"
+  ],
+  "excludeDirNames": [
+    "node_modules",
+    ".git",
+    "audit-cache",
+    "dist",
+    "build",
+    ".next",
+    ".output",
+    "coverage",
+    "storybook-static",
+    ".turbo",
+    ".cache",
+    ".parcel-cache",
+    "vendor"
+  ],
+  "excludeTrackedDirNames": [
+    "node_modules",
+    ".git",
+    "audit-cache"
+  ],
+  "skipBundledFiles": true,
+  "boundaries": [],
+  "rules": [],
+  "entryFiles": [],
+  "gitFiles": [],
+  "commit": "",
+  "tsconfigPath": "auto",
+  "churn": {
+    "halfLifeDays": 90,
+    "since": null,
+    "lines": false,
+    "file": null
+  }
+}

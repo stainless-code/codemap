@@ -21,6 +21,25 @@ impl Importer {
     }
 }
 
+/// The first ending that is tried for one that is written: `./a.js` is `./a.ts`
+/// for TypeScript.
+const FIRST_ENDINGS: [(&str, &str); 3] = [(".js", ".ts"), (".mjs", ".mts"), (".cjs", ".cts")];
+
+impl Importer {
+    /// Whether no other file for `place` would go before `found`.
+    pub(crate) fn takes_first(self, place: &str, found: &str) -> bool {
+        let ending = FIRST_ENDINGS.into_iter().find(|(written, _)| extension(place) == *written);
+        match (self, ending) {
+            (Self::TypeScript, Some((written, first))) => {
+                let name = found.strip_suffix(first);
+                name.is_some() && name == place.strip_suffix(written)
+            }
+            (Self::JavaScript, Some(_)) => found == place,
+            _ => found == place || found.strip_suffix(".ts") == Some(place),
+        }
+    }
+}
+
 /// `./a`, `..`, but not `.a`.
 pub(crate) fn is_relative(specifier: &str) -> bool {
     let rest = specifier.strip_prefix('.').map(|rest| rest.strip_prefix('.').unwrap_or(rest));

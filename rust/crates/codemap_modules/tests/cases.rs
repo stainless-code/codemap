@@ -6,10 +6,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use codemap_db::meta;
 use codemap_db::rusqlite::types::{Value as Cell, ValueRef};
 use codemap_db::rusqlite::{Connection, params_from_iter};
-use codemap_modules::{Modules, Tsconfig};
-use serde_json::{Map, Value};
+use codemap_modules::Modules;
+use given::Given;
+use serde_json::{Map, Value, json};
+
+/// The task reads the same settings.
+#[path = "../../../tasks/modules/src/given.rs"]
+mod given;
 
 /// What the crate fills. Everything else is its input.
 const FILLED_COLUMNS: [&str; 3] = ["is_barrel", "resolved_path", "re_export_resolved_path"];
@@ -20,6 +26,7 @@ const INPUT_TABLES: [&str; 6] =
 fn links_every_case_like_the_typescript_version() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let tables = read(&tests.join("tables.json"));
+    let defaults = read(&tests.join("default-settings.json"));
     let mut cases: Vec<_> =
         fs::read_dir(tests.join("cases")).unwrap().map(|entry| entry.unwrap().path()).collect();
     cases.sort();
@@ -30,11 +37,18 @@ fn links_every_case_like_the_typescript_version() {
         let expected = case["rows"].as_object().unwrap();
         let db = index(&tables, expected);
 
-        let modules = Modules::new(&project.0, tsconfig(&project.0, &case));
+        let given = given(&defaults, &case, &project.0);
+        let (inputs, fingerprint) = given.read_inputs(&project.0);
+        let modules = Modules::new(&project.0, given.tsconfig());
         modules.resolve_imports(&db).unwrap();
         codemap_db::create_indexes(&db).unwrap();
         modules.link(&db).unwrap();
+        modules.write_meta(&db, &inputs, i64::MAX).unwrap();
 
+        let written = meta_of(&db, &inputs.fingerprint, &fingerprint.to_string());
+        for (key, value) in case["meta"].as_object().unwrap() {
+            assert_eq!(&written[key], value, "{key} of {name}");
+        }
         assert_eq!(libraries(&db, &modules), case["libraries"], "libraries of {name}");
         for (table, columns) in &tables {
             let rows = rows_of(&db, table, &texts(columns));
@@ -48,12 +62,35 @@ fn read(path: &Path) -> Map<String, Value> {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn tsconfig(root: &Path, case: &Map<String, Value>) -> Tsconfig {
-    match case.get("tsconfigPath") {
-        None => Tsconfig::Nearest,
-        Some(Value::String(path)) => Tsconfig::File(root.join(path)),
-        Some(_) => Tsconfig::None,
+/// The settings of the case before the defaults.
+fn given(defaults: &Map<String, Value>, case: &Map<String, Value>, root: &Path) -> Given {
+    let mut settings = defaults.clone();
+    settings.extend(case["given"].as_object().unwrap().clone());
+    if let Some(path) = settings["tsconfigPath"].as_str().filter(|path| *path != "auto") {
+        let path = root.join(path).to_str().unwrap().to_owned();
+        settings.insert("tsconfigPath".to_owned(), path.into());
     }
+    serde_json::from_value(settings.into()).unwrap()
+}
+
+/// In the form of the cases: without times, and with one name for all folders
+/// outside of the project.
+fn meta_of(db: &Connection, inputs: &str, fingerprint: &str) -> Value {
+    let list =
+        |key: &str| -> Value { serde_json::from_str(&meta(db, key).unwrap().unwrap()).unwrap() };
+    let folders = list("import_folders");
+    let folders = folders.as_array().unwrap().iter().map(|folder| folder[0].as_str().unwrap());
+    let folders = folders.map(|folder| if folder.starts_with("..") { ".." } else { folder });
+    let mut parts: Vec<&str> = fingerprint.split(':').collect();
+    parts.remove(5);
+    json!({
+        "resolution_coverage": list("resolution_coverage"),
+        "import_folders": folders.collect::<Value>(),
+        "tsconfig_files": list("tsconfig_files"),
+        "tracked_manifests": list("tracked_manifests"),
+        "inputs": inputs,
+        "index_fingerprint": parts,
+    })
 }
 
 /// Deleted at the end of a test.

@@ -1,0 +1,122 @@
+use std::path::Path;
+
+use codemap_text::js;
+use rustc_hash::FxHashSet;
+use serde_json::Value;
+
+use super::{MANIFEST, Project, TSCONFIG};
+use crate::disk_spelling::DiskSpelling;
+use crate::disk_state::hash;
+use crate::json::{self, Object, is_truthy};
+
+/// What the resolver reads of a manifest. A new field has to be added here.
+const FIELDS: [&str; 8] =
+    ["name", "main", "module", "types", "typings", "exports", "imports", "workspaces"];
+
+pub(super) struct ProjectManifest {
+    pub(super) folder: String,
+    pub(super) fields: Object,
+}
+
+impl ProjectManifest {
+    pub(super) fn has_workspaces(&self) -> bool {
+        self.fields.get("workspaces").is_some_and(is_truthy)
+    }
+
+    pub(super) fn name(&self) -> Option<&str> {
+        self.fields.get("name")?.as_str()
+    }
+}
+
+/// The hash of what counts, and the fields if there are any.
+pub(super) fn read_manifest(path: &Path) -> (Option<String>, Option<Object>) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return (None, None);
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let fields = match json::parse(&text) {
+        Some(Value::Object(fields)) => Some(fields),
+        Some(Value::Array(_)) => Some(Object::new()),
+        // As a whole: nobody can say which part counts.
+        None | Some(Value::Null) => return (Some(hash(&text)), None),
+        Some(_) => None,
+    };
+    let field = |name: &str| fields.as_ref().and_then(|fields| fields.get(name)).cloned();
+    let counted = FIELDS.iter().map(|name| field(name).unwrap_or_default());
+    (Some(hash(&js::stringify(&counted.collect()))), fields)
+}
+
+/// All manifests and tsconfigs, first those that Git lists, in its order. An
+/// update sees them in this order too, and the one of the disk is by chance.
+pub(super) fn find_manifests(
+    root: &Path,
+    project: &Project,
+    git_files: &FxHashSet<String>,
+) -> Vec<String> {
+    let mut paths = tracked_exceptions(root, project, git_files);
+    let mut open = vec![String::new()];
+    while let Some(folder) = open.pop() {
+        let Ok(entries) = root.join(&folder).read_dir() else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let (Ok(kind), name) = (entry.file_type(), entry.file_name()) else {
+                continue;
+            };
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let path = if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
+            if kind.is_dir() {
+                if name != "node_modules" && !has_part(name, project.exclude_dir_names) {
+                    open.push(path);
+                }
+            } else if !kind.is_symlink() && matches!(name, MANIFEST | TSCONFIG) {
+                paths.push(path);
+            }
+        }
+    }
+    paths.sort_by_cached_key(|path| (!git_files.contains(path), path.clone()));
+    paths.dedup();
+    paths
+}
+
+/// Those that Git tracks although a folder such as `build` is left out.
+fn tracked_exceptions(
+    root: &Path,
+    project: &Project,
+    git_files: &FxHashSet<String>,
+) -> Vec<String> {
+    let is_exception = |path: &&String| {
+        let lower = path.to_lowercase();
+        (lower.ends_with(MANIFEST) || lower.ends_with(TSCONFIG))
+            && has_part(&lower, project.exclude_dir_names)
+            && !has_part(path, project.exclude_tracked_dir_names)
+    };
+    let mut paths: Vec<String> = git_files.iter().filter(is_exception).cloned().collect();
+    if paths.is_empty() {
+        return paths;
+    }
+    if let Some(spelling) = DiskSpelling::of(root) {
+        for path in &mut paths {
+            *path = spelling.spell(path);
+        }
+    }
+    paths.retain(|path| {
+        let name = path.rsplit('/').next();
+        matches!(name, Some(MANIFEST | TSCONFIG)) && is_file_without_links(root, path)
+    });
+    paths
+}
+
+fn is_file_without_links(root: &Path, path: &str) -> bool {
+    let ends = path.match_indices('/').map(|(at, _)| at).chain([path.len()]);
+    ends.map(|end| root.join(&path[..end]).symlink_metadata())
+        .all(|found| found.is_ok_and(|found| !found.is_symlink()))
+        && root.join(path).is_file()
+}
+
+/// Whether a folder of the path, or the file itself, has one of the names.
+pub(super) fn has_part(path: &str, names: &[String]) -> bool {
+    path.split(['/', '\\']).any(|part| names.iter().any(|name| name == part))
+}

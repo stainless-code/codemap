@@ -7,15 +7,21 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
+import { settingsOf } from "../rust/tasks/modules/settings";
+import { readResolverInputs } from "./application/index-fingerprint";
 import { createExternalImportCheck } from "./application/resolution-coverage";
 import { runCodemapIndex } from "./application/run-index";
 import { resolveCodemapConfig } from "./config";
+import type { CodemapUserConfig, ResolvedCodemapConfig } from "./config";
+import { NEAREST_TSCONFIG } from "./constants";
+import { getMeta } from "./db";
 import type { CodemapDatabase } from "./db";
 import { configureResolver } from "./resolver";
 import { initCodemap } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
+import { gitRun, initGitRepository } from "./test-helpers/git-repo";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
 import { tempDirs } from "./test-helpers/temp-dirs";
 import { canCreateSymlinks } from "./test/symlink-capable";
@@ -24,14 +30,19 @@ const TESTS = join(import.meta.dir, "../rust/crates/codemap_modules/tests");
 const CASES = join(TESTS, "cases");
 
 type Rows = Record<string, unknown[][]>;
+type Settings = Record<string, unknown>;
 
 interface Case {
   /** Path and text of each file. */
   files: Record<string, string>;
   /** Path and target, both in the project. */
   links?: Record<string, string>;
-  /** Without it: the nearest one of each file. */
-  tsconfigPath?: string | null;
+  config?: CodemapUserConfig;
+  /** Git tracks all files. */
+  isRepository?: boolean;
+  /** Settings that aren't the default, with what Git lists. Written by this test. */
+  given?: Settings;
+  meta?: object;
   /** File and name of the imports that belong to a library. */
   libraries?: string[][];
   rows?: Rows;
@@ -89,6 +100,51 @@ function readLibraries(
   );
 }
 
+/** With paths below the project, so that they are the same everywhere. */
+function readSettings(config: ResolvedCodemapConfig): Settings {
+  const { tsconfigPath, churn, ...others } = settingsOf(config);
+  const isPath = tsconfigPath !== null && tsconfigPath !== NEAREST_TSCONFIG;
+  return {
+    ...others,
+    tsconfigPath: isPath ? relative(config.root, tsconfigPath) : tsconfigPath,
+    churn,
+  };
+}
+
+function readDefaults(root: string): Settings {
+  const path = join(TESTS, "default-settings.json");
+  const settings = readSettings(resolveCodemapConfig(root, {}));
+  const defaults = { ...settings, gitFiles: [] };
+  if (process.env["UPDATE_CASES"]) {
+    writeFileSync(path, `${JSON.stringify(defaults, null, 2)}\n`);
+  }
+  expect(defaults).toEqual(read(path));
+  return defaults;
+}
+
+function readMetaRows(
+  db: CodemapDatabase,
+  config: ResolvedCodemapConfig,
+  { gitFiles }: { gitFiles: string[] },
+  hasSettings: boolean,
+): object {
+  const list = (key: string) => JSON.parse(getMeta(db, key) ?? "null");
+  const folders: [string][] = list("import_folders");
+  const fingerprint = getMeta(db, "index_fingerprint")!.split(":");
+  return {
+    resolution_coverage: list("resolution_coverage"),
+    // How far up a folder outside is depends on the place of the project.
+    import_folders: folders.map(([folder]) =>
+      folder.startsWith("..") ? ".." : folder,
+    ),
+    tsconfig_files: list("tsconfig_files"),
+    tracked_manifests: list("tracked_manifests"),
+    inputs: readResolverInputs(config, { files: gitFiles }).fingerprint,
+    // Without `installed`, which holds times.
+    ...(hasSettings && { index_fingerprint: fingerprint.toSpliced(5, 1) }),
+  };
+}
+
 /** One line for each row. */
 function print({ rows = {}, libraries = [], ...input }: Case): string {
   const list = (items: readonly unknown[][], indent: string): string => {
@@ -110,23 +166,34 @@ test.each(readdirSync(CASES))(
     const input: Case = read(path);
     if (input.links !== undefined && !canCreateSymlinks()) return;
     const root = writeProject(input);
-    const { tsconfigPath } = input;
-    const config = resolveCodemapConfig(
-      root,
-      tsconfigPath === undefined ? {} : { tsconfigPath },
-    );
+    if (input.isRepository) {
+      initGitRepository(root);
+      gitRun(root, "add", "--all", "--force");
+    }
+    const config = resolveCodemapConfig(root, input.config ?? {});
     initCodemap(config);
     configureResolver(root, config.tsconfigPath);
     const db = openCodemapDatabase(":memory:");
     await runCodemapIndex(db, { mode: "full", quiet: true });
     const rows = readRows(db);
+    const settings = readSettings(config);
+    const defaults = readDefaults(root);
+    const given = Object.fromEntries(
+      Object.entries(settings).filter(
+        ([key, value]) => !Bun.deepEquals(value, defaults[key]),
+      ),
+    );
+    const hasSettings = input.config !== undefined;
+    const meta = readMetaRows(db, config, settingsOf(config), hasSettings);
     db.close();
     const libraries = readLibraries(rows, root, config.tsconfigPath);
     if (process.env["UPDATE_CASES"]) {
-      writeFileSync(path, print({ ...input, libraries, rows }));
+      writeFileSync(path, print({ ...input, given, meta, libraries, rows }));
     }
     const expected: Case = read(path);
     expect(rows).toEqual(expected.rows!);
+    expect(given).toEqual(expected.given!);
+    expect(meta).toEqual(expected.meta!);
     expect(libraries).toEqual(expected.libraries!);
   },
 );

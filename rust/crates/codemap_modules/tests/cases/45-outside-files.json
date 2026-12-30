@@ -6,6 +6,37 @@
     "src/a.ts": "import \"./x.scss\";\nimport { g } from \"./gen/g\";\ng;\n",
     "src/x.scss": "a {}\n"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 1,
+      "unresolved": 1,
+      "unresolved_ratio": 1,
+      "top_unresolved": [
+        {
+          "specifier": "./gen/g",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": [
+        {
+          "specifier": "./x.scss",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      "src"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a2057d268e337f2932704bb5b1f090886f15a469c8326d64ffe1018ef741fbc6"
+  },
   "libraries": [],
   "rows": {
     "files": [

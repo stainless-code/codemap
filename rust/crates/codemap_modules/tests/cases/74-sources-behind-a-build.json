@@ -31,6 +31,71 @@
     "app/a.ts": "import \"one\";\nimport \"one/typed\";\nimport \"one/x\";\nimport \"one/a/x.js\";\nimport \"one/a/x\";\nimport \"one/null\";\nimport \"one/list\";\nimport \"one/a/$&\";\nimport \"one/a/$x\";\nimport \"one/dist/main\";\nimport \"two\";\nimport \"two/src/main\";\nimport \"three\";\nimport \"three/lib/part\";\nimport \"three/part\";\nimport \"four\";\nimport \"five\";\nimport \"five/\";\nimport \"six\";\nimport \"one?raw\";",
     "app/b.cts": "const two = require(\"two\");\nconst three = require(\"three\");"
   },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 22,
+      "resolved": 14,
+      "external": 0,
+      "not_indexed": 2,
+      "unresolved": 6,
+      "unresolved_ratio": 0.364,
+      "top_unresolved": [
+        {
+          "specifier": "two",
+          "count": 2
+        },
+        {
+          "specifier": "one/a/$&",
+          "count": 1
+        },
+        {
+          "specifier": "one/dist/main",
+          "count": 1
+        },
+        {
+          "specifier": "one/null",
+          "count": 1
+        },
+        {
+          "specifier": "one/typed",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": [
+        {
+          "specifier": "five/",
+          "count": 1
+        },
+        {
+          "specifier": "six",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      "packages/one",
+      "packages/one/src",
+      "packages/two",
+      "packages/two/src",
+      "packages",
+      "packages/three/lib",
+      "packages/three",
+      "packages/four",
+      "packages/five/dist",
+      "packages/five/src",
+      "packages/five",
+      "packages/five/",
+      "packages/six/dist",
+      "packages/six"
+    ],
+    "tsconfig_files": [
+      "packages/three/tsconfig.json",
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "45dc9053c1faba34b21fca4e136616864bde2c8ab42e8930b7330978ff93f67f"
+  },
   "libraries": [
     ["app/a.ts","one?raw"]
   ],
