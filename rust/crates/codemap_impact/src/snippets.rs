@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use codemap_project::paths;
+use codemap_project::paths::{self, LinkFree};
 use codemap_text::js::{first_units, utf16_len};
 use indexmap::IndexMap;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
@@ -130,6 +130,7 @@ fn escape_like(text: &str) -> String {
 pub struct SourceReader<'a> {
     db: &'a Connection,
     root: PathBuf,
+    link_free: LinkFree,
     files: IndexMap<String, Option<Rc<SourceFile>>>,
 }
 
@@ -140,7 +141,12 @@ struct SourceFile {
 
 impl<'a> SourceReader<'a> {
     pub fn new(db: &'a Connection, root: &Path) -> Self {
-        Self { db, root: paths::canonical(root), files: IndexMap::new() }
+        Self {
+            db,
+            root: paths::canonical(root),
+            link_free: LinkFree::default(),
+            files: IndexMap::new(),
+        }
     }
 
     pub fn read(&mut self, symbol: SymbolMatch) -> rusqlite::Result<Snippet> {
@@ -161,13 +167,14 @@ impl<'a> SourceReader<'a> {
         })
     }
 
-    fn open(&self, path: &str) -> rusqlite::Result<Option<SourceFile>> {
+    fn open(&mut self, path: &str) -> rusqlite::Result<Option<SourceFile>> {
+        let place = self.root.join(path);
         // A link may lead to another file of the project, but not out of it.
-        let real = fs::canonicalize(self.root.join(path)).ok();
-        let bytes = real
-            .filter(|real| paths::canonical(real).starts_with(&self.root))
-            .and_then(|real| fs::read(real).ok());
-        let Some(bytes) = bytes else { return Ok(None) };
+        let is_inside = self.link_free.is_file(&self.root, path)
+            || paths::canonical(&place).starts_with(&self.root);
+        let Some(bytes) = is_inside.then(|| fs::read(place).ok()).flatten() else {
+            return Ok(None);
+        };
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let indexed: Option<String> = self
             .db
@@ -225,11 +232,16 @@ pub(crate) fn json_length(item: &impl Serialize) -> f64 {
     f64::from(utf16_len(&crate::sql::json(item)))
 }
 
-/// The first items that fit as JSON, at least one, and how much they take.
-pub(crate) fn within_budget<T: Serialize>(items: Vec<T>, budget: f64) -> (Vec<T>, f64) {
+/// The first items that fit as JSON, at least one, and how much they take. Asks
+/// for no more of them than it has to.
+pub(crate) fn within_budget<T: Serialize>(
+    items: impl IntoIterator<Item = rusqlite::Result<T>>,
+    budget: f64,
+) -> rusqlite::Result<(Vec<T>, f64)> {
     let mut taken = Vec::new();
     let mut chars = 0.0;
     for item in items {
+        let item = item?;
         let length = json_length(&item) + 1.0;
         if !taken.is_empty() && chars + length > budget {
             break;
@@ -237,7 +249,7 @@ pub(crate) fn within_budget<T: Serialize>(items: Vec<T>, budget: f64) -> (Vec<T>
         taken.push(item);
         chars += length;
     }
-    (taken, chars)
+    Ok((taken, chars))
 }
 
 /// The start of a text that takes at most `most` as JSON.
@@ -265,7 +277,8 @@ mod tests {
 
     #[test]
     fn the_first_item_always_fits() {
-        assert_eq!(within_budget(vec!["abc", "d"], 1.0), (vec!["abc"], 6.0));
-        assert_eq!(within_budget(vec!["abc", "d"], 10.0), (vec!["abc", "d"], 10.0));
+        let items = || ["abc", "d"].map(Ok);
+        assert_eq!(within_budget(items(), 1.0), Ok((vec!["abc"], 6.0)));
+        assert_eq!(within_budget(items(), 10.0), Ok((vec!["abc", "d"], 10.0)));
     }
 }
