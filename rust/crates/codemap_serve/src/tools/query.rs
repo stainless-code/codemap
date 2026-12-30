@@ -1,13 +1,16 @@
 //! `query`, `query_batch` and `query_recipe`
 
+use std::path::Path;
+
 use codemap_answers::sql;
 use codemap_index::Need;
 use codemap_project::Config;
 use codemap_query::{
-    Findings, GroupBy, Notices, Question, Shape, compare_with_baseline, files_changed_since,
-    format, group_rows,
+    Findings, GroupBy, Measured, Notices, Prepared, Question, Shape, compare_with_baseline,
+    files_changed_since, format, group_rows,
 };
 use codemap_recipes::{Action, Recipe, Resolved, Values};
+use codemap_search::text::Request;
 use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -98,7 +101,23 @@ impl Options {
                 ));
             }
         }
-        not_yet(&[("format", matches!(format, Some(Format::Diff | Format::DiffJson)))])
+        Ok(())
+    }
+
+    /// A position belongs to a row, and here there are none, or others.
+    fn check_for_position(&self) -> Result<(), Failure> {
+        let others =
+            [("summary", self.summary == Some(true)), ("baseline", self.baseline.is_some())];
+        let others = others.iter().filter(|(_, is_asked)| *is_asked).map(|(name, _)| *name);
+        let others: Vec<&str> = others.collect();
+        if others.is_empty() {
+            return Ok(());
+        }
+        let reason = format!(
+            "codemap: position and base add columns to the rows of a recipe; they do not compose with {}.",
+            others.join(", ")
+        );
+        Err(Failure::new(400, reason))
     }
 }
 
@@ -115,7 +134,10 @@ struct Statement<'a> {
     sql: &'a str,
     recipe: Option<&'a Recipe>,
     values: &'a Resolved,
+    rows_sql: Option<&'a str>,
     actions: Vec<Action>,
+    /// For the table `hits`
+    search: Option<&'a Request>,
     options: &'a Options,
 }
 
@@ -137,7 +159,15 @@ impl<'a> Statement<'a> {
     /// Without a recipe.
     fn of_sql(sql: &'a str, options: &'a Options) -> Self {
         const NONE: &Resolved = &Resolved(Vec::new());
-        Self { sql, recipe: None, values: NONE, actions: Vec::new(), options }
+        Self {
+            sql,
+            recipe: None,
+            values: NONE,
+            rows_sql: None,
+            actions: Vec::new(),
+            search: None,
+            options,
+        }
     }
 
     fn answer(&self, config: &Config, open: &Open) -> Result<Found, String> {
@@ -151,48 +181,51 @@ impl<'a> Statement<'a> {
             sql: self.sql,
             recipe: self.recipe,
             values: &self.values.0,
+            rows_sql: self.rows_sql,
             changed_files: changed_files.as_ref(),
-        };
-        let Notices { messages, not_measured } = question.notices(&open.db, config, &[])?;
-        let found = self.show(config, open, &question, not_measured.is_none())?;
+            search: self.search,
+            ..Question::default()
+        }
+        .prepare(&open.db, config)?;
+        let Notices { messages, not_measured } = question.notices()?;
+        let found = self.show(config, &question, not_measured.is_none())?;
         Ok(Found { messages, ..found })
     }
 
     fn show(
         &self,
         config: &Config,
-        open: &Open,
-        question: &Question,
+        question: &Prepared,
         is_measured: bool,
     ) -> Result<Found, String> {
         let Options { summary, group_by, baseline, .. } = self.options;
         let is_summary = *summary == Some(true);
         let shape = Shape { actions: &self.actions, is_measured, is_summary };
         let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
-        let rows = question.rows(&open.db, config)?;
+        let rows = question.rows()?;
         if let Some(name) = baseline {
-            let rows = rows.to_objects();
-            let (baseline, difference) = compare_with_baseline(&open.db, name, &rows, self.recipe)?;
+            let rows = rows.into_objects();
+            let (baseline, difference) =
+                compare_with_baseline(question.db(), name, &rows, self.recipe)?;
             let answer = shape.comparison(&baseline, difference, rows.len());
             return Ok(Found::json(js::stringify(&answer)));
         }
         if let Some(format) = self.options.foreign_format() {
-            return self.format(format, &rows.to_objects(), is_measured);
+            return self.format(format, &rows.into_objects(), &config.root, is_measured);
         }
         if let Some(by) = *group_by {
-            let groups = group_rows(rows.to_objects(), by, &config.root, group)?;
+            let groups = group_rows(rows.into_objects(), by, &config.root, group)?;
             return Ok(Found::json(js::stringify(&shape.groups(by, groups))));
         }
         if is_summary {
             let count = match group {
-                Some(group) => Findings::in_groups(&rows.to_objects(), group)?.count,
-                None => rows.rows.len(),
+                Some(group) => Findings::in_groups(&rows.into_objects(), group)?.count,
+                None => rows.len(),
             };
             let count = is_measured.then_some(count);
             return Ok(Found::json(json!({ "count": count }).to_string()));
         }
-        let has_own = rows.columns.iter().any(|column| column == "actions");
-        let has_use = !self.actions.is_empty() && !rows.rows.is_empty() && !has_own;
+        let has_use = !self.actions.is_empty() && !rows.is_empty() && !rows.has_actions();
         let actions = has_use.then(|| self.actions.iter().cloned().collect());
         Ok(Found { actions, ..Found::json(rows.to_json()) })
     }
@@ -201,6 +234,7 @@ impl<'a> Statement<'a> {
         &self,
         format: Format,
         rows: &[codemap_answers::Row],
+        root: &Path,
         is_measured: bool,
     ) -> Result<Found, String> {
         format::unusable_rows(format.name(), rows, false).iter().for_each(log);
@@ -219,9 +253,9 @@ impl<'a> Statement<'a> {
                     (format::badge(count), PLAIN)
                 }
             }
-            Format::Json | Format::Diff | Format::DiffJson => {
-                unreachable!("the options were checked")
-            }
+            Format::Diff => (format::diff(rows, root), PLAIN),
+            Format::DiffJson => (format::diff_json(rows, root), JSON),
+            Format::Json => unreachable!("the options were checked"),
         };
         Ok(Found { content_type: Some(content_type), ..Found::json(text) })
     }
@@ -273,9 +307,17 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
         return Err(Failure::new(400, reason));
     }
     options.check()?;
-    not_yet(&[("texts", texts.is_some())])?;
     let open = open(server, sql::reads_churn(&sql), call)?;
-    let found = Statement::of_sql(&sql, &options).answer(&call.config, &open).map_err(failure)?;
+    let search = texts.map(|texts| Request {
+        texts,
+        regex,
+        ignore_case,
+        whole_word,
+        in_path: r#in,
+        ..Request::default()
+    });
+    let statement = Statement { search: search.as_ref(), ..Statement::of_sql(&sql, &options) };
+    let found = statement.answer(&call.config, &open).map_err(failure)?;
     Ok(send(found, open))
 }
 
@@ -357,14 +399,26 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
     let recipe =
         catalog.find(&id).ok_or_else(|| Failure::new(404, catalog.unknown(&id, "codemap")))?;
     options.check()?;
-    not_yet(&[("position", position == Some(true)), ("base", base.is_some())])?;
-    let values = recipe.resolve(&params, Some(&call.config.root)).map_err(failure)?;
+    let has_position = position == Some(true);
+    if has_position || base.is_some() {
+        options.check_for_position()?;
+    }
+    not_yet(&[("base", base.is_some())])?;
+    let root = &call.config.root;
+    let values = recipe.resolve(&params, Some(root)).map_err(failure)?;
+    let position_sql = has_position
+        .then(|| Measured::new(&recipe, &params, root, &catalog))
+        .transpose()
+        .map_err(failure)?
+        .map(|measured| measured.position_sql());
     let open = open(server, sql::reads_churn(&recipe.sql), call)?;
     let statement = Statement {
         sql: &recipe.sql,
         recipe: Some(&recipe),
         values: &values,
+        rows_sql: position_sql.as_deref(),
         actions: recipe.actions_for(&params),
+        search: None,
         options: &options,
     };
     let found = statement.answer(&call.config, &open).map_err(failure)?;

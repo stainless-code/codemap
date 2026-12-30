@@ -2,15 +2,13 @@
 //! whole module.
 
 use codemap_db::rusqlite::types::Value;
-use codemap_db::rusqlite::{Connection, OptionalExtension};
-use codemap_impact::Problem;
-use codemap_project::Config;
+use codemap_db::rusqlite::{self, Connection, OptionalExtension};
 use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::FxHashSet;
 
 use crate::Question;
-use crate::tables::add_tables;
+use crate::tables::add_module_object_uses;
 
 const MOST_MODULES: usize = 3;
 const FEW_NAMES: usize = 10;
@@ -70,11 +68,7 @@ const UNCLEAR: &str = "
       )
     ORDER BY w.file_path, w.line_start, w.module, s.file_path, s.line_start";
 
-pub(super) fn exports(
-    question: &Question,
-    db: &Connection,
-    config: &Config,
-) -> Result<Option<String>, Problem> {
+pub(super) fn exports(question: &Question, db: &Connection) -> rusqlite::Result<Option<String>> {
     let unit = match question.recipe_id() {
         "unimported-exports" => "export",
         "exported-functions-without-callers" => "function",
@@ -90,7 +84,7 @@ pub(super) fn exports(
     }
     let without_tests = question.value("count_test_imports") == Some(&Value::Integer(0));
     // A project can have a recipe of this name that doesn't read the table.
-    add_tables(db, config, UNCLEAR).map_err(Problem::Refused)?;
+    add_module_object_uses(db)?;
     let mut statement = db.prepare(UNCLEAR)?;
     let mut rows = statement.query((prefix, file, unit == "function", without_tests))?;
     let mut seen = FxHashSet::default();

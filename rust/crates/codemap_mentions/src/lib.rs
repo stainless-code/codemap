@@ -38,18 +38,20 @@ pub(crate) struct Place {
 }
 
 /// Reads all files of the project, also those that aren't in the index.
-/// `unlinked` are the files that are looked for.
+/// `unlinked` are the files that are looked for. `given` are all files that
+/// there are, if Git can't list them.
 pub fn find_mentions(
     db: &Connection,
     config: &Config,
     unlinked: Vec<String>,
+    given: Option<&[String]>,
 ) -> Result<Vec<Mention>, Problem> {
     let names = Names::read(db, unlinked)?;
     if names.is_empty() {
         return Ok(Vec::new());
     }
     let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
-    let found: Vec<Vec<Mention>> = text_files(config)?
+    let found: Vec<Vec<Mention>> = text_files(config, given)?
         .par_iter()
         .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
         .map_init(Vec::new, |bytes, path| {
@@ -64,10 +66,10 @@ pub fn find_mentions(
 }
 
 /// Also those in folders that only this project excludes.
-fn text_files(config: &Config) -> Result<Vec<String>, Refusal> {
+fn text_files(config: &Config, given: Option<&[String]>) -> Result<Vec<String>, Refusal> {
     let mut config = config.clone();
     config.exclude_dir_names.retain(|name| DEFAULT_EXCLUDE.contains(&&**name));
-    files::list(&config, None)
+    files::list(&config, given)
 }
 
 fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
