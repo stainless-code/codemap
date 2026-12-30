@@ -121,7 +121,11 @@
               "out": "{\"ingested\":{\"symbols\":2,\"files\":1},\"skipped\":{\"unmatched_files\":0,\"outside_root\":0},\"pruned_orphans\":0,\"format\":\"lcov\"}\n",
               "err": ""
             }
-          },
+          }
+        ]
+      },
+      {
+        "runs": [
           {
             "args": ["file", "src/a.ts"],
             "is": {

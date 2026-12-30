@@ -87,7 +87,7 @@ pub fn verify(
     config: &Config,
 ) -> Result<Report, String> {
     let recipe = surface.recipe_id.as_ref().and_then(|id| catalog.find(id));
-    let values = values_for(surface, recipe.as_ref())?;
+    let (recipe, values) = bind(surface, recipe)?;
     let now = ask_again(surface, recipe.as_ref(), &values, db, config).map_err(|reason| {
         format!("codemap verify: re-running the surface's recipe failed: {reason}")
     })?;
@@ -134,12 +134,12 @@ fn ask_again(
     db: &Connection,
     config: &Config,
 ) -> Result<Evidence, String> {
-    let question = Question { sql: &surface.sql, recipe, values: &values.0, changed_files: None };
+    let question = Question { sql: &surface.sql, recipe, values: &values.0, ..Question::default() };
     let asked =
         Asked { recipe: surface.recipe_id.as_deref(), sql: &surface.sql, params: &surface.params };
     let mut files = FileHashes::new(db);
     let mut evidence = Evidence::new();
-    for row in question.rows(db, config)?.to_objects() {
+    for row in question.prepare(db, config)?.rows()?.into_objects() {
         let id = asked.signal_id(&row_key(&row, surface.identity.as_ref())?);
         let hash = evidence_hash(&row, &mut files).map_err(|error| codemap_db::message(&error))?;
         evidence.entry(id).or_default().push(hash);
@@ -150,24 +150,22 @@ fn ask_again(
     Ok(evidence)
 }
 
-/// The values for the recorded SQL. The recipe may have its parameters in
-/// another order now.
-fn values_for(surface: &Surface, recipe: Option<&Recipe>) -> Result<Resolved, String> {
+/// The values for the recorded SQL, and the recipe with its parameters in that
+/// order. It may have them in another one now.
+fn bind(surface: &Surface, recipe: Option<Recipe>) -> Result<(Option<Recipe>, Resolved), String> {
     let refuse = |reason: String| Err(format!("codemap verify: {reason} {AGAIN}"));
     let given = || surface.params.keys().map(String::as_str).collect::<Vec<_>>().join(", ");
+    let has_params = recipe.as_ref().is_some_and(|recipe| !recipe.params().is_empty());
+    if surface.params.is_empty() && !has_params {
+        return Ok((recipe, Resolved(Vec::new())));
+    }
     let Some(id) = &surface.recipe_id else {
-        if surface.params.is_empty() {
-            return Ok(Resolved(Vec::new()));
-        }
         return refuse(format!(
             "the surface records params ({}) for ad-hoc SQL, which has no declared params to bind them to.",
             given()
         ));
     };
-    let Some(recipe) = recipe.filter(|recipe| !recipe.params().is_empty()) else {
-        if surface.params.is_empty() {
-            return Ok(Resolved(Vec::new()));
-        }
+    let Some(recipe) = recipe.filter(|_| has_params) else {
         return refuse(format!(
             "recipe \"{id}\" is not available (or declares no params), so the surface's params ({}) cannot be bound.",
             given()
@@ -175,7 +173,7 @@ fn values_for(surface: &Surface, recipe: Option<&Recipe>) -> Result<Resolved, St
     };
     let names: Vec<&str> = recipe.params().iter().map(|param| &*param.name).collect();
     let recipe = match &surface.param_order {
-        Some(order) => match in_order(recipe, order) {
+        Some(order) => match in_order(&recipe, order) {
             Some(recipe) => recipe,
             None => {
                 return refuse(format!(
@@ -185,7 +183,7 @@ fn values_for(surface: &Surface, recipe: Option<&Recipe>) -> Result<Resolved, St
                 ));
             }
         },
-        None if names.len() == 1 => recipe.clone(),
+        None if names.len() == 1 => recipe,
         None => {
             return refuse(format!(
                 "the surface does not record a parameter order for recipe \"{id}\", which declares {} params ({}), so the recorded statement cannot be rebound safely (its placeholder order is unknown).",
@@ -194,9 +192,10 @@ fn values_for(surface: &Surface, recipe: Option<&Recipe>) -> Result<Resolved, St
             ));
         }
     };
-    recipe.resolve(&surface.params, None).map_err(|problem| {
+    let values = recipe.resolve(&surface.params, None).map_err(|problem| {
         format!("codemap verify: the surface's params do not match recipe \"{id}\": {problem}")
-    })
+    })?;
+    Ok((Some(recipe), values))
 }
 
 /// Nothing if `order` doesn't have the same parameters.

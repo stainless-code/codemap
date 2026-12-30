@@ -549,5 +549,149 @@
         ]
       }
     ]
+  },
+  {
+    "name": "verify what is found in the files",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "import { used, unused } from \"./b\";\nexport const a = used + 1;\n// find me\n",
+          ".codemap/config.json": "{\"include\": [\"src/*.ts\"]}",
+          "src/b.ts": "export const used = 1;\nexport const unused = 2;\n// find me\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "find-text",
+              "--params",
+              "text=find me,ignore_case=true",
+              "--surface",
+              "text.json",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"line_start\":3,\"symbol_name\":null,\"section\":\"code\",\"text\":\"// find me\"},{\"file_path\":\"src/b.ts\",\"line_start\":3,\"symbol_name\":null,\"section\":\"code\",\"text\":\"// find me\"}]\n",
+              "err": "Wrote decision surface text.json (2 row(s), surface version 1).\n@codemap/actions [{\"type\":\"review-text\",\"auto_fixable\":false,\"description\":\"The line has the text you asked for. `symbol_name` is the function, class or test around it, and `section` says whether the file is code, a test or something else.\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "query",
+              "--recipe",
+              "unused-imports",
+              "--surface",
+              "imports.json",
+              "--json"
+            ],
+            "is": {
+              "code": 0,
+              "out": "[{\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":1,\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\",\"link_only_names\":\"[]\",\"location_kind\":\"import_specifier\",\"chain_depth\":0,\"before_pattern\":\"import { used, unused } from \\\"./b\\\";\",\"after_pattern\":\"import { used } from \\\"./b\\\";\"}]\n",
+              "err": "Wrote decision surface imports.json (1 row(s), surface version 1).\n@codemap/actions [{\"type\":\"remove-unused-import\",\"auto_fixable\":false,\"description\":\"Remove the unused names of an import statement, or all of it when none are used.\",\"command\":\"codemap apply unused-imports --params include_type_only=0 --dry-run --force\"}]\n"
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "text.json",
+              "--cite",
+              "sig_6ef8e0e1fc9d69480b9036dbec380287",
+              "--cite",
+              "sig_6c5aaa4ce4a0b3198fdfe13d34598a49",
+              "--cite",
+              "sig_749c31bd9c4074605bb00abb3986021b",
+              "--cite",
+              "sig_4b3795340c07028e5d020a5a50468835",
+              "--cite",
+              "sig_57daf4f3afe0371c4afdbeec4d4e83fe",
+              "--cite",
+              "sig_6d3afb3446b1d2652c26da0c720562ba",
+              "--cite",
+              "sig_57daf4f3afe0371c4afdbeec4d4e83fe"
+            ],
+            "is": {
+              "code": 1,
+              "out": "Decision surface: text.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_6ef8e0e1fc9d69480b9036dbec380287  find-text {\"file_path\":\"src/a.ts\",\"text\":\"// find me\"}\nvalid   sig_6c5aaa4ce4a0b3198fdfe13d34598a49  find-text {\"file_path\":\"src/b.ts\",\"text\":\"// find me\"}\nunknown sig_749c31bd9c4074605bb00abb3986021b  not in this surface\nunknown sig_4b3795340c07028e5d020a5a50468835  not in this surface\nunknown sig_57daf4f3afe0371c4afdbeec4d4e83fe  not in this surface\nunknown sig_6d3afb3446b1d2652c26da0c720562ba  not in this surface\n\n6 citation(s): 2 valid, 0 stale, 4 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "imports.json",
+              "--cite",
+              "sig_0c9dfdfead679f6135c4d2ea3ae02d9e"
+            ],
+            "is": {
+              "code": 0,
+              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_0c9dfdfead679f6135c4d2ea3ae02d9e  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"}\n\n1 citation(s): 1 valid, 0 stale, 0 unknown.\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "src/a.ts": "import { unused, used } from \"./b\";\nexport const a = used + 1;\n// find me\n"
+        },
+        "delete": ["src/b.ts"],
+        "index": true,
+        "runs": [
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "text.json",
+              "--cite",
+              "sig_6ef8e0e1fc9d69480b9036dbec380287",
+              "--cite",
+              "sig_6c5aaa4ce4a0b3198fdfe13d34598a49",
+              "--cite",
+              "sig_749c31bd9c4074605bb00abb3986021b",
+              "--cite",
+              "sig_4b3795340c07028e5d020a5a50468835",
+              "--cite",
+              "sig_57daf4f3afe0371c4afdbeec4d4e83fe",
+              "--cite",
+              "sig_6d3afb3446b1d2652c26da0c720562ba",
+              "--cite",
+              "sig_57daf4f3afe0371c4afdbeec4d4e83fe"
+            ],
+            "is": {
+              "code": 1,
+              "out": "Decision surface: text.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_6ef8e0e1fc9d69480b9036dbec380287  find-text {\"file_path\":\"src/a.ts\",\"text\":\"// find me\"} - evidence changed\nunknown sig_6c5aaa4ce4a0b3198fdfe13d34598a49  find-text {\"file_path\":\"src/b.ts\",\"text\":\"// find me\"} - no longer in the index\nunknown sig_749c31bd9c4074605bb00abb3986021b  not in this surface\nunknown sig_4b3795340c07028e5d020a5a50468835  not in this surface\nunknown sig_57daf4f3afe0371c4afdbeec4d4e83fe  not in this surface\nunknown sig_6d3afb3446b1d2652c26da0c720562ba  not in this surface\n\n6 citation(s): 0 valid, 1 stale, 5 unknown.\n",
+              "err": ""
+            }
+          },
+          {
+            "args": [
+              "verify",
+              "--surface",
+              "imports.json",
+              "--cite",
+              "sig_0c9dfdfead679f6135c4d2ea3ae02d9e"
+            ],
+            "is": {
+              "code": 1,
+              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_0c9dfdfead679f6135c4d2ea3ae02d9e  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"} - evidence changed\n\n1 citation(s): 0 valid, 1 stale, 0 unknown.\n",
+              "err": ""
+            }
+          }
+        ]
+      }
+    ]
   }
 ]
