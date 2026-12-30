@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use super::args;
 use super::args::{Format, Run};
-use crate::open::{index_in_memory, open_index};
+use crate::open::{self, index_in_memory, open_index, open_index_for};
 use crate::output::{fail, has_colors, note, print};
 use crate::{Location, Project};
 
@@ -103,8 +103,15 @@ impl Answer<'_> {
             churn: sql::reads_churn(&run.sql),
             no_update: !run.auto_index,
         };
-        let db = if run.ephemeral { index_in_memory(config) } else { open_index(config, &need) }
-            .map_err(|refusal| refusal.0)?;
+        // A position needs all others to compare with.
+        let asked = recipe.filter(|_| measured.is_none());
+        let asked = asked.map(|recipe| open::Asked { recipe, values: &values });
+        let db = match asked {
+            _ if run.ephemeral => index_in_memory(config, &need, asked),
+            Some(asked) => open_index_for(config, &need, asked),
+            None => open_index(config, &need),
+        }
+        .map_err(|refusal| refusal.0)?;
         let question = Question {
             rows_sql: measured_sql.as_deref().map(|sql| (sql, &*base_values)),
             ..question

@@ -15,9 +15,4 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 
 ## Differences
 
-- `--ephemeral` always indexes the whole project. TypeScript reads only a few files for some recipes, because a whole index takes it longer.
 - `query batch` says in a sentence what is wrong with its input. TypeScript prints the JSON of its checking library.
-
-## Still missing
-
-- `--print-plan`, and an index of some files only.
