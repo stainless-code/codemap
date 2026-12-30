@@ -89,6 +89,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/worker-pool.dist.test.ts
 
+- a write that fails while the workers parse ahead > ends bun with the error of the write: At a limit for the size of a file (`ulimit -f`), the system ends the program, as it does with most programs. The old index stays whole.
 - a file that is nested too deeply > is named, and bun indexes the other 1: Code with 20,000 open brackets is read here, not given up.
 - a file that is nested too deeply > is named, and bun indexes the other 50: Code with 20,000 open brackets is read here, not given up.
 
