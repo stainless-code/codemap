@@ -3,6 +3,9 @@
 use std::path::Path;
 
 use codemap_answers::sql;
+use codemap_changes::base_values;
+use codemap_commits::{Base, Location};
+use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_project::Config;
 use codemap_query::{
@@ -121,20 +124,12 @@ impl Options {
     }
 }
 
-fn not_yet(arguments: &[(&str, bool)]) -> Result<(), Failure> {
-    let asked = arguments.iter().find(|(_, is_asked)| *is_asked);
-    asked.map_or(Ok(()), |(name, _)| {
-        let message = format!("This version of codemap doesn't have this `{name}` yet.");
-        Err(Failure::new(501, message))
-    })
-}
-
 /// SQL of an agent, or of a recipe with its values.
 struct Statement<'a> {
     sql: &'a str,
     recipe: Option<&'a Recipe>,
     values: &'a Resolved,
-    rows_sql: Option<&'a str>,
+    rows_sql: Option<(&'a str, &'a [Cell])>,
     actions: Vec<Action>,
     /// For the table `hits`
     search: Option<&'a Request>,
@@ -348,6 +343,33 @@ struct OfRecipe {
     options: Options,
 }
 
+/// What the recipe measured at the base, as JSON.
+fn read_base(
+    server: &'static Server,
+    call: &Call,
+    question: Question,
+    measured: &Measured,
+    base: &str,
+) -> Result<String, Failure> {
+    let place = &server.settings.place;
+    let location = Location {
+        root: &place.root,
+        state_dir: &place.state_dir,
+        config_file: place.config_file.as_deref(),
+    };
+    let mut unprepared = None;
+    let prepare = |base: &Base| {
+        server.index.prepare_base(base, call).map_err(|failure| {
+            let reason = failure.message.clone();
+            unprepared = Some(failure);
+            reason
+        })
+    };
+    let warn = &mut |line: &str| log(line);
+    base_values(question, measured, &call.config, location, base, prepare, warn)
+        .map_err(|reason| unprepared.unwrap_or_else(|| failure(reason)))
+}
+
 pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
     let OfRecipe { recipe: id, params, position, base, options } = read(args)?;
     let catalog = server.catalog();
@@ -358,20 +380,31 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
     if has_position || base.is_some() {
         options.check_for_position()?;
     }
-    not_yet(&[("base", base.is_some())])?;
     let root = &call.config.root;
     let values = recipe.resolve(&params, Some(root)).map_err(failure)?;
-    let position_sql = has_position
+    let measured = (has_position || base.is_some())
         .then(|| Measured::new(&recipe, &params, root, &catalog))
         .transpose()
-        .map_err(failure)?
-        .map(|measured| measured.position_sql());
+        .map_err(failure)?;
+    let base_values = match (&measured, &base) {
+        (Some(measured), Some(base)) => {
+            let question = Question {
+                sql: &recipe.sql,
+                recipe: Some(&recipe),
+                values: &values.0,
+                ..Question::default()
+            };
+            vec![Cell::Text(read_base(server, call, question, measured, base)?)]
+        }
+        _ => Vec::new(),
+    };
+    let measured_sql = measured.map(|measured| measured.sql(has_position, base.is_some()));
     let open = open(server, sql::reads_churn(&recipe.sql), call)?;
     let statement = Statement {
         sql: &recipe.sql,
         recipe: Some(&recipe),
         values: &values,
-        rows_sql: position_sql.as_deref(),
+        rows_sql: measured_sql.as_deref().map(|sql| (sql, &*base_values)),
         actions: recipe.actions_for(&params),
         search: None,
         options: &options,

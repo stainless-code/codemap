@@ -5,9 +5,11 @@ use std::process::ExitCode;
 use std::time::SystemTime;
 
 use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
+use codemap_changes::base_values;
+use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, git};
+use codemap_project::{Config, Refusal, git};
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
     Baseline, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared, Question, Shape,
@@ -18,28 +20,23 @@ use codemap_recipes::{Action, Catalog, Resolved, record_run};
 use codemap_text::js;
 use serde_json::{Value, json};
 
+use super::args;
 use super::args::{Format, Run};
-use super::{args, not_yet};
-use crate::Project;
-use crate::open::open_index;
+use crate::open::{index_in_memory, open_index};
 use crate::output::{fail, has_colors, note, print};
+use crate::{Location, Project};
 
 pub(super) fn give(project: &Project, run: &Run, catalog: &Catalog) -> ExitCode {
     let is_json = run.format != Format::Text;
-    let answer = project
-        .config(&Overrides::default())
-        .map_err(|refusal| refusal.0)
-        .and_then(|config| Answer::ask(run, &config, catalog));
-    match answer {
+    let ask = || {
+        let place = if run.ephemeral { project.find_location() } else { project.location() }?;
+        let config = place.config(&Overrides::default())?;
+        Answer::ask(run, &config, &place, catalog).map_err(Refusal)
+    };
+    match ask() {
         Ok(code) => code,
         Err(reason) => fail(reason, is_json),
     }
-}
-
-/// An option that this version can't do yet.
-fn missing(run: &Run) -> Option<&'static str> {
-    let options = [("--ephemeral", run.ephemeral), ("--base", run.base.is_some())];
-    options.into_iter().find(|(_, is_asked)| *is_asked).map(|(name, _)| name)
 }
 
 struct Answer<'a> {
@@ -52,9 +49,15 @@ struct Answer<'a> {
 }
 
 impl Answer<'_> {
-    fn ask(run: &Run, config: &Config, catalog: &Catalog) -> Result<ExitCode, String> {
-        if let Some(option) = missing(run) {
-            return Err(not_yet(option).0);
+    fn ask(
+        run: &Run,
+        config: &Config,
+        place: &Location,
+        catalog: &Catalog,
+    ) -> Result<ExitCode, String> {
+        if run.ephemeral {
+            // Before all files are read for it.
+            sql::check(&run.sql)?;
         }
         let changed_files = run
             .changed_since
@@ -66,26 +69,45 @@ impl Answer<'_> {
             Some(recipe) => recipe.resolve(&run.params, Some(&config.root))?,
             None => Resolved(Vec::new()),
         };
-        let position_sql = recipe
-            .filter(|_| run.position)
-            .map(|recipe| Measured::new(recipe, &run.params, &config.root, catalog))
-            .transpose()?
-            .map(|measured| measured.position_sql());
-        let need = Need {
-            reader: "This query",
-            churn: sql::reads_churn(&run.sql),
-            no_update: !run.auto_index,
-        };
-        let db = open_index(config, &need).map_err(|refusal| refusal.0)?;
         let search = run.search.request();
         let question = Question {
             sql: &run.sql,
             recipe,
             values: &values.0,
-            rows_sql: position_sql.as_deref(),
             changed_files: changed_files.as_ref(),
             search: search.as_ref(),
             ..Question::default()
+        };
+        let measured = recipe
+            .filter(|_| run.position || run.base.is_some())
+            .map(|recipe| Measured::new(recipe, &run.params, &config.root, catalog))
+            .transpose()?;
+        let base_values = match (&measured, &run.base) {
+            (Some(measured), Some(base)) => {
+                let location = codemap_commits::Location {
+                    root: &place.root,
+                    state_dir: &place.state_dir,
+                    config_file: place.config_file.as_deref(),
+                };
+                let warn = &mut |line: &str| note(line);
+                let nothing = |_: &codemap_commits::Base| Ok(());
+                Some(base_values(question, measured, config, location, base, nothing, warn)?)
+            }
+            _ => None,
+        };
+        let base_values: Vec<Cell> = base_values.into_iter().map(Cell::Text).collect();
+        let measured_sql =
+            measured.as_ref().map(|measured| measured.sql(run.position, run.base.is_some()));
+        let need = Need {
+            reader: "This query",
+            churn: sql::reads_churn(&run.sql),
+            no_update: !run.auto_index,
+        };
+        let db = if run.ephemeral { index_in_memory(config) } else { open_index(config, &need) }
+            .map_err(|refusal| refusal.0)?;
+        let question = Question {
+            rows_sql: measured_sql.as_deref().map(|sql| (sql, &*base_values)),
+            ..question
         }
         .prepare(&db, config)?;
         let Notices { messages, not_measured } = question.notices()?;
@@ -101,7 +123,7 @@ impl Answer<'_> {
             answer.print(&question)?
         };
         messages.iter().for_each(note);
-        if let Some(recipe) = recipe.filter(|_| config.recipe_recency) {
+        if let Some(recipe) = recipe.filter(|_| config.recipe_recency && !run.ephemeral) {
             record(&recipe.id, &config.database);
         }
         Ok(if run.ci && (has_rows || !is_measured) { ExitCode::FAILURE } else { ExitCode::SUCCESS })

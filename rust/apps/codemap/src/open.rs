@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use codemap_answers::errors;
 use codemap_db::rusqlite::Connection;
 use codemap_index::{Freshness, Line, Need, Opened, open_current};
@@ -11,6 +13,23 @@ use crate::output::note;
 pub(crate) fn open_index(config: &Config, need: &Need) -> Result<Connection, Refusal> {
     let Opened { db, freshness } = find_index(config, need)?;
     freshness.iter().flat_map(Freshness::notes).for_each(note);
+    Ok(db)
+}
+
+/// An index in memory. Nothing is written for it.
+pub(crate) fn index_in_memory(config: &Config) -> Result<Connection, Refusal> {
+    let started = Instant::now();
+    let mut report = |line| {
+        if let Line::Note(line) = line {
+            note(line);
+        }
+    };
+    let (db, files) = codemap_index::index_in_memory(config, &mut report)
+        .map_err(|problem| Refusal(problem.to_string()))?;
+    note(format!(
+        "Ephemeral: indexed {files} file(s) in {}ms in memory; nothing written to the state dir.",
+        started.elapsed().as_millis()
+    ));
     Ok(db)
 }
 

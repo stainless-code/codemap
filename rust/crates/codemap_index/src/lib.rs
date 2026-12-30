@@ -31,7 +31,7 @@ use codemap_project::Config;
 pub use coverage::IndexCoverage;
 pub use fingerprint::{modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
-pub use full::index_commit;
+pub use full::{index_commit, index_in_memory};
 pub use lock::{Lock, Running, is_alive};
 pub use open::{Need, Opened, has_index, open_current, open_if_current};
 pub use read::is_known_extension;

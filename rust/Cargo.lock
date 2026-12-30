@@ -425,6 +425,7 @@ name = "codemap_query"
 version = "0.0.0"
 dependencies = [
  "codemap_answers",
+ "codemap_commits",
  "codemap_db",
  "codemap_edits",
  "codemap_impact",
