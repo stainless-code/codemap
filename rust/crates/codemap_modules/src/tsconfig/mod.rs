@@ -441,15 +441,21 @@ impl Tsconfigs {
 impl Mapping {
     /// Where `paths` and `baseUrl` lead for an import, in this order.
     pub(crate) fn targets(&self, specifier: &str) -> Vec<String> {
+        self.mapped(specifier).into_iter().chain(self.place_below_base(specifier)).collect()
+    }
+
+    /// Where `paths` lead.
+    pub(crate) fn mapped(&self, specifier: &str) -> Vec<String> {
         if is_relative(specifier) {
             return Vec::new();
         }
-        let mapped = self.pattern_for(specifier);
-        let mapped = mapped.into_iter().flat_map(|(_, star, targets)| {
-            targets.iter().map(move |target| target.replacen('*', star, 1))
-        });
-        let from_base = self.base_url.as_ref().map(|base| text(&resolve(base, specifier)));
-        mapped.chain(from_base).collect()
+        let Some((_, star, targets)) = self.pattern_for(specifier) else { return Vec::new() };
+        targets.iter().map(|target| target.replacen('*', star, 1)).collect()
+    }
+
+    pub(crate) fn place_below_base(&self, specifier: &str) -> Option<String> {
+        let base = self.base_url.as_ref().filter(|_| !is_relative(specifier))?;
+        Some(text(&resolve(base, specifier)))
     }
 
     /// The pattern, what its `*` stands for, and where it leads. TypeScript takes

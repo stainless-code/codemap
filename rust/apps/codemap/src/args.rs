@@ -16,6 +16,7 @@ This is the next version of codemap. It has these commands so far:
   codemap explore <name>...
   codemap search <text>... [--regex] [-i] [-w] [--in PATH] [--json]
   codemap ingest-coverage <path> [--runtime] [--json]
+  codemap affected [<path>...]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
   codemap rule

@@ -3,10 +3,12 @@
 mod barrels;
 mod coverage;
 mod cycles;
+mod dependents;
 mod disk_spelling;
 mod disk_state;
 mod export_graph;
 mod fingerprint;
+mod gone;
 mod import_folders;
 mod imports;
 mod inputs;
@@ -35,8 +37,10 @@ use codemap_db::set_meta;
 use rusqlite::Connection;
 
 pub use coverage::Coverage;
+pub use dependents::{Dependents, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
+pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
 pub use inputs::{Project, ResolverInputs, is_read_by_name, tsconfigs_behind};
 pub use moved::Moved;
@@ -44,7 +48,7 @@ pub use own_package::OwnPackage;
 pub use packages::imported_name;
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
-pub use specifier::package_name;
+pub use specifier::{is_built_in, package_name};
 pub use tsconfig::{Jsx, Tsconfig};
 pub use workspaces::workspace_folders;
 

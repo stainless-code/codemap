@@ -83,6 +83,11 @@ impl OwnPackages {
         }
     }
 
+    /// Whether there is a `package.json` that nobody can read.
+    pub(crate) fn is_unreadable(&self, folder: &str) -> bool {
+        is_own_code(folder) && matches!(self.manifest_in(folder), Found::Unreadable)
+    }
+
     fn manifest_in(&self, folder: &str) -> Found {
         self.manifests.get(folder, || Manifest::read(&self.root, folder))
     }
