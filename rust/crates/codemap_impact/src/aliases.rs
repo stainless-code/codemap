@@ -127,9 +127,10 @@ fn unresolved_names(db: &Connection) -> rusqlite::Result<Vec<NamedImport>> {
 }
 
 /// `pg-face/table` can mean `src/pg-face/src/table.js`: a bundler has aliases
-/// that look like packages.
+/// that look like packages. A name alone says too little: `zod` is a package,
+/// also beside a `src/zod.ts`.
 fn names_a_folder(specifier: &str, files: &[String]) -> bool {
-    let folder = specifier.split('/').next().unwrap_or(specifier);
+    let Some((folder, _)) = specifier.split_once('/') else { return false };
     let path = path_behind_alias(specifier);
     files.iter().map(|file| imported_path(file)).any(|file| {
         file.split('/').any(|part| part == folder)
@@ -242,7 +243,8 @@ mod tests {
             ("pg-face/table", true),
             ("pg-face/chair", false),
             ("other/table", false),
-            ("utils", true),
+            ("utils/index", true),
+            ("utils", false),
         ] {
             assert_eq!(names_a_folder(specifier, &files), is_folder, "{specifier}");
         }
