@@ -46,6 +46,9 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`codemap rename a b --define-in "x,y.ts"`** works. The TypeScript version passes it on as `define_in=x,y.ts` and cuts it at the comma.
 - **The question before writing** lists the files without `(0 rows)`, which was always 0.
 - **`var f = () => { { let a } }`**: a block inside of a function that a `var` holds counts as a block. The TypeScript version took such a name for one of the whole function, so `--define-in` didn't tell two of them apart.
+- **`unused-imports` leaves a file with a syntax error alone.** After `import { a } from "x"; a(;`, the index may not see the use of `a`. The TypeScript version takes the import away.
+- **`import { "a-b" as c } from "x"`** can lose an unused `c`. The TypeScript version leaves such a line alone.
+- **`uses it as a JSX tag`** names the first place by path and line. The TypeScript version names any.
 - **A named pipe** counts as a missing file. The TypeScript version waits for it forever.
 
 ## Checks

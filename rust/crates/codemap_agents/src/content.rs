@@ -1,6 +1,10 @@
 //! The texts of `templates/agent-content`, compiled in.
 
+use codemap_db::rusqlite::Connection;
+use codemap_query::read_schema;
+use codemap_recipes::{Catalog, Recipe};
 use codemap_text::js;
+use serde_json::Value;
 
 pub const MCP_INSTRUCTIONS: &str =
     include_str!("../../../../templates/agent-content/mcp-instructions.md");
@@ -34,11 +38,9 @@ const SECTIONS: [(&str, &str); 15] = sections![
 
 /// A part of the skill that isn't in the templates, because it comes from the
 /// program itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Generated {
-    /// [`recipes_section`]
+#[derive(Clone, Copy, Debug)]
+enum Generated {
     Recipes,
-    /// [`schema_section`]
     Schema,
 }
 
@@ -50,10 +52,14 @@ impl Generated {
             _ => None,
         }
     }
-}
 
-/// Without an answer, the text of the template says where to look.
-pub type Render<'a> = &'a dyn Fn(Generated) -> Option<String>;
+    fn text(self, catalog: &Catalog) -> String {
+        match self {
+            Self::Recipes => recipes_section(&catalog.all()),
+            Self::Schema => schema_section(),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct Topic {
@@ -90,12 +96,12 @@ impl Topic {
         }
     }
 
-    pub fn text(&self, render: Render) -> String {
-        format!("{}\n", self.section(render))
+    pub fn text(&self, catalog: &Catalog) -> String {
+        format!("{}\n", self.section(catalog))
     }
 
-    fn section(&self, render: Render) -> String {
-        let generated = self.generated.and_then(render);
+    fn section(&self, catalog: &Catalog) -> String {
+        let generated = self.generated.map(|section| section.text(catalog));
         js::trim_end(generated.as_ref().unwrap_or(&self.body)).to_owned()
     }
 }
@@ -135,26 +141,15 @@ impl Skill {
         self.topics.iter().find(|topic| topic.id == id)
     }
 
-    pub fn full(&self, render: Render) -> String {
-        let sections: Vec<String> = self.topics.iter().map(|topic| topic.section(render)).collect();
+    pub fn full(&self, catalog: &Catalog) -> String {
+        let sections: Vec<String> =
+            self.topics.iter().map(|topic| topic.section(catalog)).collect();
         format!("{}\n", sections.join("\n\n"))
     }
 }
 
 pub fn rule() -> String {
     format!("{}\n", js::trim_end(RULE))
-}
-
-/// One line of [`recipes_section`]
-#[derive(Debug)]
-pub struct RecipeLine<'a> {
-    pub id: &'a str,
-    pub description: &'a str,
-    /// `bundled` or `project`
-    pub source: &'a str,
-    /// It has the name of a bundled one.
-    pub shadows: bool,
-    pub params: Vec<&'a str>,
 }
 
 const RECIPES: &str = "## Recipe catalog (auto-generated)
@@ -165,13 +160,15 @@ Every recipe id you can pass to `codemap query --recipe <id>`. Rendered from the
 | --- | --- | --- | --- |
 ";
 
-pub fn recipes_section(recipes: &[RecipeLine]) -> String {
+fn recipes_section(recipes: &[Recipe]) -> String {
     let lines = recipes.iter().map(|recipe| {
-        let params: Vec<String> = recipe.params.iter().map(|name| format!("`{name}`")).collect();
+        let params: Vec<String> =
+            recipe.params().iter().map(|param| format!("`{}`", param.name)).collect();
         let params = if params.is_empty() { "—".to_owned() } else { params.join(", ") };
+        let source = if recipe.is_own { "project" } else { "bundled" };
         let shadows = if recipe.shadows { " (shadows bundled)" } else { "" };
-        let description = recipe.description.replace('|', "\\|").replace('\n', " ");
-        format!("| `{}` | {}{shadows} | {params} | {description} |\n", recipe.id, recipe.source)
+        let description = recipe.title().replace('|', "\\|").replace('\n', " ");
+        format!("| `{}` | {source}{shadows} | {params} | {description} |\n", recipe.id)
     });
     let end = "\nRun `codemap recipes --json` for the JSON catalog (includes SQL bodies + `actions` templates + recency fields).";
     std::iter::once(RECIPES.to_owned()).chain(lines).chain([end.to_owned()]).collect()
@@ -182,11 +179,17 @@ const SCHEMA: &str = "## Schema reference (auto-generated)
 Every table and view in `.codemap/index.db`, and last the temporary tables `hits`, `file_mentions` and `module_object_uses`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).
 ";
 
-/// The name of each table, and the SQL that creates it.
-pub fn schema_section(tables: &[(String, String)]) -> String {
-    let tables = tables
-        .iter()
-        .map(|(name, sql)| format!("\n### `{name}`\n\n```sql\n{}\n```\n", js::trim(sql)));
+fn schema_section() -> String {
+    let read = || {
+        let db = Connection::open_in_memory()?;
+        codemap_db::create_tables(&db)?;
+        read_schema(&db)
+    };
+    let tables = read().expect("a test reads the schema");
+    let text = |value: &Value| js::trim(value.as_str().unwrap_or_default()).to_owned();
+    let tables = tables.as_array().into_iter().flatten().map(|table| {
+        format!("\n### `{}`\n\n```sql\n{}\n```\n", text(&table["name"]), text(&table["ddl"]))
+    });
     std::iter::once(SCHEMA.to_owned()).chain(tables).collect()
 }
 
@@ -221,37 +224,22 @@ mod tests {
     }
 
     #[test]
-    fn a_generated_section_replaces_its_text() {
+    fn the_schema_and_the_recipes_come_from_the_program() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join("recipes")).unwrap();
+        fs::write(folder.path().join("recipes/fan-in.sql"), "-- a | b\nSELECT 1\n").unwrap();
+        let catalog = Catalog::load(folder.path());
         let skill = Skill::default();
-        let schema = skill.topic("schema").unwrap();
-        let tables = [("files".to_owned(), "CREATE TABLE files (path)".to_owned())];
-        let text = schema.text(&|section| {
-            assert_eq!(section, Generated::Schema);
-            Some(schema_section(&tables))
-        });
-        assert!(text.starts_with("## Schema reference (auto-generated)\n\nEvery table"));
-        assert!(
-            text.ends_with("\n\n### `files`\n\n```sql\nCREATE TABLE files (path)\n```\n"),
-            "{text}"
-        );
-        assert!(schema.text(&|_| None).contains("See the DDL: "));
-    }
+        let text = |id: &str| skill.topic(id).unwrap().text(&catalog);
 
-    #[test]
-    fn a_recipe_is_one_line_of_the_table() {
-        let line = RecipeLine {
-            id: "mine",
-            description: "a | b\nc",
-            source: "project",
-            shadows: true,
-            params: vec!["name", "kind"],
-        };
-        let text = recipes_section(&[line]);
-        assert!(
-            text.contains(
-                "\n| `mine` | project (shadows bundled) | `name`, `kind` | a \\| b c |\n\nRun"
-            ),
-            "{text}"
-        );
+        let recipes = text("recipe-catalog");
+        assert!(recipes.contains("\n| `fan-in` | project (shadows bundled) | — | "), "{recipes}");
+        assert!(recipes.contains("\n| `fan-out` | bundled | "), "{recipes}");
+        assert!(recipes.contains("recency fields).\n"), "{recipes}");
+
+        let schema = text("schema");
+        assert!(schema.contains("\n\n### `files`\n\n```sql\nCREATE TABLE files ("), "{schema}");
+        assert!(schema.contains("### `hits`\n\n```sql\nCREATE TEMP TABLE hits ("), "{schema}");
+        assert!(schema.ends_with("STRICT\n```\n"), "{schema}");
     }
 }

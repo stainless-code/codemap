@@ -71,7 +71,36 @@ impl Rows {
         if self.rows.is_empty() {
             return "(no results)".to_owned();
         }
-        table::draw(&self.columns, &self.rows, has_colors)
+        let rows = self.rows.iter().map(|row| row.iter().map(table::cell).collect());
+        table::draw(&self.columns, rows.collect(), has_colors)
+    }
+}
+
+/// As `console.table` of Node draws a list of objects.
+pub fn objects_to_table(rows: &[Row], has_colors: bool) -> String {
+    let mut columns: Vec<String> = Vec::new();
+    for column in rows.iter().flat_map(Row::keys) {
+        if !columns.contains(column) {
+            columns.push(column.clone());
+        }
+    }
+    let cells = rows.iter().map(|row| {
+        let cell = |column| row.get(column).map(|value| table::cell(&value_from_json(value)));
+        columns.iter().map(|column| cell(column).unwrap_or_default()).collect()
+    });
+    table::draw(&columns, cells.collect(), has_colors)
+}
+
+fn value_from_json(value: &serde_json::Value) -> Value {
+    match value {
+        serde_json::Value::Null => Value::Null,
+        serde_json::Value::String(text) => Value::Text(text.clone()),
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(whole) => Value::Integer(whole),
+            None => Value::Real(number.as_f64().unwrap_or(f64::NAN)),
+        },
+        // Rows come from SQL, which has nothing else.
+        other => Value::Text(other.to_string()),
     }
 }
 

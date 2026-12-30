@@ -13,9 +13,9 @@ use codemap_text::locale_compare;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::Error;
+use crate::Problem;
 use crate::answer::groups::{Group, group_of};
 use crate::coverage::ResolutionCoverage;
 use crate::subtypes::find_subtypes;
@@ -37,7 +37,7 @@ pub enum Direction {
     Down,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Directions {
     Up,
@@ -47,7 +47,8 @@ pub enum Directions {
 }
 
 /// What the walk follows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum Via {
     Dependencies,
     Calls,
@@ -237,8 +238,8 @@ impl Walk<'_> {
 /// Like [`walk_impact`], but without more rows than the limit allows.
 pub(crate) fn find_walked_impact(
     db: &Connection,
-    options: WalkOptions,
-) -> Result<WalkedImpact, Error> {
+    options: &WalkOptions,
+) -> Result<WalkedImpact, Problem> {
     let limit = options.limit.unwrap_or(DEFAULT_LIMIT);
     let (mut walked, _) = walk_impact(db, options)?;
     walked.matches.truncate(limit);
@@ -247,8 +248,8 @@ pub(crate) fn find_walked_impact(
 
 pub(crate) fn walk_impact<'db>(
     db: &'db Connection,
-    options: WalkOptions,
-) -> Result<(WalkedImpact, Option<CallerWalk<'db>>), Error> {
+    options: &WalkOptions,
+) -> Result<(WalkedImpact, Option<CallerWalk<'db>>), Problem> {
     let depth = options.depth.unwrap_or(DEFAULT_DEPTH);
     let depth_limit = if depth == 0 { UNBOUNDED } else { depth };
     let limit = options.limit.unwrap_or(DEFAULT_LIMIT);

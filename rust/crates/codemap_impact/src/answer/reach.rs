@@ -5,7 +5,9 @@ use rustc_hash::FxHashSet;
 
 use super::groups::{DirectRows, Group, group_of};
 use crate::target_kind::{NoFunction, PropertyKind};
-use crate::walk::{Direction, Directions, Edge, Kind, Termination, WalkedImpact, WalkedNode};
+use crate::walk::{
+    CallerWalk, Direction, Directions, Edge, Kind, Termination, WalkedImpact, WalkedNode,
+};
 use crate::words::{by_count, count};
 
 const DEFINITIONS_NAMED: usize = 4;
@@ -16,9 +18,8 @@ pub(super) struct Reach<'a> {
     pub(super) rows: &'a [WalkedNode],
     pub(super) direct: &'a DirectRows<'a>,
     pub(super) tests: &'a FxHashSet<String>,
-    pub(super) file_of_target: &'a IndexMap<i64, String>,
+    pub(super) callers: Option<&'a CallerWalk<'a>>,
     pub(super) is_indexed: bool,
-    pub(super) is_recursive: bool,
     /// Nothing is known that could be missing.
     pub(super) is_sure: bool,
     pub(super) no_function: Option<&'a NoFunction>,
@@ -55,6 +56,10 @@ impl Reach<'_> {
         sentences.join(" ")
     }
 
+    fn file_of_target(&self, id: i64) -> Option<&String> {
+        self.callers?.file_of_target.get(&id)
+    }
+
     fn name(&self) -> String {
         self.walk.target.label()
     }
@@ -68,7 +73,7 @@ impl Reach<'_> {
         let mut callers: IndexMap<&str, usize> = files.iter().map(|file| (&**file, 0)).collect();
         for row in self.direct.of(Group::Certain) {
             let ids = row.calls.iter().flat_map(|calls| &calls.callee_ids);
-            let called: FxHashSet<_> = ids.filter_map(|id| self.file_of_target.get(id)).collect();
+            let called: FxHashSet<_> = ids.filter_map(|id| self.file_of_target(*id)).collect();
             for (file, amount) in &mut callers {
                 *amount += usize::from(called.iter().any(|called| called == file));
             }
@@ -143,11 +148,12 @@ impl Reach<'_> {
                 by_count(by_name, "calls", "call")
             ));
         }
-        if self.is_recursive {
-            sentences.push(match self.file_of_target.len() {
-                1 => "It also calls itself.".to_owned(),
-                _ => "Functions with that name also call one another or themselves.".to_owned(),
-            });
+        if let Some(callers) = self.callers.filter(|callers| callers.is_recursive) {
+            let itself = match callers.file_of_target.len() {
+                1 => "It also calls itself.",
+                _ => "Functions with that name also call one another or themselves.",
+            };
+            sentences.push(itself.to_owned());
         }
         if self.is_sure {
             let missing = if is_found { "missing one" } else { "place that may call it" };

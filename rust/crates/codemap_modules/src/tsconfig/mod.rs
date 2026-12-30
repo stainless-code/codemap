@@ -15,6 +15,7 @@ use rustc_hash::FxHashSet;
 use serde_json::Value;
 
 use crate::memo::Memo;
+use crate::moved::{Moved, follow};
 use crate::paths::{ends_with_one, real_path, resolve, text};
 use crate::specifier::is_relative;
 use file::{FileLists, Options, PathMap, TsconfigFile};
@@ -67,6 +68,7 @@ pub struct Jsx {
 
 pub(crate) struct Tsconfigs {
     setting: Tsconfig,
+    moved: Rc<[Moved]>,
     files: Memo<PathBuf, Option<Rc<TsconfigFile>>>,
     merged: Memo<PathBuf, Rc<Merged>>,
     mappings: Memo<PathBuf, Rc<Mapping>>,
@@ -82,9 +84,10 @@ pub(crate) struct Tsconfigs {
 }
 
 impl Tsconfigs {
-    pub(crate) fn new(setting: Tsconfig) -> Self {
+    pub(crate) fn new(setting: Tsconfig, moved: Rc<[Moved]>) -> Self {
         Self {
             setting,
+            moved,
             files: Memo::default(),
             merged: Memo::default(),
             mappings: Memo::default(),
@@ -306,7 +309,8 @@ impl Tsconfigs {
                     ..ResolveOptions::default()
                 })
             });
-            resolver.resolve(folder, &specifier).ok().map(|found| found.full_path())
+            let found = resolver.resolve(folder, &specifier).ok()?;
+            Some(follow(found.full_path(), &self.moved))
         })
     }
 

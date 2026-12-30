@@ -1,0 +1,324 @@
+//! The life of `codemap mcp` and `codemap serve`: how they start, how a call
+//! waits or stops, and what is left when they end.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{self, Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// Enough for a run that can be met halfway.
+const FILES: usize = 3000;
+/// Counts for minutes.
+const ENDLESS: &str = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) AS n FROM n WHERE i < 0";
+const PATHS: &str = "SELECT path FROM files ORDER BY path";
+
+fn project() -> TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("a.css"), ".a { color: red }\n").unwrap();
+    folder
+}
+
+fn large_project() -> TempDir {
+    let folder = project();
+    for index in 0..FILES {
+        let text = format!(".c{index} {{ color: red }}\n").repeat(20);
+        fs::write(folder.path().join(format!("{index}.css")), text).unwrap();
+    }
+    folder
+}
+
+fn codemap(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codemap"));
+    command
+        .current_dir(root)
+        .env_remove("CODEMAP_ROOT")
+        .env_remove("CODEMAP_STATE_DIR")
+        .env_remove("CODEMAP_WATCH")
+        .args(["--root", root.to_str().unwrap()])
+        .args(args);
+    command
+}
+
+fn lock(root: &Path) -> PathBuf {
+    root.join(".codemap/index.lock")
+}
+
+/// The program that makes the index right now.
+fn holder(root: &Path) -> Option<u64> {
+    serde_json::from_slice::<Value>(&fs::read(lock(root)).ok()?).ok()?["pid"].as_u64()
+}
+
+fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !is_so() {
+        assert!(Instant::now() < end, "not in time: {what}");
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Another program that makes the index, as far as a server can see.
+fn hold_lock(root: &Path) {
+    fs::create_dir_all(root.join(".codemap")).unwrap();
+    let content = json!({
+        "pid": process::id(),
+        "started_at": "2999-01-01T00:00:00.000Z",
+        "files": { "done": 250, "total": 900 },
+    });
+    fs::write(lock(root), content.to_string()).unwrap();
+}
+
+struct Mcp {
+    process: Child,
+    input: Option<ChildStdin>,
+    output: BufReader<ChildStdout>,
+}
+
+impl Mcp {
+    fn start(root: &Path) -> Self {
+        let mut process = codemap(root, &["mcp"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = process.stdin.take();
+        let output = BufReader::new(process.stdout.take().unwrap());
+        Self { process, input, output }
+    }
+
+    fn send(&mut self, mut message: Value) {
+        message["jsonrpc"] = "2.0".into();
+        writeln!(self.input.as_mut().unwrap(), "{message}").unwrap();
+    }
+
+    fn ask(&mut self, id: u32, sql: &str) {
+        let params = json!({ "name": "query", "arguments": { "sql": sql } });
+        self.send(json!({ "id": id, "method": "tools/call", "params": params }));
+    }
+
+    fn receive(&mut self) -> Value {
+        let mut line = String::new();
+        self.output.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    fn receive_text(&mut self, id: u32) -> String {
+        let reply = self.receive();
+        assert_eq!(reply["id"], id, "{reply}");
+        reply["result"]["content"][0]["text"].as_str().unwrap().to_owned()
+    }
+
+    fn leave(&mut self) {
+        drop(self.input.take());
+    }
+}
+
+impl Drop for Mcp {
+    fn drop(&mut self) {
+        drop(self.process.kill());
+        drop(self.process.wait());
+    }
+}
+
+struct Http {
+    process: Child,
+    port: u16,
+}
+
+impl Http {
+    fn start(root: &Path) -> Self {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let process = codemap(root, &["serve", "--port", &port.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        wait_until("the server listens", || TcpStream::connect(("127.0.0.1", port)).is_ok());
+        Self { process, port }
+    }
+
+    fn send(&self, sql: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let body = json!({ "sql": sql }).to_string();
+        write!(
+            stream,
+            "POST /tool/query HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            self.port,
+            body.len()
+        )
+        .unwrap();
+        stream
+    }
+
+    fn ask(&self, sql: &str) -> String {
+        let mut answer = String::new();
+        self.send(sql).read_to_string(&mut answer).unwrap();
+        answer
+    }
+}
+
+impl Drop for Http {
+    fn drop(&mut self) {
+        drop(self.process.kill());
+        drop(self.process.wait());
+    }
+}
+
+#[test]
+fn answers_at_once_and_a_question_waits_for_the_first_index() {
+    let folder = project();
+    hold_lock(folder.path());
+    let mut mcp = Mcp::start(folder.path());
+    mcp.send(json!({ "id": 1, "method": "initialize", "params": {} }));
+    assert_eq!(mcp.receive()["result"]["serverInfo"]["name"], "codemap");
+    mcp.ask(2, PATHS);
+    mcp.send(json!({ "id": 3, "method": "ping" }));
+    assert_eq!(mcp.receive()["id"], 3);
+
+    fs::remove_file(lock(folder.path())).unwrap();
+
+    assert_eq!(mcp.receive_text(2), r#"[{"path":"a.css"}]"#);
+}
+
+#[test]
+fn a_cancelled_call_ends_and_gets_no_answer() {
+    let folder = project();
+    let mut mcp = Mcp::start(folder.path());
+    mcp.ask(1, PATHS);
+    mcp.receive();
+    mcp.ask(2, ENDLESS);
+    thread::sleep(Duration::from_millis(100));
+    let cancel =
+        |id: u32| json!({ "method": "notifications/cancelled", "params": { "requestId": id } });
+    mcp.send(cancel(2));
+    mcp.ask(3, PATHS);
+    assert_eq!(mcp.receive()["id"], 3);
+
+    let started = Instant::now();
+    mcp.leave();
+    assert!(mcp.process.wait().unwrap().success());
+    assert!(started.elapsed() < Duration::from_millis(400), "the query still ran");
+}
+
+#[test]
+fn the_index_run_ends_when_the_client_leaves() {
+    let folder = large_project();
+    let root = folder.path();
+    let mut mcp = Mcp::start(root);
+    let server = u64::from(mcp.process.id());
+    wait_until("the run begins", || holder(root).is_some());
+    assert_ne!(holder(root), Some(server), "the run has a program of its own");
+
+    mcp.leave();
+
+    assert!(mcp.process.wait().unwrap().success());
+    assert!(!lock(root).exists());
+    assert!(!root.join(".codemap/index.db").exists());
+}
+
+#[test]
+fn the_index_run_ends_when_the_server_is_killed() {
+    let folder = large_project();
+    let root = folder.path();
+    let mut mcp = Mcp::start(root);
+    wait_until("the run begins", || holder(root).is_some());
+
+    mcp.process.kill().unwrap();
+    mcp.process.wait().unwrap();
+
+    // It leaves its lock, which counts for nothing without the program.
+    thread::sleep(Duration::from_millis(300));
+    assert!(!root.join(".codemap/index.db").exists());
+    let next = codemap(root, &["--full"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    assert!(next.unwrap().success());
+    assert!(!lock(root).exists());
+}
+
+#[test]
+fn two_servers_share_one_index() {
+    let folder = large_project();
+    let mut servers = [Mcp::start(folder.path()), Mcp::start(folder.path())];
+    for mcp in &mut servers {
+        mcp.ask(1, "SELECT count(*) AS n FROM files");
+    }
+    let http = Http::start(folder.path());
+    let expected = format!("[{{\"n\":{}}}]", FILES + 1);
+    for mcp in &mut servers {
+        assert_eq!(mcp.receive_text(1), expected);
+    }
+    let answer = http.ask("SELECT count(*) AS n FROM files");
+    assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+    assert!(answer.ends_with(&expected), "{answer}");
+}
+
+#[test]
+fn an_older_server_stays_away_from_a_newer_index() {
+    let folder = project();
+    let root = folder.path();
+    let run = codemap(root, &["--full"]).stdout(Stdio::null()).status();
+    assert!(run.unwrap().success());
+    let database = root.join(".codemap/index.db");
+    let set = |version: &str| {
+        let db = codemap_db::open(&database).unwrap();
+        codemap_db::set_meta(&db, "schema_version", version).unwrap();
+    };
+    set("9999");
+    let mut mcp = Mcp::start(root);
+    mcp.ask(1, PATHS);
+    let said = mcp.receive_text(1);
+    assert!(said.contains("A newer version of codemap wrote the index (schema 9999,"), "{said}");
+    let db = codemap_db::open_read_only(&database).unwrap();
+    assert_eq!(codemap_db::meta(&db, "schema_version").unwrap().as_deref(), Some("9999"));
+
+    set("1");
+    mcp.ask(2, PATHS);
+    assert_eq!(mcp.receive_text(2), r#"[{"path":"a.css"}]"#);
+}
+
+#[test]
+fn a_client_that_leaves_frees_its_query() {
+    let folder = project();
+    let http = Http::start(folder.path());
+    assert!(http.ask(PATHS).contains("a.css"));
+    drop(http.send(ENDLESS));
+    thread::sleep(Duration::from_millis(400));
+    #[cfg(unix)]
+    {
+        let mut http = http;
+        end(&http.process);
+        let started = Instant::now();
+        assert!(http.process.wait().unwrap().success());
+        assert!(started.elapsed() < Duration::from_secs(1), "the query still ran");
+    }
+}
+
+/// SIGTERM, as a service manager sends it.
+#[cfg(unix)]
+fn end(process: &Child) {
+    let ended = Command::new("kill").arg(process.id().to_string()).status();
+    assert!(ended.unwrap().success());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_question_gets_its_answer_when_the_server_is_told_to_end() {
+    let folder = project();
+    let mut http = Http::start(folder.path());
+    http.ask(PATHS);
+    let count = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 1000000) SELECT count(*) AS n FROM n";
+    let mut stream = http.send(count);
+    thread::sleep(Duration::from_millis(50));
+    end(&http.process);
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.ends_with(r#"[{"n":1000000}]"#), "{answer}");
+    assert!(http.process.wait().unwrap().success());
+}

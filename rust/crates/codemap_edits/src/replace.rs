@@ -163,11 +163,10 @@ fn sync(file: &File) -> io::Result<()> {
 /// Some disks, for example in a network, can't say when a file is safe.
 fn only_if_it_can(error: io::Error) -> io::Result<()> {
     #[cfg(unix)]
-    let can_not = {
-        // On some systems, two of these are one.
-        let all = [Errno::INVAL, Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOTTY, Errno::NOSYS];
-        Errno::from_io_error(&error).is_some_and(|error| all.contains(&error))
-    };
+    let can_not = Errno::from_io_error(&error).is_some_and(|error| {
+        // Two of them are the same number on Linux, but not on macOS.
+        [Errno::INVAL, Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOTTY, Errno::NOSYS].contains(&error)
+    });
     #[cfg(not(unix))]
     let can_not = error.kind() == io::ErrorKind::Unsupported;
     if can_not { Ok(()) } else { Err(error) }

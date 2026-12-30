@@ -9,13 +9,31 @@ pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
+  codemap mcp
+  codemap serve [--host <ip>] [--port <n>] [--token <secret>]
+  codemap impact <target> [--json]
+  codemap trace --from <symbol> --to <symbol>
+  codemap explore <name>...
+  codemap search <text>... [--regex] [-i] [-w] [--in PATH] [--json]
+  codemap ingest-coverage <path> [--runtime] [--json]
   codemap agents install | status | uninstall
   codemap skill [<topic> | --full]
   codemap rule
-  codemap impact <target> [--json]
   codemap apply <recipe-id> | --rows <file.json>
   codemap rename <old> <new>
+  codemap query [--json] --recipe <id>
+  codemap recipes [<term>] [--json]   # browse or search recipes
+  codemap schema [--compact]          # tables and columns of the index
+  codemap changes [--base <ref>] [--limit <N>] [--json]
+  codemap pr-comment <report>... [--json]
   codemap version
+
+Short names for some recipes (they take the flags of query):
+  codemap no-callers        # query --recipe exported-functions-without-callers
+  codemap deprecated        # query --recipe deprecated-symbols
+  codemap boundaries        # query --recipe rule-violations --params kind=boundary
+  codemap most-imported     # query --recipe fan-in
+  codemap least-covered     # query --recipe exports-by-coverage
 
 Options:
   --root DIR      Project folder. Default: from the current one up to the root of the
@@ -122,43 +140,21 @@ pub(crate) fn refusal(message: &str) -> Refusal {
     Refusal(format!("codemap: {message}"))
 }
 
-/// A number as JavaScript reads it: `7`, `1e3` or `0x10`, and `0` for nothing.
-pub(crate) fn whole_number(text: &str) -> Option<u64> {
-    let text = js::trim(text);
-    if text.is_empty() {
-        return Some(0);
-    }
-    if let Some(digits) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        return u64::from_str_radix(digits, 16).ok();
-    }
-    if text.contains(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))) {
-        return None;
-    }
-    let number: f64 = text.parse().ok()?;
-    let is_whole = number >= 0.0 && number.fract() == 0.0;
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked above")]
-    is_whole.then_some(number as u64)
+/// `7`, `1e3` or `0x10`, as JavaScript reads it.
+pub(crate) fn whole_number(text: &str) -> Option<u32> {
+    let number = js::to_number(text).filter(|number| *number >= 0.0 && number.fract() == 0.0)?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "too large is as good as the largest"
+    )]
+    Some(number as u32)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_number_is_read_like_in_javascript() {
-        for (text, number) in [
-            ("7", Some(7)),
-            (" 7 ", Some(7)),
-            ("", Some(0)),
-            ("1e3", Some(1000)),
-            ("0x10", Some(16)),
-            ("-0", Some(0)),
-            ("-1", None),
-            ("1.5", None),
-            ("7a", None),
-            ("inf", None),
-        ] {
-            assert_eq!(whole_number(text), number, "{text}");
-        }
+/// `--base=main` is one argument, `--base main` are two.
+pub(crate) fn split_flag(arg: &str) -> (&str, Option<&str>) {
+    match arg.split_once('=') {
+        Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
+        _ => (arg, None),
     }
 }

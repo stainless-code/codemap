@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use super::Kind;
 use super::definitions::{Definition, find_definitions};
-use crate::Error;
+use crate::Problem;
 use crate::member_name::{split_member_name, why_no_member};
 use crate::sql::{has_rows, is_false, rows};
 use crate::target_kind::PropertyKind;
@@ -129,14 +129,6 @@ impl Property {
     }
 }
 
-pub(crate) fn is_property(
-    db: &Connection,
-    asked: &str,
-    files: &[String],
-) -> rusqlite::Result<bool> {
-    Ok(find_target(db, asked, Some(files))?.property.is_some())
-}
-
 pub(crate) fn resolve_target(db: &Connection, asked: &str) -> rusqlite::Result<Target> {
     let is_file =
         asked.contains(['/', '\\']) || has_rows(db, "SELECT 1 FROM files WHERE path = ?", [asked])?;
@@ -172,7 +164,7 @@ pub(crate) fn defining_files(
     db: &Connection,
     asked: &str,
     scope: &str,
-) -> Result<Option<Vec<String>>, Error> {
+) -> Result<Option<Vec<String>>, Problem> {
     let target = resolve_target(db, asked)?;
     if target.kind == Kind::File {
         return Ok(None);
@@ -196,7 +188,7 @@ pub(crate) fn defining_files(
     }
     let end = format!("/{scope}");
     let mut with_name: Vec<_> = files.iter().filter(|file| file.ends_with(&end)).cloned().collect();
-    Err(Error::Refused(match with_name.len() {
+    Err(Problem::Refused(match with_name.len() {
         0 => format!(
             "No file \"{scope}\" defines \"{name}\". Use the path of a file that does: {}.",
             list_files(&files)
@@ -222,7 +214,7 @@ fn list_files(files: &[String]) -> String {
     }
 }
 
-pub(crate) fn not_defined(db: &Connection, names: &[&str]) -> rusqlite::Result<Error> {
+pub(crate) fn not_defined(db: &Connection, names: &[&str]) -> rusqlite::Result<Problem> {
     let mut reasons = Vec::new();
     let mut others = Vec::new();
     for name in names {
@@ -234,5 +226,5 @@ pub(crate) fn not_defined(db: &Connection, names: &[&str]) -> rusqlite::Result<E
     if !others.is_empty() {
         reasons.push(format!("No indexed file defines {}.", others.join(" or ")));
     }
-    Ok(Error::Refused(reasons.join(" ")))
+    Ok(Problem::Refused(reasons.join(" ")))
 }

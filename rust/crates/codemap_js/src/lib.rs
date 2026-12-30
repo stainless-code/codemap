@@ -22,6 +22,7 @@ mod metrics;
 mod module_record;
 mod modules;
 mod object_paths;
+mod outline;
 mod parse;
 mod patterns;
 mod references;
@@ -56,6 +57,7 @@ use walk::Walk;
 
 pub use clone_tokens::CloneTokens;
 pub use lines::{Lines, Position};
+pub use outline::{Outline, outline};
 pub use oxc;
 pub use oxc::allocator::Allocator;
 pub use rows::*;

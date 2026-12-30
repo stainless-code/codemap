@@ -13,17 +13,23 @@ workspace = true
 [dependencies]
 codemap_agents.workspace = true
 codemap_answers.workspace = true
+codemap_coverage.workspace = true
+codemap_changes.workspace = true
+codemap_commits.workspace = true
 codemap_db.workspace = true
 codemap_impact.workspace = true
 codemap_edits.workspace = true
 codemap_index.workspace = true
 codemap_project.workspace = true
+codemap_serve.workspace = true
 codemap_query.workspace = true
 codemap_recipes.workspace = true
+codemap_search.workspace = true
 codemap_text.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+codemap_db.workspace = true
 dunce.workspace = true
 tempfile.workspace = true
