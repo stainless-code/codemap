@@ -18,6 +18,14 @@ Both versions read `tests/configs.json` (`src/config-cases.test.ts`).
 
 ## Differences
 
+- **Repositories in the project are named.** Git doesn't look into a submodule, or into a clone that nobody ignores, so their files aren't in the index. The TypeScript version doesn't mention it. Here `codemap --full` and the recipe `index-summary` say so, and other questions don't:
+
+  ```text
+  tools/one is a repository of its own, so its files aren't in this index. To ask there, run `codemap --root /app/tools/one`.
+  ```
+
+  Not named are worktrees of the same repository, folders that Git ignores or the config excludes, and those without a file for an index.
+
 - **`index.db.codemap-new`, with what SQLite puts beside it, is in the `.gitignore` of the state folder,** which is wanted: a first run that is killed leaves this file until the next one. Where both versions run, each writes its own text again.
 - **A state folder that is a link** is refused if Git tracks the link, because then the repository decides which folder codemap writes to. A link in the folder is replaced or refused, see `codemap_index`. The TypeScript version follows all of them.
 - The reason behind `isn't plain JSON` has the words of another parser. Bun and Node differ there too.

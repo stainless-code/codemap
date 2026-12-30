@@ -6,23 +6,20 @@ mod query;
 mod written;
 
 use std::path::Path;
-use std::rc::Rc;
 use std::{error, fmt};
 
 use codemap_db::rusqlite::types::Value;
-use codemap_db::rusqlite::{self, Connection, OptionalExtension, params_from_iter};
+use codemap_db::rusqlite::{self, Connection, params_from_iter};
+use codemap_index::{Indexed, Place, SymbolReader};
 use codemap_project::paths;
 use codemap_text::js;
 use indexmap::IndexMap;
-use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 pub use member::{split_member_name, why_no_member};
 pub use query::{Query, read_typed_query};
 pub use written::where_written;
-
-use crate::files;
 
 /// What is asked for: a name, or a query.
 #[derive(Clone, Debug, Default)]
@@ -90,6 +87,22 @@ impl Match {
     fn place(&self) -> (&str, u32, u32, u32) {
         (&self.file_path, self.line_start, self.name_line, self.name_column_start)
     }
+
+    fn indexed(&self) -> Indexed<'_> {
+        Indexed {
+            file: &self.file_path,
+            name: &self.name,
+            kind: &self.kind,
+            parent: self.parent_name.as_deref(),
+            place: Place {
+                line_start: self.line_start,
+                line_end: self.line_end,
+                name_line: self.name_line,
+                name_column_start: self.name_column_start,
+                name_column_end: self.name_column_end,
+            },
+        }
+    }
 }
 
 /// The lines of a symbol, as the file has them now.
@@ -98,9 +111,14 @@ impl Match {
 pub struct Source {
     #[serde(rename = "source", skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The file changed since it was indexed.
+    /// The file changed since it was indexed. The code and its lines are those of
+    /// now, and everything else is as it was.
     pub stale: bool,
     pub missing: bool,
+    /// Why there is no code: the file has changed, and nobody can say where this
+    /// is now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
@@ -333,62 +351,24 @@ impl Disambiguation {
     }
 }
 
-/// Reads the code of symbols, and each file only once.
-#[derive(Debug)]
-pub struct Sources<'a> {
-    db: &'a Connection,
-    root: &'a Path,
-    files: FxHashMap<String, Option<Rc<SourceFile>>>,
-}
-
-#[derive(Debug)]
-struct SourceFile {
-    text: String,
-    is_stale: bool,
-}
-
-impl<'a> Sources<'a> {
-    pub fn new(db: &'a Connection, root: &'a Path) -> Self {
-        Self { db, root, files: FxHashMap::default() }
-    }
-
-    /// The lines from `first` to `last`, which count from 1.
-    pub fn read(&mut self, path: &str, first: u32, last: u32) -> rusqlite::Result<Source> {
-        let Some(file) = self.file(path)? else {
-            return Ok(Source { text: None, stale: true, missing: true });
-        };
-        let count = (last + 1).saturating_sub(first) as usize;
-        let lines = file.text.split('\n').skip((first as usize).saturating_sub(1)).take(count);
-        let text = lines.collect::<Vec<_>>().join("\n");
-        Ok(Source { text: Some(text), stale: file.is_stale, missing: false })
-    }
-
-    fn file(&mut self, path: &str) -> rusqlite::Result<Option<Rc<SourceFile>>> {
-        if let Some(file) = self.files.get(path) {
-            return Ok(file.clone());
-        }
-        let file = match files::read_text(self.root, path) {
-            Some(text) => {
-                let indexed: Option<String> = self
-                    .db
-                    .prepare_cached("SELECT content_hash FROM files WHERE path = ?")?
-                    .query_row([path], |row| row.get(0))
-                    .optional()?;
-                let is_stale = indexed.is_some_and(|hash| hash != codemap_text::hash(&text));
-                Some(Rc::new(SourceFile { text, is_stale }))
-            }
-            None => None,
-        };
-        self.files.insert(path.to_owned(), file.clone());
-        Ok(file)
-    }
-}
-
 impl Answer {
     pub fn add_sources(&mut self, db: &Connection, root: &Path) -> rusqlite::Result<()> {
-        let mut sources = Sources::new(db, root);
+        let mut reader = SymbolReader::new(db, root);
         for one in &mut self.matches {
-            one.source = Some(sources.read(&one.file_path, one.line_start, one.line_end)?);
+            let code = reader.read(&one.indexed())?;
+            Place {
+                line_start: one.line_start,
+                line_end: one.line_end,
+                name_line: one.name_line,
+                name_column_start: one.name_column_start,
+                name_column_end: one.name_column_end,
+            } = code.place;
+            one.source = Some(Source {
+                text: code.text,
+                stale: code.is_stale,
+                missing: code.is_missing,
+                note: code.note,
+            });
         }
         Ok(())
     }

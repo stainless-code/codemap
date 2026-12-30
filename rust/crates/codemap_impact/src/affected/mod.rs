@@ -1,6 +1,7 @@
 //! Which test files a change concerns, by what they import.
 
 mod gone;
+mod known;
 mod test_reads;
 mod walk;
 
@@ -66,6 +67,9 @@ pub struct AffectedQuestion<'a> {
     /// As [`changed_paths`] gives them.
     pub changed: &'a [String],
     pub filter: TestFilter<'a>,
+    /// Whether somebody wrote the paths, who can mistype one. Those from Git are
+    /// right.
+    pub are_typed: bool,
     /// How many imports to follow. The default is 50.
     pub max_depth: Option<u32>,
 }
@@ -257,6 +261,7 @@ fn answer(
     let unfollowed = Unfollowed::among(db, changed.iter().map(String::as_str))?;
     let mut gone = find_gone_files(db, root, modules, changed)?;
     gone.add_unindexed(db, modules, changed)?;
+    let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
     let mut tests = Tests::default();
     tests.add_importing(db, changed, &filter, max_depth, 0)?;
     let importers = gone.all_importers();
@@ -290,6 +295,7 @@ fn answer(
         )
     }));
     let mut general = open_ends.clone();
+    general.extend(doubt.clone());
     if !reads.warnings.is_empty() {
         general.push(reads.warnings.join("; "));
     }
@@ -305,7 +311,7 @@ fn answer(
             AffectedEnd::Unresolved
         },
         coverage: AffectedCoverage::full(indexed_files),
-        warnings: open_ends.into_iter().chain(reads.warnings).collect(),
+        warnings: open_ends.into_iter().chain(doubt).chain(reads.warnings).collect(),
     };
     Ok(Affected {
         answer: Description {
