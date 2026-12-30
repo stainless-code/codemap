@@ -101,9 +101,10 @@ fn path_of(target: &[u8]) -> PathBuf {
     std::ffi::OsStr::from_bytes(target).into()
 }
 
+/// On Windows, a link with `/` in it leads nowhere. Git changes it too.
 #[cfg(not(unix))]
 fn path_of(target: &[u8]) -> PathBuf {
-    String::from_utf8_lossy(target).into_owned().into()
+    String::from_utf8_lossy(target).replace('/', "\\").into()
 }
 
 #[cfg(unix)]

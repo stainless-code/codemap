@@ -496,6 +496,37 @@ fn a_class_comes_that_others_know_by_another_name() {
     }
 }
 
+/// The export was there, but a syntax error hid the class. So nothing said that
+/// calls further away depend on this file.
+#[test]
+fn the_class_of_an_export_comes() {
+    let project = Project::empty();
+    for (path, text) in [
+        ("package.json", r#"{ "workspaces": ["core"] }"#),
+        ("core/package.json", r#"{ "name": "@w/core", "main": "./index.ts" }"#),
+        ("core/index.ts", "export * from \"./store\";"),
+        (
+            "child.ts",
+            "import { Store } from \"./core/index\";\nexport class Child extends Store {}",
+        ),
+        (
+            "service.ts",
+            "import \"@w/core\";\nimport { Child } from \"./child\";
+             export class Service {
+               constructor(private child: Child) {}
+               read() { this.child.engine.part.turn(); }
+             }",
+        ),
+        ("core/store.ts", "export interface Store { engine = new Engine(); }"),
+    ] {
+        project.write(path, text);
+    }
+    run_full(&project.updated, false, &mut |_| ()).unwrap();
+    project.write("core/store.ts", "export class Store { engine!: Engine; }");
+    project.run(Way::Update);
+    project.assert_is_like_new("the class is there");
+}
+
 #[test]
 fn a_package_is_named_in_a_file_that_did_not_change() {
     const SETUP: &str = "packages/ui/setup.ts";

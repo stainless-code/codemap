@@ -33,7 +33,8 @@ mod settings;
 mod update;
 mod worktree;
 
-use std::time::SystemTime;
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use codemap_project::Config;
 
@@ -82,4 +83,22 @@ pub fn is_indexed(config: &Config, path: &str) -> bool {
 fn now() -> i64 {
     let passed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
     i64::try_from(passed.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// A time that is later than everything before this call, for a run that begins.
+///
+/// The times of files are finer than a millisecond. What changed in the one that
+/// has just begun would count as newer than the run, such as the folder of the
+/// project, in which codemap has just made its own. Then the next question would
+/// look at it again for nothing.
+fn after_now() -> i64 {
+    let before = now();
+    loop {
+        // The clock can be set back meanwhile.
+        let time = now();
+        if time != before {
+            return time;
+        }
+        thread::sleep(Duration::from_micros(100));
+    }
 }

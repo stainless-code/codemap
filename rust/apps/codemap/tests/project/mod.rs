@@ -97,7 +97,10 @@ impl Step {
             link::link(target, &place(top, path)).unwrap();
         }
         for path in &self.delete {
-            fs::remove_file(top.join(path)).unwrap();
+            let place = top.join(path);
+            // Windows takes a link to a folder for a folder.
+            let is_folder = cfg!(windows) && place.is_dir();
+            if is_folder { fs::remove_dir(place) } else { fs::remove_file(place) }.unwrap();
         }
         if let Some(args) = &self.git {
             git(top, &args.iter().map(String::as_str).collect::<Vec<_>>(), DATE);
