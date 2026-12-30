@@ -1,0 +1,115 @@
+//! An answer without a match says what it can't know, so that nobody takes it
+//! for "there is no such thing".
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime};
+
+use tempfile::TempDir;
+
+struct Answer {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+fn codemap(root: &Path, args: &[&str]) -> Answer {
+    let output = Command::new(env!("CARGO_BIN_EXE_codemap"))
+        .current_dir(root)
+        .env_remove("CODEMAP_STATE_DIR")
+        .args(args)
+        .output()
+        .unwrap();
+    Answer {
+        code: output.status.code(),
+        out: String::from_utf8(output.stdout).unwrap(),
+        err: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// Codemap takes a folder with an index or a config for a project.
+fn project() -> (TempDir, PathBuf) {
+    let folder = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(folder.path()).unwrap();
+    fs::create_dir(root.join(".codemap")).unwrap();
+    fs::write(root.join(".codemap/config.json"), "{}").unwrap();
+    (folder, root)
+}
+
+#[test]
+fn show_says_where_a_name_is_that_no_symbol_has() {
+    let (_folder, root) = project();
+    for (path, text) in [
+        ("broken.ts", "export function before() {}\nconst x = = 1;\n"),
+        ("tool.py", "def helper():\n    return 1\n"),
+        ("names.ts", "function inner() {}\nexport { inner as outer };\n"),
+        ("many.ts", "often;\noften;\noften;\noften;\n"),
+        ("read.me", "only here\n"),
+    ] {
+        fs::write(root.join(path), text).unwrap();
+    }
+    for (name, expected) in [
+        (
+            "before",
+            "1 line of code has it: broken.ts:1. broken.ts has a syntax error, so its symbols are unknown.",
+        ),
+        ("helper", "1 line of code has it: tool.py:1. Functions are unknown in .py files."),
+        ("outer", "1 line of code has it: names.ts:2."),
+        ("often", "4 lines of code have it, such as many.ts:1, many.ts:2, many.ts:3."),
+    ] {
+        let answer = codemap(&root, &["show", name]);
+        let expected = format!(
+            "codemap show: no symbol named \"{name}\", but {expected} See `codemap search -w '{name}'`.\n"
+        );
+        assert!(answer.err.ends_with(&expected), "{}", answer.err);
+        assert_eq!(answer.code, Some(1));
+    }
+    for name in ["nowhere", "only"] {
+        let answer = codemap(&root, &["show", name]);
+        assert!(answer.err.contains(&format!("no symbol named \"{name}\". Try")), "{}", answer.err);
+    }
+}
+
+#[test]
+fn an_expression_with_a_line_break_says_why_it_finds_nothing() {
+    let (_folder, root) = project();
+    fs::write(root.join("a.ts"), "one\ntwo\n").unwrap();
+    let why = "Each line is searched on its own";
+    for (expression, has_line_break) in
+        [(r"one\ntwo", true), (r"one\r?\n", true), (r"one[^\n]x", false), (r"one\\n", false)]
+    {
+        let answer = codemap(&root, &["search", "--regex", expression]);
+        assert!(answer.out.contains("No line matches"), "{}", answer.out);
+        assert_eq!(answer.out.contains(why), has_line_break, "{}", answer.out);
+    }
+    assert!(!codemap(&root, &["search", "--regex", r"one(\n|$)"]).out.contains(why));
+}
+
+#[test]
+fn numbers_from_before_an_edit_are_marked() {
+    let (_folder, root) = project();
+    let code = "export function a() {\n  return 1;\n}\n";
+    for path in ["a.ts", "b.ts"] {
+        fs::write(root.join(path), code).unwrap();
+    }
+    codemap(&root, &["--full"]);
+    let report = ["a.ts", "b.ts"].map(|path| format!("SF:{path}\nDA:2,1\nend_of_record\n"));
+    fs::write(root.join("lcov.info"), report.concat()).unwrap();
+    codemap(&root, &["ingest-coverage", "lcov.info"]);
+    let ask = || codemap(&root, &["query", "--json", "--recipe", "exports-by-coverage"]);
+    let note = "a.ts has changed since coverage was measured";
+    assert!(!ask().err.contains("since coverage"), "{}", ask().err);
+
+    fs::write(root.join("a.ts"), code.replace('1', "2")).unwrap();
+    let edited = File::options().write(true).open(root.join("a.ts")).unwrap();
+    edited.set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+
+    assert!(ask().err.contains(note), "{}", ask().err);
+    assert!(codemap(&root, &["file", "a.ts"]).out.contains("\"is_outdated\": true"));
+    assert!(!codemap(&root, &["file", "b.ts"]).out.contains("is_outdated"));
+    let again = codemap(&root, &["ingest-coverage", "lcov.info"]);
+    assert!(again.out.contains("outdated: 1 file(s) changed"), "{}", again.out);
+}

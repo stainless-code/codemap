@@ -1,5 +1,6 @@
 //! `file`: what the index knows about one file.
 
+use codemap_coverage::OUTDATED_FILES;
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, Row};
 use codemap_db::unfollowed::language_of;
 use codemap_text::js;
@@ -58,6 +59,9 @@ struct FileExport {
 
 #[derive(Debug, JsonSchema, Serialize)]
 struct FileCoverage {
+    /// The file has changed since then, so this may be about older code.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_outdated: bool,
     /// Without the code outside of functions.
     measured_symbols: usize,
     avg_coverage_pct: Option<f64>,
@@ -100,6 +104,7 @@ pub fn describe(db: &Connection, path: &str) -> rusqlite::Result<Option<FileAnsw
             total_statements: row.get(4)?,
         })
     })?;
+    let is_outdated = db.prepare(&format!("{OUTDATED_FILES} AND path = ?"))?.exists([path])?;
     Ok(Some(FileAnswer {
         path: path.to_owned(),
         language,
@@ -136,7 +141,7 @@ pub fn describe(db: &Connection, path: &str) -> rusqlite::Result<Option<FileAnsw
                 re_export_source: row.get(3)?,
             })
         })?,
-        coverage: FileCoverage::of(coverage),
+        coverage: FileCoverage::of(coverage, is_outdated),
         note: language_of(db, path)?.map(|language| format!(
             "Codemap reads what is in a {language} file, but doesn't follow its imports and names yet. So nothing here is `is_exported`, `exports` is empty, and no import has a `resolved_path`."
         )),
@@ -153,7 +158,7 @@ fn read<T>(
 }
 
 impl FileCoverage {
-    fn of(per_symbol: Vec<SymbolCoverage>) -> Option<Self> {
+    fn of(per_symbol: Vec<SymbolCoverage>, is_outdated: bool) -> Option<Self> {
         /// What isn't in a function.
         const MODULE: &str = "<module>";
         if per_symbol.is_empty() {
@@ -166,6 +171,7 @@ impl FileCoverage {
         let average =
             (!measured.is_empty()).then(|| (sum / measured.len() as f64 * 10.0).round() / 10.0);
         Some(Self {
+            is_outdated,
             measured_symbols: measured.iter().filter(|(name, _)| *name != MODULE).count(),
             avg_coverage_pct: average,
             per_symbol,

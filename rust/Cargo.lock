@@ -530,6 +530,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_answers",
  "codemap_commits",
+ "codemap_coverage",
  "codemap_db",
  "codemap_edits",
  "codemap_impact",
@@ -570,6 +571,7 @@ dependencies = [
 name = "codemap_search"
 version = "0.0.0"
 dependencies = [
+ "codemap_coverage",
  "codemap_db",
  "codemap_glob",
  "codemap_index",
