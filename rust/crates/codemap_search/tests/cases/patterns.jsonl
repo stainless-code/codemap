@@ -1,0 +1,500 @@
+{"text":" ","line":"- sc\u0000","found":[1,2]}
+{"text":" (?<n0>(?:)(?<n1>(?i-s:\\t-[^\\s\\d]|)\\k<n1>))\\p{Lu}|[^\\p{Lu}] ","regex":true,"ignoreCase":true,"line":"b\b é\rı","found":null}
+{"text":"$(?:(?-s:b{2})([a-c]?(?:\\p{Emoji}b){0,3}?)*)|\\1","regex":true,"line":"ΣK_","found":[0,0]}
+{"text":"$(?:ſ?[k-s]|)(?=)|ß","regex":true,"line":"中Kaaaİ","found":[6,6]}
+{"text":"$\\B(\\1|\\w\\-)","regex":true,"line":"cSİ 中 ","found":[6,6]}
+{"text":"( *(?-i:^(É😀)+?(?=\\P{L}\\p{ASCII}\\/|B[\\b]\\P{L})| ))*?","regex":true,"ignoreCase":true,"line":"-K\u0000Kİa ","found":[0,0]}
+{"text":"($)","regex":true,"line":"","found":[0,0]}
+{"text":"($^)|\\1\\x63ı","regex":true,"line":"","found":[0,0]}
+{"text":"(((?s:K\\d)[abc]*)|\\W*)","regex":true,"ignoreCase":true,"line":"\"éB","found":[0,1]}
+{"text":"(((\\té)\\1))*?","regex":true,"ignoreCase":true,"wholeWord":true,"line":"\t_\b","found":[0,0]}
+{"text":"((.\\0)|){0,3}?","regex":true,"line":"😀\ts\"asword.","found":[0,0]}
+{"text":"((?-i:)\\b|(?<n0>(?:\\ud83d\\ude00\\p{L}[\\b]))(\\d(?!SS))[^\\W])?","regex":true,"ignoreCase":true,"line":"Σ-_İÉ","found":[0,0]}
+{"text":"((?-s:)(?i-s:))","regex":true,"ignoreCase":true,"line":"ıKß s","found":[0,0]}
+{"text":"((?:(?<!|))|(s\\b|S{0,3}?)K)","regex":true,"ignoreCase":true,"line":"k_SS_1","found":[0,1]}
+{"text":"((?:(?<n0>|aAb))\\1){0,3}?((\\S|\\4)??ı)*","regex":true,"line":"","found":[0,0]}
+{"text":"((?:(\\p{Script=Han}2)(|\\cJ\\0İ)??){1,2}\\p{N}|[a-c][^k])\\s","regex":true,"line":"中ςacbΣ","found":null}
+{"text":"((?:-+?|)?1)??|\\/(?<=É{0,3}?k(){2})","regex":true,"ignoreCase":true,"line":"ß","found":[0,0]}
+{"text":"((?<=)|){1,2}^","regex":true,"ignoreCase":true,"line":"İÉ","found":[0,0]}
+{"text":"((?i:))\\1","regex":true,"line":"aa_é\bA","found":[0,0]}
+{"text":"(([^\\p{Lu}]-|a\\x63\\p{Emoji})|)[^]\\2","regex":true,"ignoreCase":true,"line":"sK Kc \tA","found":[0,1]}
+{"text":"((\\1)\\d){2}|()","regex":true,"wholeWord":true,"line":" \"\u0000ſΣİ/","found":[0,0]}
+{"text":"((\\P{Lu})+?(?!B[](?!kac))\\p{L})|()","regex":true,"line":"wordſ中","found":[0,2]}
+{"text":"()*?(((?![^]S)))\\cJ","regex":true,"line":"abc","found":null}
+{"text":"()*?\\u0061","regex":true,"line":" \u0000abÉı","found":[2,3]}
+{"text":"()+c|(?<n0>\\2)\\k<n0>(?<n1>\\k<n0>|)","regex":true,"line":"Sſaa","found":[0,0]}
+{"text":"()[^](?<=[^])","regex":true,"line":" cİςs","found":[0,1]}
+{"text":"()\\12","regex":true,"ignoreCase":true,"wholeWord":true,"line":"中Σ\bσ.k","found":"refused"}
+{"text":"()\\D\\b","regex":true,"line":"aKßσß-/","found":[0,1]}
+{"text":"()\\P{L}\\1|","regex":true,"line":"😀sword/\"","found":[0,2]}
+{"text":"()_|\\B","regex":true,"line":"中_\tk","found":[0,0]}
+{"text":"(){1,2}\\B","regex":true,"line":"","found":[0,0]}
+{"text":"(){2}","regex":true,"ignoreCase":true,"line":"\b-\b/\bcK中","found":[0,0]}
+{"text":"()|","regex":true,"line":"abςcabk","found":[0,0]}
+{"text":"()|S[]","regex":true,"ignoreCase":true,"line":"ÉAΣ😀-ς","found":[0,0]}
+{"text":"(?!((?-s:|-\\\")É)|(?=é\\W-{2,}))","regex":true,"line":"İworda_bcÉ","found":[0,0]}
+{"text":"(?!(?<n0>(?i-s:)))(?-i:\\cJ{1,2}\\k<n0>)|","regex":true,"ignoreCase":true,"line":"σ1 é K2","found":[0,0]}
+{"text":"(?!)[^\\p{Lu}]","regex":true,"line":" ","found":null}
+{"text":"(?![\\w-]^(?:[^\\p{Lu}][^]){0})(?<n0>\\1\\1)\\b","regex":true,"line":"中-","found":null}
+{"text":"(?!\\/((?-i:Bb\\p{L}))|\\1^)","regex":true,"line":"ÉS.aaa","found":[1,1]}
+{"text":"(?!\\B|(?i:ß)(?<=))","regex":true,"line":"bk \"ßÉÉ","found":[0,0]}
+{"text":"(?!\\P{Lu}(?<n0>(?:ß)(\\cJ\\p{N})\\W)).","regex":true,"line":"-2 A","found":[0,1]}
+{"text":"(?!\\p{N}1([^\\W][^\\p{Lu}]\\p{Ll}))","regex":true,"ignoreCase":true,"line":"kword\bB","found":[0,0]}
+{"text":"(?!|) \\/|\\-\\u{62}?(?:(?<n0>(?<n1>K_)|\\1\\B)c[\\w-]|)","regex":true,"line":"ab-É aa","found":[2,3]}
+{"text":"(?-i:)|中(?:((?-s:|)|s(?:)(?<=A))?a){0,3}?","regex":true,"ignoreCase":true,"line":"ςσ\"-/ſı","found":[0,0]}
+{"text":"(?-i:1??\\w[\\b])|","regex":true,"ignoreCase":true,"line":".abcςıKsÉ/","found":[0,0]}
+{"text":"(?-i:[\\w-]\\t\\x63)a|\\u0061","regex":true,"line":"ké","found":null}
+{"text":"(?-i:ſ|)\\p{Lu}c|","regex":true,"line":"","found":[0,0]}
+{"text":"(?-s:(?=(_[^k]\\P{L})|[\\u{1F600}-\\u{1F64F}]\\11))","regex":true,"line":"KSSb","found":"refused"}
+{"text":"(?-s:\\\"{0,3}?)(?=\\0)","regex":true,"ignoreCase":true,"line":"aKbword\u0000Bc","found":[7,7]}
+{"text":"(?-s:|[^\\W])((?i:\\D[])\\1){2}中|\\1","regex":true,"line":"","found":[0,0]}
+{"text":"(?:($(\\p{Lu}\\t){1,2}[\\b]{1,2}){0}\\S |(?<n0>)\\p{Ll}){0}|","regex":true,"wholeWord":true,"line":" 中é","found":[0,0]}
+{"text":"(?:((?:){2,})\\\"b)?","regex":true,"line":"ς","found":[0,0]}
+{"text":"(?:(?:(?<n0>\\p{Lu}[^\\W]))|\\u{62}1\\1)","regex":true,"ignoreCase":true,"line":"KAs\u0000İéKÉ","found":[0,2]}
+{"text":"(?:(?:(?i-s:)\\.\\.{0,3}?|){1,2}\\01|[](?-i:(?:\\p{N}É)))","regex":true,"line":"K \tb\u0000ſ","found":"refused"}
+{"text":"(?:(?<!))S\\P{L}|[\\w-]","regex":true,"line":"éa\"Σ1﻿中/","found":[0,1]}
+{"text":"(?:(?<n0>(?=ſ\\cJ\\p{L})(?-i:ı)))??(?:)\\1","regex":true,"wholeWord":true,"line":"word😀-AK \t ","found":[6,6]}
+{"text":"(?:(?<n0>)(?i-s:\\1(?:\\t[\\b]))|)??","regex":true,"ignoreCase":true,"line":"aa1S中éBA","found":[0,0]}
+{"text":"(?:(?<n0>\\1\\.{0}$))\\k<n0>|K","regex":true,"ignoreCase":true,"line":"abcÉ","found":[4,4]}
+{"text":"(?:(?<n0>\\k<n0>)\\W(?i-s:|(?-i:\\p{Emoji}\\P{L}\\s)\\W ))","regex":true,"line":"éσ\u0000\"","found":[1,2]}
+{"text":"(?:(?<n0>\\t(?:\\.\\S)|(?i:\\0)\\1)A){0,3}?|ſA","regex":true,"ignoreCase":true,"line":"KéKB_2😀B","found":[0,0]}
+{"text":"(?:(?=)\\S)*?\\B(?!\\B|\\/)","regex":true,"line":"_","found":null}
+{"text":"(?:(?i-s:[^\\s\\d][a-c]+([^abc]|){2}|)(\\/[^abc][\\w-]))()\\P{L}|","regex":true,"ignoreCase":true,"line":"K2s","found":[0,0]}
+{"text":"(?:)","regex":true,"line":"c😀B","found":[0,0]}
+{"text":"(?:)$( {1,2}(?:(\\s)|){2}((?i-s:\\0中)))|1_","regex":true,"wholeWord":true,"line":"","found":null}
+{"text":"(?:)(?:(?-i:))","regex":true,"ignoreCase":true,"line":"","found":[0,0]}
+{"text":"(?:)(?:)|([^\\s\\d])(?:[^\\W]){2}[^\\p{Lu}]","regex":true,"line":"\rİ 中","found":[0,0]}
+{"text":"(?:)*(?<=[k-s])-","regex":true,"line":"","found":null}
+{"text":"(?:)*?","regex":true,"line":"_Σ中É ab\b","found":[0,0]}
+{"text":"(?:)+([^abc](?<n0>K(?<n1>\\p{Emoji}ıſ)\\1)[^\\s\\d])|","regex":true,"line":"ks\rab σ ","found":[0,0]}
+{"text":"(?:)+?|$\\0","regex":true,"line":"\rbéAΣBS","found":[0,0]}
+{"text":"(?:)?(?<n0>(?-i:(?!.\\P{Lu})\\b\\p{N}))","regex":true,"line":"K. é-aſ2","found":[8,9]}
+{"text":"(?:)??","regex":true,"ignoreCase":true,"line":"word2σKacc","found":[0,0]}
+{"text":"(?:)[\\b]","regex":true,"line":"word-ςabc- AA","found":null}
+{"text":"(?:)\\P{L}|(?![^])(?<n0>\\b)(?:\\p{L}\\Bß){1,2}","regex":true,"line":"\t中abcBB\rÉs","found":[0,1]}
+{"text":"(?:)\\d","regex":true,"line":"2Éaσ\tS","found":[0,1]}
+{"text":"(?:)\\w","regex":true,"ignoreCase":true,"line":"2","found":[0,1]}
+{"text":"(?:)|\\0(?=(?:[]|)[^k](?<=B+))_","regex":true,"line":"SSς","found":[0,0]}
+{"text":"(?:.\\b[])*|[abc]k(?:)","regex":true,"line":"\r﻿bßb","found":[0,0]}
+{"text":"(?:[\\u{1F600}-\\u{1F64F}])(?<n0>|\\d)(|\\0{0,3}?)??","regex":true,"line":"İK\r\r😀S -","found":[4,6]}
+{"text":"(?:[\\w-](?<n0>(?s:[abc]\\D))|(?<n1>|K[^a-c])){0}(?-i:)","regex":true,"wholeWord":true,"line":" aß_😀b ß","found":[0,0]}
+{"text":"(?:[^k]\\w\\s)*?(?!É?b\\/)","regex":true,"line":"中BÉaa中a","found":[0,0]}
+{"text":"(?:[a-c](?<n0>É))?^()|","regex":true,"ignoreCase":true,"wholeWord":true,"line":"İßİKΣΣ/","found":[7,7]}
+{"text":"(?:\\/$|\\S{2,}\\w)??$","regex":true,"ignoreCase":true,"wholeWord":true,"line":"σabcbſ中\t","found":[8,8]}
+{"text":"(?:\\B)","regex":true,"line":"ıÉab\"\"wordı","found":[0,0]}
+{"text":"(?:\\D(?:[\\w-]??(?:)K??)+?|[]\\-)(?<n0>\\1^\\p{N}{1,2}|)","regex":true,"line":"..\"中-é/","found":[0,1]}
+{"text":"(?:\\P{Lu}((?<n0>\\p{ASCII}\\t)[^k]\\cJ)?)","regex":true,"line":" word中 K","found":[0,1]}
+{"text":"(?:\\P{Lu}{0,3}?)","regex":true,"line":"ς","found":[0,0]}
+{"text":"(?:\\P{L}|(?=|)(?:\\p{ASCII}??){2,})","regex":true,"wholeWord":true,"line":"aa","found":[0,2]}
+{"text":"(?:\\\"*\\p{Lu})??","regex":true,"ignoreCase":true,"line":"word\b","found":[0,0]}
+{"text":"(?:\\\"A){2}","regex":true,"line":"\tſabcéS","found":null}
+{"text":"(?:\\p{Lu})+(?:){0}\\B","regex":true,"line":"﻿\"2a\"σword","found":null}
+{"text":"(?:\\u0061{0})(?:😀 (?:a?|))+?(?i-s:😀)|(?i:\\/(?:\\u0061))","regex":true,"line":"\rAé","found":null}
+{"text":"(?:\\wı??|\\p{N}){1,2}","regex":true,"wholeWord":true,"line":"\u0000_","found":[1,2]}
+{"text":"(?:|(?:()())\\22)\\B\\2|İ(?<n0>(😀{0,3}?[]İ))","regex":true,"wholeWord":true,"line":"Kſ2S","found":"refused"}
+{"text":"(?:|([\\u{1F600}-\\u{1F64F}])*(?i-s:(?<n0>\\W)中)\\k<n0>)","regex":true,"line":"İS1abaaΣ","found":[0,0]}
+{"text":"(?:|)","regex":true,"line":"σ/Σ ﻿.s","found":[0,0]}
+{"text":"(?:|\\p{L})","regex":true,"line":" ﻿ ﻿ ","found":[0,0]}
+{"text":"(?:|k)()","regex":true,"ignoreCase":true,"line":"\u0000\rs","found":[0,0]}
+{"text":"(?:|ſ)(?:K?){0,3}?","regex":true,"line":"aabcıΣk","found":[0,0]}
+{"text":"(?:ß\\p{Emoji}()|^)","regex":true,"line":"ıab\b ſ","found":[0,0]}
+{"text":"(?:ıc\\.)?","regex":true,"line":"BſB σ","found":[0,0]}
+{"text":"(?:K\\B){0,3}?\\p{Emoji}{2,}\\D|","regex":true,"ignoreCase":true,"line":"\raaaÉÉab_S","found":[0,0]}
+{"text":"(?:中(){2,}\\u0061)_\\P{L}|","regex":true,"line":"ıı1 ſ","found":[0,0]}
+{"text":"(?<!(?:)(?<n0>1{0,3}?[^k])(\\k<n0>\\/){0,3}?)^","regex":true,"line":"ſ\tKs","found":[0,0]}
+{"text":"(?<!(?i:[\\w-] ))(?<n0>\\S)|","regex":true,"ignoreCase":true,"line":"é\t","found":[0,1]}
+{"text":"(?<!2+?(?<n0>[a-c](?-s:\\w\\ud83d\\ude00K|)))","regex":true,"ignoreCase":true,"wholeWord":true,"line":"😀Kςaıabc","found":[0,0]}
+{"text":"(?<!\\sß)","regex":true,"wholeWord":true,"line":"cS","found":null}
+{"text":"(?<=(?!\\w(?:)[^abc]))","regex":true,"line":"ßσ\u0000σc😀","found":[0,0]}
+{"text":"(?<=(?:[a-c](?=[a-c]\\.)\\p{Emoji}|)(?-i:)(K??|[^\\W]\\t))","regex":true,"line":"ı.csİS","found":[0,0]}
+{"text":"(?<=(?<n0>İ\\1)(?:(?<n1>\\p{Ll}|)1|)K*?)","regex":true,"line":"İσaa-","found":[1,1]}
+{"text":"(?<=)","regex":true,"line":"ςab","found":[0,0]}
+{"text":"(?<=)(?<n0>\\1)","regex":true,"line":"","found":[0,0]}
+{"text":"(?<=)(?=)|((?=(?:\\D[abc].){2,}))\\0","regex":true,"line":"😀aab😀abc/","found":[0,0]}
+{"text":"(?<=k)İ\\B","regex":true,"wholeWord":true,"line":"SA/","found":null}
+{"text":"(?<=|)","regex":true,"line":"wordbsKbİ","found":[0,0]}
+{"text":"(?<n0>(?!(-)?\\p{Script=Han})(?<n1>é|)(?:)|)|","regex":true,"line":"-\rwordbK","found":[0,0]}
+{"text":"(?<n0>(?:) *?)(?s:)\\1|","regex":true,"line":"σ ﻿/σsKΣ","found":[0,0]}
+{"text":"(?<n0>(?:[^]\\1)(?:){2,}|\\k<n0>\\W)","regex":true,"line":"\rıİ ","found":[0,1]}
+{"text":"(?<n0>(?:\\B\\k<n0>())(?:\\k<n0>\\ud83d\\ude00|))","regex":true,"wholeWord":true,"line":"-BKbK中aa","found":[0,0]}
+{"text":"(?<n0>(?<n1>(?:){0,3}?中*))(?i:(?<=\\k<n1>$$)(?i:\\-$)\\cJ|)","regex":true,"wholeWord":true,"line":" B","found":[0,0]}
+{"text":"(?<n0>(?=(?:|\\SA[^k])\\1[^k])(?!(?!\\S))\\P{Lu}|)","regex":true,"line":"","found":[0,0]}
+{"text":"(?<n0>(?=)\\k<n0>\\1)|","regex":true,"line":".","found":[0,0]}
+{"text":"(?<n0>(?=k\\p{Script=Han}*(\\D){0,3}?|\\B))","regex":true,"line":"","found":[0,0]}
+{"text":"(?<n0>(?s:)😀*2|)(?<=)","regex":true,"wholeWord":true,"line":"abcÉ1- Kb","found":[6,6]}
+{"text":"(?<n0>(\\S(?: )\\1|){1,2}ß)|(|){2,}","regex":true,"wholeWord":true,"line":"/  \baK","found":[0,0]}
+{"text":"(?<n0>)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"/","found":[0,0]}
+{"text":"(?<n0>)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"/Ss\"\té/2","found":[0,0]}
+{"text":"(?<n0>)","regex":true,"line":"\tİ2","found":[0,0]}
+{"text":"(?<n0>)","regex":true,"wholeWord":true,"line":"\rword-abc","found":[0,0]}
+{"text":"(?<n0>)","regex":true,"wholeWord":true,"line":"😀2中é😀","found":[0,0]}
+{"text":"(?<n0>)((?:\\k<n0>(?<!K))\\21){2,}|","regex":true,"line":" K\u0000","found":"refused"}
+{"text":"(?<n0>)(?<n1>)\\B","regex":true,"ignoreCase":true,"wholeWord":true,"line":"s.","found":[2,2]}
+{"text":"(?<n0>)(?=(?:\\p{Lu}1\\1|){0})|2(?:)","regex":true,"line":"KK/ -","found":[0,0]}
+{"text":"(?<n0>)(?=\\p{ASCII})|","regex":true,"line":"é","found":[0,0]}
+{"text":"(?<n0>)(\\k<n0>|\\2^)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"é\r/Σ_a ","found":[2,2]}
+{"text":"(?<n0>)(c(?-s:\\\"a*?)(?-i:(){0,3}?(?:\\sA\\p{L}))|){0}[^]","regex":true,"ignoreCase":true,"wholeWord":true,"line":"s","found":[0,1]}
+{"text":"(?<n0>)(|)|İ\\1","regex":true,"line":"word\" ks/中ς","found":[0,0]}
+{"text":"(?<n0>)\\P{L}|\\p{Script=Han}((?<n1>(ß[^]))\\b[^])+","regex":true,"line":"k  1s﻿σ","found":[1,2]}
+{"text":"(?<n0>)\\k<n0>","regex":true,"wholeWord":true,"line":"aı\u0000","found":[3,3]}
+{"text":"(?<n0>)\\k<n0>","regex":true,"wholeWord":true,"line":"ßwordKabca ","found":[11,11]}
+{"text":"(?<n0>)_*?[^]+?","regex":true,"ignoreCase":true,"wholeWord":true,"line":"Σ","found":[0,1]}
+{"text":"(?<n0>[^abc]|\\p{Lu}(?:s[abc])*\\1)(?<!(?<![^abc]+)()?\\p{Ll})","regex":true,"line":"/Sß﻿中İ","found":[0,1]}
+{"text":"(?<n0>[^k])","regex":true,"wholeWord":true,"line":"İé\"İ/  s","found":[4,5]}
+{"text":"(?<n0>[abc]\\/K)(?-i:)|","regex":true,"line":"","found":[0,0]}
+{"text":"(?<n0>\\02)","regex":true,"line":"","found":"refused"}
+{"text":"(?<n0>\\1())","regex":true,"wholeWord":true,"line":" bé","found":[0,0]}
+{"text":"(?<n0>\\1(?<=)(?:[abc]{0}){0}|\\B😀)","regex":true,"line":".","found":[0,0]}
+{"text":"(?<n0>\\12{2}|\\ud83d\\ude00+)","regex":true,"wholeWord":true,"line":"","found":"refused"}
+{"text":"(?<n0>\\1é(1)?)(?-i:1)|","regex":true,"ignoreCase":true,"wholeWord":true,"line":"Babc abΣ1","found":null}
+{"text":"(?<n0>\\P{L}\\cJÉ|)\\1","regex":true,"line":"B\r ","found":[0,0]}
+{"text":"(?<n0>\\k<n0>(?-s:(?-s:)(?:\\W\\w|)(\\t[a-c]B)|)\\u{62}|)","regex":true,"line":"babcA","found":[0,1]}
+{"text":"(?<n0>\\k<n0>(?: ??ßÉ)|\\k<n0>)\\k<n0>(?<n1>)","regex":true,"wholeWord":true,"line":"","found":[0,0]}
+{"text":"(?<n0>\\p{L}{0})(?:|\\p{Script=Han}?\\1){0}|","regex":true,"ignoreCase":true,"wholeWord":true,"line":"Aaaéa","found":null}
+{"text":"(?<n0>\\t(?s:ß\\12)[\\u{1F600}-\\u{1F64F}])\\1ı","regex":true,"line":"éſİ﻿A\r\t","found":"refused"}
+{"text":"(?<n0>s?(?<n1>|)\\k<n0>)\\/|","regex":true,"line":"\"K2ΣıΣ","found":[0,0]}
+{"text":"(?<n0>|)\\W","regex":true,"wholeWord":true,"line":"İaabca﻿ ","found":[7,8]}
+{"text":"(?<n0>|)|(?:(?!İ\\/)(?!))\\P{L}(?:)","regex":true,"wholeWord":true,"line":" _ßB﻿😀ς","found":[0,0]}
+{"text":"(?<n0>|A{2})","regex":true,"line":"Bé2Σ.σé_","found":[0,0]}
+{"text":"(?<n0>ß[^abc]\\w| (|\\2(kı\\S)){1,2}\\3)\\W|","regex":true,"wholeWord":true,"line":"-.\t","found":[0,0]}
+{"text":"(?<n0>ſ(?<!\\b)s|(?:(?<n1>|)kk)*?)\\p{N}é|","regex":true,"wholeWord":true,"line":"AcabKBı.","found":[8,8]}
+{"text":"(?<n0>ſ)\\W","regex":true,"line":"Σß😀Sabcſ\b\b","found":[8,10]}
+{"text":"(?=)K","regex":true,"line":"Kſſ","found":[0,1]}
+{"text":"(?=[\\u{1F600}-\\u{1F64F}])","regex":true,"line":"中É \raa","found":null}
+{"text":"(?=\\u0061S)(?<n0>)(?i:)","regex":true,"line":"acKÉ\b","found":null}
+{"text":"(?i-s:(?<n0>(?:中😀).\\p{Lu}))\\/|","regex":true,"line":"B_éabcB","found":[0,0]}
+{"text":"(?i-s:(\\1(?:\\0)){0}\\B\\ud83d\\ude00)[\\u{1F600}-\\u{1F64F}]|","regex":true,"line":"","found":[0,0]}
+{"text":"(?i-s:)k[]{1,2}|İk","regex":true,"line":"Σ","found":null}
+{"text":"(?i-s:1)","regex":true,"line":"\"1-","found":[1,2]}
+{"text":"(?i-s:[^a-c])","regex":true,"line":"\rkÉ\t-\"K_","found":[0,1]}
+{"text":"(?i-s:\\W(k()?(?i:\\cJ\\\")))","regex":true,"ignoreCase":true,"line":"aa_B\u0000\rab","found":null}
+{"text":"(?i:$)","regex":true,"line":"","found":[0,0]}
+{"text":"(?i:(?:[^\\W](?!\\.Ka))\\S)|[^\\W]?","regex":true,"line":"éσ/1b1ßσ","found":[0,0]}
+{"text":"(?i:(?:[^\\W](?!\\.Ka))\\S)|[^\\W]?","regex":true,"line":"KéΣé","found":[0,2]}
+{"text":"(?i:(?<n0>))","regex":true,"wholeWord":true,"line":" _ı\r\rK","found":[0,0]}
+{"text":"(?i:\\p{Lu}$[^k]*?)|k[k-s](?i-s:)","regex":true,"wholeWord":true,"line":"BKσ","found":null}
+{"text":"(?i:😀(?:|1(?:\\\"ı\\.)){0,3}?[^k]|)\\P{Lu}","regex":true,"line":"ſK\u0000Σ","found":[0,1]}
+{"text":"(?s:()(?i-s:(?<n0>|kı)(?<n1>\\S\\P{L}\\p{Emoji})(?:))(?=))\\-","regex":true,"line":"","found":null}
+{"text":"(?s:(?<n0>\\k<n0>İ)[^k]K|)","regex":true,"ignoreCase":true,"line":"\r  word","found":[0,0]}
+{"text":"(?s:)(?<n0>)\\B","regex":true,"ignoreCase":true,"line":"\u0000﻿ſwordabΣ","found":[0,0]}
+{"text":"(?s:)\\.","regex":true,"line":"","found":null}
+{"text":"(?s:)\\b","regex":true,"line":"_ word","found":[0,0]}
+{"text":"(?s:[^]())","regex":true,"line":"😀É","found":[0,2]}
+{"text":"(?s:\\u0061)(?<n0>[^k]{0}-(?=))","regex":true,"line":"1Σsé\"","found":null}
+{"text":"(?s:|\\u0061(?:(中😀)??[]|$)\\t)|","regex":true,"wholeWord":true,"line":"İS\"abcİ\u0000 ","found":[8,8]}
+{"text":"(\\-(?<!\\P{Lu}(?<![^\\p{Lu}]))É|)(?:)","regex":true,"line":"ıı1ΣAcÉ","found":[0,0]}
+{"text":"(\\-)\\p{ASCII}ß|(?<n0>((?s:)|(?:ſ)??)*)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"","found":[0,0]}
+{"text":"(\\1(){2}-){0,3}?","regex":true,"wholeWord":true,"line":"\bÉ","found":[0,0]}
+{"text":"(\\1)","regex":true,"wholeWord":true,"line":"Σ11 k\"\rb","found":[6,6]}
+{"text":"(\\1)\\1\\P{Lu}|(?<n0>)","regex":true,"line":"B cc\t","found":[0,0]}
+{"text":"(\\12)(?<!\\p{Lu}|)\\p{Ll}|\\0\\b","regex":true,"ignoreCase":true,"line":" abcS ","found":"refused"}
+{"text":"(\\1\\D)+[^abc]","regex":true,"line":"é\"K","found":[0,4]}
+{"text":"(\\1\\P{Lu}|b{1,2}^K)s|","regex":true,"line":"_é","found":[0,0]}
+{"text":"(\\1\\p{Script=Han}\\p{Ll}|)","regex":true,"ignoreCase":true,"line":"b -İcÉ","found":[0,0]}
+{"text":"(\\1|(?:K)+?ı)+?","regex":true,"line":"","found":[0,0]}
+{"text":"(\\S(?<=S)(?<n0>\\1\\P{Lu}|)|()+?)*?","regex":true,"line":"ſß","found":[0,0]}
+{"text":"(\\S)+?\\w|[^]{0}\\s{0,3}?\\1","regex":true,"wholeWord":true,"line":"\"sword\tsab","found":[0,6]}
+{"text":"(\\cJ-|[]+?)*?\\1","regex":true,"line":"ςς/ ","found":[0,0]}
+{"text":"(\\d(?:-))*((?<n0>)|((?:\\\"){2}ſ\\k<n0>)(?:(\\p{ASCII})))","regex":true,"line":"éAſA﻿É ","found":[0,0]}
+{"text":"(\\p{Emoji}(?<n0>\\1\\u{62}{0}(?i:\\p{ASCII}ſ|\\P{Lu}))\\1)(?:k)|","regex":true,"line":"_É .word","found":[0,0]}
+{"text":"(\\p{Ll}$\\1)\\b","regex":true,"ignoreCase":true,"line":"ς.é\tb","found":[5,6]}
+{"text":"(\\p{Script=Han}S1*?)\\11{0,3}?","regex":true,"line":" /abKéſİ","found":"refused"}
+{"text":"(\\s(?s:s\\\"\\0))*\\1","regex":true,"ignoreCase":true,"line":"\raa","found":[0,0]}
+{"text":"(\\s)+?\\P{Lu}","regex":true,"ignoreCase":true,"line":"\u0000ké é","found":[3,5]}
+{"text":"(\\t\\1\\/){0}","regex":true,"ignoreCase":true,"wholeWord":true,"line":"éı ","found":[3,3]}
+{"text":"(|\\12(?<n0>))s","regex":true,"ignoreCase":true,"line":"","found":"refused"}
+{"text":"(|\\p{Ll}\\1)\\D+?|","regex":true,"wholeWord":true,"line":"İBaaıσ\t","found":[0,6]}
+{"text":"(|😀(?<n0>))","regex":true,"wholeWord":true,"line":"","found":[0,0]}
+{"text":"(É{2}(?-i:\\02\\P{Lu})\\p{N}*?)","regex":true,"wholeWord":true,"line":"aaabß\u0000AK","found":"refused"}
+{"text":"(é\\1(?<!(?<n0>S\\p{L})(Aa))){2,}(?i:)\\p{Lu}|^","regex":true,"line":"/sςé\".Σ","found":[0,0]}
+{"text":"(ſ*(?<n0>ß))(?:(?<n1>(?-i:))){1,2}_","regex":true,"ignoreCase":true,"wholeWord":true,"line":"ÉK","found":null}
+{"text":"(K\\1)|\\u{62}(?<n0>\\p{L}$)","regex":true,"ignoreCase":true,"line":"AK2ßı","found":[1,2]}
+{"text":"(中\\1[^abc]{2,})","regex":true,"wholeWord":true,"line":"中ς_İB","found":[0,5]}
+{"text":"-","regex":true,"ignoreCase":true,"wholeWord":true,"line":"\t-\t-","found":[1,2]}
+{"text":".","ignoreCase":true,"line":"İkS./","found":[3,4]}
+{"text":".","line":" ς﻿.S\"\t","found":[3,4]}
+{"text":".(?:.)*?","regex":true,"wholeWord":true,"line":"\bKÉ-é","found":[0,3]}
+{"text":".\\cJ","regex":true,"line":"K-abc\t\rİ","found":null}
+{"text":"/","wholeWord":true,"line":"\r\r ","found":null}
+{"text":"/ıK","wholeWord":true,"line":"σ\"ab﻿中ſ\u0000","found":null}
+{"text":"1","line":"Ak\ta_1","found":[5,6]}
+{"text":"1(?:\\B([^\\s\\d]\\p{Script=Han})?中|\\11){2}\\\"|\\1.","regex":true,"line":"\tıßaa","found":"refused"}
+{"text":"1(K{0}\\P{L}-){0,3}?(?<n0>(?i-s:\\\"*?(?<=\\cJs|)|[k-s]\\22)ſ\\S)","regex":true,"wholeWord":true,"line":"K","found":"refused"}
+{"text":"11","regex":true,"line":" -","found":null}
+{"text":"1\\b|(?=(?:\\p{N}^)|$\\u0061)\\p{Ll}(?-s:\\p{ASCII})","regex":true,"line":"É2ſ1\b2","found":[3,4]}
+{"text":"1c","regex":true,"wholeWord":true,"line":"😀","found":null}
+{"text":"1|(-[^\\p{Lu}])*","regex":true,"ignoreCase":true,"wholeWord":true,"line":"\rK﻿","found":[0,0]}
+{"text":"2","line":"word2","found":[4,5]}
+{"text":"2(?!(?:|)?K)c|(){2}é{0}","regex":true,"wholeWord":true,"line":"\réA","found":[0,0]}
+{"text":"2(\\P{L}\\p{L}1){1,2}(\\-{0}|$(?:[^a-c](?:Ka)*))|","regex":true,"line":"k😀/word\t_","found":[0,0]}
+{"text":"Aé","wholeWord":true,"line":"σ","found":null}
+{"text":"B","ignoreCase":true,"line":"-ſΣß\"éab","found":[7,8]}
+{"text":"B","ignoreCase":true,"line":"中abc.\u0000ςK2","found":[2,3]}
+{"text":"B","regex":true,"ignoreCase":true,"line":"ab\u0000.ÉΣ\"","found":[1,2]}
+{"text":"B\\ud83d\\ude00","regex":true,"ignoreCase":true,"wholeWord":true,"line":"","found":null}
+{"text":"B{0,3}?","regex":true,"ignoreCase":true,"line":"k","found":[0,0]}
+{"text":"B{2,}(?<n0>K((){0,3}?))\\k<n0>","regex":true,"line":"B_\" \rςs","found":null}
+{"text":"K","ignoreCase":true,"line":"\"_\r\tK","found":[4,5]}
+{"text":"K[]|(?!\\w中+)(?:ß((?-s:B)\\S*?\\P{Lu}|)\\x63{0})é{0,3}?","regex":true,"ignoreCase":true,"line":"ı/\rßİ","found":[3,4]}
+{"text":"K{0}","regex":true,"wholeWord":true,"line":" /\b-","found":[0,0]}
+{"text":"Kſ(?:(?<=[\\u{1F600}-\\u{1F64F}]S|)\\-(\\11)){0}|\\1\\S","regex":true,"ignoreCase":true,"wholeWord":true,"line":"s.A.😀\u0000","found":"refused"}
+{"text":"S(2+\\S)","regex":true,"line":"c﻿\t-","found":null}
+{"text":"S-(?s:$)|(?<n0>$(?i:\\B(\\cJ\\p{ASCII})*?)|\\1[abc]).","regex":true,"line":"ab\"\"-\"","found":[0,2]}
+{"text":"S^(?:\\b)|","regex":true,"ignoreCase":true,"line":"","found":[0,0]}
+{"text":"S{0}_","regex":true,"ignoreCase":true,"line":"σ_K  ","found":[1,2]}
+{"text":"[\\b](?:(?<!^S\\p{Lu})\\p{L})|()","regex":true,"line":"  σ ","found":[0,0]}
+{"text":"[\\b](?s:$|\\/b)|[^\\s\\d]_","regex":true,"line":"ς","found":null}
+{"text":"[\\b][\\u{1F600}-\\u{1F64F}]\\b","regex":true,"ignoreCase":true,"line":"\"\bs中c","found":null}
+{"text":"[\\u{1F600}-\\u{1F64F}](?-s:[^a-c]A|\\w\\\"\\p{Ll})","regex":true,"line":"\u0000b中c","found":null}
+{"text":"[\\u{1F600}-\\u{1F64F}](?:\\ud83d\\ude00\\P{Lu})","regex":true,"ignoreCase":true,"line":"σS","found":null}
+{"text":"[\\u{1F600}-\\u{1F64F}](?<=\\W(.+?)*|İ^)","regex":true,"ignoreCase":true,"line":"\u0000İ😀K/aa","found":[2,4]}
+{"text":"[\\u{1F600}-\\u{1F64F}]?","regex":true,"ignoreCase":true,"line":"-😀word","found":[0,0]}
+{"text":"[\\u{1F600}-\\u{1F64F}]K","regex":true,"line":"-.İ﻿-","found":null}
+{"text":"[\\w-]","regex":true,"ignoreCase":true,"line":"😀A/_-ßword","found":[2,3]}
+{"text":"[\\w-]*()","regex":true,"line":"😀","found":[0,0]}
+{"text":"[\\w-].K|","regex":true,"wholeWord":true,"line":".22","found":[0,0]}
+{"text":"[\\w-]\\u{62}(\\x63){2,}","regex":true,"wholeWord":true,"line":"béıKÉ/\"","found":null}
+{"text":"[\\w-]\\x63|","regex":true,"ignoreCase":true,"wholeWord":true,"line":" aaabcK.cſab","found":[0,0]}
+{"text":"[]","regex":true,"ignoreCase":true,"wholeWord":true,"line":"kaa","found":null}
+{"text":"[]\\0|[^\\W]","regex":true,"line":"","found":null}
+{"text":"[^\\W](?-i:|b^[\\b])","regex":true,"ignoreCase":true,"line":"ı😀中abΣé","found":[4,5]}
+{"text":"[^\\W](?<!b1\\u{62})|","regex":true,"line":"1","found":[0,1]}
+{"text":"[^\\p{Lu}]$(?<n0>\\B|(?=K*?(?:\\d)+?)[^a-c]\\k<n0>)","regex":true,"line":".S\r 😀","found":[4,6]}
+{"text":"[^\\p{Lu}]\\P{L}(?s:)","regex":true,"line":"éſ-Béſσ","found":[1,3]}
+{"text":"[^\\p{Lu}]\\cJ|(é\\ba|\\0(?<n0>ſ\\1(S))){2}\\p{Ll}{1,2}k{2,}","regex":true,"ignoreCase":true,"line":"1ß\t","found":null}
+{"text":"[^\\p{Lu}]\\u0061??","regex":true,"wholeWord":true,"line":"\rİ😀﻿\bK﻿","found":[4,5]}
+{"text":"[^\\s\\d]","regex":true,"wholeWord":true,"line":"-word中\b 😀 B","found":[8,10]}
+{"text":"[^\\s\\d](?:[^k])\\p{L}","regex":true,"line":".İA1kBB","found":[0,3]}
+{"text":"[^\\s\\d][k-s]{0}","regex":true,"ignoreCase":true,"line":"és\rab","found":[0,1]}
+{"text":"[^\\s\\d]\\Wİ|(?!(?-i:\\t|-ß[^k])\\B\\ud83d\\ude00)()","regex":true,"line":"İwordßΣ","found":[0,0]}
+{"text":"[^\\s\\d]\\u0061ſ|","regex":true,"wholeWord":true,"line":"   ","found":[0,0]}
+{"text":"[^\\s\\d]\\u{62}|(?<n0>)(?:\\1İ)\\u{62}","regex":true,"line":"aaabk","found":[2,4]}
+{"text":"[^\\s\\d]|(?<!(\\x63ß(\\p{N})))((\\t)((?-i:|.A)|)1|){0,3}?\\W","regex":true,"line":".2abcs-","found":[0,1]}
+{"text":"[^](?:\\p{Script=Han}()??|(|()+😀\\B))","regex":true,"wholeWord":true,"line":"1\"abc","found":[0,1]}
+{"text":"[^]{0}[\\b]|b","regex":true,"ignoreCase":true,"line":"ΣAſſ\bΣ","found":[4,5]}
+{"text":"[^]{2,}(?<n0>)","regex":true,"wholeWord":true,"line":"_ .K","found":[0,4]}
+{"text":"[^a-c](\\1(|(){2}){0}(?=\\u0061|\\p{Lu}+)|)\\3","regex":true,"line":"aa\r\"2","found":[2,3]}
+{"text":"[^a-c]{2,}(?:()\\1)","regex":true,"line":"É1ς\rAsſ","found":[0,7]}
+{"text":"[^a-c]{2,}(?<n0>s\\\")","regex":true,"ignoreCase":true,"line":"😀 2bbcS2","found":null}
+{"text":"[^a-c]中|","regex":true,"ignoreCase":true,"wholeWord":true,"line":"b\rkÉſKÉ\t","found":[8,8]}
+{"text":"[^k]","regex":true,"wholeWord":true,"line":"İ\".中1c1 ","found":[0,1]}
+{"text":"[^k](ı(?:\\1\\x63{1,2}|[]\\b)\\p{Script=Han})|(?:)","regex":true,"line":"","found":[0,0]}
+{"text":"[^k]\\D(?:)","regex":true,"line":"","found":null}
+{"text":"[^k]\\p{Lu}","regex":true,"ignoreCase":true,"line":"caaÉς","found":[0,2]}
+{"text":"[^k]|(?:(?=\\x63ß\\p{L}|é\\s(?<n0>))c*?)*?\\-","regex":true,"line":" ","found":[0,1]}
+{"text":"[a-c]","regex":true,"ignoreCase":true,"line":"1中 21\u0000c","found":[6,7]}
+{"text":"[a-c]*\\d","regex":true,"ignoreCase":true,"line":"","found":null}
+{"text":"[abc]","regex":true,"ignoreCase":true,"line":"kÉaac\rK﻿","found":[2,3]}
+{"text":"[abc]","regex":true,"wholeWord":true,"line":"Bıc2İ\" ","found":null}
+{"text":"[abc]b(?:S)","regex":true,"line":"ſ\u0000Σ\b","found":null}
+{"text":"[k-s]{2,}|","regex":true,"ignoreCase":true,"wholeWord":true,"line":"\bab","found":[0,0]}
+{"text":"\"","ignoreCase":true,"line":"\t\r1K2","found":null}
+{"text":"\"","line":"Kword\".ſS","found":[5,6]}
+{"text":"\"k","ignoreCase":true,"line":"2\u0000word","found":null}
+{"text":"\\-|(?-s:)","regex":true,"wholeWord":true,"line":"/ İ1","found":[0,0]}
+{"text":"\\.\\.[^]","regex":true,"line":"","found":null}
+{"text":"\\.\\p{Script=Han}","regex":true,"line":"abſ- abK","found":null}
+{"text":"\\/","regex":true,"wholeWord":true,"line":"Bİ","found":null}
+{"text":"\\/[^k]|((?i:)(A\\p{Emoji}(?<=S\\/\\u0061))\\1)\\1","regex":true,"line":"word\"kk\"ké","found":null}
+{"text":"\\/\\0[^\\p{Lu}]|((?:(?:)^))\\1","regex":true,"ignoreCase":true,"line":"ßB","found":[0,0]}
+{"text":"\\0(?:|😀\\p{N}){0}","regex":true,"line":"c Σwordabcİ","found":null}
+{"text":"\\B","regex":true,"ignoreCase":true,"line":"KßKabcc\r中","found":[3,3]}
+{"text":"\\B","regex":true,"ignoreCase":true,"line":"中aa","found":[0,0]}
+{"text":"\\B","regex":true,"wholeWord":true,"line":"\"bc\u0000\tS","found":[0,0]}
+{"text":"\\B()(?:(?:\\0(?<n0>[k-s])|(?:[^\\W]é[a-c])?)B)","regex":true,"ignoreCase":true,"line":"ς/ab","found":[3,4]}
+{"text":"\\B(?<!\\d{2}K)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"Σ\u0000﻿","found":[2,2]}
+{"text":"\\B(?=(?:)\\p{Ll}|[\\w-]\\ud83d\\ude00)|(?i:\\cJ|)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"ſA\t\b","found":[3,3]}
+{"text":"\\B(|(?:(中\\p{Emoji})(\\p{Ll}))(?:K\\p{N}(?i-s:)))|","regex":true,"ignoreCase":true,"line":"\b😀\u0000","found":[0,0]}
+{"text":"\\BKÉ|","regex":true,"wholeWord":true,"line":"b2\u0000 \"ı","found":[3,3]}
+{"text":"\\B[^a-c]","regex":true,"ignoreCase":true,"line":"Σß\bs ","found":[0,1]}
+{"text":"\\D","regex":true,"ignoreCase":true,"line":"😀ıé","found":[0,2]}
+{"text":"\\D(?![^\\W](?<n0>[a-c]É??|(?:|\\x63\\cJ)*?(?:[^k])\\1))","regex":true,"wholeWord":true,"line":"A-σ.","found":[0,1]}
+{"text":"\\D(?<!\\x63^)\\w|(?-i:[abc])[k-s]{1,2}(?-s:İ|)","regex":true,"ignoreCase":true,"line":"ς😀abBſ2","found":[1,4]}
+{"text":"\\D[k-s](?<n0>)","regex":true,"line":"\" \twordaς2-","found":[3,5]}
+{"text":"\\D\\ud83d\\ude00()","regex":true,"line":"Éword😀","found":[4,7]}
+{"text":"\\P{Lu}","regex":true,"ignoreCase":true,"line":"ßKıÉ","found":[0,1]}
+{"text":"\\P{Lu}[^abc](?=)","regex":true,"wholeWord":true,"line":"SKabcΣ k ","found":[7,9]}
+{"text":"\\P{Lu}\\p{ASCII}\\t|[^abc]*","regex":true,"ignoreCase":true,"line":"\t﻿","found":[0,2]}
+{"text":"\\P{L}","regex":true,"ignoreCase":true,"line":"ſé\"","found":[2,3]}
+{"text":"\\P{L}|^(?i:)","regex":true,"wholeWord":true,"line":"\"Kıſ2é","found":[0,0]}
+{"text":"\\S","regex":true,"ignoreCase":true,"line":"ıaaabaaς.","found":[0,1]}
+{"text":"\\S(?<!)(?i:(?:(|S)+(?:|[\\b]cS)|([\\w-][abc]\\.|\\.)(?:)\\2))|\\1","regex":true,"line":"S\"sbııéK","found":[0,0]}
+{"text":"\\S(?i:^(?<=\\p{Lu}\\-)|[^])","regex":true,"line":"1SsKς","found":[0,2]}
+{"text":"\\S^","regex":true,"line":"","found":null}
+{"text":"\\S{0,3}?()","regex":true,"ignoreCase":true,"wholeWord":true,"line":"\bσword","found":[0,0]}
+{"text":"\\S|K中","regex":true,"wholeWord":true,"line":"_ __ı1.","found":[0,1]}
+{"text":"\\Sſ{0}(?:(?:(?:2){0,3}?\\W)?(?:)\\W)","regex":true,"line":"KıSß é","found":[0,2]}
+{"text":"\\W(\\p{Lu}|(?:)+)*|\\1(?<n0>\\P{L}{0,3}?)","regex":true,"wholeWord":true,"line":"😀abck","found":[0,0]}
+{"text":"\\W*?b(?-s:(?-s:é(\\S\\02)(2))$)","regex":true,"ignoreCase":true,"line":"_K\rK /﻿","found":"refused"}
+{"text":"\\W[k-s](?:[^\\s\\d][\\u{1F600}-\\u{1F64F}]){2,}","regex":true,"line":" abc","found":null}
+{"text":"\\b","regex":true,"ignoreCase":true,"line":"éİA﻿😀σ","found":[2,2]}
+{"text":"\\b(\\12\\P{L})","regex":true,"ignoreCase":true,"wholeWord":true,"line":"","found":"refused"}
+{"text":"\\b[\\b]","regex":true,"line":"ς.ÉB","found":null}
+{"text":"\\b[abc]İ","regex":true,"ignoreCase":true,"line":"","found":null}
+{"text":"\\b\\p{Emoji}","regex":true,"line":"","found":null}
+{"text":"\\bs$","regex":true,"line":"BwordKb_sİc","found":null}
+{"text":"\\d-[^\\W]","regex":true,"line":"","found":null}
+{"text":"\\p{ASCII}","regex":true,"ignoreCase":true,"line":"SıΣ. ","found":[0,1]}
+{"text":"\\p{ASCII}","regex":true,"ignoreCase":true,"wholeWord":true,"line":" ","found":[0,1]}
+{"text":"\\p{ASCII}\\\"(?:){2}","regex":true,"line":"ς kK","found":null}
+{"text":"\\p{Emoji}(?<n0>K{2,}[a-c])","regex":true,"line":"-\"中\b","found":null}
+{"text":"\\p{Emoji}[\\b]|","regex":true,"ignoreCase":true,"line":"cc\t😀 cK","found":[0,0]}
+{"text":"\\p{Ll}(?<n0>^(?<n1>$2\\2))\\p{Emoji}","regex":true,"line":"SéaaA K\t","found":null}
+{"text":"\\p{Ll}(?<n0>İ\\p{L}|)","regex":true,"line":"abcKbé\tΣı","found":[0,1]}
+{"text":"\\p{Ll}*?","regex":true,"ignoreCase":true,"line":"word _σı","found":[0,0]}
+{"text":"\\p{L}(?i:\\p{L})()|","regex":true,"line":" s","found":[0,0]}
+{"text":"\\p{N}","regex":true,"ignoreCase":true,"line":"a","found":null}
+{"text":"\\p{N}","regex":true,"ignoreCase":true,"wholeWord":true,"line":"ı/k _ı","found":null}
+{"text":"\\p{N}(?:([a-c])k+\\1)ſ","regex":true,"line":"abword-S\t\"\r/","found":null}
+{"text":"\\p{N}(?<n0>\\k<n0>)|\\1","regex":true,"ignoreCase":true,"line":"σÉÉ\bb- ","found":[0,0]}
+{"text":"\\p{N}+?","regex":true,"line":"é","found":null}
+{"text":"\\p{N}?(()+?\\S|\\p{ASCII}\\.)","regex":true,"line":"\b\r2","found":[0,1]}
+{"text":"\\p{Script=Han}+?ſ|[a-c]","regex":true,"wholeWord":true,"line":"b\tÉK abcb\"","found":[0,1]}
+{"text":"\\p{Script=Han}-|","regex":true,"ignoreCase":true,"line":"ςé \rKé中A","found":[0,0]}
+{"text":"\\s","regex":true,"line":".","found":null}
+{"text":"\\s(\\.)*?(?:(?<n0>\\w)-(?<!|)|(?:\\k<n0>))","regex":true,"line":"σb_","found":null}
+{"text":"\\s{2}","regex":true,"ignoreCase":true,"line":"word/σ1","found":null}
+{"text":"\\t(?i-s:\\u{62}|(?=(\\p{Ll}|)))|","regex":true,"ignoreCase":true,"wholeWord":true,"line":"","found":[0,0]}
+{"text":"\\tſ(?<n0>2\\k<n0>|\\w)|\\1","regex":true,"line":"A","found":[0,0]}
+{"text":"\\u{62}","regex":true,"ignoreCase":true,"line":"ıéςa","found":null}
+{"text":"\\u{62}((?!))*?|\\p{Lu}","regex":true,"ignoreCase":true,"wholeWord":true,"line":".2ab k","found":[5,6]}
+{"text":"\\u{62}-(?:(?:)??\\P{Lu})+?|","regex":true,"line":"","found":[0,0]}
+{"text":"\\u{62}[]|","regex":true,"ignoreCase":true,"line":"aa/K中Σ中","found":[0,0]}
+{"text":"\\u{62}\\D","regex":true,"ignoreCase":true,"line":".B\rİςcé","found":[1,3]}
+{"text":"\\u{62}|","regex":true,"ignoreCase":true,"line":"aa😀","found":[0,0]}
+{"text":"\\w(?<n0>)","regex":true,"line":"abc/word_/Kσ2","found":[0,1]}
+{"text":"\\w(?<n0>)\\k<n0>|\\k<n0>\\cJ(?<n1>(?<n2>)(?<=)[abc])","regex":true,"line":"Kıς _","found":[0,1]}
+{"text":"\\w\\W|\\b\\.","regex":true,"ignoreCase":true,"line":"\u0000ς\rword aaé","found":[6,8]}
+{"text":"\\x63()ß|\\p{Script=Han}\\P{L}","regex":true,"line":"","found":null}
+{"text":"\\x63\\.{2,}|[^\\W]","regex":true,"wholeWord":true,"line":"aa\"\b2\b ","found":[4,5]}
+{"text":"\b","ignoreCase":true,"wholeWord":true,"line":"abS﻿KσB","found":null}
+{"text":"\b-","line":"abcσb K","found":null}
+{"text":"\t","ignoreCase":true,"line":"abcςK\t","found":[5,6]}
+{"text":"\t/_","ignoreCase":true,"line":"","found":null}
+{"text":"\tςs","line":" _中-İ\baa","found":null}
+{"text":"\u0000","ignoreCase":true,"line":"ı\u0000中s","found":[1,2]}
+{"text":"\u0000/-","line":"\u0000_","found":null}
+{"text":"\u0000中","wholeWord":true,"line":"\té","found":null}
+{"text":"^","regex":true,"ignoreCase":true,"line":"/k/\u0000abcſ","found":[0,0]}
+{"text":"^","regex":true,"ignoreCase":true,"line":"ſéwordς  ","found":[0,0]}
+{"text":"^","regex":true,"ignoreCase":true,"wholeWord":true,"line":"\"éwordé\tßıé","found":[0,0]}
+{"text":"^( \\S(?<=[a-c])|()*)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"/\"_\bςéA","found":[0,0]}
+{"text":"^(((?<n0>\\x63\\p{Script=Han}))|(?:\\2)^){0}[^\\p{Lu}]","regex":true,"line":" ","found":[0,1]}
+{"text":"^b\\0","regex":true,"wholeWord":true,"line":"KcasÉ","found":null}
+{"text":"^|","regex":true,"ignoreCase":true,"line":"Kς","found":[0,0]}
+{"text":"^|(|\\0){2}(?-i:)","regex":true,"line":"\"İ\tKabß","found":[0,0]}
+{"text":"_","ignoreCase":true,"line":"s ","found":null}
+{"text":"_(){2}É","regex":true,"line":"ßK😀éKA ","found":null}
+{"text":"_(?<=)|","regex":true,"ignoreCase":true,"line":"ß","found":[0,0]}
+{"text":"_(?<n0>_)ß","regex":true,"line":"-Bı-","found":null}
+{"text":"_([^a-c])","regex":true,"line":"ıΣσ/σ中BÉ","found":null}
+{"text":"_+?(?i:K)b?","regex":true,"line":"cword.c","found":null}
+{"text":"_[^\\s\\d]","regex":true,"ignoreCase":true,"wholeWord":true,"line":" 2abcé \t","found":null}
+{"text":"_|","regex":true,"ignoreCase":true,"line":"aA😀wordword😀éS","found":[0,0]}
+{"text":"a??\\W","regex":true,"wholeWord":true,"line":" K\b","found":[1,2]}
+{"text":"aB","line":"😀﻿2ß.ı","found":null}
+{"text":"aa","ignoreCase":true,"line":"caa","found":[1,3]}
+{"text":"ab","line":"ab\r-cé中\t","found":[0,2]}
+{"text":"abb\t","line":"  İ 2k","found":null}
+{"text":"b","line":"ıab Ésıσ","found":[2,3]}
+{"text":"b(\\1\\u0061)|(?=(?<n0>(?:\\cJb){0})\\k<n0>)","regex":true,"line":" cσ﻿1B","found":[0,0]}
+{"text":"c","line":"ccς","found":[0,1]}
+{"text":"c*?|(([^a-c](?!-\\tK)(\\w.é)|))\\p{L}{1,2}","regex":true,"ignoreCase":true,"line":" ß.É1a ","found":[0,0]}
+{"text":"éword","ignoreCase":true,"line":" \bb","found":null}
+{"text":"k","ignoreCase":true,"line":"K﻿a\tA","found":[0,1]}
+{"text":"k(\\d[\\b][]+)?\\1|(?:)","regex":true,"ignoreCase":true,"line":"/","found":[0,0]}
+{"text":"s(?:)|","regex":true,"line":"ςkß\t\b\rwordß","found":[0,0]}
+{"text":"s{0,3}?(\\W((?:){0}))*|\\22$","regex":true,"line":"","found":"refused"}
+{"text":"|","regex":true,"ignoreCase":true,"wholeWord":true,"line":"😀c \"ſ","found":[0,0]}
+{"text":"|","regex":true,"wholeWord":true,"line":"word 2σ/","found":[8,8]}
+{"text":"|()\\1\\1","regex":true,"line":"İ/İ","found":[0,0]}
+{"text":"|(2|){0,3}?","regex":true,"ignoreCase":true,"line":"İİ","found":[0,0]}
+{"text":"|(?!(?:\\\")(?:(|\\u{62}é))\\-)(?:\\W)\\p{Script=Han}*","regex":true,"wholeWord":true,"line":"K- ","found":[0,1]}
+{"text":"|(?![^\\s\\d][^\\p{Lu}](?i-s:k)|ſ[^k](\\1[^a-c]\\u{62}))","regex":true,"line":"-éabc","found":[0,0]}
+{"text":"|(?:)","regex":true,"line":"😀awordςa Sı","found":[0,0]}
+{"text":"|(?:[\\u{1F600}-\\u{1F64F}]?c|[k-s][k-s]){2}中+(?!)","regex":true,"line":"ΣA\u0000","found":[0,0]}
+{"text":"|(?:[\\u{1F600}-\\u{1F64F}]\\w|2)","regex":true,"ignoreCase":true,"wholeWord":true,"line":" wordK","found":[0,0]}
+{"text":"|(?:[^\\W]s)","regex":true,"line":"\r/B\r/İΣ","found":[0,0]}
+{"text":"|(?:[a-c]\\p{Emoji})*中","regex":true,"line":"K1abé/","found":[0,0]}
+{"text":"|(?:😀\\B\\d){1,2}^","regex":true,"wholeWord":true,"line":"","found":[0,0]}
+{"text":"|(?<!|(?:)B\\P{Lu})","regex":true,"wholeWord":true,"line":"-ß ﻿wordA.","found":[0,0]}
+{"text":"|(?<=\\02)[^\\s\\d]\\S","regex":true,"line":"\"asc","found":"refused"}
+{"text":"|(?<=|\\b)_[^]","regex":true,"line":"1﻿éſK😀 é","found":[0,0]}
+{"text":"|(?<n0>(?-s:|\\w(?!\\S[^k])(\\cJ\\-)+?)(?s:)\\k<n0>|)","regex":true,"line":"σ\bK","found":[0,0]}
+{"text":"|(?<n0>(?:A)\\p{L}?)Ké","regex":true,"ignoreCase":true,"wholeWord":true,"line":"1éb\u0000","found":[5,5]}
+{"text":"|(?<n0>-\\p{L}[^])()(\\k<n0>)","regex":true,"wholeWord":true,"line":"aaabc\"céΣs\"","found":[12,12]}
+{"text":"|(?<n0>[^\\W](?:\\1))","regex":true,"line":"σ-\"\u0000\" ſ_","found":[0,0]}
+{"text":"|(?<n0>\\S\\u{62}É)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"İabab.😀","found":[6,6]}
+{"text":"|(?<n0>a(?i-s:\\p{Script=Han}|\\P{Lu}\\D))()","regex":true,"line":"11\u0000.2","found":[0,0]}
+{"text":"|(?=[abc])\\cJ","regex":true,"line":"a_ a c","found":[0,0]}
+{"text":"|(?i:)(?=|)","regex":true,"line":" Ba","found":[0,0]}
+{"text":"|(?i:)\\P{Lu}","regex":true,"line":"As😀S","found":[0,0]}
+{"text":"|(?s:(?-i:)\\p{Ll}1|)","regex":true,"ignoreCase":true,"wholeWord":true,"line":"","found":[0,0]}
+{"text":"|(S\\\"É{1,2}){2,}\\t[^abc]","regex":true,"line":"2","found":[0,0]}
+{"text":"|(\\1(?<=(?=[^k]\\0|a\\x63\\u0061)(?<n0>ß\\-[^abc]|)\\1)(?<n1>\\b))","regex":true,"line":"B","found":[0,0]}
+{"text":"|(İ(?:\\S(?<n0>c)中)\\k<n0>)","regex":true,"wholeWord":true,"line":"/. \u0000ıék","found":[0,0]}
+{"text":"|A(_1|){2}","regex":true,"ignoreCase":true,"line":"abab😀ab","found":[0,0]}
+{"text":"|[\\b](?<!(?i-s:(?<=2\\x63)(?:[abc])K)\\d(s|-{2}\\t\\\"{2})*)","regex":true,"line":"B ſwordbı ","found":[0,0]}
+{"text":"|[^a-c]","regex":true,"ignoreCase":true,"line":"É😀😀 ς﻿σ","found":[0,0]}
+{"text":"|[^a-c]","regex":true,"wholeWord":true,"line":"😀\u0000中 SéAı","found":[0,0]}
+{"text":"|[^a-c]\\S(?:)","regex":true,"ignoreCase":true,"line":"b","found":[0,0]}
+{"text":"|[^abc]","regex":true,"ignoreCase":true,"line":"word\tÉ\téabc","found":[0,0]}
+{"text":"|[k-s]","regex":true,"ignoreCase":true,"line":".σ","found":[0,0]}
+{"text":"|\\-(?<=\\B)","regex":true,"ignoreCase":true,"line":"_abc","found":[0,0]}
+{"text":"|\\/","regex":true,"wholeWord":true,"line":" éabc ","found":[0,0]}
+{"text":"|\\0\\B","regex":true,"ignoreCase":true,"line":"éÉÉ中  ıA","found":[0,0]}
+{"text":"|\\B\\B(?:(?:(?:b\\p{Emoji})|(?:|[^\\s\\d]\\/\\w){2,}A))","regex":true,"line":"\b😀\u0000abcKé B","found":[0,0]}
+{"text":"|\\B\\B(?:(?:(?:b\\p{Emoji})|(?:|[^\\s\\d]\\/\\w){2,}A))","regex":true,"line":"ß.Ké/Bİc","found":[0,0]}
+{"text":"|\\P{Lu}(?s:2{0}\\D(?s:(?<!\\.|[^\\s\\d]2)(?:|K[abc])??-|))","regex":true,"wholeWord":true,"line":" ","found":[0,0]}
+{"text":"|\\cJ(?:k)","regex":true,"line":"112wordé","found":[0,0]}
+{"text":"|\\d","regex":true,"ignoreCase":true,"line":"cA中İ caa","found":[0,0]}
+{"text":"|\\p{Ll}","regex":true,"ignoreCase":true,"wholeWord":true,"line":"","found":[0,0]}
+{"text":"|\\p{Ll}([]{0}(?:(?-s:)(?<n0>1ı[a-c])|(\\p{L}中)(?:cÉ))?|)","regex":true,"wholeWord":true,"line":"\b \bK😀word","found":[0,0]}
+{"text":"|\\p{L}(?s:)","regex":true,"ignoreCase":true,"line":"ß Bİ\u0000","found":[0,0]}
+{"text":"|\\u0061?\\p{N}","regex":true,"ignoreCase":true,"line":" ı-éab","found":[0,0]}
+{"text":"|\\u0061\\b","regex":true,"ignoreCase":true,"line":"\u0000\"\r/ .K\u0000","found":[0,0]}
+{"text":"|c","regex":true,"ignoreCase":true,"line":"ß ","found":[0,0]}
+{"text":"|s(\\\")[^\\p{Lu}]","regex":true,"line":"/","found":[0,0]}
+{"text":"|ß\\cJ(?<=)","regex":true,"line":"\u0000\u0000skéKb","found":[0,0]}
+{"text":"|éÉ??","regex":true,"ignoreCase":true,"line":"ı ébİB2K","found":[0,0]}
+{"text":"|İ","regex":true,"ignoreCase":true,"wholeWord":true,"line":"A-ÉKBab2 ","found":[9,9]}
+{"text":"|İ","regex":true,"wholeWord":true,"line":"_中.","found":[3,3]}
+{"text":"|中(?!s)","regex":true,"line":"S-","found":[0,0]}
+{"text":"É","regex":true,"ignoreCase":true,"line":"cword  Éſé","found":[7,8]}
+{"text":"Éb","ignoreCase":true,"line":"K﻿\r😀","found":null}
+{"text":"É|(?:)[^a-c]","regex":true,"line":"B","found":[0,1]}
+{"text":"É|\\t(?i:)","regex":true,"ignoreCase":true,"line":" ","found":null}
+{"text":"ß","regex":true,"line":"ſab","found":null}
+{"text":"ß[^a-c](?:(?i-s:|))?|","regex":true,"ignoreCase":true,"line":"","found":[0,0]}
+{"text":"ß\\p{Lu}|[\\u{1F600}-\\u{1F64F}]","regex":true,"ignoreCase":true,"line":"KBabc😀","found":[5,7]}
+{"text":"ß\\t","regex":true,"line":"😀_","found":null}
+{"text":"ßé|$(?:[^\\W])?","regex":true,"line":"S","found":[1,1]}
+{"text":"é","wholeWord":true,"line":"é\u0000K","found":[0,1]}
+{"text":"é( {2}(?<=\\B\\1)B)|","regex":true,"line":"","found":[0,0]}
+{"text":"é((\\2)*\\B\\p{N}+)*?|\\p{Script=Han}","regex":true,"ignoreCase":true,"line":"ıÉ.","found":[1,2]}
+{"text":"éB","line":"","found":null}
+{"text":"é\\u0061\\p{ASCII}","regex":true,"wholeWord":true,"line":"c中_\bb","found":null}
+{"text":"İ","line":" Σςé-İSİ","found":[6,7]}
+{"text":"İ","line":"\"bıσİ\b","found":[4,5]}
+{"text":"İ\\D","regex":true,"line":"","found":null}
+{"text":"İ|(?<n0>sA\\p{ASCII}|\\k<n0>)","regex":true,"wholeWord":true,"line":"bıabİA-","found":[7,7]}
+{"text":"ı","ignoreCase":true,"line":"😀s","found":null}
+{"text":"ſ|","regex":true,"ignoreCase":true,"line":"worda\rSΣabc","found":[0,0]}
+{"text":"ſςİ","ignoreCase":true,"line":"éKı_\ra ","found":null}
+{"text":"Σ","ignoreCase":true,"wholeWord":true,"line":"2","found":null}
+{"text":"Σ","line":"ıİÉ\rwordık","found":null}
+{"text":"ς","ignoreCase":true,"wholeWord":true,"line":" Σ","found":[1,2]}
+{"text":" ","line":"ßb\u0000/","found":null}
+{"text":" Σ\u0000","line":"éaaK\b","found":null}
+{"text":"K[k-s]\\d|","regex":true,"ignoreCase":true,"line":"1ß","found":[0,0]}
+{"text":"K\\p{L}(\\x63)","regex":true,"line":"abaBſ ","found":null}
+{"text":"K_İ","line":" ","found":null}
+{"text":"KK(?-i:(?=é\\u{62}[])[\\u{1F600}-\\u{1F64F}]*)|^","regex":true,"ignoreCase":true,"line":"abc/A","found":[0,0]}
+{"text":"中","regex":true,"line":"  \bİabc s","found":null}
+{"text":"中(^()?[abc])\\1|(?<n0>|(){2,}K)","regex":true,"ignoreCase":true,"line":" 2 b\"c","found":[0,0]}
+{"text":"中?(?<!^[^\\p{Lu}][^\\W])b","regex":true,"line":"ab\bſ_ ıs","found":[1,2]}
+{"text":"😀","regex":true,"wholeWord":true,"line":"abc","found":null}
+{"text":"😀","wholeWord":true,"line":"😀","found":[0,2]}
+{"text":"😀(?<n0>\\k<n0>ı\\k<n0>)","regex":true,"ignoreCase":true,"line":"ſ12Σ\b","found":null}
+{"text":"😀+?","regex":true,"line":" 2c﻿abc1","found":null}
+{"text":"😀{0}(\\11ſ{2})\\1|😀","regex":true,"line":"aaéaa\u0000aaσ\t","found":"refused"}

@@ -27,6 +27,7 @@ codemap_project = { path = "crates/codemap_project" }
 codemap_serve = { path = "crates/codemap_serve" }
 codemap_query = { path = "crates/codemap_query" }
 codemap_recipes = { path = "crates/codemap_recipes" }
+codemap_search = { path = "crates/codemap_search" }
 codemap_text = { path = "crates/codemap_text" }
 
 cssparser = "0.37"
@@ -50,11 +51,14 @@ oxc_estree = { version = "=0.155.0", features = ["serialize"] }
 oxc_resolver = "=11.24.2"
 rayon = "1"
 regex = "1"
+regex-automata = "0.4"
+regex-syntax = "0.8"
 # Reads the patterns of the TypeScript version as they are.
 regress = "0.12"
 rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 rustc-hash = "2"
 rustix = { version = "1", default-features = false, features = [
+  "fs",
   "process",
   "std",
 ] }

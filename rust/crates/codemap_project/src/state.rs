@@ -28,17 +28,41 @@ pub fn folder(root: &Path, given: Option<&str>) -> PathBuf {
     paths::resolve(root, given.unwrap_or(".codemap"))
 }
 
-/// Whether codemap writes this file of the project by itself. `path` counts from
-/// `root`.
-pub fn is_written_by_codemap(root: &Path, folder: &Path, path: &str) -> bool {
-    let names =
-        IGNORED.split_terminator('\n').filter(|line| !line.starts_with('#')).chain([".gitignore"]);
-    let folder = paths::in_project(root, &folder.to_string_lossy());
-    let path = format!("/{path}");
-    names.into_iter().any(|name| {
-        let own = if folder.is_empty() { format!("/{name}") } else { format!("/{folder}/{name}") };
-        path.starts_with(&own) || path.contains(&format!("/.codemap/{name}"))
+/// Knows the files that codemap writes by itself, in the state folder of the
+/// project and in those of projects below it.
+#[derive(Debug)]
+pub struct WrittenFiles {
+    here: Vec<String>,
+}
+
+impl WrittenFiles {
+    pub fn of(root: &Path, folder: &Path) -> Self {
+        let folder = paths::in_project(root, &folder.to_string_lossy());
+        let start = if folder.is_empty() { folder } else { format!("{folder}/") };
+        Self { here: written().map(|name| format!("{start}{name}")).collect() }
+    }
+
+    /// `path` counts from the root, and a folder ends with `/`.
+    pub fn has(&self, path: &str) -> bool {
+        self.here.iter().any(|own| path.starts_with(own)) || is_in_default_folder(path)
+    }
+}
+
+fn written() -> impl Iterator<Item = &'static str> {
+    IGNORED.split_terminator('\n').filter(|line| !line.starts_with('#')).chain([".gitignore"])
+}
+
+fn is_in_default_folder(path: &str) -> bool {
+    path.match_indices(".codemap/").any(|(at, folder)| {
+        let is_whole_name = at == 0 || path[..at].ends_with('/');
+        let name = &path[at + folder.len()..];
+        is_whole_name && written().any(|own| name.starts_with(own))
     })
+}
+
+/// The same for a single path.
+pub fn is_written_by_codemap(root: &Path, folder: &Path, path: &str) -> bool {
+    WrittenFiles::of(root, folder).has(path)
 }
 
 /// Creates the folder, with a `.gitignore` for all that isn't written by hand.

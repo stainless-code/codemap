@@ -13,6 +13,7 @@ mod typed;
 
 use std::fmt;
 
+pub use bundled::is_bundled_text;
 pub use config::Config;
 pub use files::{Files, Included, IncludedInAnyCase, find_files, no_match_message};
 pub use root::{ProjectRoot, choose_root};

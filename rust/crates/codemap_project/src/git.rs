@@ -169,9 +169,29 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those
 /// in an excluded folder are left out. Nothing without a repository.
 pub fn list_files(root: &Path, excluded: &[String]) -> Result<Option<FxHashSet<String>>, Refusal> {
+    list(root, &["--cached", "--others", "--exclude-standard"], excluded)
+}
+
+/// Fast, because Git reads them from its index.
+pub fn list_tracked_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal> {
+    list(root, &["--cached"], &[])
+}
+
+/// Git looks for them in every folder.
+pub fn list_new_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal> {
+    list(root, &["--others", "--exclude-standard"], &[])
+}
+
+fn list(
+    root: &Path,
+    which: &[&str],
+    excluded: &[String],
+) -> Result<Option<FxHashSet<String>>, Refusal> {
     // The TypeScript version keeps the variables here.
     let listed = Command::new("git")
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "-t", "-z"])
+        .arg("ls-files")
+        .args(which)
+        .args(["-t", "-z"])
         .current_dir(root)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
