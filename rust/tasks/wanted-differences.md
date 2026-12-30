@@ -8,6 +8,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
+### src/application/gate-fresh.test.ts
+
+- gate transports refresh like query > MCP gate returns an error and no verdict when the refresh fails: A damaged index in codemap's own place is replaced by a new one, and the gate answers. With `databasePath`, or with automatic indexing off, it is still refused.
+
 ### src/application/http-server.test.ts
 
 - http-server — POST /tool/{other tools} > affected on an unindexed repo answers from a scoped index: `affected` on a server makes a whole index, so the summary says `full`.
@@ -62,6 +66,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - codemap affected — testReads > selects it without any index, and for an unindexed changed file: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — partial index coverage > extends the partial index for a second anchor: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — partial index coverage > refuses a second anchor the partial index does not cover: `affected` makes no index, so it reports none, or full coverage.
+
+### src/cli/cmd-ambient-functions.test.ts
+
+- module-level declare function > keeps a declare global function apart from a file-local namespace: The file has a `namespace f` of its own, so `f.m()` leads to its `m`. TypeScript finds two things named `f` and gives no answer.
 
 ### src/cli/cmd-cli-parity-e2e.test.ts
 
