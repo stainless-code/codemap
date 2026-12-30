@@ -506,3 +506,43 @@ fn in_file_means_this_file_or_this_folder() {
         }
     }
 }
+
+#[test]
+fn a_commit_has_only_the_files_of_the_run() {
+    // Git would take this name for a pattern that fits `other.ts` too.
+    let changed = if cfg!(windows) { "src/[a].ts" } else { "src/*.ts" };
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let git = |args: &[&str]| {
+        let mut command = Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            command.env_remove(name);
+        }
+        let output = command.current_dir(root).args(args).output().unwrap();
+        assert!(output.status.success(), "git {args:?}: {}", text(&output));
+        text(&output)
+    };
+    git(&["init", "-q"]);
+    for (name, value) in [("user.name", "a"), ("user.email", "a@b.c"), ("commit.gpgsign", "false")]
+    {
+        git(&["config", name, value]);
+    }
+    write(root, &[(changed, "export const old = 1;\n"), (".gitignore", ".codemap/\n")]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "first"]);
+    write(root, &[("src/other.ts", "staged\n")]);
+    git(&["add", "src/other.ts"]);
+    write(root, &[("src/other.ts", "not staged\n")]);
+
+    let output = codemap(root, &["rename", "old", "fresh", "--yes", "--commit", "second"])
+        .env("GIT_DIR", root.join("nowhere"))
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{}", text(&output));
+    let files = ["show", "--name-only", "--format=%s", "-z", "HEAD"];
+    assert_eq!(git(&files), format!("second\0\n{changed}\0"));
+    assert_eq!(git(&["diff", "--cached", "--name-only"]), "src/other.ts\n");
+    assert_eq!(git(&["show", ":src/other.ts"]), "staged\n");
+    assert_eq!(read(root, "src/other.ts"), "not staged\n");
+}
