@@ -1,9 +1,10 @@
 {
+  "resolution_coverage": {"total":13,"resolved":12,"external":0,"not_indexed":0,"unresolved":1,"unresolved_ratio":0.077,"top_unresolved":[{"specifier":"./Theme","count":1}],"top_not_indexed":[]},
   "imports": [
     [1,"src/app.tsx","./Widget","import",0,"src/Widget/index.tsx"],
     [2,"src/app.tsx","./Data","import",0,"src/Data/index.ts"],
     [3,"src/app.tsx","./Only","import",0,"src/Only.json"],
-    [4,"src/app.tsx","./Theme","import",0,"src/Theme.css"],
+    [4,"src/app.tsx","./Theme","import",0,null],
     [5,"src/app.tsx","./Both","import",0,"src/Both.ts"],
     [6,"src/app.tsx","./Widget.css","import",0,"src/Widget.css"],
     [7,"src/app.tsx","./Data.json","import",0,"src/Data.json"],
@@ -30,7 +31,6 @@
     ["src/app.tsx","src/Data/index.ts","static"],
     ["src/app.tsx","src/JsonFolder/index.json","static"],
     ["src/app.tsx","src/Only.json","static"],
-    ["src/app.tsx","src/Theme.css","static"],
     ["src/app.tsx","src/Widget.css","static"],
     ["src/app.tsx","src/Widget/index.tsx","static"],
     ["src/new.js","src/Data/index.ts","static"],

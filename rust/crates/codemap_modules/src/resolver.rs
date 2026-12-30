@@ -69,10 +69,8 @@ struct Options {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Endings {
     Code,
-    /// For `require` of Node, which takes `a.json` before `a/index.js`.
+    /// Node and bundlers try `.json` last.
     CodeAndJson,
-    /// With what bundlers try too.
-    All,
     Declarations,
 }
 
@@ -283,28 +281,21 @@ impl Resolver {
         // The plain file stands for those of the platforms, also in a folder.
         let has_platforms = *suffixes == Suffixes::Platforms;
         let plain = if has_platforms { &Suffixes::None } else { suffixes };
-        let answer = find(Endings::All, plain);
-        // Hardly any import leads to one of these without its ending. Then code goes
-        // first, also in a folder: `./Widget` beside `Widget.css`.
-        let implied = [".json", ".css"].into_iter().find(|end| match &answer {
-            Answer::Path(path) => path.ends_with(end) && !source.ends_with(end),
-            Answer::Nothing { .. } => false,
-        });
+        let answer = find(Endings::CodeAndJson, plain);
+        // Hardly any import leads to one without its ending.
+        let is_implied = matches!(&answer, Answer::Path(path)
+            if extension(path) == ".json" && extension(source) != ".json");
+        // Only `require` of Node takes `Data.json` before `Data/index.js`.
         let is_by_node =
             query.importer == Importer::JavaScript && query.kind == ImportKind::Require;
-        let better = match implied {
-            Some(".json") if is_by_node => None,
-            Some(_) if is_by_node => Some(Endings::CodeAndJson),
-            Some(_) => Some(Endings::Code),
-            None => None,
-        };
-        if let Some(endings) = better
-            && let code @ Answer::Path(_) = find(endings, plain)
+        if is_implied
+            && !is_by_node
+            && let code @ Answer::Path(_) = find(Endings::Code, plain)
         {
             return code;
         }
         if has_platforms
-            && (implied.is_some() || matches!(answer, Answer::Nothing { .. }))
+            && (is_implied || matches!(answer, Answer::Nothing { .. }))
             && let code @ Answer::Path(_) = find(Endings::Code, suffixes)
         {
             return code;
@@ -484,7 +475,6 @@ impl Options {
         }
         ResolveOptions {
             extensions: match self.endings {
-                Endings::All => [self.suffixes.with(&CODE), owned(&[".json", ".css"])].concat(),
                 Endings::CodeAndJson => [self.suffixes.with(&CODE), owned(&[".json"])].concat(),
                 _ => self.suffixes.with(&CODE),
             },

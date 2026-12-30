@@ -425,11 +425,11 @@ const FILES_OF_ONE_NAME: &[MovingImport] = &[
         source: "./widget",
         files: &[],
         steps: &[
-            (|project| project.write("src/widget.css", "a {}"), Some("src/widget.css")),
+            (|project| project.write("src/widget.css", "a {}"), None),
             (|project| project.write("src/widget/index.tsx", G), Some("src/widget/index.tsx")),
             (|project| project.write("src/widget.json", "{}"), Some("src/widget/index.tsx")),
             (|project| project.remove("src/widget"), Some("src/widget.json")),
-            (|project| project.remove("src/widget.json"), Some("src/widget.css")),
+            (|project| project.remove("src/widget.json"), None),
         ],
     },
     MovingImport {
