@@ -8,7 +8,7 @@ use codemap_glob::Globs;
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
-use crate::config::{Config, DEFAULT_INCLUDE, FileSettings, UserConfig};
+use crate::config::{Config, FileSettings, UserConfig, is_default_include};
 use crate::{DiskSpelling, Refusal, bundled, fold, git, paths};
 
 #[derive(Debug)]
@@ -166,7 +166,7 @@ impl IncludedInAnyCase {
 fn globs(include: &[String], root: &str, excluded: &[String]) -> Globs {
     let below = below(excluded);
     let root = format!("{}/", paths::with_slashes(root));
-    let is_default = include == DEFAULT_INCLUDE;
+    let is_default = is_default_include(include);
     let patterns: Vec<String> = include
         .iter()
         .map(|pattern| match pattern {

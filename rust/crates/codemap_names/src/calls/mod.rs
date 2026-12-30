@@ -82,7 +82,8 @@ pub(crate) fn resolve(
     db.execute("DELETE FROM call_sources", [])?;
     let mut resolver = Resolver::new(db, index, texts, is_library)?;
     let mut changes = Vec::new();
-    let mut calls = db.prepare(&format!("{CALLS} ORDER BY id"))?;
+    let unread = "SELECT path FROM structure_only_files";
+    let mut calls = db.prepare(&format!("{CALLS} AND file_path NOT IN ({unread}) ORDER BY id"))?;
     let mut rows = calls.query([])?;
     while let Some(row) = rows.next()? {
         changes.extend(resolver.change(row)?);
@@ -105,7 +106,12 @@ pub(crate) fn update(
     db.execute(&format!("{CREATED_MEMBERS} AND {is_chosen}"), chosen.params())?;
     db.execute(&format!("DELETE FROM call_sources WHERE {is_chosen}"), chosen.params())?;
     let mut calls = db.prepare(&format!("{CALLS} AND file_path = ? ORDER BY id"))?;
-    let mut open: Vec<File> = files.iter().map(|path| texts.file(path)).collect();
+    let unread: FxHashSet<String> = db
+        .prepare("SELECT path FROM structure_only_files")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut open: Vec<File> =
+        files.iter().filter(|path| !unread.contains(*path)).map(|path| texts.file(path)).collect();
     while !open.is_empty() {
         let (unanswered, missing) = ask(db, index, texts, open, &mut calls, is_library)?;
         index.add(db, texts, &missing)?;

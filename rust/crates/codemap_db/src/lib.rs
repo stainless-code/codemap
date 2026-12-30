@@ -7,6 +7,7 @@ mod own;
 pub mod rows;
 pub mod saved;
 mod store;
+pub mod unfollowed;
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
