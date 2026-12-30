@@ -1,15 +1,17 @@
 //! The questions in `fixtures/golden/scenarios.json`, each with the rows that
 //! have to come back. `scripts/query-golden.ts` asks the TypeScript version.
+//! `golden/` holds the answers that are better here, `UPDATE_BETTER=1` writes them.
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::thread;
+use std::{env, fs, thread};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+const BETTER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden");
 
 #[derive(Deserialize)]
 struct Golden {
@@ -102,6 +104,18 @@ impl Project {
     }
 }
 
+fn read(file: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+}
+
+fn write_better(file: &Path, same: &Value, rows: &Value) {
+    if rows != same {
+        fs::write(file, serde_json::to_string_pretty(rows).unwrap() + "\n").unwrap();
+    } else if file.exists() {
+        fs::remove_file(file).unwrap();
+    }
+}
+
 fn copy(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -152,9 +166,19 @@ fn golden_questions_have_their_rows() {
                 rows.as_array().unwrap().iter().all(|row| row[field] == *value)
             }
             None => {
-                let file = fixtures.join("golden/minimal").join(format!("{}.json", scenario.id));
-                let expected = fs::read_to_string(file).unwrap();
-                rows == serde_json::from_str::<Value>(&expected).unwrap()
+                let file = format!("{}.json", scenario.id);
+                let better = Path::new(BETTER).join(&file);
+                let same = read(&fixtures.join("golden/minimal").join(file));
+                if env::var_os("UPDATE_BETTER").is_some() {
+                    write_better(&better, &same, &rows);
+                }
+                if better.exists() {
+                    let better = read(&better);
+                    assert_ne!(better, same, "{} isn't better", scenario.id);
+                    rows == better
+                } else {
+                    rows == same
+                }
             }
         };
         (!is_right).then(|| format!("{}: {rows}", scenario.id))
