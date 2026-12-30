@@ -84,7 +84,8 @@ impl Helper {
     }
 
     /// Waits for the run that is going on, or for a new one. `not_yet` says how
-    /// far it is when the call can't wait any longer.
+    /// far it is when the call can't wait any longer. A crash is an error only for
+    /// the call that the run began with, because the others can try it again.
     pub(crate) fn run(
         &'static self,
         work: Work,
@@ -100,10 +101,11 @@ impl Helper {
                 return Err(Failure::cancelled());
             }
             if state.ended > before {
-                let outcome = state.outcome.clone();
-                return outcome
-                    .map(|said| Done { said, is_own })
-                    .map_err(|reason| Failure::new(500, reason));
+                return match state.outcome.clone() {
+                    Ok(said) => Ok(Done { said, is_own }),
+                    Err(reason) if is_own => Err(Failure::new(500, reason)),
+                    Err(reason) => Ok(Done { said: Err(reason), is_own }),
+                };
             }
             if Instant::now() >= call.deadline {
                 return Err(Failure::new(503, not_yet()));
