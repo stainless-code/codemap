@@ -47,7 +47,7 @@ impl Started {
 
 impl Drop for Started {
     fn drop(&mut self) {
-        if let Ok(None) = self.0.try_wait() {
+        if matches!(self.0.try_wait(), Ok(None)) {
             end_all(self.0.id());
         }
     }
@@ -147,16 +147,17 @@ impl Project {
         (ended.is_some_and(|status| status.success()), said)
     }
 
+    /// What happened, once both have ended.
     #[track_caller]
-    fn check_ctrl_c(&self, args: &str, child: &str) {
+    fn press_ctrl_c(&self, args: &str, child: &str) -> String {
         let args = format!("--root \"{}\" {args}", self.root());
         let (is_done, said) = self.script(
             "ctrl-c",
             &[("CONSOLE_PROGRAM", CODEMAP), ("CONSOLE_ARGUMENTS", &args), ("CONSOLE_CHILD", child)],
         );
-        println!("{said}");
         let has_ended = |name: &str| said.contains(&format!("after Ctrl+C, {name} ended"));
         assert!(is_done && has_ended("codemap") && has_ended("child"), "{said}");
+        said
     }
 
     fn windows(&self) -> BTreeSet<String> {
@@ -170,7 +171,7 @@ impl Project {
 #[test]
 #[ignore = "needs a console, see rust.yml"]
 fn ctrl_c_reaches_a_pinned_version() {
-    Project::pinned().check_ctrl_c("mcp --no-watch", "codemap.exe");
+    println!("{}", Project::pinned().press_ctrl_c("mcp --no-watch", "codemap.exe"));
 }
 
 #[test]
@@ -180,7 +181,7 @@ fn ctrl_c_reaches_a_config_that_never_ends() {
     let endless =
         "setInterval(() => {}, 1000);\nawait new Promise(() => {});\nexport default {};\n";
     fs::write(project.path("project/.codemap/config.js"), endless).unwrap();
-    project.check_ctrl_c("--full", "node.exe");
+    println!("{}", project.press_ctrl_c("--full", "node.exe"));
 }
 
 #[test]
