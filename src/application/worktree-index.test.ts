@@ -164,7 +164,7 @@ describe("the first index of a new worktree", () => {
       const next = seededRandom(seed);
       const pick = pickWith(next);
       const edits = randomCommits(main, next, commit);
-      for (const files of [{}, {}, WORKSPACE_FILES]) commit(files);
+      for (const files of [WORKSPACE_FILES, {}, {}]) commit(files);
       writeProjectFiles(main, {
         "node_modules/typescript/package.json": '{ "bin": { "tsc": "t.js" } }',
         "node_modules/@w/core/package.json": '{ "name": "@w/core" }',

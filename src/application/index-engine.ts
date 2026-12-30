@@ -121,7 +121,7 @@ import {
   cacheCloneTokenStream,
   persistCloneDetection,
 } from "./clone-detection";
-import { persistModuleCycles } from "./cycles-engine";
+import { canTypeLinksChange, persistModuleCycles } from "./cycles-engine";
 import { persistPackages } from "./declared-packages";
 import { hydrateEditRows } from "./edit-rows";
 import { appendIndexError } from "./error-log";
@@ -1639,7 +1639,10 @@ export async function indexFiles(
       callers: [...seenByCalls, ...filesImporting(db, seenByCalls)],
       changed: changedBindingPaths,
       filesMoved,
-      cycles: filesMoved || changes.some(({ edgesChanged }) => edgesChanged),
+      cycles:
+        filesMoved ||
+        changes.some(({ edgesChanged }) => edgesChanged) ||
+        canTypeLinksChange(db, changes),
       reExports:
         filesMoved || changes.some(({ movedNames }) => movedNames.size > 0),
       imports:
@@ -1687,7 +1690,9 @@ export async function indexFiles(
   }
   if (update?.cycles !== false) {
     phases?.enter("module_cycles");
-    persistModuleCycles(db);
+    persistModuleCycles(db, (file) =>
+      context.resolver.keepsTypeImports(join(root, file)),
+    );
   }
   if (update?.reExports !== false) {
     phases?.enter("re_export_chains");

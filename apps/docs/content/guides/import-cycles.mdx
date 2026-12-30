@@ -52,7 +52,7 @@ One function in each direction holds this cycle together. Move one of them into 
 
 ## Type imports
 
-An `import type` disappears when TypeScript is compiled, so it can't break anything at run time and isn't listed. To see those cycles too:
+An import that brings only types disappears when TypeScript is compiled, so it can't break anything at run time and isn't listed. That goes for `import type`, and for a plain `import { Shape }` when `Shape` is an interface or a type alias. With `verbatimModuleSyntax` in your tsconfig, TypeScript keeps the plain one, so it counts. To see the cycles through types too:
 
 ```bash
 codemap query --recipe circular-imports --params include_type_only=true

@@ -1,5 +1,7 @@
 import type { CodemapDatabase, ModuleCycleRow } from "../db";
 import { insertModuleCycles } from "../db";
+import type { FileChange } from "./file-surface";
+import { findLoadingLinks, linkKey } from "./loading-links";
 
 const STATIC = 0;
 const LAZY = 1;
@@ -16,10 +18,14 @@ interface Edge {
   rank: number;
 }
 
-function computeModuleCycles(db: CodemapDatabase): ModuleCycleRow[] {
+function computeModuleCycles(
+  db: CodemapDatabase,
+  keepsTypeImports: (file: string) => boolean,
+): ModuleCycleRow[] {
   const graph = readImportGraph(db);
   const { files } = graph;
   const edges = keepEdgesInCycles(graph.edges);
+  rankTypeLinks(db, files, edges, keepsTypeImports);
   const rows: ModuleCycleRow[] = [];
   const listed = new Set<number>();
   let cycleId = 0;
@@ -63,39 +69,6 @@ function readImportGraph(db: CodemapDatabase): {
     }
     return index;
   };
-  const weakRanks = new Map<string, number>();
-  for (const { from_path, to_path, is_lazy } of db
-    .query<{ from_path: string; to_path: string; is_lazy: number }>(
-      `SELECT link.from_path, link.to_path, EXISTS (
-         SELECT 1 FROM dynamic_imports lazy
-         WHERE lazy.file_path = link.from_path
-           AND lazy.resolved_path = link.to_path
-           AND lazy.source_kind != 'type'
-       ) AS is_lazy
-       FROM (
-         SELECT file_path AS from_path, resolved_path AS to_path FROM imports
-         WHERE is_type_only = 1 AND resolved_path IS NOT NULL
-         UNION
-         SELECT file_path, re_export_resolved_path FROM exports
-         WHERE is_re_export = 1 AND is_type_only = 1
-           AND re_export_resolved_path IS NOT NULL
-       ) link
-       WHERE NOT EXISTS (
-         SELECT 1 FROM imports value
-         WHERE value.file_path = link.from_path
-           AND value.resolved_path = link.to_path
-           AND value.is_type_only = 0
-       ) AND NOT EXISTS (
-         SELECT 1 FROM exports value
-         WHERE value.is_re_export = 1
-           AND value.file_path = link.from_path
-           AND value.re_export_resolved_path = link.to_path
-           AND value.is_type_only = 0
-       )`,
-    )
-    .all()) {
-    weakRanks.set(`${from_path}\0${to_path}`, is_lazy ? LAZY : TYPE);
-  }
   for (const { from_path, to_path, kind } of db
     .query<{ from_path: string; to_path: string; kind: string }>(
       `SELECT from_path, to_path, kind FROM dependencies
@@ -103,13 +76,42 @@ function readImportGraph(db: CodemapDatabase): {
        ORDER BY from_path, to_path`,
     )
     .all()) {
-    const rank =
-      kind === "dynamic"
-        ? LAZY
-        : (weakRanks.get(`${from_path}\0${to_path}`) ?? STATIC);
+    const rank = kind === "dynamic" ? LAZY : STATIC;
     edges[indexOf(from_path)]!.push({ to: indexOf(to_path), rank });
   }
   return { files, edges };
+}
+
+function rankTypeLinks(
+  db: CodemapDatabase,
+  files: readonly string[],
+  edges: Edge[][],
+  keepsTypeImports: (file: string) => boolean,
+): void {
+  const links = edges.flatMap((outgoing, from) =>
+    outgoing
+      .filter(({ rank }) => rank === STATIC)
+      .map((edge) => ({ edge, key: linkKey(files[from]!, files[edge.to]!) })),
+  );
+  if (links.length === 0) return;
+  const loading = findLoadingLinks(
+    db,
+    new Set(links.map(({ key }) => key)),
+    keepsTypeImports,
+  );
+  const typeLinks = links.filter(({ key }) => !loading.has(key));
+  if (typeLinks.length === 0) return;
+  const lazy = new Set(
+    db
+      .query<{ file_path: string; resolved_path: string }>(
+        `SELECT DISTINCT file_path, resolved_path FROM dynamic_imports
+         WHERE source_kind != 'type' AND resolved_path IS NOT NULL`,
+      )
+      .all()
+      .map(({ file_path, resolved_path }) => linkKey(file_path, resolved_path)),
+  );
+  for (const { edge, key } of typeLinks)
+    edge.rank = lazy.has(key) ? LAZY : TYPE;
 }
 
 /** Most files are in no cycle, and stronger cycles lie within weaker ones. */
@@ -213,9 +215,46 @@ function shortestCycle(
   throw new Error("cycles: a file of a component has no way back to itself");
 }
 
-export function persistModuleCycles(db: CodemapDatabase) {
+export function persistModuleCycles(
+  db: CodemapDatabase,
+  keepsTypeImports: (file: string) => boolean,
+) {
   db.run("DELETE FROM module_cycles");
-  const rows = computeModuleCycles(db);
+  const rows = computeModuleCycles(db, keepsTypeImports);
   insertModuleCycles(db, rows);
   return rows.length;
+}
+
+export function canTypeLinksChange(
+  db: CodemapDatabase,
+  changes: readonly (Pick<FileChange, "broughtChanged" | "movedOrRetyped"> & {
+    path: string;
+  })[],
+): boolean {
+  const importers = changes.filter(({ broughtChanged }) => broughtChanged);
+  const names = changes.flatMap(({ movedOrRetyped }) => [...movedOrRetyped]);
+  if (importers.length + names.length === 0) return false;
+  const found = db
+    .query<{ can_change: number }>(
+      `WITH importer(file_path) AS (SELECT value FROM json_each(?)),
+       changed(name) AS (SELECT value FROM json_each(?))
+       SELECT EXISTS (
+         SELECT 1 FROM importer JOIN module_cycles USING (file_path)
+       ) OR EXISTS (
+         SELECT 1 FROM changed
+         CROSS JOIN import_specifiers s ON s.imported_name = changed.name
+         JOIN module_cycles USING (file_path)
+       ) OR (
+         EXISTS (SELECT 1 FROM module_cycles) AND EXISTS (
+           SELECT 1 FROM exports
+           WHERE is_re_export = 1
+             AND re_export_imported_name IN (SELECT name FROM changed)
+         )
+       ) AS can_change`,
+    )
+    .get(
+      JSON.stringify(importers.map(({ path }) => path)),
+      JSON.stringify(names),
+    );
+  return found?.can_change === 1;
 }

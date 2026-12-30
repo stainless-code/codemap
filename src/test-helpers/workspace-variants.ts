@@ -109,6 +109,37 @@ export const WORKSPACE_VARIANTS: Record<string, string[]> = {
   "app/hide/use.ts": [
     'import { other } from "./left";\nimport { Holder } from "./holder";\nexport function use(h: Holder) { h.part.turn(); return other; }',
   ],
+  "app/round/draw.ts": [
+    'import { Shape } from "./barrel";\nexport const draw = (shape: Shape) => shape.size;',
+    'import { Shape, area } from "./barrel";\nexport const draw = (shape: Shape) => area(shape);',
+  ],
+  "app/round/barrel.ts": [
+    'export { area } from "./area";\nexport * from "./shape";\nexport * from "./other";',
+    'export { area } from "./area";\nexport { Shape } from "./shape";',
+    'export { area, type Shape } from "./area";\nexport { Other as Shape } from "./other";',
+  ],
+  "app/round/area.ts": [
+    'import { draw } from "./draw";\nimport { Shape } from "./shape";\nexport const area = (shape: Shape) => draw(shape);',
+    'import { draw } from "./draw";\nimport { Shape } from "./shape";\nexport { Shape };\nexport const area = (shape: Shape) => draw(shape);',
+  ],
+  "app/round/shape.ts": [
+    "export interface Shape { size: number }",
+    "export interface Shape { size: number }\nexport const Shape = 1;",
+    "interface Shape { size: number }\nexport type { Shape };",
+    "export class Shape { size = 1; }",
+  ],
+  "app/round/other.ts": [
+    "export type Other = { size: number };",
+    "export class Other { size = 1; }",
+    "export type Other = { size: number };\nexport const Shape = 1;",
+  ],
+  "app/form/size.ts": ["export type Size = number;", "export class Size {}"],
+  "app/form/barrel.ts": [
+    'import "./use";\nexport { Size as Width } from "./size";',
+  ],
+  "app/form/use.ts": [
+    'import { Width } from "./barrel";\nexport const use = (width: Width) => width;',
+  ],
   "app/blocks.ts": [
     "export namespace Blocks { export const g = 1; }\nexport namespace Blocks { export function f() {} }",
     "export namespace Blocks { export const g = 1; export function f() {} }\nexport namespace Blocks { export function f() {} }",

@@ -44,7 +44,7 @@ export function createImportUses(db: CodemapDatabase, root: string) {
     const pragma = (name: string): string | undefined =>
       new RegExp(`@${name}\\s+([\\w$.@/-]+)`).exec(comments)?.[1];
     tsconfigs ??= createTsconfigReader(getTsconfigPath());
-    const options = tsconfigs.optionsFor(join(root, filePath));
+    const options = tsconfigs.optionsFor(join(root, filePath), "jsx");
     const runtime = pragma("jsxRuntime");
     const factory = pragma("jsx");
     const isAutomatic =

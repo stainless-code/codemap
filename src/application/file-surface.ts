@@ -7,6 +7,7 @@ import type {
 import { namesIn, parseValueType } from "../value-type";
 import { isGlobalAugmentation, isQuotedModule } from "./bindings-engine";
 import { memberNameOf } from "./class-members";
+import { namesOfTypes, readBroughtNames } from "./loading-links";
 
 type SurfaceSymbol = Pick<
   SymbolRow,
@@ -69,6 +70,9 @@ const declarationKey = (path: string, name: string): string =>
   `${path}\0${name}`;
 
 const rootOf = (name: string): string => name.split(".")[0]!;
+
+const isTopLevel = ({ scope_local_id }: SurfaceSymbol): boolean =>
+  !scope_local_id;
 
 function describe({ symbols, scopes, bases }: FileDeclarations): Surface {
   const groups = new Map<string, Group>();
@@ -190,6 +194,7 @@ interface Links {
   passedOn: Set<string>;
   imports: Map<string, string>;
   edges: string;
+  brought: string;
   specifiers: string;
 }
 
@@ -263,6 +268,7 @@ function readLinks(db: CodemapDatabase, path: string): Links {
     passedOn,
     imports,
     edges: JSON.stringify(edges),
+    brought: JSON.stringify(readBroughtNames(db, [path])),
     specifiers: JSON.stringify(specifiers),
   };
 }
@@ -273,6 +279,8 @@ export interface FileChange {
   newNames: ReadonlySet<string>;
   typesChanged: boolean;
   edgesChanged: boolean;
+  broughtChanged: boolean;
+  movedOrRetyped: ReadonlySet<string>;
   specifiersChanged: boolean;
 }
 
@@ -318,6 +326,8 @@ export function planReplacement(
       .all(path),
   });
   const after = describe(next);
+  const typesBefore = namesOfTypes(oldSymbols.filter(isTopLevel));
+  const typesNow = namesOfTypes(next.symbols.filter(isTopLevel));
   const linksBefore = readLinks(db, path);
 
   const changedGroups = new Set(
@@ -383,6 +393,15 @@ export function planReplacement(
               links.passedOn.has(name) || linksBefore.passedOn.has(name),
           ),
         edgesChanged: links.edges !== linksBefore.edges,
+        broughtChanged: links.brought !== linksBefore.brought,
+        movedOrRetyped: new Set([
+          ...movedNames,
+          ...published
+            .filter(
+              ([, local]) => typesBefore.has(local) !== typesNow.has(local),
+            )
+            .map(([name]) => name),
+        ]),
         specifiersChanged: links.specifiers !== linksBefore.specifiers,
       };
     },
