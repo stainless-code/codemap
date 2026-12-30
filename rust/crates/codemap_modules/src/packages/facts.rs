@@ -68,7 +68,7 @@ impl<'a> PackageFacts<'a> {
     fn install_folders_above(&self, folder: &Path) -> Vec<PathBuf> {
         self.install_folders.get(folder, || {
             let own = folder.join("node_modules");
-            let mut folders = if own.exists() { vec![own] } else { Vec::new() };
+            let mut folders = if codemap_disk::exists(&own) { vec![own] } else { Vec::new() };
             if let Some(parent) = folder.parent() {
                 folders.extend(self.install_folders_above(parent));
             }

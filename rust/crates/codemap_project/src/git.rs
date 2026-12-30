@@ -2,7 +2,6 @@
 //! its version and its settings count.
 
 use std::env;
-use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::iter;
 use std::path::{Path, PathBuf};
@@ -33,7 +32,7 @@ const REPOSITORY_VARIABLES: [&str; 11] = [
 
 /// The folder with `.git`, from here on upwards.
 pub fn find_top(folder: &Path) -> Option<PathBuf> {
-    folder.ancestors().find(|folder| folder.join(".git").exists()).map(Path::to_owned)
+    folder.ancestors().find(|folder| codemap_disk::exists(&folder.join(".git"))).map(Path::to_owned)
 }
 
 /// The checkout that `path` belongs to, if it isn't that of `root`: another
@@ -42,7 +41,7 @@ pub fn other_checkout(root: &Path, path: &str) -> Option<PathBuf> {
     let root = paths::canonical(root);
     let path = paths::canonical(&paths::resolve(&root, path));
     let folders = path.ancestors().take_while(|folder| *folder != root);
-    let checkout = folders.into_iter().find(|folder| folder.join(".git").exists())?;
+    let checkout = folders.into_iter().find(|folder| codemap_disk::exists(&folder.join(".git")))?;
     (find_top(&root).as_deref() != Some(checkout)).then(|| checkout.to_owned())
 }
 
@@ -107,7 +106,8 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     static FILTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?im)^\s*partialclonefilter\s*=\s*"?([^\s"]+)"#).expect("a valid pattern")
     });
-    let config = common_folder(folder).and_then(|common| fs::read(common.join("config")).ok());
+    let config =
+        common_folder(folder).and_then(|common| codemap_disk::read(&common.join("config")).ok());
     // Git works without this file, and reports one that it can't read.
     let config = config.unwrap_or_default();
     let config = String::from_utf8_lossy(&config);
@@ -138,7 +138,7 @@ pub fn pasts_of(folder: &Path, paths: &[&str]) -> Vec<Past> {
     let mut pasts: Vec<Past> = paths
         .iter()
         .map(|path| match path {
-            path if top.join(path).exists() => Past::Known,
+            path if codemap_disk::exists(&top.join(path)) => Past::Known,
             // What was in a submodule, only the submodule knows.
             path if other_checkout(folder, path).is_some() => Past::Unclear,
             _ => Past::Unknown,
@@ -283,17 +283,17 @@ pub fn folder_of_repository(folder: &Path) -> Option<PathBuf> {
     }
     let top = find_top(folder)?;
     let path = top.join(".git");
-    if path.is_dir() {
+    if codemap_disk::is_dir(&path) {
         return Some(path);
     }
-    let link = fs::read_to_string(path).ok()?;
+    let link = codemap_disk::read_to_string(&path).ok()?;
     Some(top.join(link.strip_prefix("gitdir: ")?.trim_ascii_end()))
 }
 
 /// Where all worktrees of a repository keep what they share.
 pub(crate) fn common_folder(folder: &Path) -> Option<PathBuf> {
     let git_dir = folder_of_repository(folder)?;
-    let common = fs::read_to_string(git_dir.join("commondir"));
+    let common = codemap_disk::read_to_string(&git_dir.join("commondir"));
     Some(common.map_or_else(|_| git_dir.clone(), |common| git_dir.join(common.trim_ascii())))
 }
 
@@ -355,8 +355,8 @@ pub fn list_new_files(root: &Path) -> Result<Option<FxHashSet<String>>, Refusal>
 
 /// Those that a sparse checkout leaves out.
 pub fn files_not_checked_out(root: &Path) -> Vec<String> {
-    let is_sparse =
-        folder_of_repository(root).is_some_and(|dir| dir.join("info/sparse-checkout").exists());
+    let is_sparse = folder_of_repository(root)
+        .is_some_and(|dir| codemap_disk::exists(&dir.join("info/sparse-checkout")));
     if !is_sparse {
         return Vec::new();
     }
@@ -367,7 +367,7 @@ pub fn files_not_checked_out(root: &Path) -> Vec<String> {
         // Git marks them with an S.
         .filter_map(|record| record.strip_prefix(b"S "))
         .map(|path| String::from_utf8_lossy(path).into_owned())
-        .filter(|path| !root.join(path).exists())
+        .filter(|path| !codemap_disk::exists(&root.join(path)))
         .collect()
 }
 

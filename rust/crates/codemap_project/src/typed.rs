@@ -35,7 +35,7 @@ impl TypedPaths {
     /// What may be a name too, and is a path only if there is such a file.
     pub fn in_project_if_file(&self, typed: &str) -> String {
         self.moved(typed)
-            .filter(|path| self.root.join(path).is_file())
+            .filter(|path| codemap_disk::is_file(&self.root.join(path)))
             .unwrap_or_else(|| typed.to_owned())
     }
 
@@ -43,7 +43,11 @@ impl TypedPaths {
     pub fn to_open(&self, typed: &str) -> PathBuf {
         let here = paths::resolve(&self.here, typed);
         let in_project = paths::resolve(&self.root, typed);
-        if !here.exists() && in_project.exists() { in_project } else { here }
+        if !codemap_disk::exists(&here) && codemap_disk::exists(&in_project) {
+            in_project
+        } else {
+            here
+        }
     }
 
     fn moved(&self, typed: &str) -> Option<String> {
@@ -78,7 +82,7 @@ impl TypedPaths {
     /// How many parts at the end of the path aren't on the disk.
     fn parts_missing(&self, path: &str) -> usize {
         let folders = Path::new(path).ancestors().filter(|part| !part.as_os_str().is_empty());
-        folders.take_while(|part| !self.root.join(part).exists()).count()
+        folders.take_while(|part| !codemap_disk::exists(&self.root.join(part))).count()
     }
 }
 

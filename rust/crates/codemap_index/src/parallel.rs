@@ -1,6 +1,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use codemap_disk::Notes;
+
 /// With fewer, starting the threads takes longer than the work.
 const WORTH_THREADS: usize = 64;
 const AT_ONCE: usize = 32;
@@ -23,14 +25,22 @@ pub(crate) fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) 
             done.push((start, results));
         }
     };
-    let mut pieces: Vec<(usize, Vec<R>)> = thread::scope(|scope| {
+    // Each thread notes for itself what it looks at on the disk.
+    let is_noting = codemap_disk::is_noting();
+    let work = || if is_noting { codemap_disk::noting(work) } else { (work(), Notes::default()) };
+    let results: Vec<_> = thread::scope(|scope| {
         #[expect(
             clippy::needless_collect,
             reason = "all of them start before the first one is awaited"
         )]
         let running: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-        running.into_iter().flat_map(|one| one.join().expect("looking doesn't panic")).collect()
+        running.into_iter().map(|one| one.join().expect("looking doesn't panic")).collect()
     });
+    let mut pieces: Vec<(usize, Vec<R>)> = Vec::new();
+    for (done, notes) in results {
+        pieces.extend(done);
+        codemap_disk::add(notes);
+    }
     pieces.sort_unstable_by_key(|&(start, _)| start);
     pieces.into_iter().flat_map(|(_, results)| results).collect()
 }

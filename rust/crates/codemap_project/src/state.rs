@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use codemap_text::js;
 
@@ -60,6 +61,29 @@ fn is_in_default_folder(path: &str) -> bool {
         let name = &path[at + folder.len()..];
         is_whole_name && written().any(|own| name.starts_with(own))
     })
+}
+
+/// The names in the state folder that somebody else wrote. The times of that
+/// folder say nothing, because codemap writes there all the time.
+pub fn names_of_others(root: &Path, folder: &Path) -> Vec<String> {
+    let written = WrittenFiles::of(root, folder);
+    let start = paths::in_project(root, &folder.to_string_lossy());
+    let mut names = Vec::new();
+    for entry in codemap_disk::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !written.has(&format!("{start}/{name}")) {
+            names.push(format!("{name} {:?}", entry.file_type().ok()));
+        }
+    }
+    names.sort_unstable();
+    names
+}
+
+/// A new name for a file that is there only for a moment. Git ignores it.
+pub fn passing_file(folder: &Path) -> PathBuf {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let number = LAST.fetch_add(1, Ordering::Relaxed);
+    folder.join(format!("{DATABASE}.codemap-new.{}.{number}", process::id()))
 }
 
 /// Whether the path itself is a link, wherever that leads.

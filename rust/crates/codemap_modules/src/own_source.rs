@@ -78,7 +78,7 @@ impl OwnSources {
     }
 
     fn is_file(&self, path: &str) -> bool {
-        self.root.join(path).is_file()
+        codemap_disk::is_file(&self.root.join(path))
     }
 
     pub(crate) fn hand_written_types(&self, package: &Manifest, subpath: &str) -> Option<String> {
