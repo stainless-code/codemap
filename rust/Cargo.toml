@@ -15,6 +15,7 @@ codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_glob = { path = "crates/codemap_glob" }
 codemap_index = { path = "crates/codemap_index" }
+codemap_names = { path = "crates/codemap_names" }
 codemap_project = { path = "crates/codemap_project" }
 codemap_text = { path = "crates/codemap_text" }
 

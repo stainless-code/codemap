@@ -1,1 +1,2 @@
 crates/codemap_css/tests/cases/** -text
+crates/codemap_names/tests/cases/** -text

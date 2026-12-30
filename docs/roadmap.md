@@ -22,6 +22,7 @@ Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [READM
 | After the change  | What did it add, remove or make worse?     | `changes`, gates, the GitHub Action                |
 
 - Every answer says what is certain, what is possible and what is unknown.
+- **Codemap doesn't check an agent's edits by itself.** In [a trial with 171 sessions](../scripts/agent-eval/change-trial.md) its list of affected places helped no more than the question "does everything still work with your change?". Most of what agents forgot was a second copy of the same knowledge, and nothing in the index links those.
 - SQL is the engine and stays open to everyone ([Moat A](#moats-load-bearing)). It isn't the headline.
 - "Any codebase" is the aim. Public pages name only the languages that work today ([docs-voice](../.agents/skills/docs-voice/SKILL.md)).
 
@@ -74,6 +75,7 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 **P2 — strategic (trigger-gated where noted)**
 
 - [ ] **An answer to a plain question** (trigger-gated) — rank functions by fixed rules, then give their code and how they call each other. In [our trial](../scripts/agent-eval/understand-trial.md#result-29-december-2026) agents found as much without it, and Haiku stopped searching too early with it. **Trigger:** a kind of question that agents get wrong without a tool. The rules have to be readable as SQL over the index and the table `hits` ([Moat A](#moats-load-bearing)). Effort: M.
+- [ ] **Places that know the same thing** — code that isn't called or imported from the changed code, and still has to change with it: a second pattern for the same format, a limit that is written down twice. It was behind most of what agents forgot in the trial above. Trigger: an idea for fixed rules that finds at least half of those places, tried on [its tasks](../scripts/agent-eval/change-trial.json), without more than ten others beside them. Effort: L.
 - [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Effort: L.
 - [ ] **Cross-project MCP root** — optional `root` on tools + DB cache. Plan: [`plans/cross-project-mcp-root.md`](./plans/cross-project-mcp-root.md). Effort: M.
 

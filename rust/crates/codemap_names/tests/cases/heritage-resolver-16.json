@@ -1,0 +1,14 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/a.ts","A","interface",1,1,"A",1,1],
+[2,"src/a.ts","Weird","interface",5,1,"Weird",1,5]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","base_qualified_name","resolution_kind"], "rows": [
+[1,"src/a.ts","Weird","interface",5,"extends","A","(expression)","unresolved"]]}
+},
+"answers": [
+"interface Weird extends (expression) at src/a.ts:5 is unresolved"]
+}

@@ -1,0 +1,17 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"],
+["src/b.ts"]]},
+"scopes": {"columns": ["file_path","local_id","kind","line_start"], "rows": [
+["src/a.ts",0,"module",1],
+["src/b.ts",0,"module",1]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end"], "rows": [
+[1,"src/a.ts","unknownA",3,0,8],
+[2,"src/b.ts","unknownB",3,0,8]]}
+},
+"answers": [
+"unknownA() at src/a.ts:3:0 is unresolved",
+"unknownB() at src/b.ts:3:0 is unresolved"]
+}

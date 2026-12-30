@@ -1,0 +1,21 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/base.ts"],
+["src/child.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","name_line"], "rows": [
+[1,"src/base.ts","Base","type",1,1,"Base",1,1],
+[2,"src/child.ts","Child","interface",1,1,"Child",1,1]]},
+"imports": {"columns": ["id","file_path","source","kind","resolved_path","specifiers","is_type_only","line_number"], "rows": [
+[1,"src/child.ts","./base","import","src/base.ts","Base",1,1]]},
+"import_specifiers": {"columns": ["id","file_path","import_id","source","imported_name","local_name","kind","is_type_only"], "rows": [
+[1,"src/child.ts",1,"./base","Base","Base","named",1]]},
+"exports": {"columns": ["id","file_path","name"], "rows": [
+[1,"src/base.ts","Base"]]},
+"type_heritage": {"columns": ["id","child_file_path","child_name","child_kind","child_line_start","relation","base_simple_name","resolution_kind"], "rows": [
+[1,"src/child.ts","Child","interface",3,"extends","Base","unresolved"]]}
+},
+"answers": [
+"interface Child extends Base at src/child.ts:3 is imported, from src/base.ts, #1 type Base at src/base.ts:1:0"]
+}

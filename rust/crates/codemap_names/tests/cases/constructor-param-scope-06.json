@@ -1,0 +1,30 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/expr.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","value","parent_name","name_line","name_column_start","name_column_end","scope_local_id","body_line_count","class_scope_id","value_type"], "rows": [
+[1,"src/expr.ts","x","const",1,1,"const x","1",null,1,6,7,0,null,null,null],
+[2,"src/expr.ts","Service","const",2,5,"const Service",null,null,2,6,13,0,null,null,null],
+[3,"src/expr.ts","constructor","method",3,3,"constructor(x)",null,"Service",3,2,13,1,1,1,null],
+[4,"src/expr.ts","read","method",4,4,"read()",null,"Service",4,2,6,1,1,1,"[\"x\"]"],
+[5,"src/expr.ts","x","param",3,3,"x: number",null,"constructor",3,14,15,2,null,null,null]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/expr.ts",0,"module",null,1,null],
+["src/expr.ts",1,"class",0,2,null],
+["src/expr.ts",2,"method",1,3,"constructor"],
+["src/expr.ts",3,"method",1,4,"read"]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_write"], "rows": [
+[1,"src/expr.ts","x",1,6,"value",0,1],
+[2,"src/expr.ts","Service",2,6,"value",0,1],
+[3,"src/expr.ts","x",3,14,"value",2,0],
+[4,"src/expr.ts","x",3,32,"value",2,0],
+[5,"src/expr.ts","x",4,18,"value",3,0]]}
+},
+"answers": [
+"value x at src/expr.ts:1:6 is same-file, #1 const x at src/expr.ts:1:6",
+"value Service at src/expr.ts:2:6 is same-file, #2 const Service at src/expr.ts:2:6",
+"value x at src/expr.ts:3:14 is same-file, #5 param x at src/expr.ts:3:14",
+"value x at src/expr.ts:3:32 is same-file, #5 param x at src/expr.ts:3:14",
+"value x at src/expr.ts:4:18 is same-file, #1 const x at src/expr.ts:1:6"]
+}

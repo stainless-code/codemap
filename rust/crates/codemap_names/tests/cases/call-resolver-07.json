@@ -1,0 +1,14 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/a.ts",0,"module",null,1,null],
+["src/a.ts",1,"function",0,2,"run"]]},
+"calls": {"columns": ["id","file_path","callee_name","line_start","column_start","column_end","is_method_call"], "rows": [
+[1,"src/a.ts","target.ping",5,0,4,1]]}
+},
+"answers": [
+"target.ping() at src/a.ts:5:0 is unknown"]
+}

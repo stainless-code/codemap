@@ -1,0 +1,27 @@
+{
+"libraries": [],
+"tables": {
+"files": {"columns": ["path"], "rows": [
+["src/a.ts"]]},
+"symbols": {"columns": ["id","file_path","name","kind","line_start","line_end","signature","is_exported","parent_name","name_line","name_column_start","name_column_end","scope_local_id","class_scope_id","value_type"], "rows": [
+[1,"src/a.ts","Model","interface",1,1,"interface Model",0,null,1,10,15,0,1,null],
+[2,"src/a.ts","Model","namespace",2,4,"namespace Model",0,null,2,10,15,0,null,null],
+[3,"src/a.ts","Item","interface",3,3,"interface Item",1,"Model",3,19,23,2,3,null],
+[4,"src/a.ts","Declared","type",5,5,"type Declared",0,null,5,5,13,0,null,"\"Model\""],
+[5,"src/a.ts","Qualified","type",6,6,"type Qualified",0,null,6,5,14,0,null,null]]},
+"scopes": {"columns": ["file_path","local_id","kind","parent_local_id","line_start","owner_symbol_name"], "rows": [
+["src/a.ts",0,"module",null,1,null],
+["src/a.ts",1,"interface",0,1,"Model"],
+["src/a.ts",2,"namespace",0,2,"Model"],
+["src/a.ts",3,"interface",2,3,"Item"],
+["src/a.ts",4,"type-alias",0,5,"Declared"],
+["src/a.ts",5,"type-alias",0,6,"Qualified"]]},
+"references": {"columns": ["id","file_path","name","line_start","column_start","kind","scope_local_id","is_qualifier"], "rows": [
+[1,"src/a.ts","Model",5,16,"type",4,0],
+[2,"src/a.ts","Model",6,17,"type",5,1],
+[3,"src/a.ts","Item",6,23,"member",5,0]]}
+},
+"answers": [
+"type Model at src/a.ts:5:16 is same-file, #1 interface Model at src/a.ts:1:10",
+"type Model at src/a.ts:6:17 is same-file, #1 interface Model at src/a.ts:1:10"]
+}
