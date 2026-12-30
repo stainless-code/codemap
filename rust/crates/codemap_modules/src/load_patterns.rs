@@ -180,14 +180,14 @@ fn places_to_load(
             places.map(|(at, place)| (place, at < 2)).collect()
         }
         // Settings of a build tool say where it leads. Mostly to a folder of
-        // that name.
-        Some((name, rest)) => [
-            join(&escaped_glob(package), &format!("**/{name}{rest}")),
-            format!("**/{name}{rest}"),
-            format!("**{rest}"),
-        ]
-        .map(|place| (place, false))
-        .to_vec(),
+        // that name, seldom out of the package.
+        Some((name, rest)) => {
+            let in_package = |glob: &str| join(&escaped_glob(package), glob);
+            let named = format!("**/{name}{rest}");
+            [in_package(&named), named, in_package(&format!("**{rest}"))]
+                .map(|place| (place, false))
+                .to_vec()
+        }
         None => places(glob, file, package).into_iter().map(|place| (place, true)).collect(),
     };
     let left_out: Vec<String> = pattern

@@ -532,9 +532,14 @@ mod loaded_by_pattern {
 
     #[test]
     fn where_an_alias_with_a_name_leads_is_a_guess() {
-        for (pattern, takes_others) in [("@pages/*.ts", false), ("@views/*.ts", true)] {
+        for (pattern, takes_others) in [("@pages/*.ts", false), ("#views/*", true)] {
             let project =
                 project(&format!("export const pages = import.meta.glob({pattern:?});\n"));
+            // An alias of another package says nothing about these files.
+            project.write(&[
+                ("ui/package.json", "{}"),
+                ("ui/load.ts", "import.meta.glob(\"#views/*\");\n"),
+            ]);
             for (path, is_open) in [("pages/a.ts", true), ("other.ts", takes_others)] {
                 let answer = project.codemap(&["affected", path, "--json", "--with-summary"]);
                 assert!(
