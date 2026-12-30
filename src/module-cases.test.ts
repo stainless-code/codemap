@@ -25,15 +25,15 @@ const CASES = join(TESTS, "cases");
 
 type Rows = Record<string, unknown[][]>;
 
+type TextByPath = Record<string, string>;
+type TargetByPath = Record<string, string>;
+type ImportOfLibrary = [file: string, source: string];
+
 interface Case {
-  /** Path and text of each file. */
-  files: Record<string, string>;
-  /** Path and target, both in the project. */
-  links?: Record<string, string>;
-  /** Without it: the nearest one of each file. */
+  files: TextByPath;
+  links?: TargetByPath;
   tsconfigPath?: string | null;
-  /** File and name of the imports that belong to a library. */
-  libraries?: string[][];
+  libraries?: ImportOfLibrary[];
   rows?: Rows;
 }
 
@@ -76,21 +76,24 @@ function readLibraries(
   rows: Rows,
   root: string,
   tsconfigPath: string | null,
-): string[][] {
+): ImportOfLibrary[] {
   const isLibrary = createExternalImportCheck({ root, tsconfigPath });
   const [file, source] = ["file_path", "source"].map((name) =>
     TABLES["imports"]!.indexOf(name),
   ) as [number, number];
-  return rows["imports"]!.map((row) => [
+  return rows["imports"]!.map((row): ImportOfLibrary => [
     row[file] as string,
     row[source] as string,
-  ]).filter(([file_path = "", source = ""]) =>
+  ]).filter(([file_path, source]) =>
     isLibrary({ file_path, source, resolved_path: null }),
   );
 }
 
-/** One line for each row. */
-function print({ rows = {}, libraries = [], ...input }: Case): string {
+function printWithOneRowPerLine({
+  rows = {},
+  libraries = [],
+  ...input
+}: Case): string {
   const list = (items: readonly unknown[][], indent: string): string => {
     const lines = items.map((item) => `\n${indent}  ${JSON.stringify(item)}`);
     return `[${lines.join()}${lines.length > 0 ? `\n${indent}` : ""}]`;
@@ -123,7 +126,10 @@ test.each(readdirSync(CASES))(
     db.close();
     const libraries = readLibraries(rows, root, config.tsconfigPath);
     if (process.env["UPDATE_CASES"]) {
-      writeFileSync(path, print({ ...input, libraries, rows }));
+      writeFileSync(
+        path,
+        printWithOneRowPerLine({ ...input, libraries, rows }),
+      );
     }
     const expected: Case = read(path);
     expect(rows).toEqual(expected.rows!);

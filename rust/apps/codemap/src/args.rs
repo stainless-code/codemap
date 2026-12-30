@@ -16,6 +16,8 @@ Options:
                   else the topmost one with an index, else the root of the
                   repository
   --full          Full rebuild
+  --performance   Print time and peak memory of each phase, and the 10 slowest
+                  files of a full rebuild
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
   --churn-since REF
                   Only count git commits after REF for file_churn ingest
@@ -69,8 +71,15 @@ pub(crate) fn read(args: &[String]) -> Args {
 }
 
 /// The options of a run that fills the index.
-pub(crate) fn read_index_options(rest: &[String]) -> Result<Overrides, Refusal> {
+pub(crate) struct IndexOptions {
+    pub(crate) overrides: Overrides,
+    /// `--performance`
+    pub(crate) measures: bool,
+}
+
+pub(crate) fn read_index_options(rest: &[String]) -> Result<IndexOptions, Refusal> {
     let mut overrides = Overrides::default();
+    let mut measures = false;
     let mut is_full = false;
     let mut left = rest.iter();
     while let Some(arg) = left.next() {
@@ -84,7 +93,8 @@ pub(crate) fn read_index_options(rest: &[String]) -> Result<Overrides, Refusal> 
                     since.ok_or_else(|| refusal("--churn-since requires a git revision"))?;
                 overrides.churn_since = Some(since.clone());
             }
-            "--files" | "--performance" => {
+            "--performance" => measures = true,
+            "--files" => {
                 return Err(refusal(&format!("this version doesn't have {arg} yet. {FOR_HELP}")));
             }
             arg if arg.starts_with('-') => {
@@ -94,7 +104,7 @@ pub(crate) fn read_index_options(rest: &[String]) -> Result<Overrides, Refusal> 
         }
     }
     if is_full {
-        Ok(overrides)
+        Ok(IndexOptions { overrides, measures })
     } else {
         Err(refusal("this version can't update an index yet. Run `codemap --full`."))
     }

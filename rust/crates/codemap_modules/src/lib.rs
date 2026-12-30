@@ -26,6 +26,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
+pub use export_graph::ExportGraph;
+pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use tsconfig::Tsconfig;
 
@@ -66,10 +68,19 @@ impl Modules {
     /// Fills `files.is_barrel` and the tables about packages, cycles and
     /// re-exports.
     pub fn link(&self, db: &Connection) -> rusqlite::Result<()> {
+        self.write_packages(db)?;
+        let exports = ExportGraph::load(db)?;
+        self.write_cycles(db, &exports)?;
+        write_re_export_chains(db, &exports)
+    }
+
+    /// Fills `files.is_barrel` and the tables about packages.
+    pub fn write_packages(&self, db: &Connection) -> rusqlite::Result<()> {
         barrels::mark_barrels(db)?;
-        packages::write_packages(db, &self.root)?;
-        let exports = export_graph::ExportGraph::load(db)?;
-        cycles::write_cycles(db, &exports, |file| self.resolver.keeps_type_imports(file))?;
-        re_export_chains::write_re_export_chains(db, &exports)
+        packages::write_packages(db, &self.root)
+    }
+
+    pub fn write_cycles(&self, db: &Connection, exports: &ExportGraph) -> rusqlite::Result<()> {
+        cycles::write_cycles(db, exports, |file| self.resolver.keeps_type_imports(file))
     }
 }

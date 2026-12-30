@@ -21,6 +21,7 @@ codemap_modules.workspace = true
 codemap_names.workspace = true
 codemap_project.workspace = true
 codemap_text.workspace = true
+memory-stats.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true

@@ -68,8 +68,9 @@ Without one, all of the set.
   --check <commit>        compare dist/index.mjs with this commit in the jobs that have
                           a limit, and fail when one got worse; a job over its limit is
                           measured again, and only the repeat counts
-  --build <file|version>  a built dist/index.mjs, or a version from npm; give it
-                          twice to compare two builds (default: dist/index.mjs)
+  --build <file|version>  a built dist/index.mjs, the program in Rust, or a version
+                          from npm; give it twice to compare two builds
+                          (default: dist/index.mjs)
   --runs <n>              runs of each build on each repository (default: 3)
   --repeats <n>           with --check: runs of each build for a job that is measured
                           again (default: 10)
@@ -79,6 +80,10 @@ Without one, all of the set.
 interface Build {
   name: string;
   entry: string;
+}
+
+function commandOf({ entry }: Build): string[] {
+  return entry.endsWith("js") ? ["node", entry] : [entry];
 }
 
 interface Repository {
@@ -294,8 +299,7 @@ async function measureFullIndex(
   const start = performance.now();
   const child = Bun.spawn(
     [
-      "node",
-      build.entry,
+      ...commandOf(build),
       "--root",
       repository.folder,
       "--state-dir",
