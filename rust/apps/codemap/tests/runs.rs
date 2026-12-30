@@ -60,7 +60,7 @@ fn a_run_that_is_killed_leaves_the_old_index() {
 
     let next = codemap(root, &["--full"]).output().unwrap();
     assert!(next.status.success());
-    assert!(text(&next).contains("[codemap] removing stale index lock (pid "));
+    assert!(text(&next).contains("[codemap] removing stale index lock (pid "), "{}", text(&next));
     assert_eq!(classes(root), format!("[{{\"start\":\"new\",\"n\":{FILES}}}]\n"));
     assert!(!lock.exists());
 }
@@ -116,10 +116,14 @@ fn a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index() {
 fn kill_halfway(root: &Path, args: &[&str]) {
     let lock = root.join(".codemap/index.lock");
     let mut run = codemap(root, args).spawn().unwrap();
+    // The lock of a run that was killed before can still lie there.
+    let of_this_run = format!("{{\"pid\":{},", run.id());
     // It has written rows as soon as it has finished some files.
-    while !fs::read_to_string(&lock)
-        .is_ok_and(|lock| lock.contains("\"files\"") && !lock.contains("\"done\":0,"))
-    {
+    while !fs::read_to_string(&lock).is_ok_and(|lock| {
+        lock.starts_with(&of_this_run)
+            && lock.contains("\"files\"")
+            && !lock.contains("\"done\":0,")
+    }) {
         assert!(run.try_wait().unwrap().is_none(), "the run ended before it could be killed");
         thread::sleep(Duration::from_micros(200));
     }

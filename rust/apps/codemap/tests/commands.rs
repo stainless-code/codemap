@@ -11,7 +11,7 @@ use std::thread;
 
 use codemap_types::Checker;
 use project::{Answer, codemap};
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -144,12 +144,15 @@ fn as_shown(answer: Answer, root: &Path, top: &Path) -> Answer {
         let folder = folder.to_str().unwrap();
         (folder.replace('\\', r"\\"), folder, name)
     });
+    let below = Regex::new(r#"<(?:root|top)>[^\s"]+"#).unwrap();
     let time = Regex::new(r" in \d+ms\b").unwrap();
     let saved = Regex::new(r#""created_at":\d+"#).unwrap();
     let shown = |text: String| {
         let text = folders.iter().fold(text, |text, (in_json, folder, name)| {
             text.replace(in_json, name).replace(folder, name)
         });
+        let text = below
+            .replace_all(&text, |path: &Captures| path[0].replace(r"\\", "/").replace('\\', "/"));
         let text = text.replace(&version, "\"<version>\"");
         let text = time.replace_all(&text, " in <time>");
         saved.replace_all(&text, r#""created_at":0"#).into_owned()

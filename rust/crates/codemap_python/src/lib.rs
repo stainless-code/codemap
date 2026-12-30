@@ -37,22 +37,8 @@ pub fn is_python(path: &str, first_line: &str) -> bool {
         Some((stem, ending)) if !stem.is_empty() => {
             ending.eq_ignore_ascii_case("py") || ending.eq_ignore_ascii_case("pyi")
         }
-        _ => runs_python(first_line),
+        _ => codemap_text::runs_python(first_line),
     }
-}
-
-/// `#!/usr/bin/env python3`, `#!/usr/bin/python -u`
-fn runs_python(first_line: &str) -> bool {
-    let Some(command) = first_line.strip_prefix("#!") else { return false };
-    let mut words = command.split_ascii_whitespace();
-    let program = |word: &str| word.rsplit('/').next().unwrap_or(word).to_owned();
-    let mut name = words.next().map_or_else(String::new, program);
-    if name == "env" {
-        name =
-            words.find(|word| !word.starts_with('-') && !word.contains('=')).map_or(name, program);
-    }
-    let version = name.strip_prefix("python").or_else(|| name.strip_prefix("pypy"));
-    version.is_some_and(|version| version.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.'))
 }
 
 /// What one file holds, apart from its rows.
@@ -122,14 +108,14 @@ fn read(
     Extracted { failure: failure_of(&facts), clone_tokens, markers }
 }
 
-/// Adds only the rows about its tests. `place` is the path of the file.
-pub fn add_tests(source: &str, path: &str, rows: &mut Rows, place: Cell) {
+/// Adds only the rows about its imports and its tests. `place` is the path of the file.
+pub fn add_imports_and_tests(source: &str, path: &str, rows: &mut Rows, place: Cell) {
     depth::with_stack(source, || {
         let parsed = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
         let lines = Lines::of(source);
         let mut walk = Walk::new(source, path, &lines);
         walk.module(parsed.suite());
-        rows::add_tests(rows, place, &walk.finish());
+        rows::add_imports_and_tests(rows, place, &walk.finish());
     });
 }
 

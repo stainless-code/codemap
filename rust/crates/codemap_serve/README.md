@@ -30,6 +30,8 @@ The index of another commit, for `changes` and `gate`, is made the same way (`ba
 
 As long as there is no index of the whole project, a question about a name or a file (`show`, some recipes) has only its own files read, with `open_part`. The answer says `"coverage": "partial"`. That matters without a watcher, because a watcher starts with the whole project and a question waits for that run.
 
+`affected` only follows imports. Without an index of the whole project it reads just these into the memory of the server, as the command does, and nothing of that is left for the next question. If the client leaves, the reading ends. If it takes longer than a call may wait, a run for the whole index begins, and one of the next calls has the answer from that. This is the only tool that parses all files inside the server.
+
 If another program makes the index, the run waits for it. A call waits up to 20 seconds, then it says how far the index is.
 
 ## The watcher

@@ -98,7 +98,7 @@ impl Helper {
         let before = state.ended;
         loop {
             if call.stop.is_set() || state.is_stopped {
-                return Err(Failure::new(500, "The call was cancelled."));
+                return Err(Failure::cancelled());
             }
             if state.ended > before {
                 return match state.outcome.clone() {

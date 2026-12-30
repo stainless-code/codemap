@@ -16,11 +16,17 @@ pub(crate) fn add(rows: &mut Rows, path: Cell, facts: &Facts) {
         row.add(&[&path, line, column, message]);
     });
     add_symbols(rows, path, facts);
-    add_imports(rows, path, facts);
+    add_imports_and_tests(rows, path, facts);
     add_names(rows, path, facts);
     add_metrics(rows, path, facts);
     add_calls(rows, path, facts);
     add_behavior(rows, path, facts);
+}
+
+pub(crate) fn add_imports_and_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
+    add_imports(rows, path, facts);
+    add_dynamic_imports(rows, path, facts);
+    add_tests(rows, path, facts);
 }
 
 fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
@@ -145,10 +151,9 @@ fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
         let (at, detail) = (marker.at, marker.detail.as_deref());
         row.add(&[&path, &kind, &at.line, &at.column, &marker.end, &detail, &marker.scope]);
     });
-    add_tests(rows, path, facts);
 }
 
-pub(crate) fn add_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
+fn add_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
     rows.table(Table::TestSuites, &facts.suites, |row, suite| {
         row.add(&[
             &path,
@@ -207,19 +212,6 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
             &call.caller.map(|symbol| id(Table::Symbols, symbol)),
         ]);
     });
-    rows.table(Table::DynamicImports, &facts.dynamic_imports, |row, import| {
-        row.add(&[
-            &path,
-            &import.at.line,
-            &import.at.column,
-            &Cell::Fixed(if import.is_literal { "literal" } else { "expression" }),
-            &import.source,
-            &import.in_async,
-            &import.scope,
-            &NULL,
-            &NULL,
-        ]);
-    });
 }
 
 fn add_behavior(rows: &mut Rows, path: Cell, facts: &Facts) {
@@ -259,6 +251,22 @@ fn add_behavior(rows: &mut Rows, path: Cell, facts: &Facts) {
             &decorator.at.line,
             &decorator.at.column,
             &decorator.args,
+        ]);
+    });
+}
+
+fn add_dynamic_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::DynamicImports, &facts.dynamic_imports, |row, import| {
+        row.add(&[
+            &path,
+            &import.at.line,
+            &import.at.column,
+            &Cell::Fixed(if import.is_literal { "literal" } else { "expression" }),
+            &import.source,
+            &import.in_async,
+            &import.scope,
+            &NULL,
+            &NULL,
         ]);
     });
 }

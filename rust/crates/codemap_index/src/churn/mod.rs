@@ -32,6 +32,17 @@ struct Row {
     days: Option<String>,
 }
 
+/// What has become of the churn that the config asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stored {
+    AsWanted,
+    /// The file is fine, but names no file of the index. The rows from before
+    /// still count.
+    NoneInFile,
+    /// The rows are those of Git instead of the file, or there are none.
+    NotAsWanted,
+}
+
 /// Reads the history while the files are read.
 pub(crate) struct Churn {
     reading: Option<JoinHandle<Outcome>>,
@@ -60,7 +71,7 @@ impl Churn {
         db: &Connection,
         config: &Config,
         report: &mut dyn FnMut(Line),
-    ) -> rusqlite::Result<bool> {
+    ) -> rusqlite::Result<Stored> {
         let indexed: FxHashSet<String> = db
             .prepare("SELECT path FROM files")?
             .query_map([], |row| row.get(0))?
@@ -69,7 +80,7 @@ impl Churn {
             match from_file::read(&config.root, file, &indexed) {
                 Ok(rows) => {
                     store_file(db, &config.root, &rows, report)?;
-                    return Ok(true);
+                    return Ok(Stored::AsWanted);
                 }
                 Err(problem) => {
                     let reason = problem.reason.strip_suffix('.').unwrap_or(&problem.reason);
@@ -80,7 +91,7 @@ impl Churn {
                     };
                     report(Line::Note(format!("[churn] {reason}; {instead}.")));
                     if problem.names_no_indexed_file {
-                        return Ok(false);
+                        return Ok(Stored::NoneInFile);
                     }
                 }
             }
@@ -124,7 +135,8 @@ impl Churn {
                 stamp(db, &history, self.half_life_days, self.since.as_deref())?;
             }
         }
-        Ok(is_read && config.churn.file.is_none())
+        let is_as_wanted = is_read && config.churn.file.is_none();
+        Ok(if is_as_wanted { Stored::AsWanted } else { Stored::NotAsWanted })
     }
 }
 

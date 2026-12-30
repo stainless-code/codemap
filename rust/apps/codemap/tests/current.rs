@@ -323,6 +323,36 @@ fn an_edit_while_a_question_waits_is_in_its_answer() {
     });
 }
 
+/// Without a repository nothing else takes the place of its rows.
+#[test]
+fn rows_of_a_churn_file_go_with_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let project = Project { root: dunce::canonicalize(folder.path()).unwrap(), _folder: folder };
+    let config = ".codemap/config.json";
+    let rows = r#"[{ "file_path": "a.css", "commit_count": 4, "weighted_commits": 2.5 }]"#;
+    let others = rows.replace("a.css", "b.css");
+    project.write("a.css", ".a {}");
+    let churn = || {
+        let sql = "SELECT file_path, commit_count FROM file_churn";
+        project.codemap(&["query", "--json", sql]).out
+    };
+    let all = "[{\"file_path\":\"a.css\",\"commit_count\":4}]\n";
+    for (what, change, expected) in [
+        ("it is broken", &(|| project.write("churn.json", "nothing")) as &dyn Fn(), "[]\n"),
+        ("it is gone", &|| project.delete("churn.json"), "[]\n"),
+        ("the setting is gone", &|| project.write(config, "{}"), "[]\n"),
+        // It is fine, so the rows from before still count.
+        ("it is about others", &|| project.write("churn.json", &others), all),
+    ] {
+        project.write(config, r#"{ "churn": { "file": "churn.json" } }"#);
+        project.write("churn.json", rows);
+        assert_eq!(churn(), all);
+        change();
+        assert_eq!(churn(), expected, "{what}");
+        assert_eq!(churn(), expected, "{what}, the second time");
+    }
+}
+
 /// Not on Windows, where Rust doesn't tell when something else than the text of a
 /// file has changed.
 #[cfg(unix)]

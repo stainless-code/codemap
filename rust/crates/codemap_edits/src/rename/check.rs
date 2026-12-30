@@ -10,6 +10,7 @@ use rusqlite::params;
 use super::collisions::Collisions;
 use super::exports::Exports;
 use super::modules::Lookup;
+use super::words::find_word;
 use super::{Rename, Site};
 use crate::ask::Ask;
 use crate::sources::{Around, Sources, around, contains};
@@ -187,6 +188,11 @@ impl<'a> Check<'a, '_> {
             ));
         }
         self.refuse_small_tags()?;
+        if let Some(Site { file, line, .. }) = find_word(self.sources, new_name, &sites) {
+            return Err(format!(
+                "\"{new_name}\" is a word of the language at {file}:{line}, so the code would not compile or mean something else. Choose another name."
+            ));
+        }
         Ok(Checked { exports, meant })
     }
 

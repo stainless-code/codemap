@@ -11,7 +11,7 @@ use crate::database::{check_database, check_link};
 use crate::draft::Draft;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
-use crate::imports_only::read_imports;
+use crate::imports_only::read_imports_until;
 use crate::inspect::{State, inspect};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
@@ -112,14 +112,23 @@ pub fn open_imports(
     if need.no_update || !config.auto_index || has_all(config)? {
         return open_current(config, need, report);
     }
+    Ok(open_only_imports(config, &|| false)?.expect("nothing ends it"))
+}
+
+/// The part of [`open_imports`] without a complete index. Nothing if `is_over`
+/// says so on the way, for a server, whose clients come and go.
+pub fn open_only_imports(
+    config: &Config,
+    is_over: &dyn Fn() -> bool,
+) -> Result<Option<Opened>, Problem> {
     let started = Instant::now();
     let paths = find_files(config)?.paths;
     let files = paths.len();
-    let db = read_imports(config, paths)?;
+    let Some(db) = read_imports_until(config, paths, is_over)? else { return Ok(None) };
     let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
     let auto_indexed = Some(AutoIndexed { mode: Mode::Imports, files, elapsed_ms });
     let freshness = Freshness { auto_indexed, ..Freshness::read(&db, config)? };
-    Ok(Opened { db, freshness: Some(freshness) })
+    Ok(Some(Opened { db, freshness: Some(freshness) }))
 }
 
 /// The index if it is up to date. This waits for nobody and changes nothing,

@@ -443,6 +443,35 @@ fn a_question_about_a_name_reads_only_its_files() {
     assert!(!answer.to_string().contains("partial"), "{answer}");
 }
 
+/// As the command does, without making an index.
+#[test]
+fn a_question_about_tests_reads_only_the_imports() {
+    let folder = separate_files();
+    let root = folder.path();
+    let text =
+        "import { one } from './one';\nimport { test } from 'vitest';\ntest('a', () => one());\n";
+    fs::write(root.join("one.test.ts"), text).unwrap();
+    let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
+    for (id, paths, expected) in [(1, json!([]), "[]"), (2, json!(["one.ts"]), "one.test.ts")] {
+        mcp.ask_tool(id, "affected", &json!({ "paths": paths }));
+        let answer = mcp.receive().to_string();
+        assert!(answer.contains(expected) && !answer.contains("isError"), "{answer}");
+        assert!(!root.join(".codemap/index.db").exists(), "{answer}");
+        if id == 2 {
+            assert!(answer.contains(r#"\"mode\":\"imports\",\"files\":4"#), "{answer}");
+            assert!(answer.contains(r#"\"coverage\":\"full\""#), "{answer}");
+        }
+    }
+
+    // An index that is there is used, and follows the files.
+    mcp.ask(3, PATHS);
+    mcp.receive();
+    fs::write(root.join("two.test.ts"), text.replace("one", "two")).unwrap();
+    mcp.ask_tool(4, "affected", &json!({ "paths": ["two.ts"] }));
+    let answer = mcp.receive().to_string();
+    assert!(answer.contains("two.test.ts") && answer.contains("incremental"), "{answer}");
+}
+
 #[test]
 fn questions_at_once_each_get_their_files() {
     let folder = separate_files();
