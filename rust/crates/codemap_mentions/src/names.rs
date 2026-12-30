@@ -1,6 +1,6 @@
 //! Which file a name in a text means.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use codemap_glob::Globs;
 use codemap_js::has_script_parts;
@@ -8,9 +8,10 @@ use codemap_modules::paths::{folder_of, join, name_of, normalize};
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::Mention;
+use crate::{Mention, Paths};
 
 type Lists = FxHashMap<String, Vec<String>>;
+type Known = Mutex<FxHashMap<String, Paths>>;
 
 /// The files that nobody imports, and all others with the same name, because a
 /// text can mean those.
@@ -27,7 +28,9 @@ pub(crate) struct Names {
     /// What each file imports, if that leads somewhere.
     imports: FxHashMap<String, FxHashSet<String>>,
     /// Many files ask for the same pattern.
-    by_glob: Mutex<Lists>,
+    by_glob: Known,
+    /// Or for the files around the same variable.
+    between: Known,
 }
 
 pub(crate) type IsNamed<'a> = Box<dyn Fn(&str) -> bool + 'a>;
@@ -49,6 +52,7 @@ impl Names {
             packages: FxHashSet::default(),
             imports: FxHashMap::default(),
             by_glob: Mutex::default(),
+            between: Mutex::default(),
         };
         if names.is_empty() {
             return Ok(names);
@@ -107,11 +111,11 @@ impl Names {
 
     /// The files that `name` means in `named_in`. Nothing for an import, which
     /// the index follows.
-    pub(crate) fn files_named(&self, name: &str, named_in: &str) -> Vec<String> {
+    pub(crate) fn files_named(&self, name: &str, named_in: &str) -> Paths {
         let mut found = self.resolve(name, named_in);
         found.retain(|path| self.unlinked.contains(path) && path != named_in);
         let is_import = self.imports.get(named_in).is_some_and(|sources| sources.contains(name));
-        if is_import { Vec::new() } else { found }
+        if is_import { Paths::default() } else { found.into() }
     }
 
     fn resolve(&self, name: &str, named_in: &str) -> Vec<String> {
@@ -179,40 +183,35 @@ impl Names {
             .collect()
     }
 
-    pub(crate) fn files_fitting(&self, fitting: &Fitting) -> Vec<String> {
+    pub(crate) fn files_fitting(&self, fitting: &Fitting) -> Paths {
         for globs in &fitting.places {
-            let mut found = self.by_glob(globs);
+            let found = self.by_glob(globs);
             if !found.is_empty() {
-                if let Some(is_named) = &fitting.is_named {
-                    found.retain(|path| is_named(path));
-                }
-                return found;
+                return match &fitting.is_named {
+                    Some(is_named) => found.iter().filter(|path| is_named(path)).cloned().collect(),
+                    None => found,
+                };
             }
         }
-        Vec::new()
+        Paths::default()
     }
 
-    fn by_glob(&self, globs: &[String]) -> Vec<String> {
-        let key = globs.join("\n");
-        let known = || self.by_glob.lock().expect("nobody panics with it");
-        if let Some(found) = known().get(&key) {
-            return found.clone();
-        }
-        // Reading a pattern takes longer than a look at how it starts.
-        let start = globs.first().map_or("", |glob| {
-            &glob[..glob.find(['\\', '*', '?', '{', '[', '(']).unwrap_or(glob.len())]
-        });
-        let mut found = Vec::new();
-        if self.in_order.iter().any(|path| path.starts_with(start)) {
+    fn by_glob(&self, globs: &[String]) -> Paths {
+        shared(&self.by_glob, globs.join("\n"), || {
+            // Reading a pattern takes longer than a look at how it starts.
+            let start = globs.first().map_or("", |glob| {
+                &glob[..glob.find(['\\', '*', '?', '{', '[', '(']).unwrap_or(glob.len())]
+            });
+            if !self.in_order.iter().any(|path| path.starts_with(start)) {
+                return Paths::default();
+            }
             let globs = Globs::new(globs, &[]);
-            found.extend(self.in_order.iter().filter(|path| globs.takes(path)).cloned());
-        }
-        known().insert(key, found.clone());
-        found
+            self.in_order.iter().filter(|path| globs.takes(path)).cloned().collect()
+        })
     }
 
     /// The files that `node word` or a pattern on a command line means.
-    pub(crate) fn files_run_by(&self, word: &str, named_in: &str) -> Vec<String> {
+    pub(crate) fn files_run_by(&self, word: &str, named_in: &str) -> Paths {
         if word.contains(['*', '{']) {
             let start = word.find(['*', '{']).map_or(word, |at| &word[..at]);
             let is_plain =
@@ -222,7 +221,7 @@ impl Names {
                 start[..slash].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
             });
             if !start.chars().all(is_plain) || !has_folder {
-                return Vec::new();
+                return Paths::default();
             }
             let folders = [self.package_of(named_in), ".", folder_of(named_in)];
             let places = folders.map(|folder| vec![join(folder, word)]).to_vec();
@@ -236,7 +235,7 @@ impl Names {
     }
 
     /// The files between `start` and `end`, for a path with a variable in it.
-    pub(crate) fn files_between(&self, start: &str, end: &str, named_in: &str) -> Vec<String> {
+    pub(crate) fn files_between(&self, start: &str, end: &str, named_in: &str) -> Paths {
         let end = stem_of(end);
         for folder in [folder_of(named_in), self.package_of(named_in), "."] {
             let start = join(folder, start);
@@ -246,13 +245,14 @@ impl Names {
                 variable.is_some_and(|variable| !variable.is_empty() && !variable.contains('/'))
             };
             let is_long_enough = |path: &&String| stem_of(path).len() >= start.len();
-            let found: Vec<String> =
-                self.in_order.iter().filter(is_long_enough).filter(fits).cloned().collect();
+            let found = shared(&self.between, format!("{start}\0{end}"), || {
+                self.in_order.iter().filter(is_long_enough).filter(fits).cloned().collect()
+            });
             if !found.is_empty() {
                 return found;
             }
         }
-        Vec::new()
+        Paths::default()
     }
 
     /// `import "@app/pages/home"` for `pages/home/index.ts`, if no alias says
@@ -276,8 +276,8 @@ impl Names {
             let (source, named_in, line): (String, String, u32) =
                 (row.get(0)?, row.get(1)?, row.get(2)?);
             let files = self.files_named(&format!("{source}/index"), &named_in);
-            mentions.extend(files.into_iter().map(|path| Mention {
-                path,
+            mentions.extend(files.iter().map(|path| Mention {
+                path: path.clone(),
                 named_in: named_in.clone(),
                 line,
                 is_note: false,
@@ -285,6 +285,16 @@ impl Names {
         }
         Ok(mentions)
     }
+}
+
+/// The same list for the same key, also if two threads look at the same time.
+fn shared(known: &Known, key: String, find: impl FnOnce() -> Paths) -> Paths {
+    let lock = || known.lock().expect("nobody panics with it");
+    if let Some(found) = lock().get(&key) {
+        return Arc::clone(found);
+    }
+    let found = find();
+    Arc::clone(lock().entry(key).or_insert(found))
 }
 
 pub(crate) fn is_script(path: &str) -> bool {

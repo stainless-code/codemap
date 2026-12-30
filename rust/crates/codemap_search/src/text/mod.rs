@@ -79,6 +79,14 @@ pub enum Section {
 
 impl Section {
     pub const ALL: [Self; 3] = [Self::Code, Self::Tests, Self::Other];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Code => "code",
+            Self::Tests => "tests",
+            Self::Other => "other",
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]

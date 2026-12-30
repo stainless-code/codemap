@@ -182,6 +182,7 @@ fn read_arguments(body: &[u8]) -> Result<Value, String> {
 fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
     let mut response = match body {
         Body::Text { text, content_type } => Response::new(200, content_type, text),
+        Body::Whole(json) => Response::new(200, JSON, json),
         Body::Json(json) => {
             let merged = freshness
                 .as_ref()
@@ -203,6 +204,16 @@ fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_when_to_ask_again() {
+        let has_retry = |status| {
+            let Response { headers, .. } = Failure::new(status, "").into();
+            headers.contains(&("Retry-After", RETRY_AFTER.to_owned()))
+        };
+        assert!(has_retry(503));
+        assert!(!has_retry(500));
+    }
 
     #[test]
     fn decodes_as_a_browser_does() {

@@ -56,8 +56,8 @@ pub(crate) fn byte_at(line: &str, column: u64) -> Option<usize> {
     (left == 0).then_some(line.len())
 }
 
-/// Also those that overlap: `aba` is twice in `ababa`.
-fn occurrences(line: &str, text: &str) -> Vec<usize> {
+/// Where the text starts. Also those that overlap: `aba` is twice in `ababa`.
+pub fn occurrences(line: &str, text: &str) -> Vec<usize> {
     line.char_indices().map(|(at, _)| at).filter(|&at| line[at..].starts_with(text)).collect()
 }
 

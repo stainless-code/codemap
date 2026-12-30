@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
+use codemap_commits::Location;
 use codemap_project::config::{Overrides, UserConfig, find};
 use codemap_project::{Config, Refusal};
 
@@ -76,6 +77,11 @@ impl Settings {
 }
 
 impl Place {
+    pub(crate) fn location(&self) -> Location<'_> {
+        let Self { root, state_dir, config_file } = self;
+        Location { root, state_dir, config_file: config_file.as_deref() }
+    }
+
     fn version(&self) -> Result<Option<Version>, Refusal> {
         let file = find(&self.state_dir, self.config_file.as_deref())?;
         Ok(file.map(|file| {

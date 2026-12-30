@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::disk_state::{hash, hash_of_file};
 use crate::inputs::{Project, ResolverInputs};
 use crate::json;
-use crate::paths::{real_path, relative};
+use crate::paths::way_to_named;
 use crate::tsconfig::Tsconfig;
 
 /// The settings that the rows of an index depend on, with their defaults.
@@ -137,7 +137,7 @@ impl Settings<'_> {
             match project.tsconfig {
                 Tsconfig::None => None,
                 Tsconfig::Nearest => Some("auto".to_owned()),
-                Tsconfig::File(path) => Some(relative(&real_path(project.root), path)),
+                Tsconfig::File(path) => Some(way_to_named(project.root, path)),
             },
         ])
     }

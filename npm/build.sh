@@ -18,6 +18,10 @@ case $target in
     clang="$tools/${target/armv7-/armv7a-}24-clang"
     export "$linker=$clang" "CC_$variable=$clang" "AR_$variable=$tools/llvm-ar"
     ;;
+  powerpc64le-*-gnu)
+    # The newer `long double` of C needs functions of glibc 2.32.
+    export "CFLAGS_$variable=-mabi=ibmlongdouble"
+    ;;
   *ohos)
     native=${OHOS_SDK_NATIVE:?has to be the folder "native" of the OpenHarmony SDK}
     system="--target=aarch64-linux-ohos --sysroot=$native/sysroot"
