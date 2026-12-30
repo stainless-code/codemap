@@ -460,7 +460,7 @@ describe("--ephemeral on a project without an index", () => {
     ["find-references", "name=ProductCard", "find-references"],
     [
       "unused-imports",
-      "in_file=src/components/shop/ProductCard",
+      "in_file=src/components/shop/ProductCard.tsx",
       "unused-imports",
     ],
   ])(

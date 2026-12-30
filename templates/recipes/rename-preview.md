@@ -22,7 +22,7 @@ params:
   - name: in_file
     type: string
     required: false
-    description: Only edits in files with this path prefix. The definition itself may be outside of it.
+    description: Only edits in this file, or in the files of this folder. The definition itself may be outside of it.
   - name: include_tests
     type: boolean
     required: false

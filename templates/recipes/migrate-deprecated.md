@@ -18,7 +18,7 @@ params:
   - name: in_file
     type: string
     required: false
-    description: Optional file_path prefix filter on output rows.
+    description: Only edits in this file, or in the files of this folder.
   - name: require_deprecated
     type: boolean
     required: false

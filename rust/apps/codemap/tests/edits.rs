@@ -118,11 +118,20 @@ fn a_recipe_runs_until_it_finds_nothing() {
     fs::write(recipes.join("steps.md"), about).unwrap();
     fs::write(root.join("a.ts"), "export const one = 1;\n").unwrap();
 
-    let output = codemap(root, &["apply", "steps", "--until-empty", "--yes"]).output().unwrap();
+    let run = |more: &[&str]| {
+        let args = [&["apply", "steps", "--until-empty", "--yes"], more].concat();
+        text(&codemap(root, &args).output().unwrap())
+    };
 
-    let text = text(&output);
-    assert!(text.contains("loop finished (3 passes, terminated_by=empty)"), "{text}");
+    let said = run(&[]);
+    assert!(said.contains("loop finished (3 passes, terminated_by=empty)"), "{said}");
     assert_eq!(read(root, "a.ts"), "export const three = 1;\n");
+    // Both count the rows that were changed.
+    for (more, rows) in [(&["--json"][..], 2), (&["--json", "--max-passes", "1"], 1)] {
+        fs::write(root.join("a.ts"), "export const one = 1;\n").unwrap();
+        let said = run(more);
+        assert!(said.contains(&format!(r#""rows":{rows},"rows_applied":{rows},"#)), "{said}");
+    }
 }
 
 fn write(root: &Path, files: &[(&str, &str)]) {
@@ -457,5 +466,43 @@ fn a_file_that_nobody_can_read_is_listed_with_the_reason() {
         let said = text(&codemap(root, args).output().unwrap());
         let expected = "  - b.ts:1 (could not be read: permission denied)\n";
         assert!(said.contains(expected), "{said}");
+    }
+}
+
+#[test]
+fn in_file_means_this_file_or_this_folder() {
+    const FILES: [&str; 4] = ["src/a_b/x.tsx", "src/axb/x.tsx", "src2/x.tsx", "src/a_b.tsx"];
+    let cases = [
+        ("src/a_b", &FILES[..1]),
+        ("src/a_b/", &FILES[..1]),
+        ("src2/x.tsx", &FILES[2..3]),
+        ("src2/x", &[]),
+        ("src", &[FILES[0], FILES[1], FILES[3]]),
+    ];
+    let code = "import { old } from 'lib';\nexport const a = <i title=\"\" />;\n";
+    let recipes = [
+        ("rename-preview", "old=a,new=fresh"),
+        ("unused-imports", "include_type_only=1"),
+        ("migrate-import-source", "old_source=lib,new_source=new-lib"),
+        ("migrate-jsx-prop", "old_name=title,new_name=alt"),
+        ("migrate-deprecated", "symbol=a,replacement=b.c,require_deprecated=false"),
+    ];
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let deprecated = format!("{code}a;\n");
+    write(root, &FILES.map(|path| (path, &*deprecated)));
+    for (recipe, params) in recipes {
+        for (in_file, expected) in cases {
+            let params = format!("{params},in_file={in_file}");
+            let args = ["apply", recipe, "--params", &params, "--dry-run", "--force", "--json"];
+            let output = codemap(root, &args).output().unwrap();
+            let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            let files = answer["files"].as_array().unwrap().iter();
+            let mut files: Vec<_> = files.map(|it| it["file_path"].as_str().unwrap()).collect();
+            files.sort_unstable();
+            let mut expected = expected.to_vec();
+            expected.sort_unstable();
+            assert_eq!(files, expected, "{recipe} {in_file}: {answer}");
+        }
     }
 }

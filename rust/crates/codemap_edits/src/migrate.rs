@@ -58,7 +58,9 @@ impl Migration<'_> {
     }
 
     fn is_in_file(&self, path: &str) -> bool {
-        path.starts_with(self.text(2).unwrap_or_default())
+        let wanted = self.text(2).unwrap_or_default().trim_end_matches('/');
+        let rest = path.strip_prefix(wanted);
+        wanted.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
 
     fn dynamic_imports(&self, ask: &Ask) -> Vec<Place> {

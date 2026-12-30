@@ -427,7 +427,7 @@ SELECT
   e.column_start
 FROM edits e
 CROSS JOIN params p
-WHERE (p.in_file IS NULL OR e.file_path LIKE p.in_file || '%')
+WHERE (COALESCE(p.in_file, '') = '' OR instr(e.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
   AND NOT EXISTS (
     SELECT 1 FROM import_only_files f WHERE f.path = e.file_path
   )
