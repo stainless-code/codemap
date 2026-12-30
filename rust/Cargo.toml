@@ -1,0 +1,23 @@
+[package]
+name = "codemap"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "codemap"
+path = "src/main.rs"
+
+[dependencies]
+cssparser = "0.37.0"
+lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["serde", "visitor"] }
+regex = "1.13.2"
+ryu-js = "1.0.4"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
