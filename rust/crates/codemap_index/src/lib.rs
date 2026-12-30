@@ -24,6 +24,7 @@ mod part;
 mod phases;
 mod pool;
 mod read;
+mod read_ahead;
 mod report;
 mod rows;
 mod rules;
