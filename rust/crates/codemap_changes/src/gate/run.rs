@@ -15,7 +15,7 @@ use codemap_recipes::{Catalog, Recipe, Resolved, is_list_limit, no_limits};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::changes::{GateChanges, Trial};
-use super::limits::{Limits, refuse_committed_index};
+use super::limits::{BaseLimits, Limits, refuse_committed_index};
 use super::result::{BrokenGate, CountedGate, GateOutcome, GateResult, Status};
 use crate::cycles::{CycleRow, GrownCycle, compare_cycles};
 
@@ -82,10 +82,34 @@ struct Run<'a> {
     config: &'a Config,
     db: Connection,
     /// For gates with the scope `introduced`.
-    base: Known<BaseIndex>,
+    base: Known<Then>,
     /// For gates with the scope `changed`.
     changed_files: Known<FxHashSet<String>>,
     moved: OnceCell<Result<FxHashMap<String, String>, String>>,
+}
+
+/// The project at the merge base.
+struct Then {
+    index: BaseIndex,
+    /// All files, if a gate reads those that the index doesn't have.
+    files: Option<Vec<String>>,
+}
+
+impl Then {
+    fn open(config: &Config, limits: &Limits, base: &BaseLimits) -> Result<Self, Refusal> {
+        let BaseLimits { commit, user, .. } = base;
+        let mut index = Base { config, commit, user, with_all_files: false }.open()?;
+        let mut introduced = limits.all().filter(|gate| gate.scope == Some(GateScope::Introduced));
+        let reads_all_files = |sql: &str| Question { sql, ..Question::default() }.reads_all_files();
+        let needs_all = introduced.any(|gate| {
+            let id = gate.recipe.as_deref().unwrap_or_default();
+            let recipes = [&limits.recipes, &base.new_recipes].map(|recipes| recipes.find(id));
+            recipes.iter().flatten().any(|recipe| reads_all_files(&recipe.sql))
+                || gate.sql.as_deref().is_some_and(reads_all_files)
+        });
+        let files = needs_all.then(|| index.write_all_files(config, commit)).transpose()?;
+        Ok(Self { index, files })
+    }
 }
 
 impl<'a> Run<'a> {
@@ -109,9 +133,7 @@ impl<'a> Run<'a> {
                 .map_err(|Refusal(reason)| reason.replacen("--changed-since", "--base", 1))
         });
         let index = base.filter(|_| introduced.is_some()).map(|base| {
-            Base { config, commit: &base.commit, user: &base.user, with_all_files: false }
-                .open()
-                .map_err(|reason| format!("--base: {reason}"))
+            Then::open(config, limits, base).map_err(|reason| format!("--base: {reason}"))
         });
         // Last, so that it shows what was there when all else was read.
         let db = open()?;
@@ -219,6 +241,8 @@ impl<'a> Run<'a> {
     }
 
     fn find_rows(&self, question: Question, scope: Scope) -> Result<Found, String> {
+        // Without a file to search, there is nothing to complain about.
+        let question = Question { may_have_no_files: true, ..question };
         let now = question.prepare(&self.db, self.config)?;
         let mut rows = now.rows()?.into_objects();
         let notices = now.notices_without_cut()?;
@@ -234,9 +258,9 @@ impl<'a> Run<'a> {
                 now.only(files).cut_notice(Some(&rows))
             }
             Scope::Introduced(base) => {
-                // Files are read as they were then.
-                let config = Config { root: base.root.clone(), ..self.config.clone() };
-                let then = question.prepare(&base.db, &config)?;
+                let Then { index, files } = base;
+                let then = Question { files: files.as_deref(), ..question }
+                    .prepare(&index.db, &index.config)?;
                 if let Some(reason) = then.why_not_measured()? {
                     return Err(format!(
                         "the merge base can't be compared. {reason} Or use scope \"changed\" or \"all\"."
@@ -247,7 +271,11 @@ impl<'a> Run<'a> {
                     let cut = then.cut_notice(Some(&before))?;
                     Some(format!("At the merge base, {cut}"))
                 });
-                let unwritten: FxHashSet<String> = base.unwritten.iter().cloned().collect();
+                let new_gaps = then.gaps().iter().filter(|gap| !warnings.contains(gap));
+                let new_gaps: Vec<String> =
+                    new_gaps.map(|gap| format!("At the merge base: {gap}")).collect();
+                warnings.extend(new_gaps);
+                let unwritten: FxHashSet<String> = index.unwritten.iter().cloned().collect();
                 rows.retain(|row| !is_about(row, &unwritten));
                 (rows, grown) = self.introduced(&before, rows, question.recipe)?;
                 cut
@@ -316,7 +344,7 @@ impl<'a> Run<'a> {
 enum Scope<'a> {
     All,
     Changed(&'a FxHashSet<String>),
-    Introduced(&'a BaseIndex),
+    Introduced(&'a Then),
 }
 
 struct Found {

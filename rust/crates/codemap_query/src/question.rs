@@ -36,7 +36,6 @@ pub struct Prepared<'a> {
     pub(crate) question: Question<'a>,
     pub(crate) db: &'a Connection,
     pub(crate) config: &'a Config,
-    /// What the search left out, in sentences.
     pub(crate) gaps: Vec<String>,
 }
 
@@ -81,6 +80,11 @@ impl<'a> Question<'a> {
 impl<'a> Prepared<'a> {
     pub const fn db(&self) -> &'a Connection {
         self.db
+    }
+
+    /// What a search of the text left out, in sentences.
+    pub fn gaps(&self) -> &[String] {
+        &self.gaps
     }
 
     /// For somebody who keeps only the rows about these files.

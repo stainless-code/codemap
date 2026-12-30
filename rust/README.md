@@ -8,8 +8,8 @@ crates/codemap_agents   what coding agents get: `agents install`, the skill and 
 crates/codemap_answers  what every answer needs: opening the index, SQL, errors, tables and JSON
 crates/codemap_changes  what a change does: facts for a review, gates, the comment of a pull request
 crates/codemap_clones   copied code
-crates/codemap_coverage test coverage, from the report of a test runner
 crates/codemap_commits  other commits: what changed since then, and their index
+crates/codemap_coverage test coverage, from the report of a test runner
 crates/codemap_css      stylesheets
 crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
 crates/codemap_edits    apply and rename: the only part that changes files of other people
