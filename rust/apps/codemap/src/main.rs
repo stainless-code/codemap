@@ -1,9 +1,12 @@
 mod agents;
+mod aliases;
 mod args;
 mod index;
 mod open;
 mod output;
 mod query;
+mod recipes;
+mod schema;
 mod servers;
 mod skill;
 
@@ -13,7 +16,7 @@ use std::process::ExitCode;
 
 use args::Args;
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, choose_root, paths, state};
+use codemap_project::{Config, Refusal, TypedPaths, VERSION, choose_root, paths, state};
 use output::{note, print};
 
 fn main() -> ExitCode {
@@ -47,14 +50,24 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
     let project = Project { args, root: root.path, is_above_here: root.is_above_here };
     match command {
         Some("--help" | "-h") => print(args::USAGE),
-        Some("--version" | "-V" | "version") => print(env!("CARGO_PKG_VERSION")),
+        Some("--version" | "-V" | "version") => print(VERSION),
         Some("agents") => return Ok(agents::run(&project.root, &args.rest[1..])),
         Some("mcp") => return servers::mcp(&project),
         Some(servers::INDEX) => return servers::index(&project),
         Some("query") => return Ok(query::run(&project)),
         Some("rule") => return skill::run_rule(&args.rest[1..]),
         Some("serve") => return servers::serve(&project),
-        Some("skill") => return skill::run_skill(&args.rest[1..]),
+        Some("skill") => return skill::run_skill(&args.rest[1..], &project.state_dir()),
+        Some("recipes") => return Ok(recipes::run(&project)),
+        Some("schema") => return Ok(schema::run(&project)),
+        Some(alias) if aliases::recipe_of(alias).is_some() => {
+            if asks_for_help {
+                print(aliases::help(alias));
+            } else {
+                let args = Args { rest: aliases::as_query(&args.rest), ..args.clone() };
+                return Ok(query::run(&Project { args: &args, ..project }));
+            }
+        }
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)
@@ -81,15 +94,13 @@ impl Project<'_> {
         }
         let state_dir = paths::canonical(&state::folder(&root, self.args.state_dir.as_deref()));
         state::prepare(&state_dir)?;
-        let file = self.args.config.as_deref().map(|file| self.to_open(file));
+        let file =
+            self.args.config.as_deref().map(|file| TypedPaths::new(&self.root).to_open(file));
         Config::load(&root, &state_dir, file.as_deref(), overrides, &mut |line| note(line))
     }
 
-    /// A path that someone typed counts from the current folder, or else from
-    /// the project.
-    fn to_open(&self, typed: &str) -> PathBuf {
-        let here = paths::resolve(&env::current_dir().unwrap_or_default(), typed);
-        let in_project = paths::resolve(&self.root, typed);
-        if !here.exists() && in_project.exists() { in_project } else { here }
+    /// Where the recipes of the project are, also if there is no config yet.
+    fn state_dir(&self) -> PathBuf {
+        state::folder(&self.root, self.args.state_dir.as_deref())
     }
 }

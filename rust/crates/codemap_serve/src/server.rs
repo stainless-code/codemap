@@ -1,12 +1,14 @@
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use codemap_project::Config;
+use codemap_recipes::{Catalog, Recipe};
 
 use crate::answer::{Answer, Failure};
 use crate::index::{Index, PATIENCE};
 use crate::life::{self, Life};
+use crate::log;
 use crate::stop::Stop;
 use crate::tools::{self, Tool};
 
@@ -34,6 +36,8 @@ pub(crate) struct Server {
     pub(crate) index: Index,
     pub(crate) life: Life,
     pub(crate) schema: OnceLock<String>,
+    /// Whether the log names the recipes that can't be used.
+    has_named_broken_recipes: Once,
 }
 
 /// One question to a tool or a resource.
@@ -58,7 +62,13 @@ impl Server {
     ) -> &'static Self {
         let index = Index::new(project.index_command.clone());
         let life = Life::new(label);
-        let server = Box::new(Self { project, index, life, schema: OnceLock::new() });
+        let server = Box::new(Self {
+            project,
+            index,
+            life,
+            schema: OnceLock::new(),
+            has_named_broken_recipes: Once::new(),
+        });
         let server: &'static Self = Box::leak(server);
         life::on_signal(move |signal| {
             server.end(&format!("{signal}{after_signal}"), PATIENCE_AT_SIGNAL);
@@ -72,6 +82,19 @@ impl Server {
     /// `patience` is for the calls that somebody still waits for.
     pub(crate) fn end(&self, reason: &str, patience: Duration) {
         self.life.end(reason, patience, || self.index.stop(&self.project.config));
+    }
+
+    /// Read again for each question, so that a new recipe is there at once.
+    pub(crate) fn catalog(&self) -> Catalog {
+        let catalog = Catalog::load(&self.project.config.state_dir);
+        self.has_named_broken_recipes.call_once(|| catalog.notes(None).iter().for_each(log));
+        catalog
+    }
+
+    pub(crate) fn params_of(&self, recipe: &str) -> Vec<String> {
+        let recipe = self.catalog().find(recipe);
+        let params = recipe.iter().flat_map(Recipe::params);
+        params.map(|param| param.name.clone()).collect()
     }
 
     /// `args` were checked.

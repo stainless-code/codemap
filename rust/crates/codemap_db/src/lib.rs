@@ -12,13 +12,19 @@ use std::{fs, io};
 
 pub use insert::{Insert, Values};
 pub use rusqlite;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{
+    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 pub use store::FileStore;
 
 /// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files.
 const TABLES: &str = include_str!("schema/tables.sql");
 const INDEXES: &str = include_str!("schema/indexes.sql");
 const LINK_INDEXES: &str = include_str!("schema/link_indexes.sql");
+/// Tables that exist for one query only, and only if it reads them.
+pub const HITS: &str = include_str!("schema/query/hits.sql");
+pub const FILE_MENTIONS: &str = include_str!("schema/query/file_mentions.sql");
+pub const MODULE_OBJECT_USES: &str = include_str!("schema/query/module_object_uses.sql");
 pub const SCHEMA_VERSION: &str = include_str!("schema/version.txt");
 
 const SETTINGS: &str = "
@@ -129,6 +135,20 @@ pub fn erase(db: &mut Connection) -> rusqlite::Result<bool> {
     let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
     db.busy_timeout(BUSY)?;
     Ok(busy == 0)
+}
+
+/// What SQLite says, without what `rusqlite` adds.
+pub fn message(error: &rusqlite::Error) -> String {
+    match error {
+        error if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => "SQLite database is locked (SQLITE_BUSY). Retry when the other process releases its lock.".to_owned(),
+        rusqlite::Error::SqlInputError { msg, .. }
+        | rusqlite::Error::SqliteFailure(_, Some(msg)) => msg.clone(),
+        rusqlite::Error::SqliteFailure(error, None) => {
+            rusqlite::ffi::code_to_str(error.extended_code.get()).to_owned()
+        }
+        rusqlite::Error::ToSqlConversionFailure(reason) => reason.to_string(),
+        error => error.to_string(),
+    }
 }
 
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {

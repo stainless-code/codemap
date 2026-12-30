@@ -50,6 +50,28 @@ pub fn number(value: f64) -> String {
     ryu_js::Buffer::new().format(value).to_owned()
 }
 
+/// `Number(text)`, or nothing for `NaN`.
+pub fn to_number(text: &str) -> Option<f64> {
+    let text = trim(text);
+    if text.is_empty() {
+        return Some(0.0);
+    }
+    for (prefix, base) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        let start = text.get(..2).filter(|start| start.eq_ignore_ascii_case(prefix));
+        if start.is_some() {
+            let digits = text[2..].chars().map(|c| c.to_digit(base));
+            let digits: Option<Vec<u32>> = digits.collect();
+            let sum = |sum, digit| f64::mul_add(sum, f64::from(base), f64::from(digit));
+            return digits.filter(|all| !all.is_empty()).map(|all| all.into_iter().fold(0.0, sum));
+        }
+    }
+    match text.strip_prefix(['+', '-']).unwrap_or(text) {
+        "Infinity" => Some(if text.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY }),
+        digits if digits.starts_with(|c: char| c.is_ascii_digit() || c == '.') => text.parse().ok(),
+        _ => None,
+    }
+}
+
 /// Reads JSON the way `JSON.stringify` writes it: numbers are the point.
 pub fn stringify(value: &serde_json::Value) -> String {
     use serde_json::Value;
@@ -70,6 +92,44 @@ pub fn stringify(value: &serde_json::Value) -> String {
             format!("{{{}}}", fields.join(","))
         }
         other => other.to_string(),
+    }
+}
+
+/// `JSON.stringify(value, null, 2)`
+pub fn stringify_pretty(value: &serde_json::Value) -> String {
+    let mut text = String::new();
+    write_pretty(value, 1, &mut text);
+    text
+}
+
+fn write_pretty(value: &serde_json::Value, depth: usize, text: &mut String) {
+    use serde_json::Value;
+    let line = |depth: usize, text: &mut String| {
+        text.push('\n');
+        text.extend(std::iter::repeat_n("  ", depth));
+    };
+    match value {
+        Value::Array(items) if !items.is_empty() => {
+            for (index, item) in items.iter().enumerate() {
+                text.push(if index == 0 { '[' } else { ',' });
+                line(depth, text);
+                write_pretty(item, depth + 1, text);
+            }
+            line(depth - 1, text);
+            text.push(']');
+        }
+        Value::Object(fields) if !fields.is_empty() => {
+            for (index, (key, value)) in fields.iter().enumerate() {
+                text.push(if index == 0 { '{' } else { ',' });
+                line(depth, text);
+                text.push_str(&Value::from(key.as_str()).to_string());
+                text.push_str(": ");
+                write_pretty(value, depth + 1, text);
+            }
+            line(depth - 1, text);
+            text.push('}');
+        }
+        value => text.push_str(&stringify(value)),
     }
 }
 
@@ -153,5 +213,25 @@ mod tests {
             assert_eq!(iso_time(milliseconds), text);
             assert_eq!(super::milliseconds(text), Some(milliseconds), "{text}");
         }
+    }
+
+    #[test]
+    fn reads_numbers_as_javascript_does() {
+        for (text, number) in
+            [("", 0.0), (" 12 ", 12.0), ("-1.5e2", -150.0), (".5", 0.5), ("0xfF", 255.0)]
+        {
+            assert_eq!(to_number(text), Some(number), "{text}");
+        }
+        assert_eq!(to_number("-Infinity"), Some(f64::NEG_INFINITY));
+        for text in ["1a", "nan", "inf", "infinity", "0x", "1 2", "+", "--1"] {
+            assert_eq!(to_number(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn writes_json_on_several_lines() {
+        let value = serde_json::json!({ "a": [1.0, []], "b": {}, "c": { "d": "\"" } });
+        let expected = "{\n  \"a\": [\n    1,\n    []\n  ],\n  \"b\": {},\n  \"c\": {\n    \"d\": \"\\\"\"\n  }\n}";
+        assert_eq!(stringify_pretty(&value), expected);
     }
 }

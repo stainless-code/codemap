@@ -16,8 +16,6 @@ pub use life::end_with_parent;
 pub use mcp::run as run_mcp;
 pub use server::Project;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 /// Logs go to stderr, because stdout belongs to the protocol. Nobody may read
 /// them, which is no failure.
 fn log(line: impl std::fmt::Display) {

@@ -131,6 +131,8 @@ dependencies = [
  "codemap_db",
  "codemap_index",
  "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
  "codemap_serve",
  "codemap_text",
  "dunce",
@@ -143,7 +145,10 @@ dependencies = [
 name = "codemap_agents"
 version = "0.0.0"
 dependencies = [
+ "codemap_db",
  "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
  "codemap_text",
  "regex",
  "serde",
@@ -157,13 +162,22 @@ name = "codemap_answers"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
- "codemap_project",
  "codemap_text",
  "regex",
+ "serde_json",
+ "unicode-width",
+]
+
+[[package]]
+name = "codemap_clones"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_js",
+ "codemap_text",
+ "rustc-hash",
  "serde",
  "serde_json",
- "tempfile",
- "unicode-width",
 ]
 
 [[package]]
@@ -200,6 +214,7 @@ dependencies = [
 name = "codemap_index"
 version = "0.0.0"
 dependencies = [
+ "codemap_clones",
  "codemap_css",
  "codemap_db",
  "codemap_js",
@@ -281,6 +296,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_query"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_db",
+ "codemap_project",
+ "codemap_recipes",
+ "codemap_text",
+ "regex",
+ "rustc-hash",
+ "serde_json",
+]
+
+[[package]]
+name = "codemap_recipes"
+version = "0.0.0"
+dependencies = [
+ "codemap_answers",
+ "codemap_db",
+ "codemap_project",
+ "codemap_text",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "codemap_serve"
 version = "0.0.0"
 dependencies = [
@@ -289,6 +333,8 @@ dependencies = [
  "codemap_db",
  "codemap_index",
  "codemap_project",
+ "codemap_query",
+ "codemap_recipes",
  "codemap_text",
  "httparse",
  "rustix",

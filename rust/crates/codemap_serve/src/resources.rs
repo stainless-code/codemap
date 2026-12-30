@@ -1,6 +1,10 @@
 //! What a server can be read: texts for agents, the schema, recipes, files.
 
 use codemap_agents::{MCP_INSTRUCTIONS, Skill, rule};
+use codemap_db::open_read_only;
+use codemap_index::Need;
+use codemap_query::read_schema;
+use codemap_recipes::{Catalog, read_recency};
 use codemap_text::{js, removed_message};
 use serde_json::{Value, json};
 
@@ -63,14 +67,22 @@ const FILE: &str = "Per-file roll-up: symbols, imports, exports, coverage. Encod
 const RECIPE: &str = "Single recipe by id: {id, description, body?, sql, actions?, source, shadows?}. Replaces `codemap query --print-sql <id>` for agents; carries provenance fields so agents see when a project-local recipe overrides a bundled one.";
 
 /// The answer to `resources/list`
-pub(crate) fn list() -> Value {
-    let entries: Vec<Value> = fixed()
+pub(crate) fn list(catalog: &Catalog) -> Value {
+    let mut entries: Vec<Value> = fixed()
         .iter()
         .map(|Entry { path, description }| {
             let (uri, name) = (format!("{START}{path}"), path.replacen('/', "-", 1));
             json!({ "uri": uri, "name": name, "description": description })
         })
         .collect();
+    entries.extend(catalog.all().iter().map(|recipe| {
+        json!({
+            "description": recipe.title(),
+            "mimeType": JSON,
+            "uri": format!("{START}recipes/{}", recipe.id),
+            "name": recipe.id,
+        })
+    }));
     json!({ "resources": entries })
 }
 
@@ -86,11 +98,16 @@ pub(crate) fn templates() -> Value {
 }
 
 /// The list over HTTP
-pub(crate) fn list_for_http() -> Value {
+pub(crate) fn list_for_http(catalog: &Catalog) -> Value {
     let files = Entry { path: "files/{path}".to_owned(), description: FILE.to_owned() };
+    let recipes = catalog.all().into_iter().map(|recipe| Entry {
+        path: format!("recipes/{}", recipe.id),
+        description: recipe.title().to_owned(),
+    });
     let entries: Vec<Value> = fixed()
-        .iter()
-        .chain([&files])
+        .into_iter()
+        .chain([files])
+        .chain(recipes)
         .map(|entry| json!({ "uri": format!("{START}{}", entry.path), "description": entry.description }))
         .collect();
     json!({ "resources": entries })
@@ -110,14 +127,14 @@ pub(crate) fn read(
             "rule" => markdown(rule()),
             "mcp-instructions" => markdown(MCP_INSTRUCTIONS.to_owned()),
             "schema" => schema(server, call).map(Some),
-            "recipes" => Err(not_yet("recipes")),
+            "recipes" => Ok(Some(recipes(&server.catalog()))),
             _ => Ok(None),
         },
-        Some(("skill", "full")) => markdown(Skill::default().full(&|_| None)),
+        Some(("skill", "full")) => markdown(Skill::default().full(&server.catalog())),
         Some(("skill", topic)) => Ok(Skill::default()
             .topic(topic)
-            .map(|topic| Resource { content_type: MARKDOWN, text: topic.text(&|_| None) })),
-        Some(("recipes", _)) => Err(not_yet("recipes")),
+            .map(|topic| Resource { content_type: MARKDOWN, text: topic.text(&server.catalog()) })),
+        Some(("recipes", id)) => recipe(server, id),
         Some(("files", _)) => Err(not_yet("files")),
         Some(_) => Ok(None),
     }
@@ -127,26 +144,49 @@ fn not_yet(what: &str) -> Failure {
     Failure::new(501, format!("This version of codemap doesn't have {START}{what} yet."))
 }
 
-fn schema(server: &'static Server, call: &Call) -> Result<Resource, Failure> {
-    if let Some(text) = server.schema.get() {
-        return Ok(Resource { content_type: JSON, text: text.clone() });
-    }
-    let index = server.index.open(&server.project.config, "codemap://schema", call)?;
-    let read = || {
-        let mut tables = index.db.prepare(
-            "SELECT name, sql FROM sqlite_schema
-             WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL
-             ORDER BY name",
-        )?;
-        let tables = tables.query_map([], |row| {
-            let (name, ddl): (String, String) = (row.get(0)?, row.get(1)?);
-            Ok(json!({ "name": name, "ddl": ddl }))
-        })?;
-        tables.collect::<Result<Vec<Value>, _>>()
+/// Short, because an agent reads all of it to choose one.
+fn recipes(catalog: &Catalog) -> Resource {
+    let entries = catalog.all().into_iter().map(|recipe| {
+        let params = recipe.params().iter().map(|param| {
+            let mut entry = json!({ "name": param.name, "type": param.kind });
+            if let Some(required) = param.required {
+                entry["required"] = required.into();
+            }
+            if let Some(default) = &param.default {
+                entry["default"] = default.clone();
+            }
+            entry
+        });
+        let params: Value = params.collect();
+        json!({ "id": recipe.id, "description": recipe.title(), "params": params })
+    });
+    Resource { content_type: JSON, text: js::stringify(&entries.collect()) }
+}
+
+fn recipe(server: &Server, id: &str) -> Result<Option<Resource>, Failure> {
+    let catalog = server.catalog();
+    let Some(recipe) = catalog.find(id) else {
+        let problem = catalog.problem(id).map(|problem| Failure::new(404, problem));
+        return problem.map_or(Ok(None), Err);
     };
-    let tables =
-        read().map_err(|error| Failure::new(500, codemap_answers::errors::message(&error)))?;
-    let text = server.schema.get_or_init(|| js::stringify(&Value::Array(tables))).clone();
+    let mut entry = recipe.to_json();
+    let runs = open_read_only(&server.project.config.database).and_then(|db| read_recency(&db));
+    let recency = runs.ok().and_then(|runs| runs.get(id).copied()).unwrap_or_default();
+    entry["last_run_at"] = recency.last_run_at.into();
+    entry["run_count"] = recency.run_count.into();
+    Ok(Some(Resource { content_type: JSON, text: js::stringify(&entry) }))
+}
+
+fn schema(server: &'static Server, call: &Call) -> Result<Resource, Failure> {
+    let text = if let Some(text) = server.schema.get() {
+        text.clone()
+    } else {
+        let need = Need { reader: "codemap://schema", churn: false, no_update: false };
+        let open = server.index.open(&server.project.config, &need, call)?;
+        let tables = read_schema(&open.db)
+            .map_err(|error| Failure::new(500, codemap_db::message(&error)))?;
+        server.schema.get_or_init(|| js::stringify(&tables)).clone()
+    };
     Ok(Resource { content_type: JSON, text })
 }
 
@@ -167,7 +207,10 @@ mod tests {
     #[test]
     fn lists_what_the_typescript_version_lists() {
         let cases: Value = serde_json::from_str(CASES).unwrap();
-        assert_eq!(list()["resources"].to_string(), cases["resources"].to_string());
+        let mut listed = list(&Catalog::default());
+        let is_recipe = |entry: &Value| entry["mimeType"] == JSON;
+        listed["resources"].as_array_mut().unwrap().retain(|entry| !is_recipe(entry));
+        assert_eq!(listed["resources"].to_string(), cases["resources"].to_string());
         assert_eq!(
             templates()["resourceTemplates"].to_string(),
             cases["resourceTemplates"].to_string()

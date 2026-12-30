@@ -99,7 +99,9 @@ pub(crate) fn answer(
     call: &Call,
 ) -> Result<Answer, Failure> {
     match tool.name() {
-        "query" => query::answer(server, args, call),
+        "query" => query::one(server, args, call),
+        "query_batch" => query::batch(server, args, call),
+        "query_recipe" => query::recipe(server, args, call),
         name => Err(Failure::new(
             501,
             format!("This version of codemap doesn't have the tool `{name}` yet."),

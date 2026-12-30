@@ -12,7 +12,8 @@ use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use crate::{Refusal, paths};
+use crate::Refusal;
+use crate::paths::{self, FileState};
 
 /// They name a repository, for example in a hook. Ours is the one of the project.
 const REPOSITORY_VARIABLES: [&str; 11] = [
@@ -99,6 +100,12 @@ pub fn local_history(folder: &Path) -> LocalHistory {
     }
 }
 
+/// Changes whenever Git adds, commits or switches. Nothing without a repository.
+pub(crate) fn state(folder: &Path) -> Option<[Option<FileState>; 3]> {
+    let git_dir = git_dir(folder)?;
+    Some(["index", "HEAD", "logs/HEAD"].map(|name| paths::state_of(&git_dir.join(name))))
+}
+
 fn git_dir(folder: &Path) -> Option<PathBuf> {
     if let Some([(_, git_dir), _]) = named_repository(folder) {
         return Some(git_dir);
@@ -110,6 +117,23 @@ fn git_dir(folder: &Path) -> Option<PathBuf> {
     }
     let link = fs::read_to_string(path).ok()?;
     Some(top.join(link.strip_prefix("gitdir: ")?.trim_ascii_end()))
+}
+
+/// If Git failed because the clone lacks files of `commit`, in a sentence.
+pub fn missing_files(commit: &str, stderr: &str) -> Option<String> {
+    static MISSING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"could not fetch [0-9a-f]+ from promisor remote|unable to read (?:tree |sha1 file of .*)?\(?[0-9a-f]{40}|failed to unpack tree object|not a tree object")
+            .expect("a valid pattern")
+    });
+    if !MISSING.is_match(stderr) {
+        return None;
+    }
+    let is_warning = |line: &&str| line.to_ascii_lowercase().starts_with("warning:");
+    let mut lines = stderr.split('\n').map(js::trim_end);
+    let reason = lines.find(|line| !line.is_empty() && !is_warning(line)).unwrap_or_default();
+    Some(format!(
+        "The files of the base commit {commit} aren't in this clone, and Git could not download them. Git says: {reason}"
+    ))
 }
 
 pub(crate) fn tracks_files_in(folder: &Path) -> bool {
@@ -124,6 +148,22 @@ pub(crate) fn tracks_files_in(folder: &Path) -> bool {
     drop(git.kill());
     drop(git.wait());
     has_one
+}
+
+/// The files below `folder` that differ between two commits. Nothing if Git
+/// doesn't know one of them.
+pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String>> {
+    if from == to {
+        return Some(Vec::new());
+    }
+    let output = command(folder)
+        .args(["diff", "--name-only", "-z", "--no-renames", "--relative"])
+        .arg(format!("{from}..{to}"))
+        .output()
+        .ok()?;
+    let paths = output.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty());
+    let paths = paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect();
+    output.status.success().then_some(paths)
 }
 
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those

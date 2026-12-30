@@ -4,10 +4,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, fs, thread};
 
-use codemap_answers::Index;
-use codemap_index::{Line, Running, run_full};
+use codemap_index::{Line, Need, Opened, Running, open_current};
 use codemap_project::config::Overrides;
-use codemap_project::{Refusal, paths};
+use codemap_project::{Refusal, TypedPaths, paths};
 use codemap_serve::{HttpOptions, check_host, end_with_parent, run_http, run_mcp};
 
 use crate::Project;
@@ -42,29 +41,26 @@ pub(crate) fn serve(project: &Project) -> Result<ExitCode, Refusal> {
 }
 
 /// Makes the index for a server, and ends with it. Its messages go into the
-/// log of the server, the last one into the answer to whoever waits.
+/// log of the server, the last one into the answer to whoever waits. What it
+/// did goes to stdout.
 pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
     end_with_parent();
     let config = project.config(&Overrides::default())?;
-    loop {
-        while Running::find(&config.state_dir).is_some() {
-            thread::sleep(Duration::from_millis(50));
-        }
-        // The run of another program may have made it.
-        if Index::open(&config, "").is_ok() {
-            return Ok(ExitCode::SUCCESS);
-        }
-        let run = run_full(&config, false, &mut |line| {
-            if let Line::Note(line) = line {
-                note(line);
-            }
-        });
-        match run {
-            Ok(()) => return Ok(ExitCode::SUCCESS),
-            Err(_) if Running::find(&config.state_dir).is_some() => {}
-            Err(problem) => return Err(Refusal(problem.to_string())),
-        }
+    // `open_current` waits too, but not longer than a person would.
+    while Running::find(&config.state_dir).is_some() {
+        thread::sleep(Duration::from_millis(50));
     }
+    let need = Need { reader: "The server", churn: true, no_update: false };
+    let Opened { freshness, .. } = open_current(&config, &need, &mut |line| {
+        if let Line::Note(line) = line {
+            note(line);
+        }
+    })
+    .map_err(|problem| Refusal(problem.to_string()))?;
+    if let Some(run) = freshness.and_then(|freshness| freshness.auto_indexed) {
+        print(serde_json::to_string(&run).expect("plain values"));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[derive(Debug, Default)]
@@ -143,7 +139,10 @@ fn served(project: &Project, options: &Options) -> Result<codemap_serve::Project
     let mut index_command = vec!["--root".to_owned(), config.root.display().to_string()];
     index_command.extend(["--state-dir".to_owned(), config.state_dir.display().to_string()]);
     if let Some(file) = &args.config {
-        index_command.extend(["--config".to_owned(), project.to_open(file).display().to_string()]);
+        index_command.extend([
+            "--config".to_owned(),
+            TypedPaths::new(&project.root).to_open(file).display().to_string(),
+        ]);
     }
     index_command.push(INDEX.to_owned());
     let label = format!("codemap {}", args.rest[0]);

@@ -1,6 +1,6 @@
 //! What went wrong with a query, and what helps.
 
-use codemap_db::rusqlite::{self, Connection, ErrorCode};
+use codemap_db::rusqlite::{self, Connection};
 use codemap_text::did_you_mean;
 
 use crate::sql;
@@ -30,26 +30,17 @@ const REMOVED_COLUMNS: [(&str, &str, &str); 1] = [(
 /// Rules came to the schema later than its last version.
 const RULES: [&str; 2] = ["banned_import_rules", "banned_call_rules"];
 const PLACEHOLDERS: &str = "The SQL needs one `?` for each parameter of the recipe, in the same order, also for a parameter that only fills `hits`. For example: `WITH params(text) AS (SELECT ?) SELECT * FROM hits`.";
-const LOCKED: &str =
-    "SQLite database is locked (SQLITE_BUSY). Retry when the other process releases its lock.";
 
-/// The words of SQLite, without what `rusqlite` adds.
+/// The words of SQLite, and how to give the right number of values.
 pub fn message(error: &rusqlite::Error) -> String {
     match error {
-        error if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => LOCKED.to_owned(),
         rusqlite::Error::InvalidParameterCount(given, expected) if given > expected => {
             format!("Too many parameter values were provided. {PLACEHOLDERS}")
         }
         rusqlite::Error::InvalidParameterCount(..) => {
             "Too few parameter values were provided".to_owned()
         }
-        rusqlite::Error::SqlInputError { msg, .. }
-        | rusqlite::Error::SqliteFailure(_, Some(msg)) => msg.clone(),
-        rusqlite::Error::SqliteFailure(error, None) => {
-            rusqlite::ffi::code_to_str(error.extended_code.get()).to_owned()
-        }
-        rusqlite::Error::ToSqlConversionFailure(reason) => reason.to_string(),
-        error => error.to_string(),
+        error => codemap_db::message(error),
     }
 }
 

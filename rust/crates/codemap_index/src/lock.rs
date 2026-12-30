@@ -2,6 +2,8 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use codemap_project::{Refusal, state};
 use codemap_text::js;
@@ -14,6 +16,8 @@ const LOCK: &str = "index.lock";
 const MAX_AGE: i64 = 4 * 60 * 60 * 1000;
 /// A lock is written right after it is created, so an empty one is left over.
 const MAX_AGE_UNREADABLE: i64 = 5000;
+/// How long an answer waits for another run.
+const MAX_WAIT: Duration = Duration::from_secs(30);
 
 /// Only one run at a time writes to an index. The TypeScript version reads and
 /// writes the same file.
@@ -63,15 +67,55 @@ impl Running {
     }
 }
 
+enum Failure {
+    /// Another run has it.
+    Held {
+        by: String,
+    },
+    NotWritable(Refusal),
+}
+
 impl Lock {
+    /// For an answer, which rather waits than fails.
+    pub(crate) fn wait(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
+        let ends_at = Instant::now() + MAX_WAIT;
+        let mut pause = Duration::from_millis(20);
+        loop {
+            match Self::try_acquire(state_dir, report) {
+                Ok(lock) => return Ok(lock),
+                Err(Failure::NotWritable(refusal)) => return Err(refusal),
+                Err(Failure::Held { .. }) => {}
+            }
+            let left = ends_at.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Refusal(format!(
+                    "Timed out waiting for the index lock after {} ms. Retry after the other index run finishes.",
+                    MAX_WAIT.as_millis()
+                )));
+            }
+            thread::sleep(pause.min(left));
+            pause = (pause * 2).min(Duration::from_millis(250));
+        }
+    }
+
     pub fn acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Refusal> {
+        Self::try_acquire(state_dir, report).map_err(|failure| match failure {
+            Failure::NotWritable(refusal) => refusal,
+            Failure::Held { by } => Refusal(format!(
+                "Index already running (lock held by pid {by}). Wait for it to finish or run `codemap unlock` if the process died."
+            )),
+        })
+    }
+
+    fn try_acquire(state_dir: &Path, report: &mut dyn FnMut(Line)) -> Result<Self, Failure> {
         let path = state_dir.join(LOCK);
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
-        fs::create_dir_all(state_dir).map_err(|error| state::cannot_write(state_dir, &error))?;
+        let not_writable = |error| Failure::NotWritable(state::cannot_write(state_dir, &error));
+        fs::create_dir_all(state_dir).map_err(not_writable)?;
         let mut lock = Self { path, content };
         let Err(error) = lock.create() else { return Ok(lock) };
         if error.kind() != ErrorKind::AlreadyExists {
-            return Err(state::cannot_write(state_dir, &error));
+            return Err(not_writable(error));
         }
         let holder = lock.read();
         let pid = holder.as_ref().map_or_else(|| "unknown".to_owned(), |held| held.pid.to_string());
@@ -84,9 +128,7 @@ impl Lock {
         }
         // Not ours, so it must not be deleted when this one is dropped.
         lock.content.pid = 0;
-        Err(Refusal(format!(
-            "Index already running (lock held by pid {pid}). Wait for it to finish or run `codemap unlock` if the process died."
-        )))
+        Err(Failure::Held { by: pid })
     }
 
     /// Others show it while they wait.

@@ -65,7 +65,11 @@ function argsFor({ root, stateDir }: Options, command: string[]): string[] {
 function start(program: string, args: string[], env: NodeJS.ProcessEnv = {}) {
   const child = spawn(program, args, {
     env: { ...process.env, ...env },
-    stdio: ["pipe", "pipe", "inherit"],
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  createInterface({ input: child.stderr }).on("line", (line) => {
+    if (!/: listening on |, shutting down\.\.\.$/.test(line))
+      console.error(line);
   });
   children.add(child);
   child.once("exit", () => children.delete(child));

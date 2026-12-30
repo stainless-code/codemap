@@ -83,7 +83,7 @@ impl Given {
                 file: self.churn.file.as_deref(),
             },
         };
-        let inputs = ResolverInputs::read(&project, &self.git_files);
+        let inputs = ResolverInputs::read(&project, &self.git_files, None);
         let fingerprint = Fingerprint::new(&settings, &inputs, &self.commit);
         (inputs, fingerprint)
     }

@@ -1,10 +1,11 @@
-use codemap_answers::{Freshness, Index};
+use codemap_db::open_read_only;
+use codemap_index::Freshness;
+use codemap_project::VERSION;
 use codemap_text::{js, removed_message};
 use serde_json::{Value, json};
 
 use super::access::Access;
 use super::request::Request;
-use crate::VERSION;
 use crate::answer::{Answer, Body, Failure, freshness_headers, to_json, with_member};
 use crate::resources::{self, unknown};
 use crate::server::{Call, Server};
@@ -82,7 +83,7 @@ pub(super) fn answer(
             let tools: Vec<Value> = Tool::all().iter().map(Tool::summary).collect();
             Response::json(&json!({ "tools": tools }))
         }
-        ("GET", "/resources") => Response::json(&resources::list_for_http()),
+        ("GET", "/resources") => Response::json(&resources::list_for_http(&server.catalog())),
         ("GET", path) if path.starts_with("/resources/") => {
             resource(server, &path["/resources/".len()..], stop)
         }
@@ -94,7 +95,8 @@ pub(super) fn answer(
 }
 
 fn freshness_of(server: &Server) -> Option<Freshness> {
-    Index::open(&server.project.config, "").ok().map(|index| index.freshness)
+    let config = &server.project.config;
+    Freshness::read(&open_read_only(&config.database).ok()?, config).ok()
 }
 
 fn health(server: &Server) -> Response {
@@ -155,7 +157,7 @@ fn tool(
         Err(limit) => Err(format!("codemap serve: request body exceeds {limit} bytes.")),
     };
     let args = args.and_then(|args| {
-        check(name, tool.schema(), args, &|_| Vec::new()).map_err(|issues| {
+        check(name, tool.schema(), args, &|recipe| server.params_of(recipe)).map_err(|issues| {
             format!("codemap serve: invalid args for tool \"{name}\" — {}", issues.for_http())
         })
     });
@@ -177,12 +179,13 @@ fn read_arguments(body: &[u8]) -> Result<Value, String> {
         .map_err(|error| format!("codemap serve: invalid JSON body: {error}"))
 }
 
-fn send(Answer { body, notes, freshness }: Answer) -> Response {
+fn send(Answer { body, notes, freshness, has_news }: Answer) -> Response {
     let mut response = match body {
         Body::Text { text, content_type } => Response::new(200, content_type, text),
         Body::Json(json) => {
             let merged = freshness
                 .as_ref()
+                .filter(|_| has_news)
                 .and_then(|freshness| with_member(&json, "index_freshness", &to_json(freshness)));
             Response::new(200, JSON, merged.unwrap_or(json))
         }

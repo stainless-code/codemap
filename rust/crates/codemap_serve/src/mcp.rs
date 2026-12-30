@@ -7,14 +7,15 @@ use std::thread;
 use std::time::Duration;
 
 use codemap_agents::MCP_INSTRUCTIONS;
+use codemap_project::VERSION;
 use serde_json::{Map, Value, json};
 
 use crate::answer::{Answer, Body, Failure, to_json, with_member};
+use crate::life;
 use crate::resources;
 use crate::server::{Call, Project, Server};
 use crate::stop::Stop;
 use crate::tools::{self, Tool, check};
-use crate::{VERSION, life};
 
 /// The newest first. A client with another one gets the newest.
 const PROTOCOLS: [&str; 5] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
@@ -25,6 +26,8 @@ const LONGEST_MESSAGE: u64 = 17 * 1024 * 1024;
 
 /// For the last answers, if a script sends its questions and closes the input.
 const PATIENCE: Duration = Duration::from_millis(500);
+
+const RECIPE: &str = "codemap://recipes/";
 
 const INVALID_PARAMS: i64 = -32602;
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -104,7 +107,7 @@ impl Session {
             "initialize" => Ok(self.hello(&params)),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(self.list_tools()),
-            "resources/list" => Ok(resources::list()),
+            "resources/list" => Ok(resources::list(&self.server.catalog())),
             "resources/templates/list" => Ok(resources::templates()),
             "tools/call" => {
                 let args = params.shift_remove("arguments");
@@ -210,7 +213,7 @@ impl Session {
             // https://github.com/google-gemini/gemini-cli/issues/27403
             args.shift_remove("wait_for_previous");
         }
-        let args = match check(name, tool.schema(), args, &|_| Vec::new()) {
+        let args = match check(name, tool.schema(), args, &|recipe| self.server.params_of(recipe)) {
             Ok(args) => args,
             Err(issues) => {
                 return Ok(refused(&format!(
@@ -240,6 +243,13 @@ impl Session {
                     { "uri": uri, "mimeType": resource.content_type, "text": resource.text },
                 ],
             })),
+            Ok(None) if uri.starts_with(RECIPE) => {
+                let id = &uri[RECIPE.len()..];
+                let message = format!(
+                    "codemap: unknown recipe \"{id}\". Read codemap://recipes for the catalog."
+                );
+                Err(Refused { code: INTERNAL_ERROR, message })
+            }
             Ok(None) => Err(Refused::invalid(&format!("Resource {uri} not found"))),
             Err(Failure { message, .. }) => Err(Refused { code: INTERNAL_ERROR, message }),
         }
@@ -257,7 +267,7 @@ fn failed(text: &str) -> Value {
 /// The answer, and what belongs to it, in blocks of their own. An object takes
 /// its freshness in, unless it `keeps_shape`.
 fn blocks(answer: Answer, keeps_shape: bool) -> Vec<String> {
-    let Answer { body, notes, freshness } = answer;
+    let Answer { body, notes, freshness, .. } = answer;
     let freshness = freshness.map(|freshness| to_json(&freshness));
     let mut blocks = Vec::new();
     let mut left = freshness.as_deref();

@@ -998,7 +998,7 @@
           "invalid.md": {
             "hex": "544f444f3a20ff20e282206120c3280a"
           },
-          "nul.json": {
+          "zero-byte.json": {
             "hex": "7b007d0a"
           },
           "wide.md": "👍é TODO: wide\n",
@@ -1095,10 +1095,6 @@
         },
         {
           "table": "file_churn",
-          "row": "[\"nul.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
-        },
-        {
-          "table": "file_churn",
           "row": "[\"one.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
         },
         {
@@ -1112,6 +1108,10 @@
         {
           "table": "file_churn",
           "row": "[\"wide.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"zero-byte.json\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
         },
         {
           "table": "files",
@@ -1139,10 +1139,6 @@
         },
         {
           "table": "files",
-          "row": "[\"nul.json\",\"aca93dc9d656c87c21f8544bd6d1145b9b66ab2589ac1763aa484c5c4e5e6559\",4,2,\"json\",0,0]"
-        },
-        {
-          "table": "files",
           "row": "[\"one.md\",\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\",1,1,\"md\",0,0]"
         },
         {
@@ -1156,6 +1152,10 @@
         {
           "table": "files",
           "row": "[\"wide.md\",\"b89b4725c07ddb90876bd8244851d16179cd2406d11485dddbb6e72d2040d2ef\",18,2,\"md\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"zero-byte.json\",\"aca93dc9d656c87c21f8544bd6d1145b9b66ab2589ac1763aa484c5c4e5e6559\",4,2,\"json\",0,0]"
         },
         {
           "table": "imports",
@@ -1191,7 +1191,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"churn_indexed_commit\",\"f792d2956c84e5e3c069a1f5275302b3f9ac1a66\"]"
+          "row": "[\"churn_indexed_commit\",\"e873c4e5ceedefd0eb63a8992515153720994d44\"]"
         },
         {
           "table": "meta",
@@ -1223,7 +1223,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"last_indexed_commit\",\"f792d2956c84e5e3c069a1f5275302b3f9ac1a66\"]"
+          "row": "[\"last_indexed_commit\",\"e873c4e5ceedefd0eb63a8992515153720994d44\"]"
         },
         {
           "table": "meta",
@@ -8282,6 +8282,1072 @@
         {
           "table": "type_members",
           "row": "[1,\"api.ts\",\"Store\",\"get\",\"(key) => Client\",0,0,null,4]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "copied code",
+    "steps": [
+      {
+        "write": {
+          "src/a.ts": "export function a(orders) {\n  const rows = orders\n    .filter((order) => order.status !== \"cancelled\")\n    .map((order) => ({ id: order.id, total: order.lines.length * 2 }))\n    .filter((row) => row.total > 0);\n  return rows.length;\n}\n",
+          "src/b.tsx": "export function b(orders) {\n  start();\n  const rows = orders\n    .filter((order) => order.status !== \"cancelled\")\n    .map((order) => ({ id: order.id, total: order.lines.length * 2 }))\n    .filter((row) => row.total > 0);\n  return rows.length;\n}\n",
+          "src/same.js": "export function a(orders) {\n  const rows = orders\n    .filter((order) => order.status !== \"cancelled\")\n    .map((order) => ({ id: order.id, total: order.lines.length * 2 }))\n    .filter((row) => row.total > 0);\n  return rows.length;\n}\n",
+          "docs/a.txt.md": "export function a(orders) {\n  const rows = orders\n    .filter((order) => order.status !== \"cancelled\")\n    .map((order) => ({ id: order.id, total: order.lines.length * 2 }))\n    .filter((row) => row.total > 0);\n  return rows.length;\n}\n",
+          "src/c.vue": "<script>\nexport function c(orders) {\n  const rows = orders\n    .filter((order) => order.status !== \"cancelled\")\n    .map((order) => ({ id: order.id, total: order.lines.length * 2 }))\n    .filter((row) => row.total > 0);\n  return rows.length;\n}\n</script>\n",
+          "src/broken.ts": "const = ;\n",
+          "src/empty.ts": ""
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full", "--with-clones"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "  Parse error in src/broken.ts: syntax error: Unexpected token",
+        "[clones] 2 groups / 7 instances (mode=strict, min_tokens=40)",
+        "Warning: 1 file(s) with parse errors: src/broken.ts",
+        "[churn] file_churn populated: 7 files (7 total)"
+      ],
+      "rows": [
+        {
+          "table": "bindings",
+          "row": "[1,2,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[10,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[12,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[15,5,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[16,6,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[18,6,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[2,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[20,3,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[21,8,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[22,null,\"unresolved\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[23,9,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[27,8,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[28,10,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[30,10,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[31,11,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[33,11,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[36,11,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[37,12,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[39,12,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[41,9,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[42,14,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[43,15,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[47,14,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[48,16,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[50,16,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[51,17,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[53,17,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[56,17,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[57,18,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[59,18,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[6,2,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[61,15,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[7,4,\"same-file\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[9,4,\"same-file\",0]"
+        },
+        {
+          "table": "calls",
+          "row": "[1,\"src/a.ts\",\"a\",\"a\",\"map().filter\",5,5,11,1,1,0,0,0,null,null,\"ast\",1,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[]]\",null]"
+        },
+        {
+          "table": "calls",
+          "row": "[10,\"src/same.js\",\"a\",\"a\",\"orders.filter\",3,5,11,1,1,0,0,0,null,null,\"ast\",13,null,0,1,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[2,\"src/a.ts\",\"a\",\"a\",\"filter().map\",4,5,8,1,1,0,0,0,null,null,\"ast\",1,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[]]\",null]"
+        },
+        {
+          "table": "calls",
+          "row": "[3,\"src/a.ts\",\"a\",\"a\",\"orders.filter\",3,5,11,1,1,0,0,0,null,null,\"ast\",1,null,0,1,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[4,\"src/b.tsx\",\"b\",\"b\",\"start\",2,2,7,0,0,0,0,0,null,\"unresolved\",\"ast\",7,null,0,1,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[5,\"src/b.tsx\",\"b\",\"b\",\"map().filter\",6,5,11,1,1,0,0,0,null,null,\"ast\",7,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[]]\",null]"
+        },
+        {
+          "table": "calls",
+          "row": "[6,\"src/b.tsx\",\"b\",\"b\",\"filter().map\",5,5,8,1,1,0,0,0,null,null,\"ast\",7,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[]]\",null]"
+        },
+        {
+          "table": "calls",
+          "row": "[7,\"src/b.tsx\",\"b\",\"b\",\"orders.filter\",4,5,11,1,1,0,0,0,null,null,\"ast\",7,null,0,1,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[8,\"src/same.js\",\"a\",\"a\",\"map().filter\",5,5,11,1,1,0,0,0,null,null,\"ast\",13,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[]]\",null]"
+        },
+        {
+          "table": "calls",
+          "row": "[9,\"src/same.js\",\"a\",\"a\",\"filter().map\",4,5,8,1,1,0,0,0,null,null,\"ast\",13,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[]]\",null]"
+        },
+        {
+          "table": "clone_groups",
+          "row": "[1,\"strict\",51,3]"
+        },
+        {
+          "table": "clone_groups",
+          "row": "[2,\"strict\",47,4]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[1,1,\"docs/a.txt.md\",1,6,0,51]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[2,1,\"src/a.ts\",1,6,0,51]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[3,1,\"src/same.js\",1,6,0,51]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[4,2,\"docs/a.txt.md\",2,6,10,47]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[5,2,\"src/a.ts\",2,6,10,47]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[6,2,\"src/b.tsx\",3,7,15,47]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[7,2,\"src/same.js\",2,6,10,47]"
+        },
+        {
+          "table": "clone_token_streams",
+          "row": "[\"08533da56f4cb5c33b9da5a440e38cd8f2bfa21864adefb1a3797c62ab6bc6c0\",\"strict\",0,\"[]\",\"[]\"]"
+        },
+        {
+          "table": "clone_token_streams",
+          "row": "[\"adb0681e9b7144e86201eb45d2983a0c7a6504e43871ae6fced9ddde2c1f9905\",\"strict\",148,\"[\\\"export\\\",\\\"f:declaration\\\",\\\"fn\\\",\\\"f:id\\\",\\\"id:a\\\",\\\"/\\\",\\\"f:params\\\",\\\"id:orders\\\",\\\"/\\\",\\\"f:body\\\",\\\"var:const\\\",\\\"f:id\\\",\\\"id:rows\\\",\\\"/\\\",\\\"f:init\\\",\\\"call\\\",\\\"f:callee\\\",\\\"member\\\",\\\"f:object\\\",\\\"call\\\",\\\"f:callee\\\",\\\"member\\\",\\\"f:object\\\",\\\"call\\\",\\\"f:callee\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:orders\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:filter\\\",\\\"/\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"fn:arrow\\\",\\\"f:params\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:body\\\",\\\"bin:!==\\\",\\\"f:left\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:status\\\",\\\"/\\\",\\\"/\\\",\\\"f:right\\\",\\\"lit:s:ssqckyNJe86\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:map\\\",\\\"/\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"fn:arrow\\\",\\\"f:params\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:body\\\",\\\"object\\\",\\\"prop:init\\\",\\\"f:key\\\",\\\"id:id\\\",\\\"/\\\",\\\"f:value\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:id\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"prop:init\\\",\\\"f:key\\\",\\\"id:total\\\",\\\"/\\\",\\\"f:value\\\",\\\"bin:*\\\",\\\"f:left\\\",\\\"member\\\",\\\"f:object\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:lines\\\",\\\"/\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:length\\\",\\\"/\\\",\\\"/\\\",\\\"f:right\\\",\\\"lit:n:2\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:filter\\\",\\\"/\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"fn:arrow\\\",\\\"f:params\\\",\\\"id:row\\\",\\\"/\\\",\\\"f:body\\\",\\\"bin:>\\\",\\\"f:left\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:row\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:total\\\",\\\"/\\\",\\\"/\\\",\\\"f:right\\\",\\\"lit:n:0\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"return\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:rows\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:length\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\"]\",\"[1,1,1,1,1,1,1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,3,3,3,2,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,2,4,4,4,2,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,2,5,5,5,2,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,7,7]\"]"
+        },
+        {
+          "table": "clone_token_streams",
+          "row": "[\"c1bc8384a352c654b8bad36f56a5ce14c2620bf459c3bc75b213b3f661a07837\",\"strict\",153,\"[\\\"export\\\",\\\"f:declaration\\\",\\\"fn\\\",\\\"f:id\\\",\\\"id:b\\\",\\\"/\\\",\\\"f:params\\\",\\\"id:orders\\\",\\\"/\\\",\\\"f:body\\\",\\\"call\\\",\\\"f:callee\\\",\\\"id:start\\\",\\\"/\\\",\\\"/\\\",\\\"var:const\\\",\\\"f:id\\\",\\\"id:rows\\\",\\\"/\\\",\\\"f:init\\\",\\\"call\\\",\\\"f:callee\\\",\\\"member\\\",\\\"f:object\\\",\\\"call\\\",\\\"f:callee\\\",\\\"member\\\",\\\"f:object\\\",\\\"call\\\",\\\"f:callee\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:orders\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:filter\\\",\\\"/\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"fn:arrow\\\",\\\"f:params\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:body\\\",\\\"bin:!==\\\",\\\"f:left\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:status\\\",\\\"/\\\",\\\"/\\\",\\\"f:right\\\",\\\"lit:s:ssqckyNJe86\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:map\\\",\\\"/\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"fn:arrow\\\",\\\"f:params\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:body\\\",\\\"object\\\",\\\"prop:init\\\",\\\"f:key\\\",\\\"id:id\\\",\\\"/\\\",\\\"f:value\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:id\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"prop:init\\\",\\\"f:key\\\",\\\"id:total\\\",\\\"/\\\",\\\"f:value\\\",\\\"bin:*\\\",\\\"f:left\\\",\\\"member\\\",\\\"f:object\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:order\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:lines\\\",\\\"/\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:length\\\",\\\"/\\\",\\\"/\\\",\\\"f:right\\\",\\\"lit:n:2\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:filter\\\",\\\"/\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"fn:arrow\\\",\\\"f:params\\\",\\\"id:row\\\",\\\"/\\\",\\\"f:body\\\",\\\"bin:>\\\",\\\"f:left\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:row\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:total\\\",\\\"/\\\",\\\"/\\\",\\\"f:right\\\",\\\"lit:n:0\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"return\\\",\\\"member\\\",\\\"f:object\\\",\\\"id:rows\\\",\\\"/\\\",\\\"f:property\\\",\\\"id:length\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\",\\\"/\\\"]\",\"[1,1,1,1,1,1,1,1,1,1,2,2,2,2,2,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,4,4,4,3,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,3,5,5,5,3,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,3,6,6,6,3,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,7,7,7,7,7,7,7,7,7,7,8,8]\"]"
+        },
+        {
+          "table": "clone_token_streams",
+          "row": "[\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"strict\",0,\"[]\",\"[]\"]"
+        },
+        {
+          "table": "exports",
+          "row": "[1,\"src/a.ts\",\"a\",\"value\",0,null,null,null,1,7,16,17,1,16,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[2,\"src/b.tsx\",\"b\",\"value\",0,null,null,null,1,8,16,17,1,16,0,null,0]"
+        },
+        {
+          "table": "exports",
+          "row": "[3,\"src/same.js\",\"a\",\"value\",0,null,null,null,1,7,16,17,1,16,0,null,0]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"docs/a.txt.md\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/a.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/b.tsx\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/broken.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/c.vue\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/empty.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"src/same.js\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"src/a.ts\",8,7,1,0,0,1,0,1,0,0,0,1]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"src/b.tsx\",9,8,1,0,0,1,0,1,0,0,0,1]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"src/broken.ts\",2,1,1,0,0,0,0,0,0,0,0,0]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"src/empty.ts\",1,0,1,0,0,0,0,0,0,0,0,0]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"src/same.js\",8,7,1,0,0,1,0,1,0,0,0,1]"
+        },
+        {
+          "table": "files",
+          "row": "[\"docs/a.txt.md\",\"adb0681e9b7144e86201eb45d2983a0c7a6504e43871ae6fced9ddde2c1f9905\",235,8,\"md\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/a.ts\",\"adb0681e9b7144e86201eb45d2983a0c7a6504e43871ae6fced9ddde2c1f9905\",235,8,\"ts\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/b.tsx\",\"c1bc8384a352c654b8bad36f56a5ce14c2620bf459c3bc75b213b3f661a07837\",246,9,\"tsx\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/broken.ts\",\"08533da56f4cb5c33b9da5a440e38cd8f2bfa21864adefb1a3797c62ab6bc6c0\",10,2,\"ts\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/c.vue\",\"9365fb8d7f8bc3e02951f9b3e9ce496d7a6a6bb4ac0b0460da607df48b24ec1a\",254,10,\"vue\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/empty.ts\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",0,1,\"ts\",0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"src/same.js\",\"adb0681e9b7144e86201eb45d2983a0c7a6504e43871ae6fced9ddde2c1f9905\",235,8,\"js\",0,0]"
+        },
+        {
+          "table": "function_params",
+          "row": "[1,\"src/a.ts\",\"a\",\"function\",0,\"orders\",null,null,0,0,1,18,24]"
+        },
+        {
+          "table": "function_params",
+          "row": "[2,\"src/b.tsx\",\"b\",\"function\",0,\"orders\",null,null,0,0,1,18,24]"
+        },
+        {
+          "table": "function_params",
+          "row": "[3,\"src/same.js\",\"a\",\"function\",0,\"orders\",null,null,0,0,1,18,24]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"acb33c95f10a73e86b79f8e93a87ad41f1827d74\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"[true,40,\\\"strict\\\",3]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"declared_test_globals\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"7\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":null,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":true,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"acb33c95f10a73e86b79f8e93a87ad41f1827d74\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
+        },
+        {
+          "table": "parse_errors",
+          "row": "[\"src/broken.ts\",1,7,\"Unexpected token\"]"
+        },
+        {
+          "table": "references",
+          "row": "[1,\"src/a.ts\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[10,\"src/a.ts\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[11,\"src/a.ts\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[12,\"src/a.ts\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[13,\"src/a.ts\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[14,\"src/a.ts\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[15,\"src/a.ts\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[16,\"src/a.ts\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[17,\"src/a.ts\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[18,\"src/a.ts\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[19,\"src/a.ts\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[2,\"src/a.ts\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[20,\"src/a.ts\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[21,\"src/b.tsx\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[22,\"src/b.tsx\",\"start\",2,2,7,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[23,\"src/b.tsx\",\"rows\",3,8,12,\"value\",1,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[24,\"src/b.tsx\",\"filter\",6,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[25,\"src/b.tsx\",\"map\",5,5,8,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[26,\"src/b.tsx\",\"filter\",4,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[27,\"src/b.tsx\",\"orders\",3,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[28,\"src/b.tsx\",\"order\",4,13,18,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[29,\"src/b.tsx\",\"status\",4,29,35,\"member\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[3,\"src/a.ts\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[30,\"src/b.tsx\",\"order\",4,23,28,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[31,\"src/b.tsx\",\"order\",5,10,15,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[32,\"src/b.tsx\",\"id\",5,33,35,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[33,\"src/b.tsx\",\"order\",5,27,32,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[34,\"src/b.tsx\",\"length\",5,56,62,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[35,\"src/b.tsx\",\"lines\",5,50,55,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[36,\"src/b.tsx\",\"order\",5,44,49,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[37,\"src/b.tsx\",\"row\",6,13,16,\"value\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[38,\"src/b.tsx\",\"total\",6,25,30,\"member\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[39,\"src/b.tsx\",\"row\",6,21,24,\"value\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[4,\"src/a.ts\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[40,\"src/b.tsx\",\"length\",7,14,20,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[41,\"src/b.tsx\",\"rows\",7,9,13,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[42,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[43,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[44,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[45,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[46,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[47,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[48,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[49,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[5,\"src/a.ts\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[50,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[51,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[52,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[53,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[54,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[55,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[56,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[57,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[58,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[59,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[6,\"src/a.ts\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[60,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[61,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[7,\"src/a.ts\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[8,\"src/a.ts\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[9,\"src/a.ts\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/a.ts\",0,\"module\",null,1,7,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/a.ts\",1,\"function\",0,1,7,\"a\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/a.ts\",2,\"arrow\",1,3,3,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/a.ts\",3,\"arrow\",1,4,4,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/a.ts\",4,\"arrow\",1,5,5,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/b.tsx\",0,\"module\",null,1,8,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/b.tsx\",1,\"function\",0,1,8,\"b\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/b.tsx\",2,\"arrow\",1,4,4,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/b.tsx\",3,\"arrow\",1,5,5,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/b.tsx\",4,\"arrow\",1,6,6,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/broken.ts\",0,\"module\",null,1,1,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/empty.ts\",0,\"module\",null,1,1,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/same.js\",0,\"module\",null,1,7,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/same.js\",1,\"function\",0,1,7,\"a\"]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/same.js\",2,\"arrow\",1,3,3,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/same.js\",3,\"arrow\",1,4,4,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"src/same.js\",4,\"arrow\",1,5,5,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[1,\"src/a.ts\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"5576eb2e3d6ab7df07d3fb28b40a67aaa8e6e667977235fbd4f4a6bb8ab37d55\",null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[10,\"src/b.tsx\",\"order\",\"param\",4,4,\"order\",0,0,null,null,null,null,null,null,null,4,13,18,2,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[11,\"src/b.tsx\",\"order\",\"param\",5,5,\"order\",0,0,null,null,null,null,null,null,null,5,10,15,3,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[12,\"src/b.tsx\",\"row\",\"param\",6,6,\"row\",0,0,null,null,null,null,null,null,null,6,13,16,4,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[13,\"src/same.js\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"a54a93b7fe3f108131196fbab2125318ff4e04fee2455b608c3f38e592dff2ad\",null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[14,\"src/same.js\",\"orders\",\"param\",1,1,\"orders\",0,0,null,null,null,\"a\",null,null,null,1,18,24,1,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[15,\"src/same.js\",\"rows\",\"const\",2,5,\"const rows\",0,0,null,null,null,\"a\",null,null,null,2,8,12,1,null,null,null,null,0,0,null,null,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[],\\\".filter\\\",[]]\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[16,\"src/same.js\",\"order\",\"param\",3,3,\"order\",0,0,null,null,null,null,null,null,null,3,13,18,2,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[17,\"src/same.js\",\"order\",\"param\",4,4,\"order\",0,0,null,null,null,null,null,null,null,4,10,15,3,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[18,\"src/same.js\",\"row\",\"param\",5,5,\"row\",0,0,null,null,null,null,null,null,null,5,13,16,4,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[2,\"src/a.ts\",\"orders\",\"param\",1,1,\"orders\",0,0,null,null,null,\"a\",null,null,null,1,18,24,1,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[3,\"src/a.ts\",\"rows\",\"const\",2,5,\"const rows\",0,0,null,null,null,\"a\",null,null,null,2,8,12,1,null,null,null,null,0,0,null,null,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[],\\\".filter\\\",[]]\",null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[4,\"src/a.ts\",\"order\",\"param\",3,3,\"order\",0,0,null,null,null,null,null,null,null,3,13,18,2,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[5,\"src/a.ts\",\"order\",\"param\",4,4,\"order\",0,0,null,null,null,null,null,null,null,4,10,15,3,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[6,\"src/a.ts\",\"row\",\"param\",5,5,\"row\",0,0,null,null,null,null,null,null,null,5,13,16,4,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[7,\"src/b.tsx\",\"b\",\"function\",1,8,\"b(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,8,1,0,null,0,0,\"c24702120afc302f0bf960490e275fd198c3aa485b9d2748eff9eddc3ecbd809\",null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[8,\"src/b.tsx\",\"orders\",\"param\",1,1,\"orders\",0,0,null,null,null,\"b\",null,null,null,1,18,24,1,null,null,null,null,0,0,null,null,null,null]"
+        },
+        {
+          "table": "symbols",
+          "row": "[9,\"src/b.tsx\",\"rows\",\"const\",3,6,\"const rows\",0,0,null,null,null,\"b\",null,null,null,3,8,12,1,null,null,null,null,0,0,null,null,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[],\\\".filter\\\",[]]\",null]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "short copied code, wanted by the config",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 3 } }",
+          ".gitignore": ".codemap/\n",
+          "a.ts": "f(1);\ng(1);\nf(1);\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[clones] 1 groups / 2 instances (mode=strict, min_tokens=3)",
+        "[churn] file_churn populated: 1 files (1 total)"
+      ],
+      "rows": [
+        {
+          "table": "bindings",
+          "row": "[1,null,\"unresolved\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[2,null,\"unresolved\",0]"
+        },
+        {
+          "table": "bindings",
+          "row": "[3,null,\"unresolved\",0]"
+        },
+        {
+          "table": "calls",
+          "row": "[1,\"a.ts\",\"<module>\",\"<module>\",\"f\",1,0,1,1,0,0,0,0,null,\"unresolved\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[2,\"a.ts\",\"<module>\",\"<module>\",\"g\",2,0,1,1,0,0,0,0,null,\"unresolved\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "calls",
+          "row": "[3,\"a.ts\",\"<module>\",\"<module>\",\"f\",3,0,1,1,0,0,0,0,null,\"unresolved\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "clone_groups",
+          "row": "[1,\"strict\",3,2]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[1,1,\"a.ts\",1,1,0,3]"
+        },
+        {
+          "table": "clone_instances",
+          "row": "[2,1,\"a.ts\",3,3,16,3]"
+        },
+        {
+          "table": "clone_token_streams",
+          "row": "[\"05f0efc78256fd16edc67c1f21c4239d0f9775f8036fb0161aee5bc86a785f05\",\"strict\",24,\"[\\\"call\\\",\\\"f:callee\\\",\\\"id:f\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"lit:n:1\\\",\\\"/\\\",\\\"/\\\",\\\"call\\\",\\\"f:callee\\\",\\\"id:g\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"lit:n:1\\\",\\\"/\\\",\\\"/\\\",\\\"call\\\",\\\"f:callee\\\",\\\"id:f\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"lit:n:1\\\",\\\"/\\\",\\\"/\\\"]\",\"[1,1,1,1,1,1,1,1,2,2,2,2,2,2,2,2,3,3,3,3,3,3,3,3]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"a.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"a.ts\",4,3,1,0,0,0,0,0,0,0,0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.ts\",\"05f0efc78256fd16edc67c1f21c4239d0f9775f8036fb0161aee5bc86a785f05\",18,4,\"ts\",0,1]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"e0f6aeba5cc0bd467aa89f2ce272147f1e86df0e\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"[true,3,\\\"strict\\\",3]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"declared_test_globals\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":true,\"minTokens\":3,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":true,\"minTokens\":3,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"e0f6aeba5cc0bd467aa89f2ce272147f1e86df0e\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[1,\"a.ts\",\"f\",1,0,1,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[2,\"a.ts\",\"g\",2,0,1,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "references",
+          "row": "[3,\"a.ts\",\"f\",3,0,1,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",0,\"module\",null,1,3,null]"
+        }
+      ],
+      "answers": []
+    }
+  },
+  {
+    "name": "copied code that the config doesn't want",
+    "steps": [
+      {
+        "write": {
+          ".codemap/config.json": "{ \"clones\": { \"enabled\": false } }",
+          ".gitignore": ".codemap/\n",
+          "a.ts": "f(1);\n"
+        },
+        "commitAllAt": "2026-01-01T12:00:00Z"
+      }
+    ],
+    "args": ["--full", "--with-clones"],
+    "is": {
+      "code": 0,
+      "says": [
+        "  Full rebuild requested...",
+        "[clones] CLI override: enabled despite config clones.enabled=false",
+        "[clones] 0 groups / 0 instances (mode=strict, min_tokens=40)",
+        "[churn] file_churn populated: 1 files (1 total)"
+      ],
+      "rows": [
+        {
+          "table": "bindings",
+          "row": "[1,null,\"unresolved\",0]"
+        },
+        {
+          "table": "calls",
+          "row": "[1,\"a.ts\",\"<module>\",\"<module>\",\"f\",1,0,1,1,0,0,0,0,null,\"unresolved\",\"ast\",null,null,0,0,null,null]"
+        },
+        {
+          "table": "clone_token_streams",
+          "row": "[\"aa1dffeb025d2702cd0594b5b3c7b3e21fe1b91f649b37b8de347c9c103254d2\",\"strict\",8,\"[\\\"call\\\",\\\"f:callee\\\",\\\"id:f\\\",\\\"/\\\",\\\"f:arguments\\\",\\\"lit:n:1\\\",\\\"/\\\",\\\"/\\\"]\",\"[1,1,1,1,1,1,1,1]\"]"
+        },
+        {
+          "table": "file_churn",
+          "row": "[\"a.ts\",1,1.0,null,null,\"2026-01-01T12:00:00.000Z\",null,\"git\",\"[20454]\"]"
+        },
+        {
+          "table": "file_metrics",
+          "row": "[\"a.ts\",2,1,1,0,0,0,0,0,0,0,0,0]"
+        },
+        {
+          "table": "files",
+          "row": "[\"a.ts\",\"aa1dffeb025d2702cd0594b5b3c7b3e21fe1b91f649b37b8de347c9c103254d2\",6,2,\"ts\",0,1]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_config_fingerprint\",\"90||no-lines\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_commit\",\"b59dbf1f5953dcca664f37a82d57e1849ebc09cf\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"churn_indexed_day\",\"20454\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_enabled\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"clones_settings\",\"[true,40,\\\"strict\\\",3]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"declared_test_globals\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"file_count\",\"1\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_coverage\",\"full\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"index_settings\",{\"configured\":{\"clones\":{\"enabled\":false,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":null},\"clones\":{\"enabled\":true,\"minTokens\":40,\"mode\":\"strict\"},\"churnLines\":false}]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"last_indexed_commit\",\"b59dbf1f5953dcca664f37a82d57e1849ebc09cf\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"resolution_coverage\",\"{\\\"total\\\":0,\\\"resolved\\\":0,\\\"external\\\":0,\\\"not_indexed\\\":0,\\\"unresolved\\\":0,\\\"unresolved_ratio\\\":0,\\\"top_unresolved\\\":[],\\\"top_not_indexed\\\":[]}\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"schema_version\",\"54\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tracked_manifests\",\"[]\"]"
+        },
+        {
+          "table": "meta",
+          "row": "[\"tsconfig_files\",\"[\\\"tsconfig.json\\\"]\"]"
+        },
+        {
+          "table": "references",
+          "row": "[1,\"a.ts\",\"f\",1,0,1,\"value\",0,0,0,0,null,0,null]"
+        },
+        {
+          "table": "scopes",
+          "row": "[\"a.ts\",0,\"module\",null,1,1,null]"
         }
       ],
       "answers": []

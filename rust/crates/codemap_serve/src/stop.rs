@@ -1,29 +1,22 @@
-use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 
-use codemap_db::rusqlite::{Connection, InterruptHandle};
+use codemap_db::rusqlite::{self, Connection};
+
+/// How many steps SQLite takes between two looks, less than a millisecond.
+const STEPS: i32 = 10_000;
 
 /// Tells the work of one call that nobody waits for it any more.
-#[derive(Clone, Default)]
-pub(crate) struct Stop(Arc<State>);
-
-#[derive(Default)]
-struct State {
-    is_set: AtomicBool,
-    /// Ends the query that is running
-    query: Mutex<Option<InterruptHandle>>,
-}
-
-impl fmt::Debug for Stop {
-    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        write!(formatter, "Stop({})", self.is_set())
-    }
-}
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Stop(Arc<AtomicBool>);
 
 impl Stop {
     pub(crate) fn is_set(&self) -> bool {
-        self.0.is_set.load(Ordering::Acquire)
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set(&self) {
+        self.0.store(true, Ordering::Release);
     }
 
     /// Whether both are the same one.
@@ -31,19 +24,27 @@ impl Stop {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
-    pub(crate) fn set(&self) {
-        self.0.is_set.store(true, Ordering::Release);
-        if let Some(query) = &*self.0.query.lock().unwrap_or_else(PoisonError::into_inner) {
-            query.interrupt();
-        }
+    /// From now on, a query on this connection ends with the call. To interrupt
+    /// SQLite from outside isn't enough: it forgets that before a query begins.
+    pub(crate) fn ends_queries_of(&self, db: &mut Connection) -> rusqlite::Result<()> {
+        let stop = self.clone();
+        db.progress_handler(STEPS, Some(move || stop.is_set()))
     }
+}
 
-    /// From now on, a query on this connection ends with the call.
-    pub(crate) fn ends_queries_of(&self, db: &Connection) {
-        let handle = db.get_interrupt_handle();
-        *self.0.query.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
-        if self.is_set() {
-            db.get_interrupt_handle().interrupt();
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ends_a_query_that_begins_too_late() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let stop = Stop::default();
+        stop.ends_queries_of(&mut db).unwrap();
+        let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0));
+        assert_eq!(count("SELECT 1"), Ok(1));
+        stop.set();
+        let endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
+        assert!(count(endless).is_err());
     }
 }

@@ -2,11 +2,7 @@
 
 What coding agents get: `codemap agents install`, `status` and `uninstall`, the removal of what the old `agents init` wrote, and the texts of `codemap skill` and `codemap rule`. Port of `agents-*.ts`, `jsonc.ts`, `agent-content.ts` and the part of `codemap-invocation.ts` that writes an MCP entry.
 
-The texts in `templates/` are compiled in, so nothing has to be found on the disk. A test compares the list of sections with the folder.
-
-## Generated sections
-
-`recipe-catalog` and `schema` come from the program. Whoever prints the skill passes a function for them, with `recipes_section` and `schema_section` for the text. Without an answer, the text of the template says where to look.
+The texts in `templates/` are compiled in, so nothing has to be found on the disk. A test compares the list of sections with the folder. The topics `recipe-catalog` and `schema` come from the program itself.
 
 ## Differences
 

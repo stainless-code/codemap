@@ -46,7 +46,7 @@ pub fn first_keyword(sql: &str) -> Option<String> {
 }
 
 /// Without comments.
-fn tokens(sql: &str) -> Vec<&str> {
+pub fn tokens(sql: &str) -> Vec<&str> {
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r#"(?x) --[^\n]* | /\*(?s:.*?)(?:\*/|$)
@@ -131,6 +131,14 @@ fn plain_name(token: &str) -> String {
     let inner =
         quotes.iter().find_map(|(open, close)| token.strip_prefix(*open)?.strip_suffix(*close));
     inner.unwrap_or(token).to_lowercase()
+}
+
+/// Whether the answer may depend on `file_churn`, or on `meta`, which says what
+/// that is made of.
+pub fn reads_churn(sql: &str) -> bool {
+    static CHURN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)churn|\bmeta\b").expect("a valid pattern"));
+    CHURN.is_match(sql)
 }
 
 #[cfg(test)]

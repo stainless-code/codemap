@@ -6,15 +6,18 @@
 //! server that ends can stop it at once.
 
 use std::env;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_answers::{self as answers, AutoIndexed, Unusable};
-use codemap_index::Running;
+use codemap_db::rusqlite::{self, Connection};
+use codemap_index::{
+    AutoIndexed, Freshness, Need, Opened, Problem, Running, open_current, open_if_current,
+};
 use codemap_project::Config;
+use serde_json::Value;
 
 use crate::answer::Failure;
 use crate::log;
@@ -25,8 +28,15 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 /// How often a waiting call looks around.
 const LOOK: Duration = Duration::from_millis(50);
 
-/// Why a call got no index.
-type Refused<T> = Result<T, Failure>;
+/// The index for one answer.
+pub(crate) struct Open {
+    pub(crate) db: Connection,
+    pub(crate) freshness: Freshness,
+    /// Whether the freshness says more than that all is well.
+    pub(crate) has_news: bool,
+}
+
+type Refusable<T> = Result<T, Failure>;
 
 #[derive(Debug)]
 pub(crate) struct Index {
@@ -36,15 +46,22 @@ pub(crate) struct Index {
     run_ended: Condvar,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct State {
     run: Option<Run>,
     /// How many runs have ended. A call that waits compares it.
     ended: u64,
-    /// Why the last run failed
-    failure: Option<String>,
+    /// What came out of the last run
+    outcome: Outcome,
     is_stopped: bool,
 }
+
+impl State {
+    const NEW: Self = Self { run: None, ended: 0, outcome: Ok(None), is_stopped: false };
+}
+
+/// What a run did, or why it failed.
+type Outcome = Result<Option<AutoIndexed>, String>;
 
 #[derive(Debug)]
 struct Run {
@@ -55,67 +72,74 @@ struct Run {
 
 impl Index {
     pub(crate) fn new(command: Vec<String>) -> Self {
-        Self { command, state: Mutex::default(), run_ended: Condvar::new() }
+        Self { command, state: Mutex::new(State::NEW), run_ended: Condvar::new() }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The index for an answer. Makes a new one if there is none that can
-    /// answer, unless the config forbids it.
+    /// The index for an answer, up to date unless the config forbids that.
     pub(crate) fn open(
         &'static self,
         config: &Config,
-        reader: &str,
+        need: &Need,
         call: &Call,
-    ) -> Refused<answers::Index> {
-        let started = Instant::now();
-        let mut has_waited = false;
+    ) -> Refusable<Open> {
+        let mut auto_indexed = None;
+        let mut need = *need;
         loop {
-            let problem = match answers::Index::open(config, reader) {
-                Ok(mut index) => {
-                    call.stop.ends_queries_of(&index.db);
-                    if has_waited {
-                        let files = index.freshness.coverage.indexed_files;
-                        let elapsed_ms = millis(started.elapsed());
-                        index.freshness.auto_indexed =
-                            Some(AutoIndexed { mode: "full", files, elapsed_ms });
-                    }
-                    return Ok(index);
-                }
-                Err(problem) => problem,
-            };
-            if matches!(problem, Unusable::Old)
-                && let Some(newer) = newer_version(config)
-            {
+            if let Some(newer) = newer_version(config) {
                 return Err(newer);
             }
-            let is_curable = !matches!(problem, Unusable::Unreadable { .. });
-            if !is_curable || !config.auto_index {
-                return Err(Failure::new(400, problem.to_string()));
+            let opened = if config.auto_index && !need.no_update {
+                let db = open_if_current(config, &need).map_err(|problem| failure_of(&problem))?;
+                db.map(|db| Opened { db, freshness: None })
+            } else {
+                Some(
+                    open_current(config, &need, &mut |_| {})
+                        .map_err(|problem| failure_of(&problem))?,
+                )
+            };
+            if let Some(Opened { mut db, freshness }) = opened {
+                let broken = |error: rusqlite::Error| failure_of(&error.into());
+                call.stop.ends_queries_of(&mut db).map_err(broken)?;
+                let has_news = freshness.is_some() || auto_indexed.is_some();
+                let freshness = match freshness {
+                    Some(freshness) => freshness,
+                    None => Freshness::read(&db, config).map_err(broken)?,
+                };
+                let freshness = Freshness { auto_indexed, ..freshness };
+                return Ok(Open { db, freshness, has_news });
             }
-            self.wait_for_run(config, call)?;
-            has_waited = true;
+            let started = Instant::now();
+            let (run, is_own) = self.wait_for_run(config, call)?;
+            // A run that was going on may have read a file before its last edit.
+            need.no_update = is_own;
+            auto_indexed =
+                run.map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
         }
     }
 
-    /// Starts to make the index if there is none that can answer.
+    /// Brings the index up to date before somebody asks.
     pub(crate) fn prepare(&'static self, config: &Config) {
-        let is_missing = matches!(
-            answers::Index::open(config, ""),
-            Err(Unusable::Absent | Unusable::Old | Unusable::Unfinished)
-        );
-        if is_missing && config.auto_index && newer_version(config).is_none() {
-            let mut state = self.state();
-            if let Err(Failure { message, .. }) = self.start(&mut state) {
-                log(format!("codemap: {message}"));
-            }
+        if !config.auto_index || newer_version(config).is_some() {
+            return;
+        }
+        let started = self.start(&mut self.state());
+        if let Err(Failure { message, .. }) = started {
+            log(format!("codemap: {message}"));
         }
     }
 
-    fn wait_for_run(&'static self, config: &Config, call: &Call) -> Refused<()> {
+    /// What the run did, and whether it began after the call.
+    fn wait_for_run(
+        &'static self,
+        config: &Config,
+        call: &Call,
+    ) -> Refusable<(Option<AutoIndexed>, bool)> {
         let mut state = self.state();
+        let is_own = state.run.is_none();
         self.start(&mut state)?;
         let before = state.ended;
         loop {
@@ -123,10 +147,10 @@ impl Index {
                 return Err(Failure::new(500, "The call was cancelled."));
             }
             if state.ended > before {
-                return state
-                    .failure
-                    .clone()
-                    .map_or(Ok(()), |reason| Err(Failure::new(500, reason)));
+                let outcome = state.outcome.clone();
+                return outcome
+                    .map(|run| (run, is_own))
+                    .map_err(|reason| Failure::new(500, reason));
             }
             if Instant::now() >= call.deadline {
                 return Err(Failure::new(503, still_building(config)));
@@ -138,7 +162,8 @@ impl Index {
         }
     }
 
-    fn start(&'static self, state: &mut State) -> Refused<()> {
+    /// Starts a run, unless one is going on.
+    fn start(&'static self, state: &mut State) -> Refusable<()> {
         if state.run.is_some() || state.is_stopped {
             return Ok(());
         }
@@ -146,37 +171,39 @@ impl Index {
             Command::new(program)
                 .args(&self.command)
                 .stdin(Stdio::piped())
-                .stdout(Stdio::null())
+                .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
         });
         let mut child = started.map_err(|error| {
             Failure::new(500, format!("The index can't be made, because codemap doesn't start: {error}. After an update of codemap, restart this server."))
         })?;
-        let (Some(input), Some(errors)) = (child.stdin.take(), child.stderr.take()) else {
-            unreachable!("both are pipes");
+        let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let (Some(input), Some(output), Some(errors)) = pipes else {
+            unreachable!("all of them are pipes");
         };
         state.run = Some(Run { child, _input: input });
-        thread::spawn(move || self.follow(BufReader::new(errors)));
+        thread::spawn(move || self.follow(BufReader::new(errors), output));
         Ok(())
     }
 
     /// Passes on what the run says, until it ends.
-    fn follow(&self, errors: impl BufRead) {
+    fn follow(&self, errors: impl BufRead, mut output: impl Read) {
         let mut last = None;
         for line in errors.lines().map_while(Result::ok) {
             log(&line);
             last = Some(line);
         }
+        let mut report = String::new();
+        drop(output.read_to_string(&mut report));
         let mut state = self.state();
         let Some(mut run) = state.run.take() else { return };
-        let status = run.child.wait();
-        state.failure = match status {
-            Ok(status) if status.success() => None,
+        state.outcome = match run.child.wait() {
+            Ok(status) if status.success() => Ok(read_report(&report)),
             Ok(status) => {
-                Some(last.unwrap_or_else(|| format!("The index run stopped early ({status}).")))
+                Err(last.unwrap_or_else(|| format!("The index run stopped early ({status}).")))
             }
-            Err(error) => Some(error.to_string()),
+            Err(error) => Err(error.to_string()),
         };
         state.ended += 1;
         drop(state);
@@ -195,6 +222,19 @@ impl Index {
         drop(state);
         self.run_ended.notify_all();
     }
+}
+
+/// A run says on stdout what it did, or nothing if there was nothing to do.
+fn read_report(report: &str) -> Option<AutoIndexed> {
+    let report: Value = serde_json::from_str(report).ok()?;
+    let mode = ["full", "incremental"].into_iter().find(|mode| report["mode"] == *mode)?;
+    let files = usize::try_from(report["files"].as_u64()?).ok()?;
+    Some(AutoIndexed { mode, files, elapsed_ms: report["elapsed_ms"].as_u64()? })
+}
+
+fn failure_of(problem: &Problem) -> Failure {
+    let status = if matches!(problem, Problem::Refusal(_)) { 400 } else { 500 };
+    Failure::new(status, problem.to_string())
 }
 
 fn still_building(config: &Config) -> String {

@@ -1,7 +1,9 @@
-use codemap_answers::Freshness;
+use codemap_index::Freshness;
 use codemap_text::js;
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::index::Open;
 
 /// What a tool found.
 #[derive(Debug)]
@@ -10,6 +12,8 @@ pub(crate) struct Answer {
     pub(crate) notes: Notes,
     /// How its index stands to the files, if it has one
     pub(crate) freshness: Option<Freshness>,
+    /// Whether that says more than that all is well.
+    pub(crate) has_news: bool,
 }
 
 #[derive(Debug)]
@@ -44,8 +48,12 @@ pub(crate) struct Failure {
 }
 
 impl Answer {
+    pub(crate) fn from_index(json: String, Open { freshness, has_news, .. }: Open) -> Self {
+        Self { freshness: Some(freshness), has_news, ..Self::json(json) }
+    }
+
     pub(crate) fn json(json: String) -> Self {
-        Self { body: Body::Json(json), notes: Notes::default(), freshness: None }
+        Self { body: Body::Json(json), notes: Notes::default(), freshness: None, has_news: false }
     }
 }
 

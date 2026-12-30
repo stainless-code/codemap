@@ -1,5 +1,6 @@
 use std::fs::{self, Metadata};
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
+use std::time::SystemTime;
 
 use rustc_hash::FxHashSet;
 
@@ -88,6 +89,18 @@ pub fn in_project(root: &Path, path: &str) -> String {
     }
 }
 
+/// As [`in_project`], but a path that already counts from `root`, or that is
+/// outside, stays as it is written.
+pub fn in_project_or_as_written(root: &Path, path: &str) -> String {
+    let found = in_project(root, path);
+    let is_moved = Path::new(path).is_absolute() || found != normal(&with_slashes(path));
+    if !is_moved || found == ".." || found.starts_with("../") {
+        return path.to_owned();
+    }
+    let is_folder = path.ends_with('/') && !found.is_empty();
+    if is_folder { found + "/" } else { found }
+}
+
 /// `path.posix.normalize` of Node, without a slash at the end.
 fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
@@ -106,6 +119,43 @@ fn normal(path: &str) -> String {
 /// Whether a folder or the file itself has one of these names.
 pub fn is_excluded(path: &str, names: &[String]) -> bool {
     path.split(['/', '\\']).any(|part| names.iter().any(|name| name == part))
+}
+
+/// What tells whether somebody has changed a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileState {
+    size: u64,
+    modified: Option<SystemTime>,
+    /// The number of the file, and when its settings changed.
+    #[cfg(unix)]
+    own: (u64, i64, i64),
+}
+
+/// Nothing if there is no file. Follows links.
+pub fn state_of(path: &Path) -> Option<FileState> {
+    let found = fs::metadata(path).ok()?;
+    Some(FileState {
+        size: found.len(),
+        modified: found.modified().ok(),
+        #[cfg(unix)]
+        own: {
+            use std::os::unix::fs::MetadataExt;
+            (found.ino(), found.ctime(), found.ctime_nsec())
+        },
+    })
+}
+
+/// When the content or the settings of a file or folder changed, in
+/// milliseconds since 1970.
+pub fn changed_at(found: &Metadata) -> Option<i64> {
+    let modified = found.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    let modified = i64::try_from(modified.as_millis()).ok()?;
+    #[cfg(unix)]
+    let modified = {
+        use std::os::unix::fs::MetadataExt;
+        modified.max(found.ctime() * 1000 + found.ctime_nsec() / 1_000_000)
+    };
+    Some(modified)
 }
 
 /// Looks at files without following a link, also not in a folder above.

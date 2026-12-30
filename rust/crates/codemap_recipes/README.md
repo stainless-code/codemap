@@ -1,0 +1,15 @@
+# codemap_recipes
+
+The recipes of codemap and of a project: SQL with a name, parameters and a text. Port of `recipes-loader.ts`, `query-recipes.ts`, `recipe-params.ts`, `apply-command-template.ts` and `recipe-recency.ts`.
+
+```rust
+let catalog = Catalog::load(&config.state_dir);
+let recipe = catalog.find("fan-in").ok_or_else(|| catalog.unknown("fan-in", "codemap"))?;
+let values = recipe.resolve(&given, Some(&config.root))?;
+let rows = Question { sql: &recipe.sql, recipe: Some(&recipe), values: &values.0, changed_files: None }.rows(&db)?;
+let actions = recipe.actions_for(&given);
+```
+
+- **`templates/recipes` is compiled in** by `build.rs`. A new recipe is two files there, and no line here.
+- **A recipe of the project** in `.codemap/recipes` takes the place of one of codemap with the same id, also if it can't be used. `notes` says which can't.
+- **Paths in parameters** count from the project. `read_typed` reads those that a person typed, which count from the current folder.
