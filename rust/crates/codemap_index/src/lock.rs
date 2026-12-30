@@ -188,8 +188,9 @@ impl Content {
     }
 }
 
+/// Whether a program with this number is running.
 #[cfg(unix)]
-fn is_alive(pid: u32) -> bool {
+pub fn is_alive(pid: u32) -> bool {
     use rustix::io::Errno;
     use rustix::process::{Pid, test_kill_process};
     let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
@@ -197,8 +198,9 @@ fn is_alive(pid: u32) -> bool {
     pid.is_some_and(|pid| test_kill_process(pid) != Err(Errno::SRCH))
 }
 
+/// Whether a program with this number is running.
 #[cfg(not(unix))]
-fn is_alive(pid: u32) -> bool {
+pub fn is_alive(pid: u32) -> bool {
     let filter = format!("PID eq {pid}");
     let listed =
         process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();

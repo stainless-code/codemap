@@ -197,6 +197,17 @@ pub(crate) fn check(settings: &Value) -> Result<(), String> {
     if problems.found.is_empty() { Ok(()) } else { Err(problems.describe(settings)) }
 }
 
+/// The settings that nobody knows: the place of what holds them, and their names.
+pub(crate) fn unknown_settings(settings: &Value) -> Vec<(Vec<String>, Vec<String>)> {
+    let mut problems = Problems::default();
+    problems.check(Some(settings), &Kind::Fields { of: SETTINGS, then: None });
+    let unknown = problems.found.into_iter().filter_map(|problem| match problem.what {
+        What::Unknown(names) => Some((problem.path, names)),
+        What::Wrong(_) => None,
+    });
+    unknown.collect()
+}
+
 enum What {
     Wrong(String),
     Unknown(Vec<String>),

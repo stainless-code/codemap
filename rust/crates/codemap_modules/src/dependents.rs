@@ -32,9 +32,16 @@ pub struct Dependents {
     pub importers: IndexMap<String, String>,
 }
 
-struct NamedImport {
-    file: String,
-    specifier: String,
+/// An import by the name of a package, or through an alias.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedImport {
+    pub file: String,
+    pub specifier: String,
+    pub is_type_only: bool,
+}
+
+struct ReadImport {
+    import: NamedImport,
     leads_to: LeadsTo,
 }
 
@@ -43,7 +50,7 @@ enum LeadsTo {
     /// Certainly to no file.
     Nothing,
     /// The index doesn't say where a re-export leads outside of it. Looking on
-    /// the disk takes time, and few of them name a package that has changed.
+    /// the disk takes time, and most of them name a library.
     NotLookedUp,
 }
 
@@ -51,17 +58,17 @@ pub struct PackageDependents<'a> {
     modules: &'a Modules,
     project_files: FxHashSet<String>,
     /// By the name of the package.
-    imports: FxHashMap<String, Vec<NamedImport>>,
+    imports: FxHashMap<String, Vec<ReadImport>>,
     known: Memo<String, Rc<[Rc<Dependents>]>>,
 }
 
 const IMPORTS: &str = "
-    SELECT file_path, source, resolved_path, 0 FROM imports
+    SELECT file_path, source, resolved_path, 0, is_type_only FROM imports
     UNION ALL
-    SELECT file_path, re_export_source, re_export_resolved_path, 1
+    SELECT file_path, re_export_source, re_export_resolved_path, 1, 0
     FROM exports WHERE re_export_source IS NOT NULL
     UNION ALL
-    SELECT file_path, source_text, resolved_path, 0
+    SELECT file_path, source_text, resolved_path, 0, 0
     FROM dynamic_imports WHERE source_kind = 'literal' AND source_text IS NOT NULL";
 
 impl<'a> PackageDependents<'a> {
@@ -70,7 +77,7 @@ impl<'a> PackageDependents<'a> {
             .prepare("SELECT path FROM files")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        let mut imports: FxHashMap<String, Vec<NamedImport>> = FxHashMap::default();
+        let mut imports: FxHashMap<String, Vec<ReadImport>> = FxHashMap::default();
         let mut statement = db.prepare(IMPORTS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
@@ -85,7 +92,9 @@ impl<'a> PackageDependents<'a> {
                 None => LeadsTo::Nothing,
             };
             let of_package = imports.entry(package_name(specifier).to_owned()).or_default();
-            of_package.push(NamedImport { file, specifier: specifier.to_owned(), leads_to });
+            let import =
+                NamedImport { file, specifier: specifier.to_owned(), is_type_only: row.get(4)? };
+            of_package.push(ReadImport { import, leads_to });
         }
         Ok(Self { modules, project_files, imports, known: Memo::default() })
     }
@@ -105,6 +114,51 @@ impl<'a> PackageDependents<'a> {
         groups.filter(is_concerned).collect()
     }
 
+    /// All imports that could lead to code of a package of the project, but
+    /// don't.
+    pub fn unfollowed(&self) -> Vec<&NamedImport> {
+        let mut folders: Vec<&str> =
+            self.project_files.iter().map(|file| folder_of(file)).collect();
+        folders.sort_unstable();
+        folders.dedup();
+        let mut seen = FxHashSet::default();
+        let mut unfollowed = Vec::new();
+        for package in folders.into_iter().flat_map(|folder| self.modules.packages_around(folder)) {
+            if seen.insert(package.folder().to_owned()) {
+                let open = self.open_imports(&package).filter(|import| self.can_use_code(import));
+                unfollowed.extend(open.map(|read| &read.import));
+            }
+        }
+        unfollowed
+    }
+
+    fn target_of<'i>(&self, read: &'i ReadImport) -> Option<Cow<'i, str>> {
+        let ReadImport { import, leads_to } = read;
+        match leads_to {
+            LeadsTo::File(path) => Some(Cow::Borrowed(path)),
+            LeadsTo::Nothing => None,
+            LeadsTo::NotLookedUp => self
+                .modules
+                .resolve(&import.file, &import.specifier, ImportKind::Import)
+                .map(Cow::Owned),
+        }
+    }
+
+    fn can_use_code(&self, read: &ReadImport) -> bool {
+        let ending = read.import.specifier.rsplit_once('.').map_or("", |(_, ending)| ending);
+        let is_declared =
+            |path: Cow<str>| is_declaration(&path) && self.project_files.contains(&*path);
+        !ending.eq_ignore_ascii_case("css")
+            && ending != "json"
+            && !self.target_of(read).is_some_and(is_declared)
+    }
+
+    fn open_imports(&self, package: &OwnPackage) -> impl Iterator<Item = &ReadImport> {
+        let build = Build::of(self, package);
+        let named = self.imports.get(package.name()).map_or(&[][..], Vec::as_slice);
+        named.iter().filter(move |import| self.is_open(package, import, &build))
+    }
+
     /// The `package.json` around `file` that nobody can read, up to the project.
     pub fn unreadable_around(&self, file: &str) -> Vec<String> {
         let packages = self.modules.resolver.packages();
@@ -120,10 +174,8 @@ impl<'a> PackageDependents<'a> {
     fn of_package(&self, package: &OwnPackage) -> Rc<[Rc<Dependents>]> {
         self.known.get(package.folder(), || {
             let mut groups: IndexMap<Vec<String>, IndexMap<String, String>> = IndexMap::new();
-            let build = Build::of(self, package);
             let mut sources_of: FxHashMap<&str, Vec<String>> = FxHashMap::default();
-            let named = self.imports.get(package.name()).map_or(&[][..], Vec::as_slice);
-            for import in named.iter().filter(|import| self.is_open(package, import, &build)) {
+            for ReadImport { import, .. } in self.open_imports(package) {
                 let sources = sources_of
                     .entry(&import.specifier)
                     .or_insert_with(|| self.sources_of(package, &import.specifier));
@@ -140,15 +192,9 @@ impl<'a> PackageDependents<'a> {
     }
 
     /// Whether the import doesn't lead to source of the package.
-    fn is_open(&self, package: &OwnPackage, import: &NamedImport, build: &Build) -> bool {
-        let NamedImport { file, specifier, leads_to } = import;
-        let resolved = match leads_to {
-            LeadsTo::File(path) => Some(Cow::Borrowed(&**path)),
-            LeadsTo::Nothing => None,
-            LeadsTo::NotLookedUp => {
-                self.modules.resolve(file, specifier, ImportKind::Import).map(Cow::Owned)
-            }
-        };
+    fn is_open(&self, package: &OwnPackage, read: &ReadImport, build: &Build) -> bool {
+        let NamedImport { file, specifier, .. } = &read.import;
+        let resolved = self.target_of(read);
         let is_project_file = |path: &str| self.project_files.contains(path);
         let meant =
             self.modules.packages_meant_by(file, specifier, resolved.as_deref(), is_project_file);
@@ -194,14 +240,14 @@ impl<'a> PackageDependents<'a> {
 }
 
 /// Where the source of a file could be that Git tracks although it was built.
-struct Build<'a> {
-    folder: &'a str,
+struct Build {
+    folder: String,
     /// The package itself and what is in it.
     folders: Vec<String>,
 }
 
-impl<'a> Build<'a> {
-    fn of(dependents: &PackageDependents, package: &'a OwnPackage) -> Self {
+impl Build {
+    fn of(dependents: &PackageDependents, package: &OwnPackage) -> Self {
         let folder = package.folder();
         let mut folders = vec![folder.to_owned()];
         let entries = std::fs::read_dir(dependents.modules.root.join(folder));
@@ -212,7 +258,7 @@ impl<'a> Build<'a> {
                 folders.push(join(folder, &name.to_string_lossy()));
             }
         }
-        Self { folder, folders }
+        Self { folder: folder.to_owned(), folders }
     }
 
     /// `lib/a.js` beside `src/a.ts`.
@@ -220,7 +266,7 @@ impl<'a> Build<'a> {
         let Some(name) = JAVASCRIPT.iter().find_map(|end| path.strip_suffix(end)) else {
             return false;
         };
-        let inside = match self.folder {
+        let inside = match &*self.folder {
             "." => name.to_owned(),
             folder => relative(Path::new(folder), Path::new(name)),
         };

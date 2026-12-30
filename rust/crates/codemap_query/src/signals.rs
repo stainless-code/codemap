@@ -139,7 +139,7 @@ fn stable(value: &Value) -> String {
     }
 }
 
-fn hash(text: &str) -> String {
+pub(crate) fn hash(text: &str) -> String {
     use std::fmt::Write;
     let mut hash = String::new();
     for byte in Sha256::digest(text) {

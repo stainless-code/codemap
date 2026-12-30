@@ -6,3 +6,12 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 - **`Findings`** counts what a recipe found. Some have several rows for one finding.
 - **`row_key`** says which row is the same one after an edit, and **`diff_rows`** which are new and gone. `introduced_rows` knows the groups of a recipe and moved files.
 - **`signals`** gives rows a `signal_id` and an `evidence_hash`, so that an agent can cite them.
+- **`Question::notices`** says what an answer doesn't know: missing coverage, no rules, a limit that cut the list. `not_measured` means that a count would be a lie.
+- **`format`** writes rows for other programs, also those of gates. **`group_rows`**, **`compare_with_baseline`** and **`surface`** are `--group-by`, `--baseline` and `--surface`.
+
+## Still missing
+
+- The table `hits`, which exists for one query with a text to search for.
+- The edit rows of `unused-imports` and `migrate-import-source`, and the formats `diff` and `diff-json`.
+- The notices of `find-symbol-references` and `rename-preview`.
+- `--text`, `--ephemeral`, `--position`, `--base`, `--print-plan`, `query batch`, and an index of some files only.

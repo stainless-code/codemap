@@ -70,7 +70,7 @@ static PLUGIN: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^(?:(@[^/]+)\/)?([a-z\d]+)-[a-z\d]+(?:-(.+))?$", ""));
 
 /// `@types/a__b` declares the types of `@a/b`.
-pub(super) fn imported_name(name: &str) -> String {
+pub fn imported_name(name: &str) -> String {
     if name == "bun-types" {
         return "bun".to_owned();
     }

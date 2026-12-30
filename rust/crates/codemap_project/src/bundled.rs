@@ -14,25 +14,36 @@ static NAME: LazyLock<Regex> = LazyLock::new(|| {
 static MAY_BE_MINIFIED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\.(?:[cm]?js|css)$").expect("a valid pattern"));
 
-const HEAD: u64 = 64 * 1024;
-const MINIFIED_FROM: u64 = 4 * 1024;
+const HEAD: usize = 64 * 1024;
+const MINIFIED_FROM: usize = 4 * 1024;
 const MINIFIED_MEAN_LINE: usize = 500;
 
 /// Code that a tool wrote: bundles, and files with very long lines.
 pub(crate) fn is_bundled(root: &Path, path: &str) -> bool {
-    NAME.is_match(&path.replace('\\', "/"))
-        || (MAY_BE_MINIFIED.is_match(path)
-            && has_very_long_lines(&root.join(path)).unwrap_or(false))
+    let head = || {
+        let mut head = Vec::new();
+        File::open(root.join(path))?.take(HEAD as u64).read_to_end(&mut head)?;
+        io::Result::Ok(head)
+    };
+    has_bundled_name(path)
+        || (MAY_BE_MINIFIED.is_match(path) && head().is_ok_and(|head| has_very_long_lines(&head)))
 }
 
-fn has_very_long_lines(path: &Path) -> io::Result<bool> {
-    let file = File::open(path)?;
-    if file.metadata()?.len() < MINIFIED_FROM {
-        return Ok(false);
+/// The same for a file that was read already.
+pub fn is_bundled_text(path: &str, bytes: &[u8]) -> bool {
+    has_bundled_name(path)
+        || (MAY_BE_MINIFIED.is_match(path) && has_very_long_lines(&bytes[..bytes.len().min(HEAD)]))
+}
+
+pub(crate) fn has_bundled_name(path: &str) -> bool {
+    NAME.is_match(&path.replace('\\', "/"))
+}
+
+fn has_very_long_lines(head: &[u8]) -> bool {
+    if head.len() < MINIFIED_FROM {
+        return false;
     }
-    let mut head = Vec::new();
-    file.take(HEAD).read_to_end(&mut head)?;
     let is_open = usize::from(head.last() != Some(&b'\n'));
     let lines = head.split(|byte| *byte == b'\n').count() - 1 + is_open;
-    Ok(head.len() > MINIFIED_MEAN_LINE * lines)
+    head.len() > MINIFIED_MEAN_LINE * lines
 }

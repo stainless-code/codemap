@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
-use crate::left_out::missing_calls_note;
+use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
 use crate::place::Place;
 use crate::possible_calls::{NotChecked, PossibleCalls, find_possible_calls};
@@ -217,7 +217,7 @@ fn answer(
         question.index_warning.map(notes::outdated_index_note).into_iter().collect();
     let mut doubts = if let Some(callers) = &mut callers {
         if let Some(project) = project {
-            gaps.extend(missing_calls_note(db, project)?);
+            gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
         }
         if !rows.is_empty() {
             gaps.extend(unfollowed_callers_note(db)?);

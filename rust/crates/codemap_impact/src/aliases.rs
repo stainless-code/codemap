@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use codemap_modules::paths::name_of;
-use codemap_modules::{is_built_in, package_name};
+use codemap_modules::{Modules, NamedImport, is_built_in, package_name};
 use regex::Regex;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
@@ -70,6 +70,41 @@ impl<'db> UnfollowedImports<'db> {
         Ok(paths.contains(path_behind_alias(specifier)))
     }
 }
+
+/// Imports through an alias that lead nowhere, although a file of the project
+/// has that name.
+pub fn unfollowed_aliases(
+    db: &Connection,
+    modules: &Modules,
+) -> rusqlite::Result<Vec<NamedImport>> {
+    let mut unresolved = rows(db, UNRESOLVED, [], |row| {
+        let (file, specifier, is_type_only) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        Ok(NamedImport { file, specifier, is_type_only })
+    })?;
+    unresolved.retain(|import| {
+        !import.specifier.starts_with(['.', '/']) && !is_made_up(&import.specifier)
+    });
+    if unresolved.is_empty() {
+        return Ok(unresolved);
+    }
+    let (packages, paths) = (declared_packages(db)?, ends_of_paths(db)?);
+    unresolved.retain(|NamedImport { file, specifier, .. }| {
+        let can_be_package = PACKAGE_NAME.is_match(specifier);
+        !(can_be_package && packages.contains(package_name(specifier)))
+            && paths.contains(path_behind_alias(specifier))
+            && (!can_be_package || modules.has_alias_into_project(file, specifier))
+    });
+    Ok(unresolved)
+}
+
+const UNRESOLVED: &str = "
+    SELECT file_path, source, is_type_only FROM imports WHERE resolved_path IS NULL
+    UNION ALL
+    SELECT file_path, re_export_source, 0 FROM exports
+    WHERE re_export_source IS NOT NULL AND re_export_resolved_path IS NULL
+    UNION ALL
+    SELECT file_path, source_text, 0 FROM dynamic_imports
+    WHERE source_kind = 'literal' AND source_text IS NOT NULL AND resolved_path IS NULL";
 
 fn declared_packages(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     let packages = rows(db, "SELECT DISTINCT package FROM declared_packages", [], |row| row.get(0));
