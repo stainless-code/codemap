@@ -9,6 +9,9 @@ pub(crate) const USAGE: &str = r#"Usage: codemap [options] [command]
 This is the next version of codemap. It has these commands so far:
   codemap [--root DIR] [--config FILE] --full
   codemap query [--json] "<SQL>"
+  codemap query [--json] --recipe <id>
+  codemap recipes [<term>] [--json]   # browse or search recipes
+  codemap schema [--compact]          # tables and columns of the index
   codemap impact <target> [--json]
   codemap changes [--base <ref>] [--limit <N>] [--json]
   codemap pr-comment <report>... [--json]
@@ -16,6 +19,13 @@ This is the next version of codemap. It has these commands so far:
   codemap skill [<topic> | --full]
   codemap rule
   codemap version
+
+Short names for some recipes (they take the flags of query):
+  codemap no-callers        # query --recipe exported-functions-without-callers
+  codemap deprecated        # query --recipe deprecated-symbols
+  codemap boundaries        # query --recipe rule-violations --params kind=boundary
+  codemap most-imported     # query --recipe fan-in
+  codemap least-covered     # query --recipe exports-by-coverage
 
 Options:
   --root DIR      Project folder. Default: from the current one up to the root of the

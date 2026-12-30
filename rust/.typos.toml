@@ -11,3 +11,5 @@ extend-exclude = [
 FO = "FO"
 # A name of Jest.
 xdescribe = "xdescribe"
+# A function of SQLite.
+IIF = "IIF"
