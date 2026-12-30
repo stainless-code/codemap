@@ -40,6 +40,8 @@ async function run(one: CommandCase): Promise<CommandCase> {
     text
       .replaceAll(root, "<root>")
       .replaceAll(`"${CODEMAP_VERSION}"`, '"<version>"')
+      .replace(/("schema_version": ?)\d+/g, "$1<schema>")
+      .replace(/("map_id": ?)"\w+"/g, "$1<hash with the schema>")
       .replaceAll(/ in \d+ms\./g, " in <time>.");
   const steps: CommandStep[] = [];
   for (const step of one.steps) {

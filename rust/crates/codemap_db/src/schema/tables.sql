@@ -240,7 +240,7 @@ CREATE TABLE IF NOT EXISTS files (
     CREATE TABLE IF NOT EXISTS scopes (
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       local_id INTEGER NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('module','function','arrow','class','method','interface','type-alias','for','catch','namespace')),
+      kind TEXT NOT NULL CHECK (kind IN ('module','function','arrow','class','method','interface','type-alias','for','catch','namespace','block')),
       parent_local_id INTEGER,
       line_start INTEGER NOT NULL,
       line_end INTEGER NOT NULL,

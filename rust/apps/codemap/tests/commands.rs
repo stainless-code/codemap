@@ -114,10 +114,14 @@ fn as_shown(answer: Answer, root: &Path) -> Answer {
     let root = root.to_str().unwrap();
     // JSON writes each `\` of a path on Windows twice.
     let in_json = root.replace('\\', r"\\");
+    let schema = Regex::new(r#"("schema_version": ?)\d+"#).unwrap();
+    let map_id = Regex::new(r#"("map_id": ?)"\w+""#).unwrap();
     let time = Regex::new(r" in \d+ms\.").unwrap();
     let shown = |text: String| {
         let text = text.replace(&in_json, "<root>").replace(root, "<root>");
         let text = text.replace(&version, "\"<version>\"");
+        let text = schema.replace_all(&text, "$1<schema>");
+        let text = map_id.replace_all(&text, "$1<hash with the schema>");
         time.replace_all(&text, " in <time>.").into_owned()
     };
     Answer { out: shown(answer.out), err: shown(answer.err), ..answer }
