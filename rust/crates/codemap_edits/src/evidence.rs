@@ -23,7 +23,7 @@ pub fn evidence_hash<E>(
         .filter(|(column, value)| is_cited(column, value))
         .map(|(column, value)| (column.clone(), value.clone()))
         .collect();
-    Ok(hash(sorted(&json!({ "v": VERSION, "row": cited, "files": files }))))
+    Ok(hash(&sorted(&json!({ "v": VERSION, "row": cited, "files": files }))))
 }
 
 /// Nothing if the row still says what the index says.

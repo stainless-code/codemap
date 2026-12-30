@@ -2,6 +2,7 @@
 //! <https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio>
 
 use std::io::{self, BufRead, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -16,6 +17,7 @@ use crate::resources;
 use crate::server::{Project, Server};
 use crate::stop::Stop;
 use crate::tools::{self, Tool, check};
+use crate::turns::Turns;
 
 /// The newest first. A client with another one gets the newest.
 const PROTOCOLS: [&str; 5] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
@@ -26,6 +28,10 @@ const LONGEST_MESSAGE: u64 = 17 * 1024 * 1024;
 
 /// For the last answers, if a script sends its questions and closes the input.
 const PATIENCE: Duration = Duration::from_millis(500);
+
+/// So many calls are answered at once, however many a client sends. One that
+/// waits for the index counts too, so it isn't about the processors.
+const MOST_AT_ONCE: usize = 8;
 
 const RECIPE: &str = "codemap://recipes/";
 const FILE: &str = "codemap://files/";
@@ -38,8 +44,12 @@ const INTERNAL_ERROR: i64 = -32603;
 pub fn run(project: Project) -> Result<(), Refusal> {
     let server = Server::start(project, "codemap mcp", "")?;
     life::on_end_of_parent(|| server.end("parent process exited", Duration::ZERO));
-    let session: &'static Session =
-        Box::leak(Box::new(Session { server, tools: tools::chosen(), running: Mutex::default() }));
+    let session: &'static Session = Box::leak(Box::new(Session {
+        server,
+        tools: tools::chosen(),
+        running: Mutex::default(),
+        turns: Turns::new(MOST_AT_ONCE),
+    }));
     let mut input = io::stdin().lock();
     let reason = loop {
         let mut line = Vec::new();
@@ -63,6 +73,7 @@ struct Session {
     tools: Vec<&'static Tool>,
     /// The calls that a client may cancel, by the id of their request.
     running: Mutex<Vec<(Value, Stop)>>,
+    turns: Turns,
 }
 
 /// An error of the protocol, not of a tool.
@@ -137,15 +148,24 @@ impl Session {
         self.running().push((id.clone(), stop.clone()));
         let running = self.server.life.begin(&stop);
         let answer = move || {
-            let result = work(stop.clone());
+            // It may have been cancelled before its turn.
+            let result = (!stop.is_set()).then(|| {
+                let failed = |_| {
+                    Err(Refused {
+                        code: INTERNAL_ERROR,
+                        message: "codemap mcp: this call failed. The log says more.".to_owned(),
+                    })
+                };
+                catch_unwind(AssertUnwindSafe(|| work(stop.clone()))).unwrap_or_else(failed)
+            });
             self.running().retain(|(running, other)| *running != id || !other.is(&stop));
             // The specification wants no answer to a call that was cancelled.
-            if !stop.is_set() {
+            if let Some(result) = result.filter(|_| !stop.is_set()) {
                 self.reply(&id, result);
             }
             drop(running);
         };
-        thread::spawn(answer);
+        self.turns.give(answer);
     }
 
     fn cancel(&self, id: &Value) {
