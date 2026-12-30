@@ -277,26 +277,37 @@ const callsQuotedModule: Column = (_, __, row, old) => {
   return true;
 };
 
-const typeLinks = new Set<string>();
-const filesInNewCycles = new Set<unknown>();
+const typeLinks: [from: unknown, to: unknown][] = [];
+const filesInTypeCycles = new Set<unknown>();
 
-/** `import("./b").B` in a type, as it stands in the path of a cycle. */
+/** `import("./b").B` in a type. */
 const noteTypeLinks = (dynamicImports: readonly Row[]) => {
   for (const { file_path, source_kind, resolved_path } of dynamicImports) {
     if (source_kind === "type" && resolved_path !== null) {
-      typeLinks.add(`${file_path} -type-> ${resolved_path}`);
+      typeLinks.push([file_path, resolved_path]);
     }
   }
 };
 
-const isCycleOverTypeLink = ({ file_path, kind, path }: Row) => {
-  const files = String(path).split(/ -(?:type-|lazy-)?> /);
-  const isWanted =
-    kind === "type" &&
-    files.some((file, at) => typeLinks.has(`${files[at - 1]} -type-> ${file}`));
-  if (isWanted) filesInNewCycles.add(file_path);
-  return isWanted;
+/** Such a type links two files of one cycle, so the whole cycle may be new. */
+const noteTypeCycles = (cycles: readonly Row[]) => {
+  const byType = cycles.filter(({ kind }) => kind === "type");
+  const rowOf = new Map(byType.map((row) => [row["file_path"], row]));
+  const sizes = new Set(
+    typeLinks
+      .filter(([from, to]) => {
+        const size = rowOf.get(from)?.["cycle_size"];
+        return size !== undefined && size === rowOf.get(to)?.["cycle_size"];
+      })
+      .map(([from]) => rowOf.get(from)!["cycle_size"]),
+  );
+  for (const { file_path, cycle_size } of byType) {
+    if (sizes.has(cycle_size)) filesInTypeCycles.add(file_path);
+  }
 };
+
+const isInTypeCycle = ({ file_path, kind }: Row) =>
+  kind === "type" && filesInTypeCycles.has(file_path);
 
 const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
   kind === "class" && owner_symbol_name == null;
@@ -530,11 +541,8 @@ export const WANTED: readonly Wanted[] = [
   },
   {
     name: "A type in `import()` closes a cycle",
-    added: { module_cycles: isCycleOverTypeLink },
-    gone: {
-      module_cycles: ({ file_path, kind }) =>
-        kind === "type" && filesInNewCycles.has(file_path),
-    },
+    added: { module_cycles: isInTypeCycle },
+    gone: { module_cycles: isInTypeCycle },
   },
   {
     name: "Each component of a statement counts",
@@ -723,6 +731,7 @@ export class Findings {
   ): Difference[] {
     if (table === "symbols") noteQuotedModules(after);
     if (table === "dynamic_imports") noteTypeLinks(after);
+    if (table === "module_cycles") noteTypeCycles(after);
     const differences = differencesOf(table, before, after);
     // The rules for changed rows ask which rows are new.
     const isNew = ({ before }: Difference) => Number(before === undefined);
