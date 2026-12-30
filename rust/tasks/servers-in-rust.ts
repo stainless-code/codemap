@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -19,6 +20,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
@@ -26,6 +28,8 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import * as httpServer from "../../src/application/http-server";
 import * as mcpServer from "../../src/application/mcp-server";
 import * as config from "../../src/config";
+import * as runtime from "../../src/runtime";
+import { noteStart } from "./note-start";
 
 interface Options {
   root: string;
@@ -39,28 +43,50 @@ interface Options {
 const folder = mkdtempSync(join(tmpdir(), "codemap-against-rust-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-/** The settings that a test gives to the runtime, by project. */
+/**
+ * The settings that a test gives to the runtime, by project. Not of each config
+ * that is resolved: `gate` also resolves the one of the base.
+ */
 const settings = new Map<string, string>();
+const resolvedFrom = new WeakMap<object, { root: string; given: string }>();
 const { resolveCodemapConfig } = config;
+const { initCodemap } = runtime;
 mock.module("../../src/config", () => ({
   ...config,
   resolveCodemapConfig(...args: Parameters<typeof resolveCodemapConfig>) {
+    const resolved = resolveCodemapConfig(...args);
     const given = JSON.stringify(args[1] ?? {});
-    if (given === "{}") settings.delete(args[0]);
-    else settings.set(args[0], given);
-    return resolveCodemapConfig(...args);
+    resolvedFrom.set(resolved, { root: args[0], given });
+    return resolved;
+  },
+}));
+mock.module("../../src/runtime", () => ({
+  ...runtime,
+  initCodemap(resolved: Parameters<typeof initCodemap>[0]) {
+    const from = resolvedFrom.get(resolved);
+    if (from?.given === "{}") settings.delete(from.root);
+    else if (from !== undefined) settings.set(from.root, from.given);
+    initCodemap(resolved);
   },
 }));
 
 let files = 0;
 
 /**
- * Whether the server has the same settings from the file of the project, as for
- * people. Some tests turn `autoIndex` off without writing that down.
+ * Whether the server finds what a test has set in the file of the project, as
+ * for people. Some tests change that file later, and `--config` would hide it.
  */
 function findsSettings(root: string, given: string): boolean {
-  const isOff = JSON.parse(given).autoIndex === false;
-  return !isOff && existsSync(join(root, ".codemap", "config.json"));
+  const file = join(root, ".codemap", "config.json");
+  if (!existsSync(file)) return false;
+  const written = JSON.parse(readFileSync(file, "utf8"));
+  // It is on without being named.
+  const wanted = Object.entries(JSON.parse(given)).filter(
+    ([name, value]) => name !== "autoIndex" || value !== true,
+  );
+  return wanted.every(([name, value]) =>
+    isDeepStrictEqual(written[name], value),
+  );
 }
 
 function argsFor({ root, stateDir }: Options, command: string[]): string[] {
@@ -98,8 +124,10 @@ export function useServersOf(program: string, version: string): void {
         async connect(transport: Transport) {
           client = transport;
           child = start(program, argsFor(options, ["mcp"]), options.env);
-          transport.onmessage = (message) =>
-            void child.stdin!.write(`${JSON.stringify(message)}\n`);
+          transport.onmessage = (message) => {
+            noteStart();
+            child.stdin!.write(`${JSON.stringify(message)}\n`);
+          };
           createInterface({ input: child.stdout! }).on("line", (line) => {
             void transport.send(JSON.parse(line) as JSONRPCMessage);
           });
@@ -134,6 +162,7 @@ export function useServersOf(program: string, version: string): void {
       answer: ServerResponse,
       options: Options,
     ) {
+      noteStart();
       const port = await portOf(options);
       const from = `:${incoming.socket.localPort}`;
       const headers = { ...incoming.headers };

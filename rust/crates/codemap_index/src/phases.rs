@@ -153,8 +153,10 @@ impl Recorder {
         self.since = now;
     }
 
+    /// Rounded up, so that `0` is only a phase that didn't run.
     fn time(&self, phase: Phase) -> u64 {
-        whole_milliseconds(self.times[phase as usize])
+        let nanoseconds = self.times[phase as usize].as_nanos();
+        nanoseconds.div_ceil(1_000_000).try_into().unwrap_or(u64::MAX)
     }
 
     fn peak(&self, phase: Phase) -> u64 {

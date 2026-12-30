@@ -199,6 +199,28 @@ fn questions_are_answered_while_a_run_writes() {
     });
 }
 
+/// It knows nothing of the lock of codemap, as a tool that looks into the index.
+#[test]
+fn a_run_waits_while_another_program_writes_for_a_moment() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join("a.css"), ".old {}\n").unwrap();
+    assert!(codemap(root, &["--full"]).status().unwrap().success());
+    fs::write(root.join("a.css"), ".new {}\n").unwrap();
+
+    let other = codemap_db::open(&root.join(".codemap/index.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let run = codemap(root, &["--files", "a.css"]).spawn().unwrap();
+    while !root.join(".codemap/index.lock").exists() {
+        thread::sleep(Duration::from_millis(1));
+    }
+    thread::sleep(Duration::from_millis(150));
+    other.execute_batch("ROLLBACK").unwrap();
+    let run = run.wait_with_output().unwrap();
+    assert!(run.status.success(), "{}", text(&run));
+    assert!(classes(root).contains("new"));
+}
+
 #[test]
 fn a_query_says_when_there_is_no_usable_index() {
     let folder = tempfile::tempdir().unwrap();
@@ -231,14 +253,16 @@ fn performance_divides_the_whole_run_into_phases() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
     write_files(root, "a");
-    let file = root.join("performance.json");
+    // In the project it would be a new file for the next run.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let file = elsewhere.path().join("performance.json");
 
     let run = codemap(root, &["--full", "--performance"])
         .env("CODEMAP_PERFORMANCE_JSON", &file)
         .output()
         .unwrap();
 
-    let content = fs::read_to_string(file).unwrap();
+    let content = fs::read_to_string(&file).unwrap();
     let report: serde_json::Value = serde_json::from_str(&content).unwrap();
     let phases = report.as_object().unwrap().iter().filter_map(|(name, time)| {
         let is_sum = matches!(name.as_str(), "run_ms" | "total_ms");
@@ -248,6 +272,13 @@ fn performance_divides_the_whole_run_into_phases() {
     assert!(report["peak_memory_bytes"]["insert"].as_u64().unwrap() > 1024 * 1024);
     assert_eq!(report["slowest_files"].as_array().unwrap().len(), 10);
     assert!(text(&run).contains("  Performance breakdown (ms) and peak memory\n    collect: "));
+
+    codemap(root, &["--performance"]).env("CODEMAP_PERFORMANCE_JSON", &file).output().unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for phase in ["parse_ms", "bindings_ms", "heritage_ms", "calls_ms", "total_ms"] {
+        assert_eq!(report[phase], 0, "nothing has changed: {phase}");
+    }
+    assert_ne!(report["look_ms"], 0);
 }
 
 /// `--files` begins one that holds only these.
