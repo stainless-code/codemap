@@ -1,17 +1,18 @@
 //! Small projects, with the rows that the TypeScript version writes for them.
-//! It is tested with the same files in `src/module-cases.test.ts`.
+//! It is tested with the same files in `src/module-cases.test.ts`. `better/`
+//! holds what this version finds better, `UPDATE_BETTER=1` writes it.
 
 #![expect(clippy::unwrap_used, reason = "a broken case has to stop the test")]
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use codemap_db::meta;
 use codemap_db::rusqlite::types::{Value as Cell, ValueRef};
 use codemap_db::rusqlite::{Connection, params_from_iter};
 use codemap_modules::Modules;
 use given::Given;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 /// The task reads the same settings.
 #[path = "../../../tasks/modules/src/given.rs"]
@@ -47,14 +48,23 @@ fn links_every_case_like_the_typescript_version() {
         modules.link(&db).unwrap();
         modules.write_meta(&db, &inputs, i64::MAX).unwrap();
 
-        let written = meta_of(&db, &inputs.fingerprint, &fingerprint.to_string());
-        for (key, value) in case["meta"].as_object().unwrap() {
-            assert_eq!(&written[key], value, "{key} of {name}");
-        }
-        assert_eq!(libraries(&db, &modules), case["libraries"], "libraries of {name}");
+        let mut found = meta_of(&db, &inputs.fingerprint, &fingerprint.to_string());
+        found.retain(|key, _| case["meta"].get(key).is_some());
+        found.insert("libraries".to_owned(), libraries(&db, &modules));
         for (table, columns) in &tables {
-            let rows = rows_of(&db, table, &texts(columns));
-            assert_eq!(rows, expected[table], "{table} of {name}");
+            found.insert(table.clone(), rows_of(&db, table, &texts(columns)));
+        }
+        let mut same = case["meta"].as_object().unwrap().clone();
+        same.insert("libraries".to_owned(), case["libraries"].clone());
+        same.extend(expected.clone());
+        let file = tests.join("better").join(path.file_name().unwrap());
+        if env::var_os("UPDATE_BETTER").is_some() {
+            write_better(&file, &same, &found);
+        }
+        let better = if file.exists() { read(&file) } else { Map::new() };
+        for (key, value) in found {
+            let expected = better.get(&key).unwrap_or_else(|| &same[&key]);
+            assert_eq!(&value, expected, "{key} of {name}");
         }
     }
     assert!(cases.len() > 40, "only {} cases were found", cases.len());
@@ -62,6 +72,25 @@ fn links_every_case_like_the_typescript_version() {
 
 fn read(path: &Path) -> Map<String, Value> {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// Only what differs, one row in each line.
+fn write_better(file: &Path, same: &Map<String, Value>, found: &Map<String, Value>) {
+    let print = |value: &Value| match value.as_array() {
+        Some(rows) if !rows.is_empty() => {
+            let rows: Vec<_> = rows.iter().map(|row| format!("    {row}")).collect();
+            format!("[\n{}\n  ]", rows.join(",\n"))
+        }
+        _ => value.to_string(),
+    };
+    let better = found.iter().filter(|(key, value)| same[*key] != **value);
+    let better: Vec<_> =
+        better.map(|(key, value)| format!("  \"{key}\": {}", print(value))).collect();
+    if !better.is_empty() {
+        fs::write(file, format!("{{\n{}\n}}\n", better.join(",\n"))).unwrap();
+    } else if file.exists() {
+        fs::remove_file(file).unwrap();
+    }
 }
 
 /// The settings of the case before the defaults.
@@ -77,7 +106,7 @@ fn given(defaults: &Map<String, Value>, case: &Map<String, Value>, root: &Path) 
 
 /// In the form of the cases: without times, and with one name for all folders
 /// outside of the project.
-fn meta_of(db: &Connection, inputs: &str, fingerprint: &str) -> Value {
+fn meta_of(db: &Connection, inputs: &str, fingerprint: &str) -> Map<String, Value> {
     let list =
         |key: &str| -> Value { serde_json::from_str(&meta(db, key).unwrap().unwrap()).unwrap() };
     let folders = list("import_folders");
@@ -85,14 +114,15 @@ fn meta_of(db: &Connection, inputs: &str, fingerprint: &str) -> Value {
     let folders = folders.map(|folder| if folder.starts_with("..") { ".." } else { folder });
     let mut parts: Vec<&str> = fingerprint.split(':').collect();
     parts.remove(5);
-    json!({
-        "resolution_coverage": list("resolution_coverage"),
-        "import_folders": folders.collect::<Value>(),
-        "tsconfig_files": list("tsconfig_files"),
-        "tracked_manifests": list("tracked_manifests"),
-        "inputs": inputs,
-        "index_fingerprint": parts,
-    })
+    let meta = [
+        ("resolution_coverage", list("resolution_coverage")),
+        ("import_folders", folders.collect()),
+        ("tsconfig_files", list("tsconfig_files")),
+        ("tracked_manifests", list("tracked_manifests")),
+        ("inputs", inputs.into()),
+        ("index_fingerprint", parts.into()),
+    ];
+    meta.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
 }
 
 /// Deleted at the end of a test.
@@ -101,7 +131,7 @@ struct Project(PathBuf);
 impl Project {
     fn write(name: &str, case: &Map<String, Value>) -> Self {
         let folder = format!("codemap-modules-{}-{name}", std::process::id());
-        let root = dunce::canonicalize(std::env::temp_dir()).unwrap().join(folder);
+        let root = dunce::canonicalize(env::temp_dir()).unwrap().join(folder);
         fs::create_dir(&root).unwrap();
         let place = |path: &str| {
             let path = root.join(path);
