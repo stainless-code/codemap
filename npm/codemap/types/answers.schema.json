@@ -5601,7 +5601,7 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "description": "Of the JSON that it prints."
+          "description": "The version of the JSON that codemap prints: `codemap version --json` has\nit. It goes up when a field that an answer had is gone, has another name or\nanother type. New fields and new values don't change it, so ignore what you\ndon't know."
         }
       },
       "required": [
