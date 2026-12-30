@@ -310,17 +310,21 @@ export const WANTED: readonly Wanted[] = [
 
 /** What makes a changed row the same one. Other tables have no changed rows. */
 export const KEYS: Record<string, readonly string[]> = {
+  async_calls: ["file_path", "line_start", "column_start"],
   bindings: ["reference_id"],
   calls: ["file_path", "callee_name", "line_start", "column_start"],
   components: ["file_path", "name"],
   decorators: ["file_path", "name", "line", "column_start"],
+  dynamic_imports: ["file_path", "source_text", "line_start", "column_start"],
   file_metrics: ["file_path"],
   css_variables: ["file_path", "name", "scope", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
   import_specifiers: ["file_path", "local_name", "source", "line"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
+  runtime_markers: ["file_path", "kind", "line_start", "column_start"],
   scopes: ["file_path", "local_id"],
   symbols: ["file_path", "name", "kind", "line_start", "name_column_start"],
+  try_catch: ["file_path", "try_line_start", "try_line_end"],
   type_heritage: [
     "child_file_path",
     "child_name",
@@ -344,17 +348,21 @@ export function differencesOf(
   const key = KEYS[table];
   const keyOf = (row: Row) =>
     JSON.stringify(key!.map((column) => row[column] ?? null));
-  const waiting = new Map<string, Row[]>();
-  if (key !== undefined) {
-    for (const row of added) {
-      const own = keyOf(row);
-      waiting.set(own, [...(waiting.get(own) ?? []), row]);
-    }
+  const waiting = key && Map.groupBy(gone, keyOf);
+  const pairOf = new Map<Row, Row>();
+  for (const row of added) {
+    const others = waiting?.get(keyOf(row)) ?? [];
+    const changes = (before: Row) =>
+      changedColumns({ table, before, after: row }).length;
+    const [closest] = others.toSorted((a, b) => changes(a) - changes(b));
+    if (closest === undefined) continue;
+    others.splice(others.indexOf(closest), 1);
+    pairOf.set(closest, row);
   }
   const pairs = gone.map((row) => ({
     table,
     before: row,
-    after: key && waiting.get(keyOf(row))?.shift(),
+    after: pairOf.get(row),
   }));
   const paired = new Set(pairs.map((pair) => pair.after));
   const alone: Difference[] = [

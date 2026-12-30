@@ -45,6 +45,13 @@ export class ScopeNames {
       if (column === "caller_scope") {
         return [column, withNames(String(value), nameOf)];
       }
+      if (column === "value_type" || column === "receiver_type") {
+        const text = String(value).replace(
+          /\{"this":(\d+)/g,
+          (_, id: string) => `{"this":"${nameOf(Number(id))}"`,
+        );
+        return [column, text];
+      }
       if (column === "this_class") {
         const { scopeId, ...others } = value as Row;
         return [column, { ...others, scopeId: nameOf(scopeId) }];

@@ -87,8 +87,10 @@ export function typescriptRows(path: string, source: string): PlainRows {
   return plain(Object.fromEntries(rows) as object);
 }
 
-const snakeCase = (name: string) =>
-  name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+const tableOf = (name: string) =>
+  name === "tryCatchRows"
+    ? "try_catch"
+    : name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
 const rowsIn = (rows: unknown): Row[] =>
   rows === undefined ? [] : ((Array.isArray(rows) ? rows : [rows]) as Row[]);
@@ -150,7 +152,7 @@ export function compareRows(
   const differences: { table: string; text: string }[] = [];
   let rows = 0;
   const names = [...Object.keys(typescript), ...Object.keys(rust)];
-  const nameOf = new Map(names.map((name) => [snakeCase(name), name]));
+  const nameOf = new Map(names.map((name) => [tableOf(name), name]));
   for (const table of inOrderOfRules(nameOf.keys())) {
     const name = nameOf.get(table)!;
     const [should, is] = [rowsIn(typescript[name]), rowsIn(rust[name])];
