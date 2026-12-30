@@ -25,6 +25,8 @@ use crate::server::Call;
 
 /// Clients of MCP often give up after 60 s.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+/// For another program that writes the index.
+const WRITE_PATIENCE: Duration = Duration::from_secs(5);
 /// How often a waiting call looks around.
 const LOOK: Duration = Duration::from_millis(50);
 
@@ -124,6 +126,31 @@ impl Index {
             need.no_update = is_own;
             auto_indexed =
                 run.map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
+        }
+    }
+
+    /// The index as it is, for what doesn't depend on the files. Makes one only
+    /// if there is none that can be read.
+    pub(crate) fn open_any(
+        &'static self,
+        config: &Config,
+        reader: &str,
+        call: &Call,
+    ) -> Refusable<Open> {
+        if let Some(newer) = newer_version(config) {
+            return Err(newer);
+        }
+        let need = Need { reader, churn: false, no_update: true };
+        match open_current(config, &need, &mut |_| {}) {
+            Ok(Opened { db, freshness }) => {
+                let freshness = freshness.map_or_else(|| Freshness::read(&db, config), Ok);
+                let freshness = freshness.map_err(|error| failure_of(&error.into()))?;
+                Ok(Open { db, freshness, has_news: false })
+            }
+            Err(Problem::Refusal(_)) if config.auto_index => {
+                self.open(config, &Need { no_update: false, ..need }, call)
+            }
+            Err(problem) => Err(failure_of(&problem)),
         }
     }
 
@@ -252,6 +279,19 @@ fn still_building(config: &Config) -> String {
         "The index is being built{}. Repeat the same call in a few seconds.",
         progress.unwrap_or_default()
     )
+}
+
+/// For the tables that aren't made from the files.
+pub(crate) fn to_write(config: &Config) -> Refusable<Connection> {
+    if let Some(newer) = newer_version(config) {
+        return Err(newer);
+    }
+    let open = || {
+        let db = codemap_db::open(&config.database)?;
+        db.busy_timeout(WRITE_PATIENCE)?;
+        Ok(db)
+    };
+    open().map_err(|error: rusqlite::Error| failure_of(&error.into()))
 }
 
 /// Two servers of different versions would take turns in writing the index

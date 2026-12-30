@@ -6,13 +6,12 @@ use serde_json::{Value, json};
 
 use super::access::Access;
 use super::request::Request;
-use crate::answer::{Answer, Body, Failure, freshness_headers, to_json, with_member};
+use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, to_json, with_member};
 use crate::resources::{self, unknown};
 use crate::server::{Call, Server};
 use crate::stop::Stop;
 use crate::tools::{Tool, check};
 
-const JSON: &str = "application/json; charset=utf-8";
 /// Seconds after which it makes sense to ask again.
 const RETRY_AFTER: &str = "5";
 

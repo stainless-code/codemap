@@ -2,8 +2,9 @@ use std::path::PathBuf;
 use std::sync::{Once, OnceLock};
 use std::time::{Duration, Instant};
 
+use codemap_answers::errors;
 use codemap_project::Config;
-use codemap_recipes::{Catalog, Recipe};
+use codemap_recipes::{Catalog, Recipe, record_run};
 
 use crate::answer::{Answer, Failure};
 use crate::index::{Index, PATIENCE};
@@ -95,6 +96,19 @@ impl Server {
         let recipe = self.catalog().find(recipe);
         let params = recipe.iter().flat_map(Recipe::params);
         params.map(|param| param.name.clone()).collect()
+    }
+
+    /// Notes when a recipe ran last. Nobody misses it if that fails.
+    pub(crate) fn remember_run(&self, recipe: &str) {
+        let config = &self.project.config;
+        if !config.recipe_recency {
+            return;
+        }
+        let recorded =
+            codemap_db::open(&config.database).and_then(|mut db| record_run(&mut db, recipe));
+        if let Err(error) = recorded {
+            log(format!("[recency] write failed: {}", errors::message(&error)));
+        }
     }
 
     /// `args` were checked.

@@ -5,6 +5,9 @@ use serde_json::Value;
 
 use crate::index::Open;
 
+pub(crate) const JSON: &str = "application/json; charset=utf-8";
+pub(crate) const PLAIN: &str = "text/plain; charset=utf-8";
+
 /// What a tool found.
 #[derive(Debug)]
 pub(crate) struct Answer {
@@ -51,8 +54,7 @@ impl Answer {
         Self { body: Body::Json(json), notes: Notes::default(), freshness: None, has_news: false }
     }
 
-    pub(crate) fn text(text: String) -> Self {
-        let content_type = "text/plain; charset=utf-8";
+    pub(crate) fn text(text: String, content_type: &'static str) -> Self {
         Self { body: Body::Text { text, content_type }, ..Self::json(String::new()) }
     }
 

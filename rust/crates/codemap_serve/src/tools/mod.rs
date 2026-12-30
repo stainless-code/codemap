@@ -2,15 +2,18 @@
 
 mod apply;
 mod arguments;
-mod impact;
+mod coverage;
+mod graph;
 mod query;
+mod rows;
+mod search;
 
 use std::env;
 use std::sync::LazyLock;
 
 pub(crate) use arguments::check;
 use codemap_text::{js, removed_message};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Failure};
@@ -103,10 +106,18 @@ pub(crate) fn answer(
 ) -> Result<Answer, Failure> {
     match tool.name() {
         "apply" => apply::answer(server, args, call),
-        "impact" => impact::answer(server, args, call),
+        "decision_surface" => rows::decision_surface(server, args, call),
+        "drop_baseline" => rows::drop(server, args, call),
+        "explore" => graph::answer_explore(server, args, call),
+        "impact" => graph::answer_impact(server, args, call),
+        "ingest_coverage" => coverage::answer(server, args, call),
+        "list_baselines" => rows::list(server, call),
         "query" => query::one(server, args, call),
         "query_batch" => query::batch(server, args, call),
         "query_recipe" => query::recipe(server, args, call),
+        "save_baseline" => rows::save(server, args, call),
+        "search" => search::answer(server, args),
+        "trace" => graph::answer_trace(server, args, call),
         name => Err(Failure::new(
             501,
             format!("This version of codemap doesn't have the tool `{name}` yet."),
@@ -121,6 +132,12 @@ enum Format {
     #[default]
     Text,
     Json,
+}
+
+/// JavaScript counts further than this, but no answer has that many steps.
+fn whole_number<'de, D: Deserializer<'de>>(value: D) -> Result<Option<u32>, D::Error> {
+    let number: Option<u64> = Option::deserialize(value)?;
+    Ok(number.map(|number| u32::try_from(number).unwrap_or(u32::MAX)))
 }
 
 /// The arguments in the type that a tool reads. They were checked, so an error

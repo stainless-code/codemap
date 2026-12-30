@@ -1,0 +1,28 @@
+use std::path::Path;
+
+use codemap_coverage::{Request, ingest};
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::read;
+use crate::answer::{Answer, Failure, to_json};
+use crate::index::to_write;
+use crate::server::{Call, Server};
+
+#[derive(Deserialize)]
+struct Args {
+    path: String,
+    #[serde(default)]
+    runtime: bool,
+}
+
+pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+    let Args { path, runtime } = read(args)?;
+    let config = &server.project.config;
+    let open = server.index.open_any(config, "ingest_coverage", call)?;
+    let mut db = to_write(config)?;
+    let request = Request { path: Path::new(&path), is_runtime: runtime, is_confined: true };
+    let summary =
+        ingest(&mut db, &config.root, &request).map_err(|refusal| Failure::new(400, refusal.0))?;
+    Ok(Answer::json(to_json(&summary)).with(open))
+}

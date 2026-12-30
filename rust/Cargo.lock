@@ -157,7 +157,6 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
 ]
 
@@ -409,6 +408,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_agents",
  "codemap_answers",
+ "codemap_coverage",
  "codemap_db",
  "codemap_edits",
  "codemap_impact",
@@ -416,6 +416,7 @@ dependencies = [
  "codemap_project",
  "codemap_query",
  "codemap_recipes",
+ "codemap_search",
  "codemap_text",
  "httparse",
  "rustix",

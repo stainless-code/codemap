@@ -8,7 +8,7 @@ use codemap_recipes::Values;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::read;
+use super::{read, whole_number};
 use crate::answer::{Answer, Failure, to_json};
 use crate::server::{Call, Server};
 
@@ -25,6 +25,7 @@ struct Args {
     yes: bool,
     force: Option<bool>,
     until_empty: Option<bool>,
+    #[serde(default, deserialize_with = "whole_number")]
     max_passes: Option<u32>,
     commit_message: Option<String>,
 }
