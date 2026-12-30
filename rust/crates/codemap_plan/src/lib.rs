@@ -28,6 +28,8 @@ pub struct Plan<'a> {
     pub notes: Vec<Note>,
     /// Why the answer comes from the files on the disk and not from the index.
     pub unusable: Option<Unusable>,
+    /// All files of the project, if it had to look for them.
+    project: Option<Vec<String>>,
 }
 
 /// Why only the whole project is enough.
@@ -72,20 +74,34 @@ impl<'a> Plan<'a> {
     /// Reads the index if it is good enough, and the files on the disk
     /// otherwise. Writes nothing.
     pub fn make(config: &Config, recipe: &'a Recipe, resolved: &Resolved) -> Result<Self, Problem> {
-        let values = resolved.by_name(recipe.params());
-        let anchor = recipe.anchor();
-        let mut plan =
-            Self { recipe, values, anchor, files: Ok(vec![]), notes: vec![], unusable: None };
-        plan.files = match anchor {
+        let mut plan = Self::empty(recipe, resolved);
+        plan.choose(config)?;
+        Ok(plan)
+    }
+
+    fn empty(recipe: &'a Recipe, resolved: &Resolved) -> Self {
+        Self {
+            recipe,
+            values: resolved.by_name(recipe.params()),
+            anchor: recipe.anchor(),
+            files: Ok(vec![]),
+            notes: vec![],
+            unusable: None,
+            project: None,
+        }
+    }
+
+    fn choose(&mut self, config: &Config) -> Result<(), Problem> {
+        self.files = match self.anchor {
             Anchor::Global => Err(NeedsAll::Always),
-            Anchor::File => plan.files_of_paths(config)?,
-            Anchor::Symbol => plan.files_of_names(config)?,
+            Anchor::File => self.files_of_paths(config)?,
+            Anchor::Symbol => self.files_of_names(config)?,
         };
-        if let Ok(files) = &mut plan.files {
+        if let Ok(files) = &mut self.files {
             files.sort_unstable_by(|a, b| js::compare(a, b));
             files.dedup();
         }
-        Ok(plan)
+        Ok(())
     }
 
     pub fn to_json(&self) -> Value {

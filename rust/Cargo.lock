@@ -440,6 +440,7 @@ dependencies = [
  "rayon",
  "regex",
  "rustc-hash",
+ "serde",
  "serde_json",
  "tempfile",
 ]

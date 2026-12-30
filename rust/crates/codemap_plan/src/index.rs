@@ -2,7 +2,7 @@
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{IndexCoverage, has_current_files, read_imports};
-use codemap_project::{Config, find_files};
+use codemap_project::Config;
 
 use crate::Problem;
 
@@ -41,7 +41,6 @@ fn look(config: &Config, tables: &[&str]) -> rusqlite::Result<Result<Connection,
 }
 
 /// The files, their imports and `dependencies`, from the disk.
-pub(crate) fn from_disk(config: &Config) -> Result<Connection, Problem> {
-    let files = find_files(config)?.paths;
-    Ok(read_imports(config.root.clone(), files, &codemap_index::modules(config))?)
+pub(crate) fn from_disk(config: &Config, files: &[String]) -> Result<Connection, Problem> {
+    Ok(read_imports(config.root.clone(), files.to_vec(), &codemap_index::modules(config))?)
 }

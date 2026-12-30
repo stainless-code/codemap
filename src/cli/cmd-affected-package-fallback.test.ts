@@ -55,9 +55,11 @@ async function ask(args: string[]) {
   };
 }
 
+const WITHOUT_AN_INDEX = process.env["CODEMAP_IN_RUST"] ? "full" : "partial";
+
 async function affected(...args: string[]) {
   const { coverage: first, ...scoped } = await ask(args);
-  expect(first).toBe("partial");
+  expect(first).toBe(WITHOUT_AN_INDEX);
   expect((await project.run(["--full"])).exitCode).toBe(0);
   const { coverage: second, ...full } = await ask(args);
   expect(second).toBe("full");
