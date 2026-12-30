@@ -20,14 +20,38 @@ import { parseArgs } from "node:util";
 
 const TOP = resolve(import.meta.dirname, "../..");
 const LIST = join(import.meta.dirname, "wanted-differences.md");
-/** Needs its own stand-ins, because it calls the functions and no command. */
+/** These need their own stand-ins, because they call functions and no command. */
 const CALLS_CHANGES = /\b(?:handleChanges|renderReports|renderGateComment)\b/;
+const READS_AN_INDEX = new Set(
+  [
+    "boundary-rules",
+    "clone-index",
+    "constructor-param-scope",
+    "graph-edges",
+    "heritage-star-barrels",
+    "incremental-derived",
+    "namespace-incremental",
+    "new-index-choice",
+    "object-function-calls",
+    "query-freshness",
+    "rule-packs",
+    "run-index",
+    "scoped-index",
+    "tracked-exceptions",
+    "type-and-value",
+    "update-equals-rebuild",
+  ].map((name) => `src/application/${name}.test.ts`),
+);
 
 interface Result {
   file: string;
   failed: string[];
-  /** How many tests asked the Rust program, and how many didn't. */
+  /**
+   * How many tests asked the Rust program, how many may use an answer from
+   * before the tests of the file, and how many never asked. See `note-start.ts`.
+   */
   asked: number;
+  shared: number;
   silent: number;
   /** It ended before its last test. */
   isBroken: boolean;
@@ -50,6 +74,7 @@ async function run(file: string): Promise<Result> {
   const preloads = ["./rust/tasks/against-rust.ts"];
   if (CALLS_CHANGES.test(readFileSync(join(TOP, file), "utf8")))
     preloads.push("./rust/tasks/changes-against-rust.ts");
+  if (READS_AN_INDEX.has(file)) preloads.push("./rust/tasks/index-in-rust.ts");
   const child = spawn(
     process.execPath,
     [
@@ -67,15 +92,17 @@ async function run(file: string): Promise<Result> {
     stream.setEncoding("utf8").on("data", (text: string) => (said += text));
   await new Promise((done) => child.once("close", done));
   writeFileSync(`${name}.log`, said);
-  const tests = readFileSync(asked, "utf8");
+  const tests = readFileSync(asked, "utf8").split("\n");
+  const marked = (mark: string) => tests.filter((one) => one === mark).length;
   const counted = (word: string) =>
     new RegExp(`^ *(\\d+) ${word}$`, "m").exec(said)?.[1];
   const failed = [...said.matchAll(/^\(fail\) (.+?)(?: \[[\d.]+ms\])?$/gm)];
   return {
     file,
     failed: failed.map(([, test]) => test!),
-    asked: tests.split("1").length - 1,
-    silent: tests.split("0").length - 1,
+    asked: marked("1"),
+    shared: marked("2"),
+    silent: marked("0"),
     isBroken: counted("pass") === undefined || /^ *\d+ errors?$/m.test(said),
   };
 }
@@ -121,17 +148,17 @@ for (const [at, { file, failed, isBroken }] of results.entries()) {
 
 if (values.keep === undefined) rmSync(folder, { recursive: true });
 
-const outside = results.filter((one) => one.asked > 0);
+const outside = results.filter((one) => one.asked + one.shared > 0);
 const open: string[] = [];
 const over: string[] = [];
 const kinds = new Map<string, number>();
-for (const { file, failed, asked, isBroken } of results) {
+for (const { file, failed, asked, shared, isBroken } of results) {
   const entries = list.get(file) ?? new Map<string, string>();
   if (isBroken) open.push(`${file}: ended early`);
   for (const test of failed) {
     const entry = [...entries].find(([text]) => isAbout(text, test));
     if (entry) kinds.set(entry[1], (kinds.get(entry[1]) ?? 0) + 1);
-    else if (asked > 0) open.push(`${file}: ${test}`);
+    else if (asked + shared > 0) open.push(`${file}: ${test}`);
     else open.push(`${file}: ${test} (it never asks codemap)`);
   }
   for (const entry of entries.keys()) {
@@ -147,6 +174,9 @@ const sum = (count: (one: Result) => number) =>
 const failed = sum((one) => one.failed.length);
 console.log(
   `${sum((one) => one.asked)} tests in ${outside.length} of ${results.length} files ask the Rust program. ${failed} fail.`,
+);
+console.log(
+  `Another ${sum((one) => one.shared)} may use what was asked before the first test.`,
 );
 console.log(
   `Another ${sum((one) => one.silent)} in these files never ask it, so they don't count.`,
