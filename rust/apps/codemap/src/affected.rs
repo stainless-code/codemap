@@ -4,14 +4,13 @@ use std::io::Read;
 use std::process::ExitCode;
 
 use codemap_commits::{Place, changed_since};
-use codemap_db::rusqlite::Connection;
 use codemap_impact::{
     Affected, AffectedProject, AffectedQuestion, TestFilter, affected, changed_paths,
     nothing_affected,
 };
-use codemap_index::Need;
+use codemap_index::{Need, count_files};
 use codemap_project::config::Overrides;
-use codemap_project::{Config, Refusal, TypedPaths};
+use codemap_project::{Refusal, TypedPaths};
 use codemap_text::js;
 
 use crate::Project;
@@ -111,7 +110,11 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
     };
     let changed = changed_paths(&config.root, written);
     if changed.is_empty() {
-        return Ok(nothing_affected(&config.root, &config.test_reads, indexed_files(&config)));
+        return Ok(nothing_affected(
+            &config.root,
+            &config.test_reads,
+            count_files(&config.database),
+        ));
     }
     if request.no_auto_index && !config.database.exists() {
         return Err(Refusal(format!(
@@ -133,12 +136,6 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: request.test_glob_only };
     let question = AffectedQuestion { changed: &changed, filter, max_depth: request.max_depth };
     affected(&db, &project, &question).map_err(|error| Refusal(error.to_string()))
-}
-
-/// Without a new index: there is nothing to look up in it.
-fn indexed_files(config: &Config) -> usize {
-    let count = |db: Connection| db.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0));
-    codemap_db::open_read_only(&config.database).and_then(count).unwrap_or(0)
 }
 
 fn read_stdin() -> Result<Vec<String>, Refusal> {

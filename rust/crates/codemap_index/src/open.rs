@@ -150,6 +150,15 @@ pub fn has_index(database: &Path) -> bool {
     database.exists() && look().unwrap_or(true)
 }
 
+/// How many files the index has, whatever its state. 0 without one.
+pub fn count_files(database: &Path) -> usize {
+    let count = |db: Connection| -> rusqlite::Result<i64> {
+        db.query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+    };
+    let count = codemap_db::open_read_only(database).and_then(count).unwrap_or(0);
+    usize::try_from(count).unwrap_or(0)
+}
+
 /// A look without a lock, and the index as it was then.
 struct Seen {
     state: State,

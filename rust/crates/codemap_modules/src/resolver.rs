@@ -266,6 +266,14 @@ impl Resolver {
             return Answer::Nothing { names_tsconfig };
         }
         match engine.oxc.resolve_file(query.file, source) {
+            // Not one of the `imports` of the package. With a `baseUrl` it counts as
+            // a place in the file that the package itself leads to: `b.js#inner`.
+            Ok(found)
+                if (source.starts_with('#') || source.contains("/#"))
+                    && !found.full_path().is_file() =>
+            {
+                Answer::Nothing { names_tsconfig: false }
+            }
             Ok(found) => {
                 match inside(&self.root, &follow(resolve(&found.full_path(), ""), &self.moved)) {
                     Some(path) => Answer::Path(self.spell(path)),

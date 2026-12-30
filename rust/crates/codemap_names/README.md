@@ -38,7 +38,7 @@ names.resolve_calls(&mut is_library)?;
 ```
 
 - **`surface.rs`** compares what others see of a file before and after. A symbol that looks the same to them keeps its number.
-- **`reach.rs`** finds the files that take one of the changed names, also through barrels. An export that nobody names can come and go without a look at the files that import from there: in cal.com that saves 0.6 s after an edit of the file with the most imports.
+- **`reach.rs`** finds the files that take one of the changed names, also through barrels, where they can have another one. An export that nobody names can come and go without a look at the files that import from there: in cal.com that saves 0.6 s after an edit of the file with the most imports.
 - **The `Index` of an update starts empty.** Whoever asks it for a file that isn't loaded gets a wrong answer and leaves a note. Then the missing files are loaded and all is asked again, until nothing is missing. If the change reaches more than a third of the files, it loads all at once.
 - **Only rows that differ are written.**
 

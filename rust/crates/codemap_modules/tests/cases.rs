@@ -49,6 +49,13 @@ fn links_every_case_like_the_typescript_version() {
 
         let written = meta_of(&db, &inputs.fingerprint, &fingerprint.to_string());
         for (key, value) in case["meta"].as_object().unwrap() {
+            if key == "import_folders" {
+                // Those with the sources of an own package are more here.
+                let [is, should] = [&written[key], value].map(texts);
+                let missing: Vec<_> = should.iter().filter(|path| !is.contains(path)).collect();
+                assert!(missing.is_empty(), "{key} of {name}: {missing:?}");
+                continue;
+            }
             assert_eq!(&written[key], value, "{key} of {name}");
         }
         assert_eq!(libraries(&db, &modules), case["libraries"], "libraries of {name}");

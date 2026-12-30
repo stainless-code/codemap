@@ -8,6 +8,7 @@ use super::{MANIFEST, Project, TSCONFIG};
 use crate::disk_spelling::DiskSpelling;
 use crate::disk_state::hash;
 use crate::json::{self, Object, is_truthy};
+use crate::paths::folder_of;
 
 /// What the resolver reads of a manifest. A new field has to be added here.
 const FIELDS: [&str; 8] =
@@ -104,6 +105,30 @@ fn tracked_exceptions(
         matches!(name, Some(MANIFEST | TSCONFIG)) && is_file_without_links(root, path)
     });
     paths
+}
+
+/// In a folder such as `build`, only files that Git tracks count. Where they lead
+/// is also up to a manifest or a tsconfig there that Git doesn't track.
+pub(super) fn beside_tracked_files(
+    root: &Path,
+    project: &Project,
+    git_files: &FxHashSet<String>,
+) -> Vec<String> {
+    let folders: FxHashSet<&str> = git_files.iter().map(|path| folder_of(path)).collect();
+    let mut left_out: FxHashSet<&str> = FxHashSet::default();
+    #[expect(clippy::iter_over_hash_type, reason = "the result is a set")]
+    for mut folder in folders {
+        if has_part(folder, project.exclude_tracked_dir_names) {
+            continue;
+        }
+        while has_part(folder, project.exclude_dir_names) && left_out.insert(folder) {
+            folder = folder_of(folder);
+        }
+    }
+    let paths = left_out
+        .iter()
+        .flat_map(|folder| [MANIFEST, TSCONFIG].map(|name| format!("{folder}/{name}")));
+    paths.filter(|path| is_file_without_links(root, path)).collect()
 }
 
 fn is_file_without_links(root: &Path, path: &str) -> bool {
