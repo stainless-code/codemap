@@ -10,9 +10,10 @@ use crate::coverage::{self, IndexCoverage};
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
 use crate::inspect::{State, inspect};
+use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
-use crate::update::{Plan, write_changes};
+use crate::update::{Plan, write_changes, write_part};
 use crate::{Line, settings};
 
 const ABSENT: &str = "There is no index. Run `codemap --full`.";
@@ -50,8 +51,30 @@ pub fn open_current(
     need: &Need,
     report: &mut dyn FnMut(Line),
 ) -> Result<Opened, Problem> {
+    open_with(config, need, None, report)
+}
+
+/// As [`open_current`], for a question that only needs some files. Without a
+/// complete index, only those are read, and the answer says so. A complete one is
+/// used as it is, and `choose` doesn't run.
+pub fn open_part(
+    config: &Config,
+    need: &Need,
+    choose: Choose,
+    report: &mut dyn FnMut(Line),
+) -> Result<Opened, Problem> {
+    // Such an index has no churn.
+    open_with(config, need, (!need.churn).then_some(choose), report)
+}
+
+fn open_with(
+    config: &Config,
+    need: &Need,
+    choose: Option<Choose>,
+    report: &mut dyn FnMut(Line),
+) -> Result<Opened, Problem> {
     if need.no_update || !config.auto_index {
-        return open_as_it_is(config, need);
+        return open_as_it_is(config, need, choose);
     }
     let seen = Seen::now(config, need)?;
     if let Some(Seen { state: State::Current, db }) = seen {
@@ -59,7 +82,7 @@ pub fn open_current(
     }
 
     let started = Instant::now();
-    let indexed = update(config, need, seen, report)?;
+    let indexed = update(config, need, seen, choose, report)?;
     let db = open(&config.database)?;
     let freshness = match indexed {
         None => None,
@@ -122,13 +145,16 @@ fn update(
     config: &Config,
     need: &Need,
     seen: Option<Seen>,
+    choose: Option<Choose>,
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
     let mut session = Session::wait(&config.state_dir, report)?;
+    let mut has_all = false;
     if config.database.exists() {
         let db = codemap_db::open(&config.database)?;
         db.busy_timeout(Duration::from_secs(1))?;
-        if is_complete(&db)? {
+        has_all = is_complete(&db)?;
+        if has_all {
             let config = settings::with_stored(&db, config);
             let state = match seen {
                 Some(seen) if seen.is_still_true(&db)? => seen.state,
@@ -145,6 +171,12 @@ fn update(
             }
         }
     }
+    if let Some(choose) = choose.filter(|_| !has_all)
+        && let Some(part) = choose()?
+        && let Some(Indexed { mode, files, .. }) = write_part(config, &part, &mut session)?
+    {
+        return Ok(Some((mode, files)));
+    }
     let Indexed { mode, files, .. } = write_new(config, &[], &mut session)?;
     Ok(Some((mode, files)))
 }
@@ -153,8 +185,16 @@ fn is_complete(db: &Connection) -> rusqlite::Result<bool> {
     Ok(coverage::state(db)?.is_some_and(|state| state == "full"))
 }
 
-fn open_as_it_is(config: &Config, need: &Need) -> Result<Opened, Problem> {
+fn open_as_it_is(config: &Config, need: &Need, choose: Option<Choose>) -> Result<Opened, Problem> {
     let refuse = |reason: &str| Err(Refusal(reason.to_owned()).into());
+    let unreadable = |error: rusqlite::Error| {
+        Refusal(format!(
+            "{} could not read the index ({}): {}. A locked or damaged index cannot answer a whole-index read — retry once it is free, or rebuild it with `codemap --full`.",
+            need.reader,
+            config.database.display(),
+            codemap_db::message(&error)
+        ))
+    };
     if !config.database.exists() {
         return refuse(ABSENT);
     }
@@ -162,41 +202,51 @@ fn open_as_it_is(config: &Config, need: &Need) -> Result<Opened, Problem> {
         let db = open(&config.database)?;
         let coverage = IndexCoverage::read(&db)?;
         let problem = if codemap_db::is_outdated(&db)? {
-            Some(OUTDATED.to_owned())
+            Some(OUTDATED)
         } else if coverage::state(&db)?.is_some() {
-            coverage.is_partial().then(|| refuse_partial(&coverage, config, need))
+            None
         } else if db.table_exists(None, "files")? {
-            Some(UNFINISHED.to_owned())
+            Some(UNFINISHED)
         } else {
-            Some(ABSENT.to_owned())
+            Some(ABSENT)
         };
-        if problem.is_some() {
-            return Ok((db, problem, None));
-        }
-        let freshness = if need.no_update {
-            Freshness::read(&db, config)?
-        } else {
-            Freshness::check(&db, config, need.churn, "answers")?
-        };
-        Ok((db, None, Some(freshness)))
+        Ok((db, coverage, problem))
     };
-    let (db, problem, freshness) = look().map_err(|error: rusqlite::Error| {
-        Refusal(format!(
-            "{} could not read the index ({}): {}. A locked or damaged index cannot answer a whole-index read — retry once it is free, or rebuild it with `codemap --full`.",
-            need.reader,
-            config.database.display(),
-            codemap_db::message(&error)
-        ))
-    })?;
-    match problem {
-        Some(problem) => refuse(&problem),
-        None => Ok(Opened { db, freshness }),
+    let (db, coverage, problem) = look().map_err(unreadable)?;
+    if let Some(problem) = problem {
+        return refuse(problem);
     }
+    if coverage.is_partial() {
+        let part = choose.map_or(Ok(None), |choose| choose())?;
+        let missing =
+            part.map(|part| coverage::missing(&db, &part.files)).transpose().map_err(unreadable)?;
+        if missing.as_ref().is_none_or(|missing| !missing.is_empty()) {
+            let missing = missing.unwrap_or_default();
+            return refuse(&refuse_partial(&coverage, &missing, config, need));
+        }
+    }
+    let freshness = if need.no_update || coverage.is_partial() {
+        Freshness::read(&db, config)
+    } else {
+        Freshness::check(&db, config, need.churn, "answers")
+    };
+    Ok(Opened { freshness: Some(freshness.map_err(unreadable)?), db })
 }
 
-fn refuse_partial(coverage: &IndexCoverage, config: &Config, need: &Need) -> String {
+fn refuse_partial(
+    coverage: &IndexCoverage,
+    missing: &[String],
+    config: &Config,
+    need: &Need,
+) -> String {
     let IndexCoverage { indexed_files, include_set_files, .. } = coverage;
-    let share = format!("{indexed_files} of {include_set_files} files{}", coverage.scope());
+    let missing = if missing.is_empty() {
+        String::new()
+    } else {
+        format!(" and does not cover this run's files ({})", missing.join(", "))
+    };
+    let scope = coverage.scope();
+    let share = format!("{indexed_files} of {include_set_files} files{scope}{missing}");
     let reader = need.reader;
     if need.no_update {
         let way_out = if config.auto_index {
