@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use codemap_glob::Globs;
 use codemap_js::has_script_parts;
+use codemap_modules::load_patterns::{NameTest, package_of};
 use codemap_modules::paths::{folder_of, join, name_of, normalize};
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -33,12 +34,10 @@ pub(crate) struct Names {
     between: Known,
 }
 
-pub(crate) type IsNamed<'a> = Box<dyn Fn(&str) -> bool + 'a>;
-
 /// Patterns for one use. The first place with a file counts.
-pub(crate) struct Fitting<'a> {
+pub(crate) struct Fitting {
     pub(crate) places: Vec<Vec<String>>,
-    pub(crate) is_named: Option<IsNamed<'a>>,
+    pub(crate) is_named: Option<NameTest>,
 }
 
 impl Names {
@@ -102,11 +101,7 @@ impl Names {
 
     /// The folder of the nearest `package.json`.
     pub(crate) fn package_of<'a>(&self, path: &'a str) -> &'a str {
-        let mut folder = folder_of(path);
-        while folder != "." && !self.packages.contains(folder) {
-            folder = folder_of(folder);
-        }
-        folder
+        package_of(path, |folder| self.packages.contains(folder))
     }
 
     /// The files that `name` means in `named_in`. Nothing for an import, which
@@ -188,7 +183,9 @@ impl Names {
             let found = self.by_glob(globs);
             if !found.is_empty() {
                 return match &fitting.is_named {
-                    Some(is_named) => found.iter().filter(|path| is_named(path)).cloned().collect(),
+                    Some(is_named) => {
+                        found.iter().filter(|path| is_named.takes(path)).cloned().collect()
+                    }
                     None => found,
                 };
             }

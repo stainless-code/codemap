@@ -62,7 +62,9 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` finds who imports a file that isn't indexed:** a picture, a query, a file that `include` leaves out, or the folder of a submodule. After an edit of `logo.svg`, the TypeScript version says "No test file imports `logo.svg`", although `header.ts` imports it and `header.test.ts` tests that.
 
-- **``import(`./pages/${name}.ts`)`` leaves the answer open.** If the change concerns a file that it may load, `affected` names the place, and `summary.terminated_by` is `"unresolved"`. The TypeScript version says `"exhausted"`, and a CI that runs only the list then misses tests. `import.meta.glob` isn't in the index, so it still goes unnoticed.
+- **``import(`./pages/${name}.ts`)`` leaves the answer open.** If the change concerns a file that it may load, `affected` names the place, and `summary.terminated_by` is `"unresolved"`. The TypeScript version says `"exhausted"`, and a CI that runs only the list then misses tests.
+
+- **`import.meta.glob("./pages/*.ts")` and `require.context(…)` import the files that fit,** for `affected`, for `impact` on a file and for the nearest test in `changes`. A new page counts without an edit of the file with the pattern. If a part of the pattern is only known when the code runs, the place is named as above. So it is with an alias that has a name, as in `@pages/*.ts`: only the settings of a build tool say where it leads. If a folder `pages` has files that fit, the pattern may load those, else any file of the package that fits the rest. `@/pages/*.ts` is taken for `src` or the folder of the package. The TypeScript version says "No test file imports it".
 
 - **`git diff --name-only | codemap affected --stdin` reads names in quotes.** Git writes `año.ts` as `"a\303\261o.ts"`. The TypeScript version takes that for the name of the file.
 
@@ -74,7 +76,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   codemap affected: there is no file `src/nope.ts`. It isn't on the disk or in the index, and Git doesn't know it. Did you mean `src/node.ts`?
   ```
 
-  The TypeScript version says `No test file imports src/nope.ts`, which looks like an answer. A deleted file is known: to Git, to who still imports it, or to `testReads`. Without Git, or in a clone without its whole history, nobody can tell. There the answer comes with a warning. The search in the history takes 0.1 s with 41,000 commits, and only a path that nothing else knows needs it. A path of another worktree is refused too, with the command that asks there.
+  The TypeScript version says `No test file imports src/nope.ts`, which looks like an answer. A deleted file is known: to Git, to who still imports it, or to `testReads`. Without Git, or in a clone without its whole history, nobody can tell. There the answer comes with a warning. Only paths that nothing else knows are looked for in the history, all of them together: with 21,000 commits, `git diff --name-only main | codemap affected --stdin` takes 1.6 s after 1,000 deleted files, about as long as `--changed-since main`. A path of another worktree is refused too, with the command that asks there.
 
 - **`affected` says when the index is behind.** With `"autoIndex": false` nothing updates it before the answer. After an edit of `a.ts`, the TypeScript version answers from the old index and doesn't mention it. Here a line on stderr comes first:
 

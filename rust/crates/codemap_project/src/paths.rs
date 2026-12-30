@@ -153,7 +153,7 @@ pub fn in_project_or_as_written(root: &Path, path: &str) -> String {
 }
 
 /// `path.posix.normalize` of Node, without a slash at the end.
-fn normal(path: &str) -> String {
+pub(crate) fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
         match part {

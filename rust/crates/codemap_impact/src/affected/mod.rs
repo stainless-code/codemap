@@ -8,12 +8,13 @@ mod walk;
 use std::path::Path;
 
 use codemap_db::unfollowed::Unfollowed;
+use codemap_modules::load_patterns::PatternLoads;
 use codemap_modules::{Modules, PackageDependents};
 use codemap_project::config::TestReads;
 use codemap_project::{DiskSpelling, paths};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -24,13 +25,11 @@ use crate::sql::has_rows;
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
 pub use gone::{GoneFiles, find_gone_files};
-pub use walk::{GoneImporters, ReachedFile, importers_of, walk_with_packages};
+pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_with_packages};
 
 const DEFAULT_MAX_DEPTH: u32 = 50;
-/// Between the paths that the query gets as one text.
-const SEPARATOR: &str = "\u{1e}";
 
-/// These alone are tests with `test_glob_only`. The query has the same list.
+/// These alone are tests with `test_glob_only`.
 const TEST_ENDINGS: [&str; 16] = [
     ".test.ts",
     ".test.tsx",
@@ -263,13 +262,8 @@ fn answer(
     gone.add_unindexed(db, modules, changed)?;
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
     let mut tests = Tests::default();
-    tests.add_importing(db, changed, &filter, max_depth, 0)?;
-    let importers = gone.all_importers();
-    if !importers.is_empty() && max_depth > 0 {
-        tests.add_importing(db, &importers, &filter, max_depth - 1, 1)?;
-    }
     let walk = Walk::along(db, project, question, &gone, max_depth)?;
-    for test in walk.package_tests {
+    for test in walk.tests {
         tests.add(test);
     }
     let linked = tests.in_order();
@@ -331,8 +325,6 @@ fn answer(
     })
 }
 
-const TESTS: &str = include_str!("tests.sql");
-
 /// Each test once, at the step where it is nearest.
 #[derive(Default)]
 struct Tests(IndexMap<String, AffectedTest>);
@@ -343,25 +335,6 @@ impl Tests {
         if known.is_none_or(|known| known.impact_depth > test.impact_depth) {
             self.0.insert(test.test_path.clone(), test);
         }
-    }
-
-    fn add_importing(
-        &mut self,
-        db: &Connection,
-        changed: &[String],
-        filter: &TestFilter,
-        max_depth: u32,
-        steps_before: u32,
-    ) -> rusqlite::Result<()> {
-        let mut statement = db.prepare_cached(TESTS)?;
-        let changed = changed.join(SEPARATOR);
-        let mut rows =
-            statement.query(params![changed, filter.glob, max_depth, filter.is_glob_only])?;
-        while let Some(row) = rows.next()? {
-            let impact_depth = row.get::<_, u32>(1)? + steps_before;
-            self.add(AffectedTest { test_path: row.get(0)?, impact_depth, package_fallback: None });
-        }
-        Ok(())
     }
 
     fn in_order(&self) -> Vec<AffectedTest> {
@@ -378,8 +351,7 @@ impl Tests {
 /// All files that the change reaches, not only the tests.
 #[derive(Default)]
 struct Walk {
-    /// Tests that only an import of a package as a whole leads to.
-    package_tests: Vec<AffectedTest>,
+    tests: Vec<AffectedTest>,
     deepest: u32,
     /// There is more behind `max_depth`.
     is_cut: bool,
@@ -398,12 +370,14 @@ impl Walk {
     ) -> rusqlite::Result<Self> {
         let changed = question.changed;
         let one_more = max_depth.saturating_add(1);
-        let followed = importers_of(db, changed, one_more, &gone.importers)?;
+        let loads = PatternLoads::read(db)?;
+        let more = MoreImporters { gone: Some(&gone.importers), loads: &loads };
+        let followed = importers_of(db, changed, one_more, more)?;
         let packages = PackageDependents::read(project.modules, db)?;
         let uses_packages =
             followed.keys().any(|file| !has_test_name(file) && !packages.of_file(file).is_empty());
         let reached = if uses_packages {
-            walk_with_packages(db, &packages, changed, one_more, &gone.importers, |_| false)?
+            walk_with_packages(db, &packages, changed, one_more, more, |_| false)?
         } else {
             IndexMap::new()
         };
@@ -411,6 +385,12 @@ impl Walk {
         for (file, depth) in &followed {
             if *depth <= max_depth {
                 walk.visit(&packages, file, *depth);
+                if question.filter.takes(file, || has_suite(db, file))? && is_indexed(db, file)? {
+                    let test_path = file.clone();
+                    let test =
+                        AffectedTest { test_path, impact_depth: *depth, package_fallback: None };
+                    walk.tests.push(test);
+                }
             } else if reached.get(file).is_none_or(|found| found.depth > max_depth) {
                 walk.is_cut = true;
             }
@@ -427,7 +407,8 @@ impl Walk {
             if unfollowed_import.is_some()
                 && question.filter.takes(&file, || has_suite(db, &file))?
             {
-                walk.package_tests.push(AffectedTest {
+                // Only an import of a package as a whole leads here.
+                walk.tests.push(AffectedTest {
                     test_path: file,
                     impact_depth: depth,
                     package_fallback: unfollowed_import,
@@ -435,7 +416,7 @@ impl Walk {
             }
         }
         let reached: Vec<&str> = followed.keys().map(String::as_str).collect();
-        walk.possible_loads = find_loads(db, &reached)?;
+        walk.possible_loads = possible_loads_of(db, &loads, &reached)?;
         walk.possible_loads.retain(|(_, place)| !followed.contains_key(&place.file_path));
         Ok(walk)
     }
@@ -446,6 +427,11 @@ impl Walk {
             self.unreadable.extend(packages.unreadable_around(file));
         }
     }
+}
+
+/// Also for a file that is gone: only the index knows whether it was a test.
+fn is_indexed(db: &Connection, file: &str) -> rusqlite::Result<bool> {
+    has_rows(db, "SELECT 1 FROM files WHERE path = ?", [file])
 }
 
 fn has_suite(db: &Connection, file: &str) -> rusqlite::Result<bool> {
@@ -474,9 +460,34 @@ fn open_ends(unmappable: &[String], unreadable: &IndexSet<String>) -> Vec<String
     warnings
 }
 
-/// ``import(`./pages/${name}.ts`)`` can take any of these files.
+/// Where one of these files may be loaded, if the code gets there with its name.
+pub(crate) fn possible_loads_of(
+    db: &Connection,
+    loads: &PatternLoads,
+    files: &[&str],
+) -> rusqlite::Result<Vec<(String, Place)>> {
+    let mut found = find_loads(db, files)?;
+    for file in files {
+        found.extend(loads.possible_of(file).map(|load| {
+            let place = Place { file_path: load.file_path.clone(), line_start: load.line_start };
+            ((*file).to_owned(), place)
+        }));
+    }
+    Ok(found)
+}
+
+/// ``import(`./pages/${name}.ts`)`` can take any of these files, and so can an
+/// `import.meta.glob` with a variable.
 fn possible_loads(loads: &[(String, Place)]) -> Option<String> {
-    let (file, first) = loads.first()?;
+    let (file, _) = loads.first()?;
+    Some(format!(
+        "codemap affected: {} may load `{file}` or others of this change, by a name that is only known when the code runs, so tests may be missing.",
+        name_places(loads)
+    ))
+}
+
+/// `load.ts:1` and 2 other places
+pub(crate) fn name_places(loads: &[(String, Place)]) -> String {
     let places: IndexSet<String> = loads
         .iter()
         .map(|(_, Place { file_path, line_start })| format!("`{file_path}:{line_start}`"))
@@ -485,10 +496,7 @@ fn possible_loads(loads: &[(String, Place)]) -> Option<String> {
         0 => String::new(),
         others => format!(" and {}", count(others, "other place")),
     };
-    Some(format!(
-        "codemap affected: `{}:{}`{more} may load `{file}` or others of this change, by a name that is only known when the code runs, so tests may be missing.",
-        first.file_path, first.line_start
-    ))
+    format!("{}{more}", places[0])
 }
 
 fn sorted<'a>(texts: impl Iterator<Item = &'a String>) -> Vec<&'a str> {

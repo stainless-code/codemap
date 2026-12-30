@@ -1,15 +1,19 @@
 //! Windows opens a window for a program whose caller has no console, and sends
 //! Ctrl+C to everything in one console.
+//!
+//! What needs a console or a window is ignored without `--ignored`, and has a step
+//! of its own in `rust.yml`: a window can flash, and a fault there can hang.
 
 #![cfg(windows)]
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 use std::collections::BTreeSet;
-use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,6 +24,57 @@ const CODEMAP: &str = env!("CARGO_BIN_EXE_codemap");
 const DETACHED_PROCESS: u32 = 0x8;
 /// A console of its own that nobody sees.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// The script itself waits for 53 s at most.
+const LONGEST_SCRIPT: Duration = Duration::from_secs(80);
+const LONGEST_ANSWER: Duration = Duration::from_secs(20);
+
+/// Nothing outlives its test, however that ends.
+struct Started(Child);
+
+impl Started {
+    /// Nothing if it still runs then.
+    fn ends_within(&mut self, longest: Duration) -> Option<ExitStatus> {
+        let until = Instant::now() + longest;
+        loop {
+            let ended = self.0.try_wait().unwrap();
+            if ended.is_some() || Instant::now() > until {
+                return ended;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None)) {
+            end_all(self.0.id());
+        }
+    }
+}
+
+/// Also what it has started.
+fn end_all(id: u32) {
+    let mut end = Command::new("taskkill");
+    end.args(["/T", "/F", "/PID", &id.to_string()]).creation_flags(CREATE_NO_WINDOW);
+    drop(end.output());
+}
+
+/// Exit code, stdout and stderr, both through pipes.
+fn output_of(command: &mut Command) -> (Option<i32>, [String; 2]) {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = command.spawn().unwrap();
+    let id = child.id();
+    let (send, ended) = mpsc::channel();
+    thread::spawn(move || drop(send.send(child.wait_with_output())));
+    let Ok(done) = ended.recv_timeout(LONGEST_ANSWER) else {
+        end_all(id);
+        panic!("it doesn't end, or its pipes stay open");
+    };
+    let done = done.unwrap();
+    let said = [done.stdout, done.stderr].map(|said| String::from_utf8(said).unwrap());
+    (done.status.code(), said)
+}
 
 struct Project {
     folder: TempDir,
@@ -68,44 +123,65 @@ impl Project {
         command
     }
 
-    fn script(&self, args: &[&str]) -> String {
+    /// What the script says, and whether it did its task.
+    fn script(&self, task: &str, variables: &[(&str, &str)]) -> (bool, String) {
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/console.ps1");
-        let done = self
-            .command("powershell")
+        // A program that is left could keep a pipe open, but not a file.
+        let report = self.path(&format!("{task}.txt"));
+        let output = File::create(&report).unwrap();
+        let mut command = self.command("powershell");
+        command
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script])
-            .args(args)
+            .arg(task)
+            .envs(variables.iter().copied())
             .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "{done:?}");
-        String::from_utf8(done.stdout).unwrap()
+            .stdin(Stdio::null())
+            .stdout(output.try_clone().unwrap())
+            .stderr(output);
+        let mut started = Started(command.spawn().unwrap());
+        let ended = started.ends_within(LONGEST_SCRIPT);
+        let mut said = String::from_utf8_lossy(&fs::read(&report).unwrap()).into_owned();
+        if ended.is_none() {
+            said.push_str("(the script didn't end)");
+        }
+        (ended.is_some_and(|status| status.success()), said)
     }
 
-    /// What is left of codemap and of the program that it started.
-    fn after_ctrl_c(&self, args: &str, child: &str) -> Vec<String> {
+    /// What happened, once both have ended.
+    #[track_caller]
+    fn press_ctrl_c(&self, args: &str, child: &str) -> String {
         let args = format!("--root \"{}\" {args}", self.root());
-        let said = self.script(&["ctrl-c", CODEMAP, &args, child]);
-        said.split_whitespace().map(str::to_owned).collect()
+        let (is_done, said) = self.script(
+            "ctrl-c",
+            &[("CONSOLE_PROGRAM", CODEMAP), ("CONSOLE_ARGUMENTS", &args), ("CONSOLE_CHILD", child)],
+        );
+        let has_ended = |name: &str| said.contains(&format!("after Ctrl+C, {name} ended"));
+        assert!(is_done && has_ended("codemap") && has_ended("child"), "{said}");
+        said
     }
 
     fn windows(&self) -> BTreeSet<String> {
-        self.script(&["windows"]).split_whitespace().map(str::to_owned).collect()
+        let (is_done, said) = self.script("windows", &[]);
+        assert!(is_done, "{said}");
+        let windows = said.split('\n').filter_map(|line| line.strip_prefix("window "));
+        windows.map(|window| window.trim_ascii().to_owned()).collect()
     }
 }
 
 #[test]
+#[ignore = "needs a console, see rust.yml"]
 fn ctrl_c_reaches_a_pinned_version() {
-    let project = Project::pinned();
-    assert_eq!(project.after_ctrl_c("mcp --no-watch", "codemap.exe"), ["ended", "ended"]);
+    println!("{}", Project::pinned().press_ctrl_c("mcp --no-watch", "codemap.exe"));
 }
 
 #[test]
+#[ignore = "needs a console, see rust.yml"]
 fn ctrl_c_reaches_a_config_that_never_ends() {
     let project = Project::new();
     let endless =
         "setInterval(() => {}, 1000);\nawait new Promise(() => {});\nexport default {};\n";
     fs::write(project.path("project/.codemap/config.js"), endless).unwrap();
-    assert_eq!(project.after_ctrl_c("--full", "node.exe"), ["ended", "ended"]);
+    println!("{}", project.press_ctrl_c("--full", "node.exe"));
 }
 
 #[test]
@@ -115,9 +191,7 @@ fn the_output_of_a_pinned_version_arrives() {
         let run = |args: &[&str]| {
             let mut command = project.command(CODEMAP);
             command.args(["--root", &project.root()]).args(args).creation_flags(flags);
-            let done = command.output().unwrap();
-            let said = [done.stdout, done.stderr].map(|said| String::from_utf8(said).unwrap());
-            (done.status.code(), said)
+            output_of(&mut command)
         };
         let (code, [_, errors]) = run(&["--full"]);
         assert_eq!(code, Some(0), "{flags}: {errors}");
@@ -135,42 +209,57 @@ fn the_output_of_a_pinned_version_arrives() {
 }
 
 #[test]
+#[ignore = "opens a window, see rust.yml"]
 fn a_pinned_server_of_an_editor_opens_no_window() {
     let project = Project::pinned();
-    let server = ["--root", &project.root(), "mcp", "--no-watch"].map(str::to_owned);
-
     let before = project.windows();
-    let own = answering(project.command(CODEMAP).args(&server));
+    let mut server = project.command(CODEMAP);
+    server.args(["--root", &project.root(), "mcp", "--no-watch"]).stderr(Stdio::null());
+    let mut server = answering(&mut server);
     // A window can take a moment.
     thread::sleep(Duration::from_secs(3));
-    let with_own = project.windows();
-    end(own);
-    assert_eq!(with_own.difference(&before).count(), 0);
+    let with_server = project.windows();
+    drop(server.0.stdin.take());
+    assert!(server.ends_within(LONGEST_ANSWER).is_some(), "it doesn't end with its input");
 
-    // Otherwise the test would see nothing, whatever codemap does.
-    let program = project.pinned_program();
-    let other = answering(project.command("cmd").arg("/c").arg(program).args(&server));
+    // Without this, the test could pass where nothing ever has a window. `ping` is
+    // started by a program without a console that doesn't ask for no window, and
+    // it ends by itself.
+    let mut other = project.command("cmd");
+    other.args(["/c", "ping", "-n", "30", "127.0.0.1"]).creation_flags(DETACHED_PROCESS);
+    other.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let _other = Started(other.spawn().unwrap());
     let until = Instant::now() + Duration::from_secs(20);
-    while project.windows().difference(&before).count() == 0 {
-        assert!(Instant::now() < until, "no window here for a program that isn't told to hide");
-    }
-    end(other);
+    let opened = loop {
+        let opened = project.windows().difference(&with_server).count();
+        if opened > 0 || Instant::now() > until {
+            break opened;
+        }
+    };
+
+    let of_server = with_server.difference(&before).count();
+    println!("before: {}, of the server: {of_server}, of `ping`: {opened}", before.len());
+    assert_eq!(of_server, 0, "the server has opened a window");
+    assert!(opened > 0, "`ping` has no window here either, so this machine proves nothing");
 }
 
 /// A server without a console that has answered once.
-fn answering(command: &mut Command) -> Child {
+fn answering(command: &mut Command) -> Started {
     command.creation_flags(DETACHED_PROCESS).stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = command.spawn().unwrap();
-    writeln!(child.stdin.as_mut().unwrap(), r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#)
-        .unwrap();
-    let mut answer = String::new();
-    BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut answer).unwrap();
-    assert!(answer.contains(r#""id":1"#), "{answer}");
-    child
-}
-
-/// A server ends with its input.
-fn end(mut child: Child) {
-    drop(child.stdin.take());
-    child.wait().unwrap();
+    let mut server = Started(command.spawn().unwrap());
+    let input = server.0.stdin.as_mut().unwrap();
+    writeln!(input, r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#).unwrap();
+    let output = server.0.stdout.take().unwrap();
+    let (send, answers) = mpsc::channel();
+    thread::spawn(move || {
+        let mut output = BufReader::new(output);
+        let mut answer = String::new();
+        drop(output.read_line(&mut answer));
+        drop(send.send(answer));
+        // A closed pipe would be a reason for the server to end.
+        drop(io::copy(&mut output, &mut io::sink()));
+    });
+    let answer = answers.recv_timeout(LONGEST_ANSWER).unwrap_or_default();
+    assert!(answer.contains(r#""id":1"#), "no answer from the server: {answer:?}");
+    server
 }

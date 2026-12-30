@@ -257,6 +257,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **Projects and files**
 
+- **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.
 - **A `package.json` may begin with a byte order mark,** and `pnpm-workspace.yaml` may say `packages: ["packages/*"]`. The packages of such a project weren't found.
 - **`$$` in an import of an own package means `$$`.**
 - **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
@@ -277,7 +278,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 | Homebrew                                             | Is rewritten: the archive instead of the npm package, no Node                                                             | platforms: formula finished, not tried on macOS, not connected to `update-homebrew-tap.sh` |
 | GitHub Action                                        | Stays: it goes through npm. It needs Node only for its own scripts                                                        | **Not tried** with the new packages                                                        |
 | `.codemap/version`                                   | Stays                                                                                                                     | servers: finished (`codemap_pin`)                                                          |
-| The index of a project                               | Stays at `.codemap/index.db`. Its schema gets a higher number, so it is built anew once. Baselines and coverage stay      | Done: 55, and 0.18.1 has 54                                                                |
+| The index of a project                               | Stays at `.codemap/index.db`. Its schema gets a higher number, so it is built anew once. Baselines and coverage stay      | Done: 56, and 0.18.1 has 54                                                                |
 | Agents that were set up earlier                      | Stay: the entry runs `codemap mcp`, often with `@latest`. Those get the new version at the next start, without a question | A test with entries that 0.18.1 has written                                                |
 | `config.ts` with code in it, and gates with `--base` | Stay. Node or Bun runs them, if one is there                                                                              | A message for people who installed without npm and have neither                            |
 
@@ -342,8 +343,8 @@ All else can be undone: the tap, the tag of the Action, the installers (they tak
 
 These need the owner, or a lane that takes them:
 
-1. **The number of the version,** and whether there is a preview under the tag `next` first. It uses the real name, and its numbers are gone afterwards. We recommend one, because npm, the trust between npm and GitHub, and `install.ps1` can't be tried in any other way.
-2. **Signing.** On macOS there is only an ad-hoc signature, on Windows none. An archive that somebody downloads with a browser gets a warning. npm, Homebrew and the script aren't affected on macOS.
+1. **Decided on 30 December 2026: a preview under the tag `next` comes first.** npm, the trust between npm and GitHub, and `install.ps1` can't be tried in any other way. It uses the real name, and its numbers are gone afterwards. The number itself is still open.
+2. **Decided on 30 December 2026: no signing with Apple or Microsoft,** as with 0.18.1 and most tools of this kind. macOS needs an ad-hoc signature, which the build makes without an account. Only an archive that somebody downloads with a browser gets a warning. If people report that it stops them: Apple's programme costs 99 USD a year, and the [SignPath Foundation](https://signpath.org/terms) signs open source for Windows for free, once it is released.
 3. **Which platforms the first release has.** FreeBSD and Windows x86 have never been started, and OpenHarmony only on another system.
 4. **Whether a pin may still name a version before Rust.** `codemap_pin` starts those with the Node from their archive. That code exists only for old versions. Without it, codemap would say that the project pins a version from before, and which file to change.
 
