@@ -127,6 +127,7 @@ name = "codemap"
 version = "0.0.0"
 dependencies = [
  "codemap_answers",
+ "codemap_db",
  "codemap_index",
  "codemap_project",
  "codemap_text",
@@ -141,12 +142,9 @@ name = "codemap_answers"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
- "codemap_project",
  "codemap_text",
  "regex",
- "serde",
  "serde_json",
- "tempfile",
  "unicode-width",
 ]
 
@@ -206,6 +204,7 @@ name = "codemap_js"
 version = "0.0.0"
 dependencies = [
  "codemap_text",
+ "memchr",
  "oxc",
  "oxc_data_structures",
  "oxc_estree",

@@ -3,6 +3,7 @@
 use std::process::ExitCode;
 
 use codemap_answers::{Rows, errors, sql};
+use codemap_index::Need;
 use codemap_project::Refusal;
 use codemap_project::config::Overrides;
 use codemap_text::js;
@@ -56,8 +57,8 @@ const LATER: [&str; 25] = [
 struct Request {
     sql: String,
     is_json: bool,
-    /// Whether to bring the index up to date first.
-    may_index: bool,
+    /// `--no-auto-index`
+    no_update: bool,
 }
 
 pub(crate) fn run(project: &Project) -> ExitCode {
@@ -97,7 +98,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
     if rest.is_empty() {
         return Err(refusal(&format!("missing SQL or recipe. {HOW}")));
     }
-    let mut request = Request { sql: String::new(), is_json: false, may_index: true };
+    let mut request = Request { sql: String::new(), is_json: false, no_update: false };
     let mut texts = Vec::new();
     let mut left = rest.iter();
     while let Some(arg) = left.next() {
@@ -114,7 +115,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
                 Some("text") => request.is_json = false,
                 _ => return Err(not_yet(arg)),
             },
-            "--no-auto-index" => request.may_index = false,
+            "--no-auto-index" => request.no_update = true,
             arg if arg.starts_with('-') && !is_sql_after_comment(arg) => {
                 let name = arg.split('=').next().unwrap_or(arg);
                 return Err(if LATER.contains(&name) { not_yet(name) } else { unknown(arg) });
@@ -154,11 +155,12 @@ fn not_yet(option: &str) -> Refusal {
 
 fn answer(project: &Project, request: &Request) -> Result<String, Refusal> {
     let config = project.config(&Overrides::default())?;
-    let index = open_index(&config, "This query", request.may_index)?;
     let sql = &request.sql;
+    let need =
+        Need { reader: "This query", churn: sql::reads_churn(sql), no_update: request.no_update };
+    let db = open_index(&config, &need)?;
     let rows = sql::check(sql).and_then(|()| {
-        Rows::read(&index.db, sql, &[])
-            .map_err(|error| errors::explain(&error, &index.db, sql, true))
+        Rows::read(&db, sql, &[]).map_err(|error| errors::explain(&error, &db, sql, true))
     });
     match rows {
         Ok(rows) if request.is_json => Ok(rows.to_json()),

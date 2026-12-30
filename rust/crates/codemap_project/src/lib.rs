@@ -8,14 +8,16 @@ pub mod paths;
 mod root;
 mod spelling;
 pub mod state;
+mod tree;
 mod typed;
 
 use std::fmt;
 
 pub use config::Config;
-pub use files::{Files, find_files, no_match_message};
+pub use files::{Files, Included, IncludedInAnyCase, find_files, no_match_message};
 pub use root::{ProjectRoot, choose_root};
 pub use spelling::{DiskSpelling, fold};
+pub use tree::GitTree;
 pub use typed::TypedPaths;
 
 /// A sentence for the person who runs codemap.
