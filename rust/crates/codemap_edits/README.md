@@ -10,6 +10,8 @@ let answer = apply_until_empty(&request, 10, &mut |changed| /* an index that kno
 commit(root, message, &answer)?;                               // `--commit`
 ```
 
+`fill_rows` and `rename_refusal` are for whoever only shows the rows of these recipes, and only if the recipe came with codemap.
+
 `Answer` is data (`serde`), the same JSON as `codemap apply --json`. `Problem` says why there is none.
 
 ## Before a file is written
@@ -19,13 +21,15 @@ commit(root, message, &answer)?;                               // `--commit`
 3. **No two edits** change the same text (`line_edits.rs`).
 4. **All or nothing:** one row that doesn't fit, and no file is written.
 
-Then `replace.rs` writes each new text beside its file, looks at all files once more, and renames. If one changed in the meantime, or can't be replaced, the files before it are changed back.
+Then `replace.rs` writes each new text beside its file, waits until the disk has it, looks at all files once more, and renames. The folders follow, once each. If one changed in the meantime, or can't be replaced, the files before it are changed back.
 
 - **Line ends, a byte order mark, permissions and, as far as the system allows it, the owner** stay.
 - **A run that is killed** leaves no half file. Between two renames, some files have the new text and others the old one, and `*.codemap-apply-*.tmp` can be left behind.
 - **On Windows,** a file that somebody reads can't be replaced. It is tried again for a second.
 
-Not kept: hard links, extended attributes and ACLs of a changed file. After a power cut, a file may be empty on some disks, because nothing waits for the disk.
+- **A power cut** leaves the old or the new text, on every disk that can say when it has written something. 200 files in 40 folders take 0.3 to 0.4 s longer for it on an Apple SSD, all at once. One after the other, it would be 1.2 s.
+
+Not kept: hard links, extended attributes and ACLs of a changed file.
 
 ## Rename
 
@@ -48,6 +52,7 @@ Not kept: hard links, extended attributes and ACLs of a changed file. After a po
 
 ```bash
 cargo test -p codemap_edits     # tests/apply.json, the same as src/apply-cases.test.ts
+bun tasks/renames.ts <project> <own folder> <seed> <count>   # random renames with both versions
 just outside src/cli/cmd-apply.test.ts src/cli/cmd-rename.test.ts src/cli/cmd-rename-report.test.ts
 ```
 
