@@ -1,0 +1,35 @@
+{
+  "kind": "structure",
+  "question": "Which functions in httpie/ are defined inside of another function?",
+  "project": "httpie",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s JOIN scopes c ON c.file_path = s.file_path AND c.local_id = s.scope_local_id WHERE s.kind = 'function' AND c.kind != 'module' AND s.file_path LIKE 'httpie/%'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "httpie/cli/argparser.py#HTTPieArgumentParser._process_output_options.check_options",
+    "httpie/cli/nested_json/interpret.py#interpret.type_check",
+    "httpie/cli/nested_json/interpret.py#interpret.object_for",
+    "httpie/cli/nested_json/parse.py#parse.can_advance",
+    "httpie/cli/nested_json/parse.py#parse.expect",
+    "httpie/cli/nested_json/parse.py#parse.parse_root",
+    "httpie/cli/nested_json/parse.py#tokenize.send_buffer",
+    "httpie/cli/nested_json/parse.py#tokenize.can_advance",
+    "httpie/cli/requestitems.py#convert_json_value_to_form_if_needed.wrapper",
+    "httpie/core.py#raw_main.handle_generic_error",
+    "httpie/core.py#program.separate",
+    "httpie/core.py#program.request_body_read_callback",
+    "httpie/internal/update_warnings.py#_update_checker.wrapper",
+    "httpie/manager/compat.py#_discover_system_pip._check_pip_version",
+    "httpie/output/formatters/colors.py#make_style.format_value",
+    "httpie/uploads.py#_wrap_function_with_callback.wrapped",
+    "httpie/uploads.py#observe_stdin_for_data_thread.worker",
+    "httpie/utils.py#get_expired_cookies.is_expired",
+    "httpie/utils.py#is_version_greater.split_version"
+  ],
+  "found": "Python's ast"
+}

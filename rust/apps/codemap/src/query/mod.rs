@@ -46,7 +46,7 @@ pub(crate) fn run(project: &Project) -> ExitCode {
             read_typed(&mut params, &TypedPaths::new(&project.root));
             catalog.notes(Some(&recipe.id)).iter().for_each(note);
             match Measured::new(&recipe, &params, &project.root, &catalog) {
-                Ok(measured) => print(measured.position_sql()),
+                Ok(measured) => print(measured.sql(true, false)),
                 Err(reason) => return fail(reason, false),
             }
         }

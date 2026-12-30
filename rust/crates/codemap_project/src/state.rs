@@ -61,11 +61,6 @@ fn is_in_default_folder(path: &str) -> bool {
     })
 }
 
-/// The same for a single path.
-pub fn is_written_by_codemap(root: &Path, folder: &Path, path: &str) -> bool {
-    WrittenFiles::of(root, folder).has(path)
-}
-
 /// Creates the folder, with a `.gitignore` for all that isn't written by hand.
 pub fn prepare(folder: &Path) -> Result<(), Refusal> {
     let file = folder.join(".gitignore");

@@ -1,0 +1,27 @@
+{
+  "kind": "structure",
+  "question": "On which lines in httpx/ is an `await` in the body of a loop, so that each round waits for the one before?",
+  "project": "httpx",
+  "ask": {
+    "codemap": ["query", "--json", "--recipe", "find-await-in-loop"]
+  },
+  "unit": "lines",
+  "only": "^httpx/",
+  "answer": [
+    "httpx/_auth.py:105",
+    "httpx/_client.py:1657",
+    "httpx/_client.py:1664",
+    "httpx/_client.py:1669",
+    "httpx/_client.py:1674",
+    "httpx/_client.py:1692",
+    "httpx/_client.py:1694",
+    "httpx/_client.py:1697",
+    "httpx/_client.py:1708",
+    "httpx/_client.py:1714",
+    "httpx/_client.py:1988",
+    "httpx/_client.py:2005",
+    "httpx/_client.py:2019",
+    "httpx/_content.py:85"
+  ],
+  "found": "Python's ast"
+}

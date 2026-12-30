@@ -18,11 +18,12 @@ use codemap_project::{
 use codemap_text::js;
 
 use crate::churn::Churn;
+use crate::commit::CommitToIndex;
 use crate::files::read_files;
 use crate::phases::Phase;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
-use crate::{copies, fingerprint, now, rules, settings};
+use crate::{Line, copies, fingerprint, now, rules, settings};
 
 /// For measuring: how long the first index takes when it is written like the
 /// later ones, through the log of SQLite.
@@ -48,15 +49,25 @@ pub(crate) fn write_new(
     }
 }
 
-/// The first index of a commit that was written into the folder `config.root`.
-/// It has no history. `moved` leads what is installed for the project into this
-/// folder.
-pub fn index_commit(config: &Config, commit: &str, moved: &[Moved]) -> Result<(), Problem> {
-    let mut report = |_| {};
-    let mut session = Session::start(&config.state_dir, false, &mut report)?;
+/// A new index that is gone after the answer. It neither reads nor writes the
+/// one of the project. Gives also how many files it has.
+pub fn index_in_memory(
+    config: &Config,
+    report: &mut dyn FnMut(Line),
+) -> Result<(Connection, usize), Problem> {
+    let mut session = Session::alone(report);
+    let run = Run::prepare(config, &[], now(), &mut session)?;
+    let (db, indexed) = codemap_db::create_in_memory(|db| run.write(db, &mut session))?;
+    Ok((db, indexed.files))
+}
+
+/// Takes the place of a copy that didn't work out.
+pub(crate) fn write_new_of_commit(
+    CommitToIndex { config, commit, moved }: CommitToIndex,
+    session: &mut Session,
+) -> Result<Indexed, Problem> {
     let run = Run::prepare_commit(config, commit, moved);
-    codemap_db::create(&config.database, |db| run.write(db, &mut session))?;
-    Ok(())
+    codemap_db::create(&config.database, |db| run.write(db, session))
 }
 
 /// Replaces an index that others may be reading.
