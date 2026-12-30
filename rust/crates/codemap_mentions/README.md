@@ -19,8 +19,13 @@ at the same time on as many cores as there are.
 | `comments` | whether a place is a comment, which loads nothing                                            |
 | `commands` | whether a command only looks at the file, as `eslint src/a.ts` does                          |
 
+What stands in a pattern is read by `load_patterns` of `codemap_js`, and which
+files fit is decided by `load_patterns` of `codemap_modules`. `affected` and
+`impact` use the same two, so all give the same answer.
+
 ## Different from TypeScript
 
+- `base` of `import.meta.glob` counts. TypeScript leaves it out.
 - `folders["pages"]` in a pattern leads to the field `pages`, and
   `folders[pages]` to none, because nobody knows the value. TypeScript has it the
   other way round.

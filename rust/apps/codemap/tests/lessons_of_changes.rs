@@ -412,3 +412,160 @@ fn a_damaged_index_of_a_base_is_made_again() {
         assert_eq!((again.out, again.notes), (sound.out, String::new()), "with a hole");
     }
 }
+
+mod loaded_by_pattern {
+    use super::*;
+
+    const PAGE: &str = "import \"../deep\";\nexport const page = 1;\n";
+    const LOAD_TEST: &str = "import { pages } from \"./load\";\nit(\"loads\", () => pages);\n";
+
+    fn project(load: &str) -> Project {
+        Project::new(&[
+            ("package.json", "{}"),
+            ("deep.ts", "export {};\n"),
+            ("other.ts", "export const other = 1;\n"),
+            ("pages/a.ts", PAGE),
+            ("pages/skipped.ts", "export {};\n"),
+            ("pages/post.md", "# Post\n"),
+            ("pages/below/a.ts", "export {};\n"),
+            ("load.ts", load),
+            ("load.test.ts", LOAD_TEST),
+        ])
+    }
+
+    #[test]
+    fn its_files_are_imported_like_any_others() {
+        let project = project(
+            "const EXCEPT = \"!./pages/skipped.ts\";\nexport const pages = import.meta.glob([\"./pages/*.{ts,md}\", EXCEPT]);\n",
+        );
+        project.write(&[("pages/gone.ts", "export {};\n")]);
+        project.commit();
+        fs::remove_file(project.root.join("pages/gone.ts")).unwrap();
+        for is_indexed in [false, true] {
+            if is_indexed {
+                assert!(project.codemap(&["--full"]).is_success);
+            }
+            for path in ["pages/a.ts", "deep.ts", "pages/post.md", "pages/gone.ts"] {
+                assert_eq!(project.affected(&[path]), ["load.test.ts"], "{path}, {is_indexed}");
+            }
+            for path in ["pages/skipped.ts", "other.ts", "pages/below/a.ts"] {
+                assert_eq!(project.affected(&[path]), NOTHING, "{path}, {is_indexed}");
+            }
+        }
+        project.commit();
+        // The file with the pattern stays as it is.
+        project.write(&[("pages/new.ts", "export {};\n")]);
+        assert_eq!(project.affected(&[]), ["load.test.ts"]);
+        assert!(project.codemap(&[]).is_success);
+        assert_eq!(project.affected(&["pages/new.ts"]), ["load.test.ts"]);
+
+        let importers = project.codemap(&["impact", "pages/new.ts", "--direction", "up"]);
+        assert!(
+            importers.out.contains("load.ts") && importers.out.contains("load.test.ts"),
+            "{}",
+            importers.out
+        );
+        let imported = project.codemap(&["impact", "load.ts", "--direction", "down"]);
+        assert!(imported.out.contains("a.ts, new.ts, post.md"), "{}", imported.out);
+        assert!(!imported.out.contains("skipped"), "{}", imported.out);
+
+        project.git(&["add", "-A"]);
+        project.write(&[("pages/a.ts", "import \"../deep\";\nexport const page = 2;\n")]);
+        let changes = project.codemap(&["changes"]).out;
+        assert!(changes.contains("load.test.ts"), "{changes}");
+    }
+
+    #[test]
+    fn webpack_says_it_with_a_folder_and_names() {
+        let project =
+            project("export const pages = require.context(\"./pages\", true, /\\/a\\.ts$/);\n");
+        for path in ["pages/a.ts", "pages/below/a.ts", "deep.ts"] {
+            assert_eq!(project.affected(&[path]), ["load.test.ts"], "{path}");
+        }
+        assert_eq!(project.affected(&["pages/skipped.ts"]), NOTHING);
+    }
+
+    #[test]
+    fn a_pattern_can_count_from_the_package() {
+        for pattern in ["/pages/*.ts", "@/pages/*.ts"] {
+            let project = project("");
+            project.write(&[
+                ("app/package.json", "{}"),
+                (
+                    "app/src/load.ts",
+                    &format!("export const pages = import.meta.glob({pattern:?});\n"),
+                ),
+                ("app/src/load.test.ts", LOAD_TEST),
+                ("app/pages/b.ts", "export {};\n"),
+                ("app/src/pages/c.ts", "export {};\n"),
+            ]);
+            let meant =
+                if pattern.starts_with('/') { "app/pages/b.ts" } else { "app/src/pages/c.ts" };
+            assert_eq!(project.affected(&[meant]), ["app/src/load.test.ts"], "{pattern}");
+            assert_eq!(project.affected(&["pages/a.ts"]), NOTHING, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_base_moves_the_start_of_a_pattern() {
+        for (pattern, base) in
+            [("./*.ts", "./pages"), ("./*.ts", "pages/"), ("../pages/*.ts", "/x")]
+        {
+            let project = project(&format!(
+                "export const pages = import.meta.glob({pattern:?}, {{ base: {base:?} }});\n"
+            ));
+            assert_eq!(project.affected(&["pages/a.ts"]), ["load.test.ts"], "{pattern}, {base}");
+            assert_eq!(project.affected(&["other.ts"]), NOTHING, "{pattern}, {base}");
+        }
+    }
+
+    #[test]
+    fn one_that_is_put_together_leaves_the_answer_open() {
+        let project = project(
+            "export const pages = (kind: string) => import.meta.glob([`./pages/${kind}/*.ts`]);\n",
+        );
+        project.write(&[("pages/one/b.ts", "export {};\n")]);
+        for (path, is_open) in [("pages/one/b.ts", true), ("other.ts", false)] {
+            let answer = project.codemap(&["affected", path, "--json", "--with-summary"]);
+            assert_eq!(answer.out.contains(r#""terminated_by":"unresolved""#), is_open, "{path}");
+            assert_eq!(answer.notes.contains("`load.ts:1`"), is_open, "{path}: {}", answer.notes);
+        }
+    }
+
+    #[test]
+    fn where_an_alias_with_a_name_leads_is_a_guess() {
+        for (pattern, takes_others) in [("@pages/*.ts", false), ("#views/*", true)] {
+            let project =
+                project(&format!("export const pages = import.meta.glob({pattern:?});\n"));
+            // An alias of another package says nothing about these files.
+            project.write(&[
+                ("ui/package.json", "{}"),
+                ("ui/load.ts", "import.meta.glob(\"#views/*\");\n"),
+            ]);
+            for (path, is_open) in [("pages/a.ts", true), ("other.ts", takes_others)] {
+                let answer = project.codemap(&["affected", path, "--json", "--with-summary"]);
+                assert!(
+                    answer.out.contains(r#""matches":[]"#),
+                    "{pattern}, {path}: {}",
+                    answer.out
+                );
+                let end = if is_open { "unresolved" } else { "exhausted" };
+                assert!(answer.out.contains(end), "{pattern}, {path}: {}", answer.out);
+                assert_eq!(answer.notes.contains("`load.ts:1`"), is_open, "{pattern}, {path}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_component_can_have_one() {
+        let project = project("");
+        project.write(&[
+            (
+                "List.vue",
+                "<script setup>\nconst pages = import.meta.glob(\"./pages/*.ts\")\n</script>\n",
+            ),
+            ("List.test.ts", "import List from \"./List.vue\";\nit(\"lists\", () => List);\n"),
+        ]);
+        assert_eq!(project.affected(&["pages/a.ts"]), ["List.test.ts"]);
+    }
+}

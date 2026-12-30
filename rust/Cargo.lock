@@ -421,7 +421,6 @@ dependencies = [
  "codemap_text",
  "rayon",
  "regex",
- "regress",
  "rusqlite",
  "rustc-hash",
 ]
@@ -431,6 +430,7 @@ name = "codemap_modules"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
+ "codemap_glob",
  "codemap_text",
  "dunce",
  "fast-glob",
@@ -480,6 +480,7 @@ dependencies = [
  "codemap_db",
  "codemap_impact",
  "codemap_index",
+ "codemap_modules",
  "codemap_project",
  "codemap_recipes",
  "codemap_text",

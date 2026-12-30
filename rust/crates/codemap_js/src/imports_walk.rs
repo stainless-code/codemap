@@ -32,7 +32,7 @@ impl<'a> ImportsWalk<'a> {
 impl<'a> Visit<'a> for ImportsWalk<'a> {
     fn visit_program(&mut self, it: &Program<'a>) {
         walk::walk_program(self, it);
-        self.imports.exit_program(&mut self.cx);
+        self.imports.exit_program(&mut self.cx, it);
     }
 
     fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
