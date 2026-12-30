@@ -69,7 +69,7 @@ This lists code files that no entry file leads to: not over imports, and not ove
 - **`unreached_importers`** counts the files of this list that import it. A group that only imports itself is listed in full.
 - **`named_in`** is a comment, a document or an unused file that still names it.
 
-Codemap can't know about a script that people start by hand, or about a folder that a program reads. Name such files or their folder in `entryFiles`, or write `// codemap-ignore-file unreached-files` into the file.
+Codemap can't know about a script that people start by hand, or about a folder that a program reads. Name such files or their folder in [`entryFiles`](/reference/config#files-that-something-loads-without-an-import), or write `// codemap-ignore-file unreached-files` into the file.
 
 ## Other leftovers
 

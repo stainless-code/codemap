@@ -25,22 +25,14 @@ export function unreadConfigMessage(what: string, whatCounts: string): string {
 
 export function readConfigText(file: string, text: string): unknown {
   if (file.endsWith(".json")) return parseJsonConfig(file, text);
-  const statements = statementsOf(file, text);
+  if (isTooMuchToParse(text)) return undefined;
+  const source = parseSource(file, text);
+  if (source === undefined || source.hasErrors) return undefined;
+  const statements = nodesOf(source.program.body);
   const exported = statements.filter((statement) => !importsCodemap(statement));
   if (exported.length !== 1) return undefined;
-  return literalValue(exportedBy(exported[0]!));
-}
-
-export function statementsOf(file: string, text: string): AstNode[] {
-  if (isTooMuchToParse(text)) return [];
-  const source = parseSource(file, text);
-  if (source === undefined || source.hasErrors) return [];
-  return nodesOf(source.program.body);
-}
-
-export function literalValue(node: unknown): unknown {
   try {
-    return valueOf(node);
+    return valueOf(exportedBy(exported[0]!));
   } catch (error) {
     // External: V8 and JavaScriptCore throw a RangeError when code nests too deep to walk.
     if (error instanceof NeedsRunning || error instanceof RangeError) {
@@ -59,15 +51,11 @@ function isTooMuchToParse(text: string): boolean {
   return brackets.length > MAX_BRACKETS || text.length > MAX_LENGTH;
 }
 
-export function nodesOf(value: unknown): AstNode[] {
+function nodesOf(value: unknown): AstNode[] {
   return Array.isArray(value) ? value.filter(isAstNode) : [];
 }
 
-export function exportedBy({
-  type,
-  declaration,
-  expression,
-}: AstNode): unknown {
+function exportedBy({ type, declaration, expression }: AstNode): unknown {
   if (type === "ExportDefaultDeclaration") return declaration;
   if (!isAstNode(expression) || expression.type !== "AssignmentExpression") {
     return undefined;
