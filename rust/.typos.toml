@@ -7,6 +7,8 @@ extend-exclude = [
 ]
 
 [default.extend-words]
+# A function of SQLite
+IIF = "IIF"
 # An option of `tasklist`
 FO = "FO"
 # A name of Jest.

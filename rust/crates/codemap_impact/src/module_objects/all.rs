@@ -42,11 +42,14 @@ pub fn all_module_object_uses(db: &Connection) -> rusqlite::Result<Vec<ModuleObj
     Ok(uses.collect())
 }
 
+/// The modules behind the names of a file.
+type Inside = IndexMap<Rc<str>, Vec<Rc<str>>>;
+
 /// Every export of every module that something gets as an object.
 struct All {
     modules: IndexSet<Rc<str>, FxBuildHasher>,
-    /// `export * as api from "./api"`: the modules behind the names of a file.
-    inside: FxHashMap<Rc<str>, IndexMap<Rc<str>, Vec<Rc<str>>>>,
+    /// For `export * as api from "./api"`, by file.
+    inside: FxHashMap<Rc<str>, Inside>,
     any: Rc<str>,
 }
 

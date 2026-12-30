@@ -95,8 +95,8 @@ struct Local {
     /// `*` for the whole object, else the names that lead to the part.
     taken: String,
     place: Place,
-    local_name: Option<String>,
-    local_symbol_id: Option<i64>,
+    name: Option<String>,
+    symbol_id: Option<i64>,
     /// What `lazy(() => import("./page"))` loads.
     default_source: Option<String>,
     column_start: Option<u32>,
@@ -242,11 +242,11 @@ impl<Export: Clone> Found<Export> {
     fn add_load<T: Exports<Export = Export>>(&mut self, exports: &T, local: &Local) {
         let module = exports.module(&local.module).expect("one of the wanted modules");
         let names = exports.taken(&module, &local.taken);
-        if local.local_symbol_id.is_some() {
+        if local.symbol_id.is_some() {
             let ends = names.iter().flat_map(|names| exports.ends(names));
             self.loaded.extend(ends.map(|export| (export, local.place.clone())));
         }
-        if local.local_name.is_some() {
+        if local.name.is_some() {
             return;
         }
         if let Some(name) = &local.default_source {
@@ -343,8 +343,8 @@ fn read_locals(db: &Connection, sql: &str, exports: &impl Exports) -> rusqlite::
             module: row.get(0)?,
             taken: row.get(1)?,
             place: Place::read(row, 2)?,
-            local_name: row.get(4)?,
-            local_symbol_id: row.get(5)?,
+            name: row.get(4)?,
+            symbol_id: row.get(5)?,
             default_source: row.get(6)?,
             column_start: row.get(7)?,
         })
@@ -359,10 +359,10 @@ fn read_local_references<T: Exports>(
     type Key = (String, String, Option<i64>);
     let mut names_of: IndexMap<Key, Vec<T::Names>, FxBuildHasher> = IndexMap::default();
     for local in locals {
-        let Some(name) = &local.local_name else { continue };
+        let Some(name) = &local.name else { continue };
         let module = exports.module(&local.module).expect("one of the wanted modules");
         if let Some(names) = exports.taken(&module, &local.taken) {
-            let key = (local.place.file_path.clone(), name.clone(), local.local_symbol_id);
+            let key = (local.place.file_path.clone(), name.clone(), local.symbol_id);
             names_of.entry(key).or_default().push(names);
         }
     }

@@ -5,7 +5,7 @@ mod args;
 
 use std::process::ExitCode;
 
-use codemap_answers::{Rows, errors, sql};
+use codemap_answers::{Rows, sql};
 use codemap_db::rusqlite::types::Value;
 use codemap_index::Need;
 use codemap_project::config::Overrides;

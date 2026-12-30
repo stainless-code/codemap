@@ -9,6 +9,7 @@ crates/codemap_clones   copied code
 crates/codemap_css      stylesheets
 crates/codemap_db       the index: schema, opening it, replacing it, the rows of a file
 crates/codemap_glob     finds files by patterns
+crates/codemap_impact   who calls what, the way from one function to another, what is around a symbol
 crates/codemap_index    a full run: reads all files and fills the index
 crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelte, Astro and MDX
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
@@ -18,6 +19,7 @@ crates/codemap_query    `query`: asks a question, and what is done with its rows
 crates/codemap_recipes  the recipes of codemap and of a project, with their parameters
 crates/codemap_text     what JavaScript does its own way, TODO notes, suppressions
 tasks/compare.ts        compares two indexes row by row
+tasks/compare-impact.ts compares the answers of impact in both versions
 tasks/extract           prints what single files hold, for the comparison
 tasks/modules           fills the part of codemap_modules in an index again
 tasks/names             runs codemap_names on an index, and on shaken ones
