@@ -276,11 +276,13 @@ fn a_gate_without_a_change_says_so() {
 fn a_file_loaded_by_a_name_put_together_leaves_the_answer_open() {
     let project = Project::new(&[
         ("pages/a.ts", "import \"../deep\";\nexport const a = 1;\n"),
+        ("pages/gone.ts", "export const gone = 1;\n"),
         ("deep.ts", "export {};\n"),
         ("other.ts", "export const other = 1;\n"),
         ("load.ts", "export const load = (name: string) => import(`./pages/${name}.ts`);\n"),
         ("load.test.ts", "import { load } from \"./load\";\nit(\"loads\", () => load(\"a\"));\n"),
     ]);
+    fs::remove_file(project.root.join("pages/gone.ts")).unwrap();
     for is_indexed in [false, true] {
         if is_indexed {
             assert!(project.codemap(&["--full"]).is_success);
