@@ -142,6 +142,7 @@ dependencies = [
  "codemap_serve",
  "codemap_text",
  "dunce",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
@@ -468,6 +469,7 @@ dependencies = [
 name = "codemap_search"
 version = "0.0.0"
 dependencies = [
+ "codemap_answers",
  "codemap_db",
  "codemap_glob",
  "codemap_index",

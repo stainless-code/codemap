@@ -1,0 +1,19 @@
+Usage: codemap verify --surface <file> (--cite <signal_id> | --doc <path>)... [--json] [--no-auto-index]
+
+Check citations against a decision surface and the current index.
+  --surface <file>    Decision surface written by `codemap query --surface <file>`.
+  --cite <signal_id>  Citation to check (repeatable).
+  --doc <path>        Document to scan for citation tokens (repeatable). A token is
+                      a `sig_` id as it appears in prose — `[codemap:sig_…]` scans.
+  --json              Print the report as one JSON object.
+  --no-auto-index     Verify against the existing index without refreshing it.
+
+Each citation is reported as:
+  valid    The row is still returned and its evidence hash is unchanged.
+  stale    The row is still returned, but its evidence changed (edited or moved code).
+  unknown  The id is malformed, not in the surface, or the row is no longer returned.
+
+Exit codes:
+  0  every citation is valid
+  1  at least one citation is stale or unknown
+  2  usage or config error (bad flags, unreadable surface, params or schema mismatch)

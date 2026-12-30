@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use codemap_answers::errors;
 use codemap_db::rusqlite::Connection;
-use codemap_index::{Freshness, Line, Need, Opened, open_current};
+use codemap_index::{Choose, Freshness, Line, Need, Opened, open_current, open_part};
 use codemap_project::{Config, Refusal};
 use codemap_recipes::record_run;
 
@@ -24,6 +24,25 @@ pub(crate) fn open_index_again(
     let Opened { db, freshness } = find_index(config, need)?;
     said.note_all(freshness.iter().flat_map(Freshness::notes));
     Ok(db)
+}
+
+/// Like [`open_index`], for a question that needs only some files as long as
+/// there is no complete index.
+pub(crate) fn open_part_of_index(
+    config: &Config,
+    need: &Need,
+    choose: Choose,
+) -> Result<Connection, Refusal> {
+    let Opened { db, freshness } = open_part(config, need, choose, &mut note_line)
+        .map_err(|problem| Refusal(problem.to_string()))?;
+    freshness.iter().flat_map(Freshness::notes).for_each(note);
+    Ok(db)
+}
+
+fn note_line(line: Line) {
+    if let Line::Note(line) = line {
+        note(line);
+    }
 }
 
 /// What stands on stderr already, and isn't said again.
@@ -61,12 +80,7 @@ pub(crate) fn index_in_memory(config: &Config) -> Result<Connection, Refusal> {
 
 /// Like [`open_index`], for an answer that says itself what the index misses.
 pub(crate) fn find_index(config: &Config, need: &Need) -> Result<Opened, Refusal> {
-    open_current(config, need, &mut |line| {
-        if let Line::Note(line) = line {
-            note(line);
-        }
-    })
-    .map_err(|problem| Refusal(problem.to_string()))
+    open_current(config, need, &mut note_line).map_err(|problem| Refusal(problem.to_string()))
 }
 
 /// Notes when a recipe ran last. Nobody misses it if that fails.

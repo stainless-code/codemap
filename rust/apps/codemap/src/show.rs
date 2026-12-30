@@ -9,7 +9,7 @@ use codemap_search::show::{Answer, Asked, Invalid, Lookup, Match, read_typed_que
 use codemap_text::removed_message;
 
 use crate::Project;
-use crate::open::open_index;
+use crate::open::open_part_of_index;
 use crate::output::{fail, note, print};
 
 const USAGE: &str = r#"Usage: codemap show <name> [--kind <kind>] [--in <path>] [--source] [--json]
@@ -165,7 +165,7 @@ fn answer(project: &Project, options: &Options) -> Result<ExitCode, Refusal> {
         return Ok(ExitCode::SUCCESS);
     }
     let need = Need { reader: "codemap show", churn: false, no_update: false };
-    let db = open_index(&config, &need)?;
+    let db = open_part_of_index(&config, &need, &|| lookup.choose_files(&config))?;
     let explain = |error| Refusal(codemap_answers::errors::message(&error));
     let mut answer = lookup.answer(&db).map_err(explain)?;
     if options.has_source {

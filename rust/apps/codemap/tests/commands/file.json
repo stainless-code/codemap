@@ -1,0 +1,181 @@
+[
+  {
+    "name": "file",
+    "projectFolder": "app",
+    "steps": [
+      {
+        "write": {
+          "app/src/a.ts": "import type { B } from \"./b\";\nimport React, { useState as state } from \"react\";\n/** Adds. */\n/* istanbul */\nexport function add(a: number) {\n  if (a) return 1;\n  return state(a);\n}\nexport default class Box extends React.Component {\n  private open() {}\n}\nexport { b as again } from \"./b\";\n",
+          "app/src/b.ts": "export type B = 1;\nexport const b = 1;\n",
+          "app/src/a b/é.ts": "",
+          "app/style.css": ":root { --a: 1; }\n",
+          "top.ts": "export const top = 1;\n",
+          "app/lcov.info": "TN:\nSF:src/a.ts\nDA:1,1\nDA:5,3\nDA:6,0\nDA:7,1\nDA:10,0\nend_of_record\n"
+        },
+        "index": true,
+        "runs": [
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/a.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 13,\n  \"symbols\": [\n    {\n      \"name\": \"add\",\n      \"kind\": \"function\",\n      \"line_start\": 5,\n      \"line_end\": 8,\n      \"signature\": \"add(a)\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": \"Adds.\"\n    },\n    {\n      \"name\": \"a\",\n      \"kind\": \"param\",\n      \"line_start\": 5,\n      \"line_end\": 5,\n      \"signature\": \"a: number\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"add\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"Box\",\n      \"kind\": \"class\",\n      \"line_start\": 9,\n      \"line_end\": 11,\n      \"signature\": \"class Box\",\n      \"is_exported\": 1,\n      \"is_default_export\": 1,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"open\",\n      \"kind\": \"method\",\n      \"line_start\": 10,\n      \"line_end\": 10,\n      \"signature\": \"private open()\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"Box\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [\n    {\n      \"source\": \"./b\",\n      \"resolved_path\": \"src/b.ts\",\n      \"specifiers\": [\n        \"B\"\n      ],\n      \"is_type_only\": true,\n      \"line_number\": 1\n    },\n    {\n      \"source\": \"react\",\n      \"resolved_path\": null,\n      \"specifiers\": [\n        \"React\",\n        \"useState as state\"\n      ],\n      \"is_type_only\": false,\n      \"line_number\": 2\n    }\n  ],\n  \"exports\": [\n    {\n      \"name\": \"add\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"again\",\n      \"kind\": \"re-export\",\n      \"is_default\": 0,\n      \"re_export_source\": \"./b\"\n    },\n    {\n      \"name\": \"default\",\n      \"kind\": \"value\",\n      \"is_default\": 1,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": null\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "app/src/a.ts", "--compact"],
+            "is": {
+              "code": 0,
+              "out": "{\"path\":\"src/a.ts\",\"language\":\"ts\",\"line_count\":13,\"symbols\":[{\"name\":\"add\",\"kind\":\"function\",\"line_start\":5,\"line_end\":8,\"signature\":\"add(a)\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":\"Adds.\"},{\"name\":\"a\",\"kind\":\"param\",\"line_start\":5,\"line_end\":5,\"signature\":\"a: number\",\"is_exported\":0,\"is_default_export\":0,\"parent_name\":\"add\",\"visibility\":null,\"doc_comment\":null},{\"name\":\"Box\",\"kind\":\"class\",\"line_start\":9,\"line_end\":11,\"signature\":\"class Box\",\"is_exported\":1,\"is_default_export\":1,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null},{\"name\":\"open\",\"kind\":\"method\",\"line_start\":10,\"line_end\":10,\"signature\":\"private open()\",\"is_exported\":0,\"is_default_export\":0,\"parent_name\":\"Box\",\"visibility\":null,\"doc_comment\":null}],\"imports\":[{\"source\":\"./b\",\"resolved_path\":\"src/b.ts\",\"specifiers\":[\"B\"],\"is_type_only\":true,\"line_number\":1},{\"source\":\"react\",\"resolved_path\":null,\"specifiers\":[\"React\",\"useState as state\"],\"is_type_only\":false,\"line_number\":2}],\"exports\":[{\"name\":\"add\",\"kind\":\"value\",\"is_default\":0,\"re_export_source\":null},{\"name\":\"again\",\"kind\":\"re-export\",\"is_default\":0,\"re_export_source\":\"./b\"},{\"name\":\"default\",\"kind\":\"value\",\"is_default\":1,\"re_export_source\":null}],\"coverage\":null}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "./src/b.ts", "--compact"],
+            "is": {
+              "code": 0,
+              "out": "{\"path\":\"src/b.ts\",\"language\":\"ts\",\"line_count\":3,\"symbols\":[{\"name\":\"B\",\"kind\":\"type\",\"line_start\":1,\"line_end\":1,\"signature\":\"type B\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null},{\"name\":\"b\",\"kind\":\"const\",\"line_start\":2,\"line_end\":2,\"signature\":\"const b\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null}],\"imports\":[],\"exports\":[{\"name\":\"B\",\"kind\":\"type\",\"is_default\":0,\"re_export_source\":null},{\"name\":\"b\",\"kind\":\"value\",\"is_default\":0,\"re_export_source\":null}],\"coverage\":null}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/a b/é.ts", "--compact"],
+            "is": {
+              "code": 0,
+              "out": "{\"path\":\"src/a b/é.ts\",\"language\":\"ts\",\"line_count\":1,\"symbols\":[],\"imports\":[],\"exports\":[],\"coverage\":null}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "style.css"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"style.css\",\n  \"language\": \"css\",\n  \"line_count\": 2,\n  \"symbols\": [],\n  \"imports\": [],\n  \"exports\": [],\n  \"coverage\": null\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/c d.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fc%20d.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "../top.ts"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/..%2Ftop.ts\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src\\\".\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap file: missing <path>. Run codemap file --help for usage.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "--help"],
+            "is": {
+              "code": 0,
+              "out": "Usage: codemap file <path> [--compact]\n\nSymbols, imports, exports and coverage of one file. Same JSON as MCP\nresource `codemap://files/{path}` / HTTP `GET /resources/...`.\n\nArgs:\n  <path>                File path: relative to the current folder, project-relative,\n                      repository-relative (when the project is a folder in its\n                      repository), or absolute inside the project.\n\nFlags:\n  --compact             Minify JSON (default: pretty-printed).\n  --help, -h            Show this help.\n\nExamples:\n  codemap file src/db.ts\n  codemap file src/parser.ts --compact\n\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "a", "b"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap file: unexpected extra argument \\\"b\\\". Pass exactly one path.\"}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "--json"],
+            "is": {
+              "code": 1,
+              "out": "{\"error\":\"codemap file: unknown option \\\"--json\\\". Run codemap file --help for usage.\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["ingest-coverage", "lcov.info", "--json"],
+            "is": {
+              "code": 0,
+              "out": "{\"ingested\":{\"symbols\":2,\"files\":1},\"skipped\":{\"unmatched_files\":0,\"outside_root\":0},\"pruned_orphans\":0,\"format\":\"lcov\"}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "runs": [
+          {
+            "args": ["file", "src/a.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/a.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 13,\n  \"symbols\": [\n    {\n      \"name\": \"add\",\n      \"kind\": \"function\",\n      \"line_start\": 5,\n      \"line_end\": 8,\n      \"signature\": \"add(a)\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": \"Adds.\"\n    },\n    {\n      \"name\": \"a\",\n      \"kind\": \"param\",\n      \"line_start\": 5,\n      \"line_end\": 5,\n      \"signature\": \"a: number\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"add\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"Box\",\n      \"kind\": \"class\",\n      \"line_start\": 9,\n      \"line_end\": 11,\n      \"signature\": \"class Box\",\n      \"is_exported\": 1,\n      \"is_default_export\": 1,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"open\",\n      \"kind\": \"method\",\n      \"line_start\": 10,\n      \"line_end\": 10,\n      \"signature\": \"private open()\",\n      \"is_exported\": 0,\n      \"is_default_export\": 0,\n      \"parent_name\": \"Box\",\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [\n    {\n      \"source\": \"./b\",\n      \"resolved_path\": \"src/b.ts\",\n      \"specifiers\": [\n        \"B\"\n      ],\n      \"is_type_only\": true,\n      \"line_number\": 1\n    },\n    {\n      \"source\": \"react\",\n      \"resolved_path\": null,\n      \"specifiers\": [\n        \"React\",\n        \"useState as state\"\n      ],\n      \"is_type_only\": false,\n      \"line_number\": 2\n    }\n  ],\n  \"exports\": [\n    {\n      \"name\": \"add\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"again\",\n      \"kind\": \"re-export\",\n      \"is_default\": 0,\n      \"re_export_source\": \"./b\"\n    },\n    {\n      \"name\": \"default\",\n      \"kind\": \"value\",\n      \"is_default\": 1,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": {\n    \"measured_symbols\": 2,\n    \"avg_coverage_pct\": 55.6,\n    \"per_symbol\": [\n      {\n        \"name\": \"<module>\",\n        \"line_start\": 0,\n        \"coverage_pct\": 100,\n        \"hit_statements\": 1,\n        \"total_statements\": 1\n      },\n      {\n        \"name\": \"add\",\n        \"line_start\": 5,\n        \"coverage_pct\": 66.66666666666666,\n        \"hit_statements\": 2,\n        \"total_statements\": 3\n      },\n      {\n        \"name\": \"open\",\n        \"line_start\": 10,\n        \"coverage_pct\": 0,\n        \"hit_statements\": 0,\n        \"total_statements\": 1\n      }\n    ]\n  }\n}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/a.ts", "--compact"],
+            "is": {
+              "code": 0,
+              "out": "{\"path\":\"src/a.ts\",\"language\":\"ts\",\"line_count\":13,\"symbols\":[{\"name\":\"add\",\"kind\":\"function\",\"line_start\":5,\"line_end\":8,\"signature\":\"add(a)\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":\"Adds.\"},{\"name\":\"a\",\"kind\":\"param\",\"line_start\":5,\"line_end\":5,\"signature\":\"a: number\",\"is_exported\":0,\"is_default_export\":0,\"parent_name\":\"add\",\"visibility\":null,\"doc_comment\":null},{\"name\":\"Box\",\"kind\":\"class\",\"line_start\":9,\"line_end\":11,\"signature\":\"class Box\",\"is_exported\":1,\"is_default_export\":1,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null},{\"name\":\"open\",\"kind\":\"method\",\"line_start\":10,\"line_end\":10,\"signature\":\"private open()\",\"is_exported\":0,\"is_default_export\":0,\"parent_name\":\"Box\",\"visibility\":null,\"doc_comment\":null}],\"imports\":[{\"source\":\"./b\",\"resolved_path\":\"src/b.ts\",\"specifiers\":[\"B\"],\"is_type_only\":true,\"line_number\":1},{\"source\":\"react\",\"resolved_path\":null,\"specifiers\":[\"React\",\"useState as state\"],\"is_type_only\":false,\"line_number\":2}],\"exports\":[{\"name\":\"add\",\"kind\":\"value\",\"is_default\":0,\"re_export_source\":null},{\"name\":\"again\",\"kind\":\"re-export\",\"is_default\":0,\"re_export_source\":\"./b\"},{\"name\":\"default\",\"kind\":\"value\",\"is_default\":1,\"re_export_source\":null}],\"coverage\":{\"measured_symbols\":2,\"avg_coverage_pct\":55.6,\"per_symbol\":[{\"name\":\"<module>\",\"line_start\":0,\"coverage_pct\":100,\"hit_statements\":1,\"total_statements\":1},{\"name\":\"add\",\"line_start\":5,\"coverage_pct\":66.66666666666666,\"hit_statements\":2,\"total_statements\":3},{\"name\":\"open\",\"line_start\":10,\"coverage_pct\":0,\"hit_statements\":0,\"total_statements\":1}]}}\n",
+              "err": ""
+            }
+          },
+          {
+            "args": ["file", "src/b.ts", "--compact"],
+            "is": {
+              "code": 0,
+              "out": "{\"path\":\"src/b.ts\",\"language\":\"ts\",\"line_count\":3,\"symbols\":[{\"name\":\"B\",\"kind\":\"type\",\"line_start\":1,\"line_end\":1,\"signature\":\"type B\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null},{\"name\":\"b\",\"kind\":\"const\",\"line_start\":2,\"line_end\":2,\"signature\":\"const b\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null}],\"imports\":[],\"exports\":[{\"name\":\"B\",\"kind\":\"type\",\"is_default\":0,\"re_export_source\":null},{\"name\":\"b\",\"kind\":\"value\",\"is_default\":0,\"re_export_source\":null}],\"coverage\":null}\n",
+              "err": ""
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "app/.codemap/config.json": "{\"autoIndex\": false}"
+        },
+        "delete": ["app/src/b.ts"],
+        "runs": [
+          {
+            "args": ["file", "src/b.ts", "--compact"],
+            "is": {
+              "code": 0,
+              "out": "{\"path\":\"src/b.ts\",\"language\":\"ts\",\"line_count\":3,\"symbols\":[{\"name\":\"B\",\"kind\":\"type\",\"line_start\":1,\"line_end\":1,\"signature\":\"type B\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null},{\"name\":\"b\",\"kind\":\"const\",\"line_start\":2,\"line_end\":2,\"signature\":\"const b\",\"is_exported\":1,\"is_default_export\":0,\"parent_name\":null,\"visibility\":null,\"doc_comment\":null}],\"imports\":[],\"exports\":[{\"name\":\"B\",\"kind\":\"type\",\"is_default\":0,\"re_export_source\":null},{\"name\":\"b\",\"kind\":\"value\",\"is_default\":0,\"re_export_source\":null}],\"coverage\":null}\n",
+              "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n"
+            }
+          },
+          {
+            "args": ["file", "src/b.ts"],
+            "is": {
+              "code": 0,
+              "out": "{\n  \"path\": \"src/b.ts\",\n  \"language\": \"ts\",\n  \"line_count\": 3,\n  \"symbols\": [\n    {\n      \"name\": \"B\",\n      \"kind\": \"type\",\n      \"line_start\": 1,\n      \"line_end\": 1,\n      \"signature\": \"type B\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"const\",\n      \"line_start\": 2,\n      \"line_end\": 2,\n      \"signature\": \"const b\",\n      \"is_exported\": 1,\n      \"is_default_export\": 0,\n      \"parent_name\": null,\n      \"visibility\": null,\n      \"doc_comment\": null\n    }\n  ],\n  \"imports\": [],\n  \"exports\": [\n    {\n      \"name\": \"B\",\n      \"kind\": \"type\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    },\n    {\n      \"name\": \"b\",\n      \"kind\": \"value\",\n      \"is_default\": 0,\n      \"re_export_source\": null\n    }\n  ],\n  \"coverage\": null\n}\n",
+              "err": "Working tree has 2 unindexed change(s); run `codemap` or enable watch before trusting structural queries.\n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

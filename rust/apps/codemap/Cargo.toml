@@ -32,4 +32,5 @@ serde_json.workspace = true
 [dev-dependencies]
 codemap_db.workspace = true
 dunce.workspace = true
+regex.workspace = true
 tempfile.workspace = true

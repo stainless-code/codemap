@@ -11,6 +11,7 @@ Answers `codemap query`: SQL and recipes on the index, and what is done with the
 - **`Measured`** wraps the SQL of a recipe that measures something: `--position` and `--base`. The values at the base come from `codemap_changes::base_values`.
 - **`Batch`** answers several statements at once.
 - **`format`** writes rows for other programs, also those of gates. **`group_rows`**, **`compare_with_baseline`** and **`surface`** are `--group-by`, `--baseline` and `--surface`.
+- **`verify`** asks the question of a surface again, and says for each cited `signal_id` whether its row is still the same.
 
 ## Differences
 

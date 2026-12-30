@@ -1,7 +1,5 @@
 //! SARIF 2.1.0, for code scanning.
 
-use std::fmt::Write;
-
 use codemap_answers::Row;
 use codemap_recipes::Recipe;
 use codemap_text::js;
@@ -89,17 +87,8 @@ fn locations(row: &Row, path: &str) -> Value {
     json!([{ "physicalLocation": place }])
 }
 
-/// `encodeURIComponent` for each part of the path.
 fn uri(path: &str) -> String {
-    let mut uri = String::new();
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.!~*'()/".contains(&byte) {
-            uri.push(char::from(byte));
-        } else {
-            write!(uri, "%{byte:02X}").expect("a text takes everything");
-        }
-    }
-    uri
+    path.split('/').map(js::encode_uri_component).collect::<Vec<_>>().join("/")
 }
 
 fn document(rules: &[Value], results: Value, notices: &[String], errors: &[String]) -> String {
