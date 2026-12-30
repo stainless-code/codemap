@@ -15,24 +15,29 @@ const PLACES_NAMED: usize = 3;
 pub(crate) const SKIPPED_BASES: &str =
     "Callers that call an interface or a base class are left out (`skip_via_base`).";
 
-pub(super) fn missing_callers_warnings(calls: &PossibleCalls) -> Vec<String> {
-    let PossibleCalls { total, direct, places, .. } = calls;
-    let mut warnings = Vec::new();
-    if *direct > 0 {
-        let named = places.iter().take(PLACES_NAMED.min(*direct));
-        let named: Vec<_> =
-            named.map(|place| format!("`{}` in {}", place.callee_name, place.place)).collect();
-        let more = match direct - named.len() {
-            0 => String::new(),
-            more => format!(" and {more} more"),
-        };
-        warnings.push(format!(
+/// Nothing if no place may call the target itself.
+pub(crate) fn direct_callers_warning(calls: &PossibleCalls) -> Option<String> {
+    let PossibleCalls { direct, places, .. } = calls;
+    let named = places.iter().take(PLACES_NAMED.min(*direct));
+    let named: Vec<_> =
+        named.map(|place| format!("`{}` in {}", place.callee_name, place.place)).collect();
+    let more = match direct - named.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    (*direct > 0).then(|| {
+        format!(
             "{} may call it, codemap can't tell: {}{more}. Look at {}.",
             count(*direct, "more place"),
             named.join(", "),
             by_count(*direct, "it", "them")
-        ));
-    }
+        )
+    })
+}
+
+pub(super) fn missing_callers_warnings(calls: &PossibleCalls) -> Vec<String> {
+    let PossibleCalls { total, direct, .. } = calls;
+    let mut warnings = Vec::from_iter(direct_callers_warning(calls));
     if total > direct {
         warnings.push(format!(
             "Further up, callers may be missing: {} may call a function that leads here (`possible_calls`).",
@@ -44,7 +49,7 @@ pub(super) fn missing_callers_warnings(calls: &PossibleCalls) -> Vec<String> {
 
 /// What of `not_checked` is about the target itself. `created_by` are the
 /// functions in the answer that make it, with their files.
-pub(super) fn unchecked_of_target(
+pub(crate) fn unchecked_of_target(
     name: &str,
     not_checked: &NotChecked,
     created_by: &[(&str, &str)],

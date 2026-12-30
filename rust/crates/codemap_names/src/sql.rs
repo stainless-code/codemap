@@ -1,6 +1,29 @@
-use rusqlite::Row;
+use rusqlite::{Params, Row, params_from_iter};
 
 use crate::texts::{File, Name, Texts};
+
+/// The files whose rows are read: all, or only some.
+pub(crate) struct Chosen(Option<String>);
+
+impl Chosen {
+    pub(crate) const ALL: Self = Self(None);
+
+    pub(crate) fn only<'a>(paths: impl Iterator<Item = &'a str>) -> Self {
+        Self(Some(paths.collect::<serde_json::Value>().to_string()))
+    }
+
+    /// Goes into a `WHERE`.
+    pub(crate) fn condition(&self, column: &str) -> String {
+        match self.0 {
+            None => "1".to_owned(),
+            Some(_) => format!("{column} IN (SELECT value FROM json_each(?1))"),
+        }
+    }
+
+    pub(crate) fn params(&self) -> impl Params {
+        params_from_iter(self.0.iter())
+    }
+}
 
 /// Reads columns without copying texts that are already known.
 pub(crate) trait Columns {

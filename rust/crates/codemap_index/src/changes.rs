@@ -6,7 +6,7 @@ use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::ImportFolders;
 use codemap_project::{
-    Config, DiskSpelling, GitTree, Included, IncludedInAnyCase, find_files, git, paths,
+    Config, DiskSpelling, GitTree, Included, IncludedInAnyCase, find_files, fold, git, paths,
 };
 use codemap_text::hash;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -26,6 +26,9 @@ pub(crate) struct Changes {
     pub(crate) deleted: Vec<String>,
     /// Each with the reason.
     pub(crate) unreadable: Vec<(String, String)>,
+    /// So many of the files that somebody named have the content that the index
+    /// knows.
+    pub(crate) unchanged: usize,
     /// They were written again with the same content, at this time.
     pub(crate) touched: Vec<(String, i64)>,
     pub(crate) import_folders: ImportFolders,
@@ -124,44 +127,106 @@ pub(crate) fn find(
     let (readable, left_out): (Vec<_>, Vec<_>) =
         candidates.into_iter().partition(|path| included.is_readable(path));
     deleted.extend(left_out.into_iter().filter(|path| indexed.contains(path.as_str())));
-    let hashes = parallel::map(&readable, |path| {
-        read_text(&config.root.join(path)).map(|(text, _)| hash(&text))
-    });
-
-    let known = known_hashes(db, &readable)?;
     let mut changes = Changes {
         changed: Vec::new(),
         deleted,
         unreadable: Vec::new(),
+        unchanged: 0,
         touched: Vec::new(),
         import_folders: look.import_folders,
     };
-    for (path, hash) in readable.into_iter().zip(hashes) {
-        match hash {
-            Ok(hash) if known.get(&path) == Some(&hash) => {
-                if let Some(&at) = touched_at.get(path.as_str()) {
-                    changes.touched.push((path, at));
+    changes.compare(db, config, readable, |path| touched_at.get(path).copied())?;
+    // It read them only to find out, and nobody wants to know how many.
+    changes.unchanged = 0;
+    changes.deleted.sort_unstable();
+    if !is_moved {
+        changes.compare_import_folders(config, &indexed);
+    }
+    Ok(Some(changes))
+}
+
+/// Of the files that somebody named, those that differ.
+pub(crate) fn find_among(
+    db: &Connection,
+    config: &Config,
+    paths: &[String],
+) -> rusqlite::Result<Changes> {
+    let indexed = db
+        .prepare("SELECT path FROM files")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<FxHashSet<String>>>()?;
+    let indexed: FxHashSet<&str> = indexed.iter().map(String::as_str).collect();
+    let mut included = Included::new(config);
+    let (readable, gone): (Vec<String>, Vec<String>) =
+        paths.iter().cloned().partition(|path| included.is_readable(path));
+    let mut deleted: Vec<String> =
+        gone.into_iter().filter(|path| indexed.contains(path.as_str())).collect();
+    if DiskSpelling::of(&config.root).is_some() {
+        // The same files under a name that the disk no longer has.
+        let named: FxHashSet<&str> = paths.iter().map(String::as_str).collect();
+        let folded: FxHashSet<String> = paths.iter().map(|path| fold(path)).collect();
+        let is_old = |path: &&&str| !named.contains(**path) && folded.contains(&fold(path));
+        deleted.extend(indexed.iter().filter(is_old).map(|path| (*path).to_owned()));
+    }
+    let mut changes = Changes {
+        changed: Vec::new(),
+        deleted,
+        unreadable: Vec::new(),
+        unchanged: 0,
+        touched: Vec::new(),
+        import_folders: ImportFolders::look(db, &config.root, now())?,
+    };
+    let modified_at = |path: &str| {
+        fs::symlink_metadata(config.root.join(path)).ok().map(|found| modified(&found))
+    };
+    changes.compare(db, config, readable, modified_at)?;
+    changes.deleted.sort_unstable();
+    changes.compare_import_folders(config, &indexed);
+    Ok(changes)
+}
+
+impl Changes {
+    /// Reads these files. `written_at` is the time of those that the index has
+    /// with another one.
+    fn compare(
+        &mut self,
+        db: &Connection,
+        config: &Config,
+        paths: Vec<String>,
+        written_at: impl Fn(&str) -> Option<i64>,
+    ) -> rusqlite::Result<()> {
+        let hashes = parallel::map(&paths, |path| {
+            read_text(&config.root.join(path)).map(|(text, _)| hash(&text))
+        });
+        let known = known_hashes(db, &paths)?;
+        for (path, hash) in paths.into_iter().zip(hashes) {
+            match hash {
+                Ok(hash) if known.get(&path) == Some(&hash) => {
+                    self.unchanged += 1;
+                    if let Some(at) = written_at(&path) {
+                        self.touched.push((path, at));
+                    }
                 }
-            }
-            Ok(_) => changes.changed.push(path),
-            Err(error) => {
-                let Unreadable { reason } = Unreadable::from(&error);
-                changes.unreadable.extend(reason.map(|reason| (path.clone(), reason)));
-                if indexed.contains(path.as_str()) {
-                    changes.deleted.push(path);
+                Ok(_) => self.changed.push(path),
+                Err(error) => {
+                    let Unreadable { reason } = Unreadable::from(&error);
+                    self.unreadable.extend(reason.map(|reason| (path.clone(), reason)));
+                    if known.contains_key(&path) {
+                        self.deleted.push(path);
+                    }
                 }
             }
         }
+        Ok(())
     }
-    changes.deleted.sort_unstable();
-    if !is_moved {
-        let deleted: FxHashSet<&str> = changes.deleted.iter().map(String::as_str).collect();
-        let changed: FxHashSet<&str> = changes.changed.iter().map(String::as_str).collect();
-        changes.import_folders.compare(&config.root, &|path| {
+
+    fn compare_import_folders(&mut self, config: &Config, indexed: &FxHashSet<&str>) {
+        let deleted: FxHashSet<&str> = self.deleted.iter().map(String::as_str).collect();
+        let changed: FxHashSet<&str> = self.changed.iter().map(String::as_str).collect();
+        self.import_folders.compare(&config.root, &|path| {
             changed.contains(path) || indexed.contains(path) && !deleted.contains(path)
         });
     }
-    Ok(Some(changes))
 }
 
 /// What Git says, or without it a walk through the project.

@@ -1,4 +1,4 @@
-use rusqlite::{Connection, Statement};
+use rusqlite::{Connection, OptionalExtension, Statement};
 use rustc_hash::FxHashMap;
 
 use crate::index::Index;
@@ -161,13 +161,24 @@ const DECLARED: &str = r#"
 /// An update compares it, because a new declaration changes calls everywhere.
 const DECLARED_KEY: &str = "declared_test_globals";
 
+fn declared_test_globals(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let wanted = serde_json::Value::from(TEST_GLOBALS.to_vec()).to_string();
+    db.prepare_cached(DECLARED)?.query_map([wanted], |row| row.get(0))?.collect()
+}
+
+/// Whether all calls have to be followed again.
+pub(crate) fn have_test_globals_changed(db: &Connection) -> rusqlite::Result<bool> {
+    let declared = serde_json::Value::from(declared_test_globals(db)?).to_string();
+    let stored: Option<String> = db
+        .prepare_cached("SELECT value FROM meta WHERE key = ?")?
+        .query_row([DECLARED_KEY], |row| row.get(0))
+        .optional()?;
+    Ok(stored != Some(declared))
+}
+
 impl<'a> TestGlobals<'a> {
     pub(super) fn load(db: &'a Connection, texts: &mut Texts) -> rusqlite::Result<Self> {
-        let wanted = serde_json::Value::from(TEST_GLOBALS.to_vec()).to_string();
-        let declared: Vec<String> = db
-            .prepare(DECLARED)?
-            .query_map([wanted], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let declared = declared_test_globals(db)?;
         let names = TEST_GLOBALS
             .iter()
             .filter(|&&name| !declared.iter().any(|other| other == name))

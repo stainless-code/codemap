@@ -18,6 +18,9 @@ pub struct Question<'a> {
     pub recipe: Option<&'a Recipe>,
     /// The values of the parameters of the recipe.
     pub values: &'a [Value],
+    /// Other SQL for the rows, with more columns than the recipe has. The tables
+    /// and the notices are still those of the recipe.
+    pub rows_sql: Option<&'a str>,
     /// Only rows about these files.
     pub changed_files: Option<&'a FxHashSet<String>>,
     /// What to look for in the files, for the table `hits`. A recipe has it in
@@ -97,9 +100,12 @@ impl<'a> Prepared<'a> {
     pub fn rows(&self) -> Result<Found, String> {
         let Self { question, db, config, .. } = self;
         sql::check(question.sql)?;
-        let mut rows = Rows::read(db, question.sql, question.values).map_err(|error| {
-            errors::explain(&error, db, question.sql, question.recipe.is_none())
-        })?;
+        let (sql, values) = match question.rows_sql {
+            Some(sql) => (sql, &[][..]),
+            None => (question.sql, question.values),
+        };
+        let mut rows = Rows::read(db, sql, values)
+            .map_err(|error| errors::explain(&error, db, sql, question.recipe.is_none()))?;
         if let Some(files) = question.changed_files {
             let is_touched = touches(&rows.columns, files);
             rows.rows.retain(|row| is_touched(row));

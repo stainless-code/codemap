@@ -44,6 +44,11 @@ fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
         .then(|| [("GIT_DIR", folder.join(git_dir)), ("GIT_WORK_TREE", folder.join(work_tree))])
 }
 
+/// If not, Git has nothing to say, and starting it takes longer than this.
+fn may_have_repository(folder: &Path) -> bool {
+    env::var_os("GIT_DIR").is_some() || find_top(folder).is_some()
+}
+
 pub fn command(folder: &Path) -> Command {
     let mut git = Command::new("git");
     git.current_dir(folder).env("LC_ALL", "C").env("LANG", "C").stdin(Stdio::null());
@@ -56,6 +61,9 @@ pub fn command(folder: &Path) -> Command {
 
 /// The answer of a short question, or nothing if Git fails.
 pub fn ask(folder: &Path, args: &[&str]) -> Option<String> {
+    if !may_have_repository(folder) {
+        return None;
+    }
     let output = command(folder).args(args).output().ok()?;
     let answer = String::from_utf8_lossy(&output.stdout);
     let answer = js::trim(&answer);
@@ -206,6 +214,9 @@ fn list(
     which: &[&str],
     excluded: &[String],
 ) -> Result<Option<FxHashSet<String>>, Refusal> {
+    if !may_have_repository(root) {
+        return Ok(None);
+    }
     // The TypeScript version keeps the variables here.
     let listed = Command::new("git")
         .arg("ls-files")

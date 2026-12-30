@@ -14,10 +14,9 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_db.workspace = true
 codemap_text.workspace = true
+indexmap.workspace = true
 rusqlite.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-codemap_db.workspace = true

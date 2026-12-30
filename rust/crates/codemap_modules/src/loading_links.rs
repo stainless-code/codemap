@@ -56,7 +56,7 @@ pub(crate) fn loading_links(
 }
 
 /// Without a name: the whole module.
-fn brought_names<'a>(
+pub(crate) fn brought_names<'a>(
     db: &Connection,
     importers: impl Iterator<Item = &'a str>,
 ) -> rusqlite::Result<Vec<(Link, Option<String>)>> {

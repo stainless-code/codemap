@@ -28,3 +28,6 @@ sha2.workspace = true
 
 [dev-dependencies]
 codemap_db.workspace = true
+codemap_index.workspace = true
+dunce.workspace = true
+tempfile.workspace = true

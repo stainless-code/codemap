@@ -6,8 +6,8 @@ use codemap_answers::sql;
 use codemap_index::Need;
 use codemap_project::Config;
 use codemap_query::{
-    Answers, Batch, Findings, GroupBy, Notices, Prepared, Question, Shape, compare_with_baseline,
-    files_changed_since, format, group_rows,
+    Answers, Batch, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
+    compare_with_baseline, files_changed_since, format, group_rows,
 };
 use codemap_recipes::{Action, Recipe, Resolved, Values};
 use codemap_search::text::Request;
@@ -103,6 +103,22 @@ impl Options {
         }
         Ok(())
     }
+
+    /// A position belongs to a row, and here there are none, or others.
+    fn check_for_position(&self) -> Result<(), Failure> {
+        let others =
+            [("summary", self.summary == Some(true)), ("baseline", self.baseline.is_some())];
+        let others = others.iter().filter(|(_, is_asked)| *is_asked).map(|(name, _)| *name);
+        let others: Vec<&str> = others.collect();
+        if others.is_empty() {
+            return Ok(());
+        }
+        let reason = format!(
+            "codemap: position and base add columns to the rows of a recipe; they do not compose with {}.",
+            others.join(", ")
+        );
+        Err(Failure::new(400, reason))
+    }
 }
 
 fn not_yet(arguments: &[(&str, bool)]) -> Result<(), Failure> {
@@ -118,6 +134,7 @@ struct Statement<'a> {
     sql: &'a str,
     recipe: Option<&'a Recipe>,
     values: &'a Resolved,
+    rows_sql: Option<&'a str>,
     actions: Vec<Action>,
     /// For the table `hits`
     search: Option<&'a Request>,
@@ -142,7 +159,15 @@ impl<'a> Statement<'a> {
     /// Without a recipe.
     fn of_sql(sql: &'a str, options: &'a Options) -> Self {
         const NONE: &Resolved = &Resolved(Vec::new());
-        Self { sql, recipe: None, values: NONE, actions: Vec::new(), search: None, options }
+        Self {
+            sql,
+            recipe: None,
+            values: NONE,
+            rows_sql: None,
+            actions: Vec::new(),
+            search: None,
+            options,
+        }
     }
 
     fn answer(&self, config: &Config, open: &Open) -> Result<Found, String> {
@@ -156,6 +181,7 @@ impl<'a> Statement<'a> {
             sql: self.sql,
             recipe: self.recipe,
             values: &self.values.0,
+            rows_sql: self.rows_sql,
             changed_files: changed_files.as_ref(),
             search: self.search,
             ..Question::default()
@@ -328,13 +354,24 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
     let recipe =
         catalog.find(&id).ok_or_else(|| Failure::new(404, catalog.unknown(&id, "codemap")))?;
     options.check()?;
-    not_yet(&[("position", position == Some(true)), ("base", base.is_some())])?;
-    let values = recipe.resolve(&params, Some(&call.config.root)).map_err(failure)?;
+    let has_position = position == Some(true);
+    if has_position || base.is_some() {
+        options.check_for_position()?;
+    }
+    not_yet(&[("base", base.is_some())])?;
+    let root = &call.config.root;
+    let values = recipe.resolve(&params, Some(root)).map_err(failure)?;
+    let position_sql = has_position
+        .then(|| Measured::new(&recipe, &params, root, &catalog))
+        .transpose()
+        .map_err(failure)?
+        .map(|measured| measured.position_sql());
     let open = open(server, sql::reads_churn(&recipe.sql), call)?;
     let statement = Statement {
         sql: &recipe.sql,
         recipe: Some(&recipe),
         values: &values,
+        rows_sql: position_sql.as_deref(),
         actions: recipe.actions_for(&params),
         search: None,
         options: &options,
