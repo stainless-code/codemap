@@ -15,6 +15,7 @@ mod function_results;
 mod heritage;
 mod imports_walk;
 mod jsdoc;
+mod jsdoc_types;
 mod jsx;
 mod members;
 mod metrics;

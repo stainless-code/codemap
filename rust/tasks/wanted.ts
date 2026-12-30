@@ -403,6 +403,14 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "JSDoc of JavaScript names types of other files",
+    added: {
+      dynamic_imports: ({ file_path, source_kind }) =>
+        source_kind === "type" &&
+        (file_path === undefined || /\.[cm]?jsx?$/.test(String(file_path))),
+    },
+  },
+  {
     name: "Each component of a statement counts",
     onlyInCases: true,
     columns: {

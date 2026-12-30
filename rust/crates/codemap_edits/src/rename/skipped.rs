@@ -7,7 +7,6 @@ use std::sync::LazyLock;
 use codemap_db::unfollowed;
 use codemap_js::{Allocator, Source};
 use codemap_text::{count, js};
-use rayon::prelude::*;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -17,7 +16,7 @@ use super::modules::{Lookup, Module, NAMESPACES};
 use super::uses::{Question, Use, find_uses};
 use crate::Place;
 use crate::ask::Ask;
-use crate::sources::{Sources, read_text};
+use crate::sources::Sources;
 
 pub(crate) struct Search<'a, 's> {
     pub(crate) ask: &'a Ask<'a>,
@@ -188,36 +187,34 @@ impl Search<'_, '_> {
     }
 
     /// `import("./lib").T` in the JSDoc of JavaScript, where it is the only way to
-    /// name a type of another file. The index doesn't read comments.
+    /// name a type of another file.
     fn find_in_docs_of_scripts(&self, found: &mut Found) {
         if !self.exports.definitions.iter().any(|file| self.exports.publishes(file)) {
             return;
         }
-        let files = self.ask.texts(
-            "SELECT path FROM files WHERE language IN ('js', 'jsx', 'mjs', 'cjs') ORDER BY path",
-            [],
-        );
-        let (root, name) = (self.sources.root(), self.old_name);
-        let with_name = |file: String| {
-            let text = read_text(root, &file)?;
-            (text.contains("import(") && has_name(&text, name)).then_some((file, text))
+        let read = |row: &rusqlite::Row| {
+            let load = Load { file: row.get(0)?, source: row.get(1)?, path: row.get(2)? };
+            Ok((load, row.get(3)?))
         };
-        let texts: Vec<(String, String)> = files.into_par_iter().filter_map(with_name).collect();
-        if texts.is_empty() {
+        let uses: Vec<(Load, u32)> = self.ask.list(
+            "SELECT d.file_path, d.source_text, d.resolved_path, d.line_start
+             FROM dynamic_imports d JOIN files f ON f.path = d.file_path
+             WHERE d.source_kind = 'type'
+               AND substr(d.type_taken || '.', 1, length(?1) + 1) = ?1 || '.'
+               AND f.language IN ('js', 'jsx', 'mjs', 'cjs')
+             ORDER BY d.file_path, d.line_start",
+            [self.old_name],
+            read,
+        );
+        if uses.is_empty() {
             return;
         }
-        let exposed = self.files_that_expose(&|load| {
-            self.lookup.follow(&load.file, &load.source, load.path.as_deref())
-        });
-        for (file, text) in texts {
-            let is_meant = |line: &str| {
-                imports_in_docs(line, self.old_name).any(|specifier| {
-                    let module = self.lookup.resolve(&file, specifier);
-                    module.is_some_and(|module| exposed.leads_to(&module))
-                })
-            };
-            for line in self.lines_of_docs(&file, &text, is_meant) {
-                found.add(&file, line);
+        let follow =
+            |load: &Load| self.lookup.follow(&load.file, &load.source, load.path.as_deref());
+        let exposed = self.files_that_expose(&follow);
+        for (load, line) in uses {
+            if follow(&load).is_some_and(|module| exposed.leads_to(&module)) {
+                found.add(&load.file, line);
             }
         }
     }
@@ -498,18 +495,6 @@ fn last_part(text: &str) -> &str {
     &text[(0..=start).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0)..]
 }
 
-/// The modules in `import("./lib").T`, for one name after them.
-fn imports_in_docs<'t>(line: &'t str, name: &'t str) -> impl Iterator<Item = &'t str> {
-    static IMPORT: LazyLock<Regex> =
-        LazyLock::new(|| regex(r#"(?-u:\b)import\(\s*(?:"([^"]+)"|'([^']+)')\s*\)\s*\.\s*"#));
-    IMPORT.captures_iter(line).filter_map(move |import| {
-        let rest = &line[import.get(0)?.end()..];
-        let is_named = places_of(rest, name).next() == Some(0);
-        let module = import.get(1).or_else(|| import.get(2))?;
-        is_named.then(|| module.as_str())
-    })
-}
-
 fn is_after_tag(before: &str) -> bool {
     static TAG: LazyLock<Regex> =
         LazyLock::new(|| regex(r"@(?:see|throws|extends|augments|implements)\s+$"));
@@ -603,13 +588,6 @@ mod tests {
         for comment in ["* T", "* {@link T}", "* @type {lib.T}", "* @type {a} T", "* @returns T"] {
             assert!(!uses_type_in_docs(comment, "T"), "{comment}");
         }
-    }
-
-    #[test]
-    fn docs_import_types() {
-        let found = |line| imports_in_docs(line, "T").collect::<Vec<_>>();
-        assert_eq!(found(" * @type {import('./a').T | import( \"./b\" ) . T<U>}"), ["./a", "./b"]);
-        assert_eq!(found(" * {import('./a').U<T>} {import('./b').Tx} import('./c')"), [""; 0]);
     }
 
     #[test]

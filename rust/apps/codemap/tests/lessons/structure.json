@@ -339,5 +339,22 @@
         "says": "`@acme/internal` is an alias of the tsconfig, not an undeclared package"
       }
     ]
+  },
+  {
+    "name": "ts-prune 114: a type in JSDoc of JavaScript is used",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"strict\": true, \"allowJs\": true}, \"include\": [\"src\"]}",
+      "src/index.ts": "import \"./a\";\n",
+      "src/a.js": "/** @type {import(\"./types\").Doc} */\nexport const doc = 1;\n/** @import { Tagged } from \"./types\" */\n",
+      "src/types.ts": "export type Doc = 1;\nexport type Tagged = 1;\nexport type Unused = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name"],
+        "is": ["src/a.js doc", "src/types.ts Unused"]
+      }
+    ]
   }
 ]
