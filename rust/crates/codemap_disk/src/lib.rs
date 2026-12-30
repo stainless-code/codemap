@@ -27,6 +27,8 @@ pub struct Notes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Was {
     There,
+    /// A folder, and nobody has read the names in it. So they may change.
+    Folder,
     Missing,
     /// It came or went during the look.
     Both,
@@ -75,23 +77,34 @@ impl Notes {
     }
 
     fn note(&mut self, path: PathBuf, was: Was) {
-        self.paths
-            .entry(path)
-            .and_modify(|before| {
-                if *before != was {
-                    *before = Was::Both;
-                }
-            })
-            .or_insert(was);
+        self.paths.entry(path).and_modify(|before| *before = before.and(was)).or_insert(was);
+    }
+}
+
+impl Was {
+    fn and(self, later: Self) -> Self {
+        match (self, later) {
+            (one, other) if one == other => one,
+            (Self::There, Self::Folder) | (Self::Folder, Self::There) => Self::There,
+            _ => Self::Both,
+        }
     }
 }
 
 fn note<T>(path: &Path, found: io::Result<T>) -> io::Result<T> {
+    note_as(path, found, |_| Was::There)
+}
+
+fn note_as<T>(path: &Path, found: io::Result<T>, was: impl FnOnce(&T) -> Was) -> io::Result<T> {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
-            // A file that can't be read is there too.
-            let is_there = found.is_ok() || fs::symlink_metadata(path).is_ok();
-            open.note(path.to_owned(), if is_there { Was::There } else { Was::Missing });
+            let was = match &found {
+                Ok(found) => was(found),
+                // A file that can't be read is there too.
+                Err(_) if fs::symlink_metadata(path).is_ok() => Was::There,
+                Err(_) => Was::Missing,
+            };
+            open.note(path.to_owned(), was);
         }
     });
     found
@@ -136,7 +149,10 @@ pub fn read_link(path: &Path) -> io::Result<PathBuf> {
 
 /// Without the `\\?\` that Windows puts in front.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    note(path, dunce::canonicalize(path))
+    note_as(path, dunce::canonicalize(path), |found| match fs::symlink_metadata(found) {
+        Ok(found) if found.is_dir() => Was::Folder,
+        _ => Was::There,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,12 +167,12 @@ pub enum Kind {
 /// What is there, behind a link too. Whoever only asks whether something is there
 /// asks this: a file that counts without being on the disk needs only one place.
 pub fn kind(path: &Path) -> io::Result<Kind> {
-    metadata(path).map(|found| Kind::of(&found))
+    note_as(path, fs::metadata(path).map(|found| Kind::of(&found)), |kind| kind.was())
 }
 
 /// The same for a link itself.
 pub fn own_kind(path: &Path) -> io::Result<Kind> {
-    symlink_metadata(path).map(|found| Kind::of(&found))
+    note_as(path, fs::symlink_metadata(path).map(|found| Kind::of(&found)), |kind| kind.was())
 }
 
 impl Kind {
@@ -170,6 +186,10 @@ impl Kind {
         } else {
             Self::Other
         }
+    }
+
+    fn was(self) -> Was {
+        if self == Self::Folder { Was::Folder } else { Was::There }
     }
 }
 

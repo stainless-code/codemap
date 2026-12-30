@@ -18,7 +18,7 @@ Without `noting`, the functions are those of `std::fs`.
 
 ## What it compares
 
-For each path that somebody asked for, also if nothing was there: the disk, the number of the file, its size, and the times of the last change of its content and of its settings (`ctime`). Behind a link, the same for what it leads to. A folder has another time as soon as a name in it comes, goes or changes. `lstat` for all of it, on up to 8 threads, takes 6 ms for 8,700 paths and 26 ms for 35,000 (Mac Studio, December 2026), and no other program has to start.
+For each path that somebody asked for, also if nothing was there: the disk, the number of the file, its size, and the times of the last change of its content and of its settings (`ctime`). Behind a link, the same for what it leads to. A folder has another time as soon as a name in it comes, goes or changes. That counts only if somebody has read its names: of a folder that was only asked for its kind or its real path, such as `/tmp` above a project, only the disk and the number count. `lstat` for all of it, on up to 8 threads, takes 6 ms for 8,700 paths and 26 ms for 35,000 (Mac Studio, December 2026), and no other program has to start.
 
 `ctime` is what catches a program that sets the old time again, and a change through another name of the same file.
 
