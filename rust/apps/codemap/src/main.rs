@@ -1,5 +1,6 @@
 mod agents;
 mod aliases;
+mod apply;
 mod args;
 mod impact;
 mod index;
@@ -72,6 +73,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
             }
         }
         Some("impact") => return Ok(impact::run(&project)),
+        Some("apply" | "rename") => return apply::run(&project),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)
