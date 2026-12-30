@@ -15,6 +15,9 @@ This is the next version of codemap. It has these commands so far:
   codemap mcp
   codemap serve [--host <ip>] [--port <n>] [--token <secret>]
   codemap impact <target> [--json]
+  codemap changes [--base <ref>] [--limit <N>] [--json]
+  codemap gate [--base <ref>] [--json] [--list] [--init [--write]]
+  codemap pr-comment <report>... [--json]
   codemap trace --from <symbol> --to <symbol>
   codemap explore <name>...
   codemap search <text>... [--regex] [-i] [-w] [--in PATH] [--json]

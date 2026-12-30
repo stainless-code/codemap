@@ -42,6 +42,18 @@ impl Question<'_> {
         config: &Config,
         gaps: &[String],
     ) -> Result<Notices, String> {
+        let mut notices = self.notices_without_cut(db, config, gaps)?;
+        notices.messages.extend(self.cut_notice(db, None));
+        Ok(notices)
+    }
+
+    /// For somebody who asks for the [`Self::cut_notice`] with the rows at hand.
+    pub fn notices_without_cut(
+        &self,
+        db: &Connection,
+        config: &Config,
+        gaps: &[String],
+    ) -> Result<Notices, String> {
         // Some notices ask the question again.
         add_tables(db, config, self.sql)?;
         self.find_notices(db, config, gaps).map_err(|problem| match problem {
@@ -69,7 +81,6 @@ impl Question<'_> {
             messages.extend(member_calls::find(db, self.sql)?);
         }
         messages.extend_from_slice(gaps);
-        messages.extend(cut::find(self, db, None));
         Ok(notices)
     }
 
