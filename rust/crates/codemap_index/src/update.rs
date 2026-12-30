@@ -1,5 +1,6 @@
 //! Writes only what has changed since the last run.
 
+use std::fs;
 use std::time::Instant;
 
 use codemap_db::rusqlite::{self, Connection};
@@ -26,6 +27,9 @@ use crate::report::Stored;
 use crate::run::{Indexed, Mode, Problem, REQUESTED};
 use crate::session::Session;
 use crate::{copies, fingerprint, now, rules, settings};
+
+/// So much is read in a few tenths of a second.
+const SMALL_COPY: u64 = 1 << 30;
 
 /// What an update is going to do.
 pub(crate) struct Plan {
@@ -92,9 +96,11 @@ pub(crate) fn write_changes(
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let count = plan.snapshot.changes.count();
-    // A copy is never in memory yet.
-    let is_copy = matches!(plan.scope, Scope::Commit(_));
-    let _read_ahead = ReadAhead::start(&config.database, if is_copy { usize::MAX } else { count });
+    // A copy is never in memory yet, so that pays for a single file too.
+    let is_small_copy = matches!(plan.scope, Scope::Commit(_))
+        && fs::metadata(&config.database).is_ok_and(|found| found.len() < SMALL_COPY);
+    let read_ahead = if is_small_copy { usize::MAX } else { count };
+    let _read_ahead = ReadAhead::start(&config.database, read_ahead);
     codemap_db::update(&mut db, count, |db| write(db, config, plan, session))
 }
 
