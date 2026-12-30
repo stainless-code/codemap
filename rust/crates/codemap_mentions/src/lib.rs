@@ -1,6 +1,7 @@
 //! Files that no import leads to, and the texts that name them: a path in a
 //! config, a command in a script, a pattern that loads a whole folder.
 
+mod commands;
 mod comments;
 mod names;
 mod patterns;
@@ -28,7 +29,8 @@ pub struct Mention {
     pub path: String,
     pub named_in: String,
     pub line: u32,
-    /// In a comment or in documentation, which loads nothing.
+    /// In a comment, in documentation or behind a command such as `eslint`,
+    /// which run nothing.
     pub is_note: bool,
 }
 
@@ -79,10 +81,11 @@ fn text_files(config: &Config, given: Option<&[String]>) -> Result<Vec<String>, 
 
 fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
     let mut places = scan::names(text, named_in, names);
+    let has_commands = patterns::has_commands(named_in);
     if names::is_script(named_in) {
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
-    } else if patterns::has_commands(named_in) {
+    } else if has_commands {
         places.extend(patterns::uses_in_config(text, named_in, names));
     }
     if places.is_empty() {
@@ -97,7 +100,8 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
     let (mut notes, mut uses) = (FxHashSet::default(), FxHashSet::default());
     let mut mentions = Vec::new();
     for Place { at, paths } in &places {
-        let is_note = comments.has(*at);
+        let is_note =
+            comments.has(*at) || has_commands && commands::only_looks(text, *at, named_in);
         let seen = if is_note { &mut notes } else { &mut uses };
         if !seen.insert(Arc::as_ptr(paths)) {
             continue;
@@ -168,7 +172,7 @@ impl From<Refusal> for Problem {
 mod tests {
     use super::*;
 
-    fn lines_in(text: &str, named_in: &str) -> Vec<(String, u32)> {
+    fn all_in(text: &str, named_in: &str) -> Vec<Mention> {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE files (path);
@@ -179,8 +183,11 @@ mod tests {
         .unwrap();
         let unlinked = vec!["src/pages/a.ts".to_owned(), "src/pages/b.ts".to_owned()];
         let names = Names::read(&db, unlinked).unwrap();
-        let mentions = mentions_in(text, named_in, &names);
-        mentions.into_iter().map(|mention| (mention.path, mention.line)).collect()
+        mentions_in(text, named_in, &names)
+    }
+
+    fn lines_in(text: &str, named_in: &str) -> Vec<(String, u32)> {
+        all_in(text, named_in).into_iter().map(|mention| (mention.path, mention.line)).collect()
     }
 
     #[test]
@@ -188,6 +195,24 @@ mod tests {
         let text = "a: node src/pages/a.ts\nb: node src/pages/a.ts\n";
         let a = |line| ("src/pages/a.ts".to_owned(), line);
         assert_eq!(lines_in(text, "ci.yml"), [a(1), a(2)]);
+    }
+
+    fn used_in(package_json: &str) -> Vec<String> {
+        let mut used = all_in(package_json, "package.json");
+        used.retain(|mention| !mention.is_note);
+        used.into_iter().map(|mention| mention.path).collect()
+    }
+
+    #[test]
+    fn a_command_ends_with_its_script() {
+        let text = r#"{"a":"node src/pages/a.ts","b":"tsc src/pages/b.ts --noEmit"}"#;
+        assert_eq!(used_in(text), ["src/pages/a.ts"]);
+    }
+
+    #[test]
+    fn nodemon_runs_what_stands_behind_its_options() {
+        let text = "\"dev\": \"nodemon --watch 'src/pages/*.ts' -w src/pages/a.ts src/pages/b.ts\"";
+        assert_eq!(used_in(text), ["src/pages/b.ts"]);
     }
 
     #[test]

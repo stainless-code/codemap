@@ -1,5 +1,6 @@
 //! `codemap gate`: recipes and SQL whose rows are counted against a limit.
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use codemap_changes::gate::{
@@ -161,7 +162,7 @@ impl Request {
             || self.open(&config, limits.need_churn(), &said),
             &mut warn,
         )?;
-        self.print(&result);
+        self.print(&result, &config.root);
         let has_failed = result.status == Status::Fail;
         Ok(if has_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS })
     }
@@ -224,7 +225,7 @@ impl Request {
         }
     }
 
-    fn print(&self, result: &GateResult) {
+    fn print(&self, result: &GateResult, root: &Path) {
         if self.format.is_none() {
             result.general_warning.iter().for_each(note);
         }
@@ -232,7 +233,7 @@ impl Request {
             result.errors().iter().for_each(note);
         }
         if let Some(format) = self.format {
-            let text = result.to_format(format);
+            let text = result.to_format(format, root);
             // Without a comment, GitHub should see nothing at all.
             if !text.is_empty() {
                 print(text);
