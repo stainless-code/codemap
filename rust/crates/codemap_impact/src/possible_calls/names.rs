@@ -2,10 +2,12 @@ use std::sync::LazyLock;
 
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::not_checked::SameName;
+use super::places::name_places;
 use super::{BareCall, Counts, StepCall, WalkStep};
+use crate::place::Place;
 use crate::sql::{json, rows};
 
 /// Beyond this, nobody counts on.
@@ -35,6 +37,7 @@ pub(super) struct Uses {
     pub(super) count: usize,
     /// Those that are calls.
     pub(super) calls: Vec<i64>,
+    places: Vec<Place>,
 }
 
 #[derive(Debug, Default)]
@@ -56,11 +59,15 @@ impl UsesOfNames {
         let found: Vec<(String, String)> =
             rows(db, &USES_OF_NAME, params, |row| Ok((row.get(0)?, row.get(1)?)))?;
         let mut uses = IndexMap::new();
-        for (name, call_ids) in found {
-            let ids: Vec<Option<i64>> =
-                serde_json::from_str(&call_ids).expect("a list that SQLite wrote");
-            let count = ids.len();
-            uses.insert(name, Uses { count, calls: ids.into_iter().flatten().collect() });
+        for (name, found) in found {
+            let found: Vec<(Option<i64>, String, u32)> =
+                serde_json::from_str(&found).expect("a list that SQLite wrote");
+            let mut of_name = Uses { count: found.len(), ..Uses::default() };
+            for (call_id, file_path, line_start) in found {
+                of_name.calls.extend(call_id);
+                of_name.places.push(Place { file_path, line_start });
+            }
+            uses.insert(name, of_name);
         }
         for (id, BareCall { name, is_from_object }) in unknown_bare_calls {
             let known: &mut Uses = uses.entry(name.clone()).or_default();
@@ -106,15 +113,29 @@ impl UsesOfNames {
     }
 
     /// Uses that aren't among the possible calls.
-    pub(super) fn others(&self, placed_calls: &Counts, passed_on: &Counts) -> Vec<SameName> {
-        let of = |counts: &Counts, name: &String| counts.get(name).copied().unwrap_or(0);
+    pub(super) fn others(
+        &self,
+        placed_calls: &Counts,
+        passed_on: &FxHashMap<String, Vec<Place>>,
+    ) -> Vec<SameName> {
         let other_uses = |(name, uses): (&String, &Uses)| {
+            let same_name = |uses, more_uses, places: &[Place]| SameName {
+                name: name.clone(),
+                uses,
+                more_uses,
+                places: name_places(places.iter().collect::<IndexSet<_>>().into_iter()).0,
+            };
             if uses.count > MAX_COUNTED {
-                return Some(SameName { name: name.clone(), uses: MAX_COUNTED, more_uses: true });
+                return Some(same_name(MAX_COUNTED, true, &[]));
             }
-            let all = uses.count + of(passed_on, name);
-            let others = all.checked_sub(of(placed_calls, name)).filter(|others| *others > 0)?;
-            Some(SameName { name: name.clone(), uses: others, more_uses: false })
+            let passed_on = passed_on.get(name).map_or(&[][..], Vec::as_slice);
+            let placed = placed_calls.get(name).copied().unwrap_or(0);
+            let others = (uses.count + passed_on.len()).checked_sub(placed);
+            let others = others.filter(|others| *others > 0)?;
+            // Otherwise it isn't known which of them the answer has already.
+            let places = [&uses.places, passed_on].concat();
+            let are_known = others == places.len() && others <= FEW;
+            Some(same_name(others, false, if are_known { &places } else { &[] }))
         };
         self.0.iter().filter_map(other_uses).collect()
     }
@@ -123,15 +144,20 @@ impl UsesOfNames {
 const PASSED_ON_FROM_OBJECT: &str = include_str!("passed_on_from_object.sql");
 
 /// `const { save } = store`, and then `save` as a value.
-pub(super) fn count_passed_on_from_object(
+pub(super) fn find_passed_on_from_object(
     db: &Connection,
     targets: &[&WalkStep],
-) -> rusqlite::Result<Counts> {
+) -> rusqlite::Result<FxHashMap<String, Vec<Place>>> {
     let in_objects = targets.iter().filter(|step| step.is_in_object());
     let names: IndexSet<_> = in_objects.map(|step| &*step.name).collect();
     let ids: Vec<_> = targets.iter().flat_map(|step| &step.ids).collect();
-    let counts = rows(db, PASSED_ON_FROM_OBJECT, [json(&names), json(&ids)], |row| {
-        Ok((row.get(0)?, row.get(1)?))
-    })?;
-    Ok(counts.into_iter().collect())
+    let uses: Vec<(String, Place)> =
+        rows(db, PASSED_ON_FROM_OBJECT, [json(&names), json(&ids)], |row| {
+            Ok((row.get(0)?, Place::read(row, 2)?))
+        })?;
+    let mut found: FxHashMap<String, Vec<Place>> = FxHashMap::default();
+    for (name, place) in uses {
+        found.entry(name).or_default().push(place);
+    }
+    Ok(found)
 }

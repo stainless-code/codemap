@@ -92,13 +92,15 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   `call-path`. TypeScript prints every column of that recipe, which no published
   type could name.
 
-## Not better yet
+- **A list is only called complete if nobody else can hold the function (#779, #817).** The TypeScript version says "codemap knows of no place that may call it" for all of these:
+  - an object that no name leads to: `register({ save() {} })`, `return { save() {} }`, `export default { save() {} }`, `self.onmessage = …`. Whoever gets it can call the function.
+  - a default export or a part of an object that is handed on: `register(handlers.part)`. The answer names that line.
+  - `const { save } = await import(path)`: the answer names the line. For `default`, only lines in the package of the file count.
+  - `(x as any)[Keys.Run]()` with `const Keys = { Run: "save" }`: the call is possible.
 
-The rare shapes of #779 and #817 get the same answers as from the TypeScript version. They don't name the place that may call the function:
+  `tests/never_complete.rs` combines 19 ways to hand out a function with 10 to get it and 23 to use it. In six projects, 274 of 14,898 answers are no longer called complete. Up to five uses of the name on unknown objects are named with their lines.
 
-- `const s = hooks.save; s()`, and a local `let save` that `hooks.save` replaces later.
-- `(x as any)[Keys.Run]()` with a key from an object, on an object of unknown class.
-- A default export or a part of an object that is handed on: `register(handlers.part)`.
-- `const { save } = require(path)` with a path of the run time.
+## Known limits
 
-`(Dialog as any).Root = 1` gets a hint that nobody needs, because the index doesn't know the cast.
+- **`x[key]()` with an unknown key on an unknown object** can be any function in any object. An answer doesn't mention it, or every answer would.
+- **`use((await import(path)).api)`**: that a whole object is taken out of an unknown file and handed on is only seen if it gets a name.

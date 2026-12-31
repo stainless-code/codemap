@@ -56,10 +56,12 @@ Output with --json:
       "places": [ {caller_name, callee_name, file_path, line_start, calls, may_call}, ... ],
       "more_places"?: [ "src/a.ts:12,45", ... ] },
     "not_checked"?: {
-      "same_name"?: [ {name, uses, more_uses?}, ... ],
+      "same_name"?: [ {name, uses, more_uses?, places?}, ... ],
       "passed_on"?: [ {name, first_use, uses, only_tests?}, ... ],
       "module_passed_on"?: [ {name, uses, places: [ "src/a.ts:12,45", ... ],
                               more_uses?, only_tests?}, ... ],
+      "in_unnamed_objects"?: [ {name, uses, places}, ... ],
+      "taken_from_unknown_files"?: [ {name, uses, places}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
       "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
       "in_components"?: [ {name, first_import, files}, ... ],
@@ -125,8 +127,11 @@ about the whole list:
                           could hide one: the same name on unknown objects or
                           on an interface that an object may stand in for, a
                           function, its whole module or its object passed on
-                          without a call, a function or class that creates an
-                          object with a function of the list, a .vue, .svelte,
+                          without a call, an object without a name that holds
+                          the target, code that takes its name out of a file
+                          whose path is only known when it runs, a function or
+                          class that creates an object with a function of the
+                          list, a .vue, .svelte,
                           .astro or .mdx file that imports one, whose calls
                           codemap doesn't read, or an import of the name whose
                           path leads to no file. The note says so when

@@ -86,6 +86,8 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **`declare module "./events"` takes names from its module.** In a file with an import or export, it adds to that module, so a name that nothing around it declares is one of the module's: a row in `dynamic_imports`, like `import("./events").Entity`. There, `Entity` counts as unused. And `export = rule` in such a block makes `rule` its default export.
 - **A signature says `declare`** for a variable, a class or an enum, as it does for a namespace: `declare const VERSION`. There, it looks like one that the file defines. `unreached-files` leaves out files that only declare something.
 - **A pattern that loads files is in the index:** `import.meta.glob("./pages/*.ts")` and `require.context("./pages", true, /\.ts$/)` are rows of `dynamic_imports` with the `source_kind` `pattern`. `source_text` holds a `LoadPattern` of `codemap_text` as JSON: the patterns from the folder of the file, with constants filled in, and `"open": true` if a part is only known when the code runs. There, nothing is stored.
+- **The texts in a constant object are known,** as those of an enum are: `const Keys = { Run: "run" }` has them in `members`. There, `members` is empty, so `x[Keys.Run]()` leads nowhere.
+- **A file with an unknown path is known as one:** `const { save } = await import(path)` has `[{"import":null},".save"]` as its `value_type`. There, it has none, although `require(path)` has one.
 
 ## Bugs in the TypeScript version
 

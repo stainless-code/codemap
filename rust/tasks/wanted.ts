@@ -654,6 +654,25 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "The texts in a constant object are known",
+    columns: {
+      "symbols.members": (before, after, { kind }) =>
+        kind === "const" &&
+        before === null &&
+        String(after).startsWith('[{"name":'),
+    },
+  },
+  {
+    name: "A file with an unknown path is known as one",
+    columns: Object.fromEntries(
+      ["symbols.value_type", "calls.receiver_type"].map((column) => [
+        column,
+        (before: unknown, after: unknown) =>
+          before === null && String(after).includes('{"import":null}'),
+      ]),
+    ),
+  },
+  {
     name: "A signature says `declare`",
     columns: {
       "symbols.signature": (before, after, row, old) => {

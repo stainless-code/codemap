@@ -6,7 +6,7 @@ use indexmap::{IndexMap, IndexSet};
 
 use super::groups::{Group, group_of, heading_of};
 use super::{Callers, Folder, Impact, ImpactMatch, MoreFolders};
-use crate::possible_calls::{NotChecked, PossibleCalls};
+use crate::possible_calls::{ModulePassedOn, NotChecked, PossibleCalls};
 use crate::walk::{Edge, Kind};
 use crate::words::{by_count, count};
 
@@ -151,21 +151,34 @@ fn possible_calls(PossibleCalls { total, places, more_places, .. }: &PossibleCal
 
 fn not_checked(open: &NotChecked) -> String {
     let mut lines = vec!["Not checked:".to_owned()];
+    let places = |one: &ModulePassedOn| match one.more_uses {
+        0 => one.places.join(", "),
+        more => format!("{} and {more} more", one.places.join(", ")),
+    };
     lines.extend(open.same_name.iter().map(|one| {
         let uses = format!("{}{}", one.uses, if one.more_uses { "+" } else { "" });
         let word = by_count(one.uses, "use", "uses");
-        format!("{}: {uses} {word} of this name on objects codemap doesn't know", one.name)
+        let places = match &one.places[..] {
+            [] => String::new(),
+            places => format!(": {}", places.join(", ")),
+        };
+        format!("{}: {uses} {word} of this name on objects codemap doesn't know{places}", one.name)
     }));
     lines.extend(open.passed_on.iter().map(|one| {
         format!("{}: used without a call {}x, first in {}", one.name, one.uses, one.first_use)
     }));
     lines.extend(open.module_passed_on.iter().map(|one| {
-        let more = match one.more_uses {
-            0 => String::new(),
-            more => format!(" and {more} more"),
-        };
-        let places = one.places.join(", ");
-        format!("{}: its whole module or object passed on {}x: {places}{more}", one.name, one.uses)
+        format!("{}: its whole module or object passed on {}x: {}", one.name, one.uses, places(one))
+    }));
+    lines.extend(open.in_unnamed_objects.iter().map(|one| {
+        format!("{}: in an object that codemap can't follow: {}", one.name, places(one))
+    }));
+    lines.extend(open.taken_from_unknown_files.iter().map(|one| {
+        format!(
+            "{}: may be taken out of a file whose path is only known when the code runs: {}",
+            one.name,
+            places(one)
+        )
     }));
     lines.extend(open.creators.iter().map(|one| {
         format!(
@@ -198,6 +211,8 @@ fn not_checked(open: &NotChecked) -> String {
     let more = open.more_same_name
         + open.more_passed_on
         + open.more_module_passed_on
+        + open.more_in_unnamed_objects
+        + open.more_taken_from_unknown_files
         + open.more_creators
         + open.more_own_versions
         + open.more_in_components

@@ -66,9 +66,30 @@ pub(crate) fn unchecked_of_target(
         };
         facts.push(format!("the whole module or object with `{name}` is passed on {how}"));
     }
-    for same_name in not_checked.same_name.iter().filter(|one| one.name == name) {
+    // Who gets a default export says more than that it can't be followed.
+    let is_passed_on = not_checked.module_passed_on.iter().any(|one| one.name == name);
+    let held = not_checked.in_unnamed_objects.iter().filter(|_| !is_passed_on);
+    for held in held.filter(|one| one.name == name) {
+        let first = held.places.first().map_or("", String::as_str);
         facts.push(format!(
-            "{}{} of the name `{name}` {} on objects codemap doesn't know",
+            "codemap can't follow the object that holds `{name}` in {first}, and whoever gets it can call the function"
+        ));
+    }
+    for taken in not_checked.taken_from_unknown_files.iter().filter(|one| one.name == name) {
+        let first = taken.places.first().map_or("", String::as_str);
+        facts.push(format!(
+            "{} may take it out of a file whose path is only known when the code runs, first {first}",
+            count(taken.uses, "line")
+        ));
+    }
+    for same_name in not_checked.same_name.iter().filter(|one| one.name == name) {
+        let places = if same_name.places.is_empty() {
+            String::new()
+        } else {
+            format!(", in {}", same_name.places.join(", "))
+        };
+        facts.push(format!(
+            "{}{} of the name `{name}` {} on objects codemap doesn't know{places}",
             if same_name.more_uses { "more than " } else { "" },
             count(same_name.uses, "use"),
             by_count(same_name.uses, "is", "are")

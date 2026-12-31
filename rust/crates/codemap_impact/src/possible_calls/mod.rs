@@ -6,6 +6,7 @@ mod names;
 mod not_checked;
 mod places;
 mod through_modules;
+mod unknown_holders;
 mod unnamed_interfaces;
 
 use indexmap::{IndexMap, IndexSet};
@@ -18,6 +19,7 @@ use crate::module_objects::ModuleObjectSearch;
 use crate::place::Place;
 use crate::sql::{NOT_CLOSING_TAG, NOT_IMPORT_OR_EXPORT, json, rows};
 pub(crate) use importables::{Importable, find_imports_in_components, find_imports_to_no_file};
+pub(crate) use not_checked::ModulePassedOn;
 pub use not_checked::NotChecked;
 pub(crate) use not_checked::{Creator, OwnVersion};
 pub use places::{PossibleCallPlace, PossibleCalls};
@@ -173,7 +175,7 @@ pub(crate) fn find_possible_calls(
     steps_in_objects.extend(in_objects.iter().map(|one| one.step));
 
     let is_asked = |step: &WalkStep| step.is_target || !is_list_cut;
-    let objects = find_objects_around(db, steps, is_asked)?;
+    let ObjectsAround { objects, held } = find_objects_around(db, steps, is_asked)?;
     let importables = importables::find_importables(db, steps, &objects)?;
     let known_uses = passed_on.iter().map(|(found, _)| (found.step, &found.place));
     let through_modules = through_modules::find_uses(
@@ -233,12 +235,19 @@ pub(crate) fn find_possible_calls(
         }
     }
     let targets: Vec<_> = steps.iter().filter(|step| step.is_target).collect();
-    let passed_on_from_object = names::count_passed_on_from_object(db, &targets)?;
+    let passed_on_from_object = names::find_passed_on_from_object(db, &targets)?;
     let target_names = targets.iter().map(|step| &*step.name).collect();
     let mut list = not_checked::List::new(db, steps, target_names);
     list.same_name(uses_of_names.others(&placed_calls, &passed_on_from_object));
     list.passed_on(&of_others)?;
-    list.module_passed_on(&through_modules.unclear)?;
+    let unnamed = unknown_holders::find_in_unnamed_objects(db, steps, &held)?;
+    let mut objects_passed_on = through_modules.unclear;
+    objects_passed_on.extend(unknown_holders::find_defaults_passed_on(db, &unnamed)?);
+    list.module_passed_on(&objects_passed_on)?;
+    list.in_unnamed_objects(&unnamed)?;
+    let from_unknown_files =
+        unknown_holders::find_taken_from_unknown_files(db, &importables, &open.module_objects)?;
+    list.taken_from_unknown_files(&from_unknown_files)?;
     list.creators(std::mem::take(&mut open.creators));
     list.own_versions(std::mem::take(&mut open.own_versions));
     list.in_components(&find_imports_in_components(db, &importables)?);
@@ -301,26 +310,37 @@ fn find_passed_on(
 
 const OBJECTS_AROUND: &str = include_str!("objects_around.sql");
 
+/// The objects with a name that hold functions of the steps.
+#[derive(Default)]
+struct ObjectsAround {
+    /// The steps in each object.
+    objects: IndexMap<i64, Vec<usize>>,
+    /// The functions in them.
+    held: FxHashSet<i64>,
+}
+
 /// `const api = { save() {} }`: the object that holds a step.
 fn find_objects_around(
     db: &Connection,
     steps: &[WalkStep],
     is_asked: impl Fn(&WalkStep) -> bool,
-) -> rusqlite::Result<IndexMap<i64, Vec<usize>>> {
+) -> rusqlite::Result<ObjectsAround> {
     let in_objects: Vec<_> = step_ids(steps)
         .filter(|one| {
             let step = &steps[one.step];
             (step.holder.as_deref() == Some("") || step.is_in_namespace) && is_asked(step)
         })
         .collect();
-    let mut found: IndexMap<i64, Vec<usize>> = IndexMap::new();
+    let mut found = ObjectsAround::default();
     if in_objects.is_empty() {
         return Ok(found);
     }
-    let objects: Vec<(usize, i64)> =
-        rows(db, OBJECTS_AROUND, [json(&in_objects)], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    for (step, object) in objects {
-        found.entry(object).or_default().push(step);
+    let objects: Vec<(usize, i64, i64)> = rows(db, OBJECTS_AROUND, [json(&in_objects)], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    })?;
+    for (step, object, function) in objects {
+        found.objects.entry(object).or_default().push(step);
+        found.held.insert(function);
     }
     Ok(found)
 }

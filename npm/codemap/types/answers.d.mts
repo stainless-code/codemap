@@ -978,6 +978,10 @@ interface NotChecked {
   more_passed_on?: number;
   module_passed_on?: ModulePassedOn[];
   more_module_passed_on?: number;
+  in_unnamed_objects?: ModulePassedOn[];
+  more_in_unnamed_objects?: number;
+  taken_from_unknown_files?: ModulePassedOn[];
+  more_taken_from_unknown_files?: number;
   creators?: Creator[];
   more_creators?: number;
   own_versions?: OwnVersion[];
@@ -993,6 +997,8 @@ interface SameName {
   name: string;
   uses: number;
   more_uses?: boolean;
+  /** Only for a few. */
+  places?: string[];
 }
 
 /** The function itself is handed on. */
@@ -1003,7 +1009,10 @@ interface PassedOn {
   uses: number;
 }
 
-/** The object of its file is handed on, or the object that holds it. */
+/**
+ * Places where something gets the function together with others: its file, or
+ * the object that holds it.
+ */
 interface ModulePassedOn {
   name: string;
   only_tests?: boolean;

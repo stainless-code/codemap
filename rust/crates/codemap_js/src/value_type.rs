@@ -29,7 +29,8 @@ pub enum Root<'a> {
     Variable(&'a str),
     /// A type, and the names that something else adds to it.
     Type(ValueType<'a>, Option<&'a [&'a str]>),
-    Import(&'a str),
+    /// Nothing for a path that is only known when the code runs.
+    Import(Option<&'a str>),
     /// `this` in the class with this scope.
     This {
         scope: u32,

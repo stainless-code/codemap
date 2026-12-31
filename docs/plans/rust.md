@@ -247,6 +247,10 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **A parameter with a decorator and a `?` stands at its name.** `rename` refused it before.
 - **Each component of a statement has its own hooks,** and `0` can be the name of a member.
 
+**`impact`**
+
+- **A list of callers is only called complete if nobody else can hold the function.** "codemap knows of no place that may call it" was wrong for a function in `register({ … })`, `export default { … }` or `self.onmessage = …`, for a part of an object that is handed on, for `const { save } = await import(path)` and for `x[Keys.Run]()` on an unknown object. The answer now names the line. Uses of the name on unknown objects have their lines too.
+
 **Recipes**
 
 - **`unreached-files` leaves out `.ts` files that only declare something for everybody:** `declare global`, `declare module "x"`, `declare const`, or types without an `import` or `export`. The signature of such a variable, class or enum now begins with `declare`.

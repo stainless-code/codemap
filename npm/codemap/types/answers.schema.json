@@ -3542,6 +3542,28 @@
           "format": "uint",
           "minimum": 0
         },
+        "in_unnamed_objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          }
+        },
+        "more_in_unnamed_objects": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "taken_from_unknown_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          }
+        },
+        "more_taken_from_unknown_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
         "creators": {
           "type": "array",
           "items": {
@@ -3602,6 +3624,13 @@
         },
         "more_uses": {
           "type": "boolean"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only for a few."
         }
       },
       "required": [
@@ -3666,7 +3695,7 @@
         "uses",
         "places"
       ],
-      "description": "The object of its file is handed on, or the object that holds it."
+      "description": "Places where something gets the function together with others: its file, or\nthe object that holds it."
     },
     "Creator": {
       "type": "object",
