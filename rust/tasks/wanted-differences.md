@@ -8,6 +8,8 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
+**The texts of the tools and of the start** are written in Rust now, shorter and with a sentence for each argument. `src/serve-cases.test.ts` compares everything else about the tools.
+
 ### src/application/entry-files.test.ts
 
 - the setting > names the patterns that match no file: The message also says `Did you mean `app/**`?` for `./app/**`.
