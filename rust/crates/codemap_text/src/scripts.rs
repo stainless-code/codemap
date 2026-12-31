@@ -3,6 +3,11 @@ pub fn has_python_ending(path: &str) -> bool {
     matches!(path.rsplit_once('.'), Some((_, "py" | "pyi")))
 }
 
+/// The same for Go.
+pub fn has_go_ending(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("go"))
+}
+
 /// Files that say where the packages of a project in Python are, or that somebody
 /// starts from their own folder.
 const PYTHON_MANIFESTS: [&str; 6] =
@@ -20,6 +25,11 @@ pub fn is_python_settings(path: &str) -> bool {
     let mut parts = path.rsplit('/');
     matches!(parts.next(), Some("settings.py" | "wsgi.py" | "asgi.py"))
         || has_python_ending(path) && parts.next() == Some("settings")
+}
+
+/// Whether a file has one of the names that decide where imports in Go lead.
+pub fn is_go_manifest(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|name| matches!(name, "go.mod" | "go.work"))
 }
 
 /// Deno reads the first one that is there.

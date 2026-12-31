@@ -127,3 +127,19 @@ fn a_script_without_an_ending_is_a_file() {
         assert_eq!(impact.target.matched_in, ["bin/release"], "{path}");
     }
 }
+
+#[test]
+fn a_function_and_a_method_with_one_name() {
+    let both = "def load(x): pass
+class Shop:
+    def load(self): pass
+    def go(self): self.load()
+";
+    let note = |target: &str| ask(&[("shop.py", both)], target).note.unwrap_or_default();
+    let expected = "shop.py has `load` and `Shop.load`, and this covers all of them. \
+         `impact Shop.load` asks for that one alone.";
+    assert!(note("load").contains(expected), "{}", note("load"));
+    assert_eq!(note("Shop.load"), "");
+    let class = ("shop.ts", "export class Shop { constructor() {} }\nnew Shop();\n");
+    assert_eq!(ask(&[class], "Shop").note, None);
+}

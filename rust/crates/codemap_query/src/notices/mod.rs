@@ -11,6 +11,7 @@ pub(crate) mod uncertain;
 mod unfollowed;
 mod unmeasured;
 mod unread;
+mod unread_parts;
 mod unsafe_list;
 mod untied;
 mod wrong_names;
@@ -129,6 +130,7 @@ impl Prepared<'_> {
         if let Some(judged) = self.judged().map_err(Problem::Refused)? {
             messages.extend(python_packages::find(db, judged)?);
         }
+        messages.extend(unread_parts::find(self)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
             messages.extend(views::why_slow(db, question.sql)?);

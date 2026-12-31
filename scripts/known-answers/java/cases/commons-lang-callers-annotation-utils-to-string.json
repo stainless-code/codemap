@@ -1,0 +1,33 @@
+{
+  "kind": "callers",
+  "question": "Who calls `AnnotationUtils.toString` (src/main/java/org/apache/commons/lang3/AnnotationUtils.java), with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AnnotationUtils.toString",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/AnnotationUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/AnnotationUtils.java#AnnotationUtils.appendDetail",
+    "src/test/java/org/apache/commons/lang3/AnnotationUtilsTest.java#AnnotationUtilsTest.testToString",
+    "src/test/java/org/apache/commons/lang3/AnnotationUtilsTest.java#AnnotationUtilsTest.testToStringWithRunnable",
+    "src/test/java/org/apache/commons/lang3/AnnotationUtilsTest.java#AnnotationUtilsTest.testToStringWithSupplier",
+    "src/test/java/org/apache/commons/lang3/AnnotationUtilsTest.java#AnnotationUtilsTest.testToStringWithThrowingSupplier",
+    "src/test/java/org/apache/commons/lang3/external/AnnotationEqualsTest.java#AnnotationEqualsTest.toStringRejectsPackagePrivateAnnotationsWithoutForcedAccess",
+    "src/test/java/org/apache/commons/lang3/external/AnnotationEqualsTest.java#AnnotationEqualsTest.toStringWorksOnPackagePrivateAnnotations",
+    "src/test/java/org/apache/commons/lang3/external/AnnotationEqualsTest.java#AnnotationEqualsTest.toStringWorksOnPublicAnnotationsWithoutForcedAccess"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

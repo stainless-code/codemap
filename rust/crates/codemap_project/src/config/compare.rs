@@ -29,6 +29,7 @@ impl UserConfig {
             ("python", old.previews.python == new.previews.python),
             ("go", old.previews.go == new.previews.go),
             ("rust", old.previews.rust == new.previews.rust),
+            ("moreLanguages", old.previews.more == new.previews.more),
             ("tsconfigPath", before.tsconfig_path == self.tsconfig_path),
             ("clones", old.clones == new.clones),
             ("churn", old.churn == new.churn),

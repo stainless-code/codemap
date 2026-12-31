@@ -1,0 +1,21 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in junit-platform-suite-api/src/main/java/org/junit/platform/suite/api/ConfigurationParameter.java reach, over any number of uses?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "affected",
+      "junit-platform-suite-api/src/main/java/org/junit/platform/suite/api/ConfigurationParameter.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "platform-tests/src/test/java/org/junit/platform/suite/engine/BeforeAndAfterSuiteTests.java",
+    "platform-tests/src/test/java/org/junit/platform/suite/engine/SuiteEngineTests.java",
+    "platform-tests/src/test/java/org/junit/platform/suite/engine/SuiteLauncherDiscoveryRequestBuilderTests.java",
+    "platform-tests/src/test/java/org/junit/platform/suite/engine/SuiteTestDescriptorTests.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}

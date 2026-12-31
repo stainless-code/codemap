@@ -175,6 +175,7 @@ impl<'a> Walk<'a> {
             is_write,
             is_qualifier: false,
             taken,
+            receiver: None,
         });
     }
 

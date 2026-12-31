@@ -8,6 +8,7 @@ use codemap_modules::{Loads, Modules};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
+use super::by_path::PATCHED;
 use super::walk::GoneImporters;
 use crate::sql::{json, rows};
 
@@ -99,7 +100,15 @@ pub fn find_gone_files(
     for (importer, module) in rows(db, PYTHON, [], |row| Ok((row.get(0)?, row.get(1)?)))? {
         let (importer, module): (String, String) = (importer, module);
         for path in &gone {
-            if modules.python_module_was_in(&importer, &module, path) {
+            if modules.module_was_in(&importer, &module, path) {
+                add(path, importer.clone());
+            }
+        }
+    }
+    for (importer, name) in rows(db, PATCHED, [], |row| Ok((row.get(0)?, row.get(1)?)))? {
+        let (importer, name): (String, String) = (importer, name);
+        for path in &gone {
+            if modules.name_was_in(&importer, &name, path) {
                 add(path, importer.clone());
             }
         }

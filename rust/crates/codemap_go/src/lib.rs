@@ -4,7 +4,9 @@ mod calls;
 mod comments;
 mod complexity;
 mod copied;
+mod declares;
 mod depth;
+mod embedded;
 mod ends;
 mod imports;
 mod names;
@@ -13,6 +15,7 @@ mod scan;
 mod symbols;
 mod tests;
 mod text;
+pub mod types;
 mod values;
 mod walk;
 
@@ -37,20 +40,24 @@ pub fn is_go(path: &str) -> bool {
 }
 
 /// Reads a file, and adds the rows of all tables but `files` and `markers`.
+///
+/// `add_file` adds the one in `files`, which has to be the first, and says where its
+/// path is. It gets whether loading the file does something by itself.
 pub fn extract(
     source: &str,
     path: &str,
     rows: &mut Rows,
+    add_file: &dyn Fn(&mut Rows, bool) -> Cell,
     wants_clone_tokens: bool,
     project: &dyn Packages,
 ) -> Extracted {
-    let place = rows.text(path);
     let lines = Lines::of(source);
     let found = with_tree(source, &mut |parsed| {
         let comments = Comments::of(source, &lines, &parsed.places);
         let mut facts = facts_of(source, path, &lines, parsed, &comments, project);
         let noted = comments.places();
         facts.metrics.count_lines(source, &lines, &noted, &[]);
+        let place = add_file(rows, declares::of(&parsed.file).runs);
         facts.add_to(rows, place);
         let mut markers = codemap_facts::notes(source, &lines, &noted, Tags::WithName);
         for marker in &mut markers {
@@ -65,6 +72,7 @@ pub fn extract(
     found.unwrap_or_else(|errors| {
         let mut facts = Facts { errors, ..Facts::default() };
         facts.metrics.count_lines(source, &lines, &[], &[]);
+        let place = add_file(rows, false);
         facts.add_to(rows, place);
         Extracted { failure: facts.failure(), clone_tokens: None, markers: Vec::new() }
     })
@@ -97,6 +105,22 @@ pub fn outline(source: &str, path: &str) -> Option<Vec<Declared>> {
         facts.errors.is_empty().then(|| facts.declared())
     };
     with_tree(source, read).ok().flatten()
+}
+
+/// What a file says to the others of its package, and to those that import it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Declares {
+    pub package: String,
+    /// At the top level, without methods. Each once, in their order.
+    pub names: Vec<String>,
+    /// It has an `init`, or calls something to fill a variable.
+    pub runs: bool,
+}
+
+/// Reads only as much of a file as the others want to know. A file that can't be read
+/// declares nothing.
+pub fn declares(source: &str) -> Declares {
+    with_tree(source, &mut |parsed| declares::of(&parsed.file)).unwrap_or_default()
 }
 
 fn facts_of<'a>(

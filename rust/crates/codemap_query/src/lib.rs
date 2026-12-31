@@ -17,6 +17,7 @@ mod schema;
 pub mod signals;
 mod surface;
 mod tables;
+mod unused_lists;
 pub mod verify;
 
 pub use as_json::{
@@ -36,3 +37,4 @@ pub use question::{Found, Prepared, Question, Texts};
 pub use row_key::{add_row_keys, row_key};
 pub use schema::{TableDefinition, read_schema};
 pub use surface::{DecisionSurface, surface, write_surface};
+pub use unused_lists::RulesOfLists;

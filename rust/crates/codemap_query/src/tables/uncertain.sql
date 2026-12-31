@@ -443,7 +443,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN exports e ON e.file_path = i.resolved_path AND e.kind <> 'internal'
   WHERE m.place GLOB '*/conftest.py'
   UNION ALL
-  -- Whoever has the name of a module can load it, and what is below a package.
+  -- Whoever has the name of a module can load it, and what is below a package. What it
+  -- takes from there, it has to name as well.
   SELECT 6, e.file_path, e.name, 'possibly', 'named_in_text', n.seen_at
   FROM (
     SELECT path, MIN(seen_at) AS seen_at
@@ -466,6 +467,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
     SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
     WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
   )
+    AND (e.file_path, e.name) NOT IN (SELECT path, name FROM temp.unwritten_names)
   UNION ALL
   -- An `__init__.py` offers it, and nobody in the project takes it from there.
   SELECT 4, x.file_path, x.name, 'possibly', 'passed_on', e.file_path || ':' || e.line_start

@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls `ExclusiveResourceCollector.getStaticResourcesFor` (junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/ExclusiveResourceCollector.java), with tests? Other types have a method with this name too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ExclusiveResourceCollector.getStaticResourcesFor",
+      "--in",
+      "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/ExclusiveResourceCollector.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/ExclusiveResourceCollector.java#ExclusiveResourceCollector.getAllExclusiveResources",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/MethodBasedTestDescriptor.java#MethodBasedTestDescriptor.getExclusiveResourceCollector",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/ResourceLockAware.java#ResourceLockAware.determineExclusiveResources"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

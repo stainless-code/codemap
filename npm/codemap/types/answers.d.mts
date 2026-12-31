@@ -1090,7 +1090,7 @@ interface OutsideCaller {
   more?: number;
 }
 
-type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements" | "decorated_type" | "package" | "entry_file" | "file_not_imported";
+type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements" | "decorated_type" | "package" | "entry_file" | "file_not_imported" | "test_tool" | "unused_lists";
 
 /** A function that makes the function. */
 interface Creator {
@@ -1581,6 +1581,11 @@ interface SearchHit {
   cut?: SearchCut;
   section: Section;
   symbol: EnclosingSymbol | null;
+  /**
+   * A part that can't be read starts here, in the function or right next to it. So
+   * `symbol` may be wrong.
+   */
+  syntax_error_line?: number;
   before?: string[];
   after?: string[];
   more_in_symbol?: MoreInSymbol;
@@ -1655,6 +1660,11 @@ interface ShowMatch {
   is_exported: number;
   parent_name: string | null;
   visibility: string | null;
+  /**
+   * A part that can't be read starts here, in the definition or right next to
+   * it. So its lines and its signature may be wrong.
+   */
+  syntax_error_line?: number;
   source?: string;
   /**
    * The file changed since it was indexed. The code and its lines are those of

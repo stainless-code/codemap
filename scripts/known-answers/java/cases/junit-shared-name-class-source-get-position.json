@@ -1,0 +1,35 @@
+{
+  "kind": "callers",
+  "question": "Who calls `ClassSource.getPosition` (junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/ClassSource.java), with tests? Other types have a method with this name too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ClassSource.getPosition",
+      "--in",
+      "junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/ClassSource.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-reporting/src/main/java/org/junit/platform/reporting/open/xml/OpenTestReportGeneratingListener.java#OpenTestReportGeneratingListener.addTestSource",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromName",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromNameAndFilePosition",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromReference",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromReferenceAndFilePosition",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromUri",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromUriWithEmptyQuery",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromUriWithLineAndColumnNumbers",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromUriWithLineNumber",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/ClassSourceTests.java#ClassSourceTests.classSourceFromUriWithUnsupportedParametersInQuery"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

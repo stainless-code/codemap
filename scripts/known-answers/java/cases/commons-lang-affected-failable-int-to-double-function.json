@@ -1,0 +1,19 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in src/main/java/org/apache/commons/lang3/function/FailableIntToDoubleFunction.java reach, over any number of uses?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "affected",
+      "src/main/java/org/apache/commons/lang3/function/FailableIntToDoubleFunction.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "src/test/java/org/apache/commons/lang3/function/FailableIntToDoubleFunctionTest.java",
+    "src/test/java/org/apache/commons/lang3/function/FailableTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}

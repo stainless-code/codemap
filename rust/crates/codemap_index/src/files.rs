@@ -12,7 +12,7 @@ use crate::languages::{Language, language_of};
 use crate::now;
 use crate::phases::Phase;
 use crate::pool::{Finished, Pool};
-use crate::python::PythonProject;
+use crate::projects::Projects;
 use crate::read::{Attempt, Content, Files, Unreadable, Wants, positive_number, read};
 use crate::report::Stored;
 use crate::run::Problem;
@@ -29,7 +29,7 @@ pub(crate) fn read_files(
     db: &Connection,
     config: &Config,
     paths: &[String],
-    python: Option<&Arc<PythonProject>>,
+    projects: &Projects,
     session: &mut Session,
     mut store: impl FnMut(&str, Option<&Rows>) -> rusqlite::Result<()>,
 ) -> Result<Stored, Problem> {
@@ -39,7 +39,7 @@ pub(crate) fn read_files(
         paths: paths.to_vec(),
         wants: Wants {
             clone_tokens: config.clones.enabled,
-            python: python.cloned(),
+            projects: projects.clone(),
             previews: config.previews,
         },
         unwritten: codemap_disk::unwritten_here(),
@@ -56,7 +56,7 @@ pub(crate) fn read_files(
         if let Finished::Crashed(reason) = &finished {
             log_error(config, path, &format!("the parser panicked: {reason}"), session);
         }
-        let content = match content_of(config, path, python, finished) {
+        let content = match content_of(config, path, projects, finished) {
             Ok(content) => content,
             Err(Unreadable { reason }) => {
                 stored.unreadable.extend(reason.map(|reason| (path.clone(), reason)));
@@ -109,10 +109,11 @@ pub(crate) fn threads() -> usize {
 fn content_of(
     config: &Config,
     path: &str,
-    python: Option<&Arc<PythonProject>>,
+    projects: &Projects,
     finished: Finished<Result<Content, Unreadable>>,
 ) -> Result<Content, Unreadable> {
-    let wants = &Wants { clone_tokens: false, python: python.cloned(), previews: config.previews };
+    let wants =
+        &Wants { clone_tokens: false, projects: projects.clone(), previews: config.previews };
     match finished {
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
