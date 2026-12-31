@@ -1,0 +1,39 @@
+{
+  "kind": "callers",
+  "question": "Who calls `validate` (binding/binding_nomsgpack.go), with tests and in files for any system?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "impact",
+      "validate",
+      "--in",
+      "binding/binding_nomsgpack.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "binding/bson.go#bsonBinding.BindBody",
+    "binding/form.go#formBinding.Bind",
+    "binding/form.go#formMultipartBinding.Bind",
+    "binding/form.go#formPostBinding.Bind",
+    "binding/header.go#headerBinding.Bind",
+    "binding/json.go#decodeJSON",
+    "binding/query.go#queryBinding.Bind",
+    "binding/toml.go#decodeToml",
+    "binding/uri.go#uriBinding.BindUri",
+    "binding/validate_test.go#TestValidateAndModifyStruct",
+    "binding/validate_test.go#TestValidateNoValidationPointers",
+    "binding/validate_test.go#TestValidateNoValidationValues",
+    "binding/validate_test.go#TestValidatePrimitives",
+    "binding/validate_test.go#TestValidatorEngine",
+    "binding/xml.go#decodeXML",
+    "binding/yaml.go#decodeYAML"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and each of its build tags",
+  "with_tests": true
+}

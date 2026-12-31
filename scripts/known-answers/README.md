@@ -25,6 +25,8 @@ The 50 cases about Flask, Healthchecks, OpenTelemetry and aiohttp ask for level 
 
 **Go** has its cases in `go/`, asked the same way. They ask for level 1 in cobra, gin, Prometheus and Hugo, and were written before the first line of the extractor. The judges are `go/ast` of Go 1.27 and `gocognit`.
 
+The 101 cases about fsnotify, gin, fzf, etcd and opentelemetry-go ask for level 2, and were written before the first line that follows an import: callers of functions and methods, who implements an interface, which files use a file, which tests a change reaches, what nobody uses. The symbols were drawn at random, by rules that were set before. The judge is Go's type checker, through [`judge/main.go`](go/judge/main.go) with `golang.org/x/tools` v0.54.0 and Go 1.27.5. It looks at each project once for each system and build tag that the question names, and the answer has the uses of all of them: `staticcheck` on a Mac calls a function of fsnotify unused that Windows and Linux need. The lists of unused functions were compared with `staticcheck` 2026.2.2.
+
 ## The rules
 
 Change a rule only together with a new `last-release.json`.

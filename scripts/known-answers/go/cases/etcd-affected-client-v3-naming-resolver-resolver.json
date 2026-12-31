@@ -1,0 +1,16 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in client/v3/naming/resolver/resolver.go reach? Go builds and tests whole packages, so all of each package that has this one in it.",
+  "project": "etcd",
+  "ask": {
+    "codemap": ["affected", "client/v3/naming/resolver/resolver.go", "--json"]
+  },
+  "unit": "files",
+  "answer": [
+    "tests/integration/clientv3/naming/endpoints_test.go",
+    "tests/integration/clientv3/naming/main_test.go",
+    "tests/integration/clientv3/naming/resolver_test.go"
+  ],
+  "found": "Go's list of packages (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

@@ -1,0 +1,24 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in exporters/otlp/otlptrace/otlptracegrpc/internal/observ/doc.go reach? Go builds and tests whole packages, so all of each package that has this one in it.",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "affected",
+      "exporters/otlp/otlptrace/otlptracegrpc/internal/observ/doc.go",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "exporters/otlp/otlptrace/otlptracegrpc/client_test.go",
+    "exporters/otlp/otlptrace/otlptracegrpc/client_unit_test.go",
+    "exporters/otlp/otlptrace/otlptracegrpc/example_test.go",
+    "exporters/otlp/otlptrace/otlptracegrpc/internal/observ/instrumentation_test.go",
+    "exporters/otlp/otlptrace/otlptracegrpc/internal/observ/target_test.go",
+    "exporters/otlp/otlptrace/otlptracegrpc/mock_collector_test.go",
+    "exporters/otlp/otlptrace/otlptracegrpc/options_test.go"
+  ],
+  "found": "Go's list of packages (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}
