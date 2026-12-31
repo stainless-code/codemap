@@ -135,6 +135,10 @@
       "type": "boolean",
       "description": "Remembers in the index when each recipe ran. Default: `true`."
     },
+    "go": {
+      "type": "boolean",
+      "description": "Reads Go files. Default: `true`."
+    },
     "testReads": {
       "type": "array",
       "items": {

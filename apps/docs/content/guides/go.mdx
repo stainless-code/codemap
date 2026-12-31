@@ -1,0 +1,91 @@
+---
+title: "Use Codemap in a Go project"
+description: Who calls this method, which tests need a change, and which functions nobody uses, in Go code, with build tags and interfaces.
+sidebar:
+  label: Go
+seo:
+  title: "Find callers and unused functions in Go code"
+search:
+  boost: 2
+  keywords: ["go", "golang", "go.mod", "go.work", "build tags", "interface", "vendor"]
+related:
+  - /guides/who-uses-this
+  - /guides/tests-to-run
+  - /start/languages-and-limits
+---
+
+There is nothing to set up. Codemap reads the `.go` files of your project and never runs `go`. The examples are from [gin](https://github.com/gin-gonic/gin) 1.13.0, commit `04a1c26`.
+
+## Who calls a method
+
+```bash
+codemap impact Context.Negotiate --direction up --depth 1
+```
+
+```text
+`Context.Negotiate` has 8 direct callers in 1 test file. codemap knows of no missing one.
+
+Direct callers:
+context_test.go
+  1988 TestContextNegotiationWithJSON: c.Negotiate(http.StatusOK, Negotiate{
+  2003 TestContextNegotiationWithXML: c.Negotiate(http.StatusOK, Negotiate{
+  …
+```
+
+Codemap works out the type of `c` from the code: a parameter, a field, the result of a function. When it can't tell, the call isn't counted as a caller. It is listed as a place to look at.
+
+## Who implements an interface
+
+Nobody writes that down in Go, so Codemap compares the methods:
+
+```bash
+codemap impact Binding
+```
+
+A call through an interface can run the method of each type that fits. Codemap lists such callers under "Through an interface or a base class, may run another class".
+
+## Which tests need a change
+
+```bash
+codemap affected render/json.go
+```
+
+This lists the test files of the package, and of each package that uses it, directly or through others. [More about tests](/guides/tests-to-run).
+
+## Functions that nobody calls
+
+```bash
+codemap query --recipe exported-functions-without-callers
+```
+
+In gin, nothing looks unused. The first line counts 7 more that a public package offers to others. `--params include_uncertain=1` lists those.
+
+Functions that something outside Go calls count as possibly used: `//export`, `//go:linkname`, assembly and plugins.
+
+## Build tags
+
+Codemap reads all files, whatever the system or the tags, and doesn't work out which of them a build takes. When a function stands in `open_unix.go` and `open_windows.go`, a call leads to the first one, and the list of unused functions treats both as one. An answer with such files says so:
+
+```text
+binding/binding.go is for one system or has a build tag. codemap doesn't know which files a build takes, so some of these files may never be in one build together.
+```
+
+## What it doesn't do for Go
+
+| Command | In Go |
+| --- | --- |
+| `codemap changes` | Says how many `.go` files it didn't compare |
+| `codemap rename`, `codemap move`, `codemap apply` | Refuse Go code, and change nothing |
+| `unimported-exports`, `unreached-files` | Leave out Go, and say how many files |
+
+## Copied packages
+
+Packages in `vendor` are left out, also when Git tracks them. This is the rule of `go build ./...`: a Go file in a folder below `vendor` is a copy, and one in `vendor` itself is yours. To read them too, set [`include`](/reference/config#which-files-are-read).
+
+## Leave Go out
+
+```json
+{ "go": false }
+```
+
+in `.codemap/config.json` does that. If you [compare with a saved result](/guides/gates), save it again after such a change, because other files count.

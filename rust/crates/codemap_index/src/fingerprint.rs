@@ -9,7 +9,7 @@ use codemap_modules::{
     PythonModules, RUST, ResolverInputs, Rule, Settings, Tsconfig,
 };
 use codemap_project::config;
-use codemap_project::{Config, Previews};
+use codemap_project::{Config, Languages};
 use rustc_hash::FxHashSet;
 
 use crate::projects::Projects;
@@ -89,7 +89,7 @@ pub(crate) fn read(
 }
 
 fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
-    let Previews { python, go, rust, more } = config.previews;
+    let Languages { python, go, rust, more } = config.languages;
     let languages = [(python, &PYTHON), (go, &GO), (rust, &RUST), (more, &JAVA)].into_iter();
     let languages: Vec<&'static Language> =
         languages.filter_map(|(is_wanted, language)| is_wanted.then_some(language)).collect();

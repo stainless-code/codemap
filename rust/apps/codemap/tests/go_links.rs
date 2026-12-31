@@ -7,7 +7,6 @@ mod project;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
 use std::process::Command;
 
 use project::codemap;
@@ -17,9 +16,8 @@ use tempfile::TempDir;
 /// A module `example.com/app` with these files, and an index of them.
 fn project(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
     let (folder, root) = project::make(false);
-    let settings =
-        [(".codemap/config.json", r#"{"go":true}"#), ("go.mod", "module example.com/app\n")];
-    for (path, text) in settings.iter().chain(files) {
+    let module = ("go.mod", "module example.com/app\n");
+    for (path, text) in std::iter::once(&module).chain(files) {
         let file = root.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, text).unwrap();
@@ -706,4 +704,43 @@ fn a_list_of_types_says_that_builds_differ() {
         let impact = ask(&root, &format!("impact {name} --in {file} --json"));
         assert_eq!(says_it(impact["note"].as_str().unwrap_or_default()), differs, "{impact:#}");
     }
+}
+
+/// `go build ./...` leaves out the same. moby has 8,547 such files in Git, and 2,402 of
+/// its own.
+#[test]
+fn copies_of_packages_are_left_out() {
+    let copy = "package y\n\nfunc Hi() {}\n";
+    let main = "package main\n\nimport \"example.org/y\"\n\nfunc main() { y.Hi() }\n";
+    let own = "package vendor\n\nfunc Mine() {}\n";
+    let (_folder, root) = project(&[
+        ("main.go", main),
+        ("vendor/modules.txt", "# example.org/y v1.0.0\n"),
+        ("vendor/example.org/y/y.go", copy),
+        ("internal/vendor/vendor.go", own),
+        ("internal/vendor/example.org/z/z.go", copy),
+    ]);
+    // Files in a `vendor` that Git doesn't track are out for all languages.
+    for args in [&["init", "-q"][..], &["add", "-A"]] {
+        assert!(Command::new("git").arg("-C").arg(&root).args(args).status().unwrap().success());
+    }
+    assert_eq!(codemap(&root, &["--full"]).code, Some(0));
+    let sql = "SELECT path FROM files WHERE language = 'go' ORDER BY path";
+    let answer: Value =
+        serde_json::from_str(&codemap(&root, &["query", "--json", sql]).out).unwrap();
+    let paths: Vec<&str> =
+        answer.as_array().unwrap().iter().map(|row| row["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["internal/vendor/vendor.go", "main.go"]);
+}
+
+#[test]
+fn a_question_that_finds_nothing_names_the_imports_of_go() {
+    let imports = ["a", "b", "c", "d", "e", "f"]
+        .map(|name| format!("import _ \"example.com/app/gone{name}\"\n"))
+        .concat();
+    let (_folder, root) =
+        project(&[("a/a.go", &format!("package a\n\n{imports}\nfunc A() {}\n", "{}"))]);
+    let answer = codemap(&root, &["impact", "a/a.go"]);
+    let text = format!("{}{}", answer.out, answer.err);
+    assert!(text.contains("by the lines `module` and `replace` of `go.mod`"), "{text}");
 }

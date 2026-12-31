@@ -76,7 +76,7 @@ fn add_slow(
             while_writable(db, || uncertain::add_script_names(db, config, files))?;
         }
     }
-    if config.previews.python && sql::reads(sql, "kept_import_files") {
+    if config.languages.python && sql::reads(sql, "kept_import_files") {
         while_writable(db, || add_kept_import_files(db, config))?;
     }
     if sql::reads(sql, "file_mentions") && !has_query_table(db, "file_mentions")? {

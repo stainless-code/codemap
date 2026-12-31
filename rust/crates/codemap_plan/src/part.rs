@@ -18,10 +18,7 @@ impl Plan<'_> {
     ) -> Result<Option<Part>, Problem> {
         let mut plan = Plan::empty(recipe, resolved);
         // A plan reads much of the project, so it isn't made for nothing.
-        // It says how many files of other languages it leaves out, and a part of the project
-        // doesn't have all of them.
-        if config.previews.is_any() || !(plan.anchor == Anchor::File || plan.needs_only_mentions())
-        {
+        if !(plan.anchor == Anchor::File || plan.needs_only_mentions()) {
             return Ok(None);
         }
         plan.choose(config)?;
@@ -32,6 +29,11 @@ impl Plan<'_> {
         let Ok(files) = plan.files else { return Ok(None) };
         let project =
             plan.project.map_or_else(|| Ok(find_files(config)?.paths), Ok::<_, Problem>)?;
+        // It says how many files of other languages it leaves out, and a part of the project
+        // doesn't have all of them.
+        if project.iter().any(|path| config.languages.may_have(path)) {
+            return Ok(None);
+        }
         Ok(Some(Part { files, anchors, project: project.into_iter().collect() }))
     }
 

@@ -10,7 +10,7 @@ if is_go(path) {
 
 `packages` answers what one file can't know: the name of a package (`import "example.com/go-store"` can bring the name `store`), and which files declare a name. Only `codemap_index` calls this crate, through [`languages.rs`](../codemap_index/src/languages.rs).
 
-**A preview.** Go files are only read with `"go": true` in the config. The setting isn't documented until version 1, so a project without it keeps its index as it is.
+**On by default** since 31 December 2026. `"go": false` in the config leaves Go out. Copies of packages, which are Go files in a folder below `vendor`, are left out by the default `include` (`GO_INCLUDE` in `codemap_project`), also when Git tracks them: moby has 8,547 of them beside 2,402 files of its own.
 
 ## Who does what for level 2
 
