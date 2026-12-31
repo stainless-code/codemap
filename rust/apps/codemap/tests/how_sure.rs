@@ -5,6 +5,7 @@
 
 mod project;
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use project::codemap;
@@ -524,6 +525,29 @@ fn a_package_that_names_no_entry_leaves_a_doubt() {
             "modules/store/src/index.ts A possibly called_from_outside",
         ]
     );
+}
+
+/// A question about files leaves the names out, because reading all scripts takes long.
+#[test]
+fn a_question_about_files_takes_no_names_from_the_next_one() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "src/presets.ts": "export const presets = [\"useCart\", \"../lib/all\"];\n",
+        "src/cart.ts": "export function useCart() {}\n",
+        "lib/all.ts": "export * from \"../src/cart\";\n",
+    }));
+    let files = "SELECT file_path FROM uncertain_uses WHERE name = '*'";
+    let names = "SELECT file_path, name FROM uncertain_uses WHERE why = 'named_in_text'";
+    let batch = json!({ "statements": [files, names, files] }).to_string();
+    fs::write(root.join("batch.json"), batch).unwrap();
+    let answer = codemap(&root, &["query", "batch", "--file", "batch.json"]);
+    let answers: Value = serde_json::from_str(&answer.out).unwrap();
+    assert_eq!(answers[1], json!([{ "file_path": "src/cart.ts", "name": "useCart" }]));
+    assert_eq!(answers[0], json!([]));
+    assert_eq!(answers[2], json!([]));
+    let exports = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    let row = "lib/all.ts * possibly loaded_by_computed_name src/presets.ts:1".to_owned();
+    assert!(exports.contains(&row), "{exports:?}");
 }
 
 /// The folder of the file is known, so there is nothing to guess, not even in a test. In

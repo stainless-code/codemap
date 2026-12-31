@@ -352,7 +352,7 @@ marked AS MATERIALIZED (
     c.why AS uncertain_why,
     c.seen_at AS uncertain_at
   FROM unimported u
-  LEFT JOIN uncertain_uses c ON c.file_path = u.file_path AND c.name = u.name
+  LEFT JOIN uncertain_uses c ON c.file_path = u.file_path AND c.name IN (u.name, 'export ' || u.name)
 ),
 judged AS MATERIALIZED (
   SELECT *,
