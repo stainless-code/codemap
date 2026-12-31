@@ -13,31 +13,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use codemap_disk::{Kind, is_dir};
+use rusqlite::Connection;
 use rustc_hash::FxHashMap;
 
+use crate::disk_state::hash;
+use crate::language::{Language, LanguageModules, PYTHON, Target};
 use crate::memo::SharedMemo;
 use crate::paths::name_of;
 use roots::Roots;
-pub(crate) use roots::what_counts;
+pub(crate) use roots::layout_as_text;
 use standard_library::{is_loaded_first, is_standard};
 
 /// Whether a name such as `os.path` belongs to Python itself.
 pub fn comes_with_python(module: &str) -> bool {
     is_standard(module.split('.').next().unwrap_or(module))
-}
-
-/// Where an import leads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Target {
-    /// Of the project, relative to its root.
-    File(String),
-    /// A package without an `__init__.py`: it has no code of its own.
-    Folder,
-    StandardLibrary,
-    /// Nothing in the project has the name, so it is installed.
-    Package,
-    /// It should be in the project, and isn't there.
-    Missing,
 }
 
 /// The modules of a project in Python. It remembers what it read from the disk,
@@ -106,7 +95,7 @@ impl PythonModules {
         }
     }
 
-    /// The folders that files add to `sys.path`, as far as somebody has read them.
+    /// The folders that files add to `sys.path`, see [`folders_on_search_path`].
     pub fn add_folders(&self, added: FxHashMap<String, Vec<String>>) {
         *self.added.write().unwrap_or_else(PoisonError::into_inner) = added;
     }
@@ -171,8 +160,8 @@ impl PythonModules {
         names.try_fold(found, |found, name| self.child(&found, name).ok_or(Target::Missing))
     }
 
-    /// Whether a file would be the module if it were there.
-    pub(crate) fn could_be_in(&self, file: &str, module: &str, path: &str) -> bool {
+    /// See [`LanguageModules::could_be_in`].
+    fn could_be_in(&self, file: &str, module: &str, path: &str) -> bool {
         if let Some(place) = module.strip_prefix('/') {
             return place == path;
         }
@@ -210,8 +199,8 @@ impl PythonModules {
             && self.roots.is_installed_from(top)
     }
 
-    /// Where a new file could change an answer that leads to no file.
-    pub(crate) fn folders_of(&self, file: &str, module: &str) -> Vec<String> {
+    /// See [`LanguageModules::folders_of`].
+    fn folders_of(&self, file: &str, module: &str) -> Vec<String> {
         if let Some(path) = module.strip_prefix('/') {
             return vec![around(path).to_owned()];
         }
@@ -384,6 +373,50 @@ impl PythonModules {
         }
         starts
     }
+}
+
+impl LanguageModules for PythonModules {
+    fn language(&self) -> &'static Language {
+        &PYTHON
+    }
+
+    fn find(&self, file: &str, module: &str, _: &[String]) -> Target {
+        self.find(file, module)
+    }
+
+    fn could_be_in(&self, file: &str, module: &str, path: &str) -> bool {
+        self.could_be_in(file, module, path)
+    }
+
+    fn folders_of(&self, file: &str, module: &str) -> Vec<String> {
+        self.folders_of(file, module)
+    }
+
+    /// Only a `conftest.py` counts for others than itself: for the tests below it.
+    fn learn(&self, db: &Connection) -> rusqlite::Result<String> {
+        let added = folders_on_search_path(db)?;
+        let mut for_others: Vec<_> =
+            added.iter().filter(|(file, _)| name_of(file) == "conftest.py").collect();
+        for_others.sort_unstable();
+        let text =
+            if for_others.is_empty() { String::new() } else { hash(&format!("{for_others:?}")) };
+        self.add_folders(added);
+        Ok(text)
+    }
+}
+
+/// What files in Python add to `sys.path`.
+pub fn folders_on_search_path(db: &Connection) -> rusqlite::Result<FxHashMap<String, Vec<String>>> {
+    let mut statement = db.prepare(
+        "SELECT file_path, detail FROM runtime_markers
+         WHERE kind = 'sys-path' AND detail IS NOT NULL ORDER BY id",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut folders: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    while let Some(row) = rows.next()? {
+        folders.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(folders)
 }
 
 /// By its name: a script without an ending is Python here, because no file of

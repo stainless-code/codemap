@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
-    Boundary, ChurnSettings, Fingerprint, Modules, Project, PythonModules, ResolverInputs, Rule,
-    Settings, Tsconfig,
+    Boundary, ChurnSettings, Fingerprint, Modules, PYTHON, Project, PythonModules, ResolverInputs,
+    Rule, Settings, Tsconfig,
 };
 use codemap_project::Config;
 use codemap_project::config;
@@ -45,8 +45,15 @@ pub fn modules(config: &Config) -> Modules {
 }
 
 pub(crate) fn modules_with(config: &Config, python: Option<&Arc<PythonProject>>) -> Modules {
-    Modules::new(&config.root, tsconfig(config))
-        .with_python(python.map(|python| Arc::clone(&python.modules)))
+    with_languages(Modules::new(&config.root, tsconfig(config)), python)
+}
+
+/// Whether imports of other languages than JavaScript are followed, too.
+pub(crate) fn with_languages(modules: Modules, python: Option<&Arc<PythonProject>>) -> Modules {
+    match python {
+        Some(python) => modules.with_language(Arc::clone(&python.modules) as _),
+        None => modules,
+    }
 }
 
 /// For whoever has no list of the manifests. Finding them reads all folders.
@@ -56,7 +63,7 @@ pub(crate) fn python_of(config: &Config) -> Option<Arc<PythonProject>> {
 
 /// Files that say where the packages of Python are. Finding them reads all folders.
 pub fn python_manifests(config: &Config) -> Vec<String> {
-    with_settings(config, |settings| codemap_modules::find_python_manifests(&settings.project))
+    with_settings(config, |settings| codemap_modules::find_manifests_of(&settings.project, &PYTHON))
 }
 
 /// To ask where a full name of Python leads. Nothing without the setting.
@@ -90,7 +97,7 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
         tsconfig: &tsconfig(config),
         exclude_dir_names: &config.exclude_dir_names,
         exclude_tracked_dir_names: &config.exclude_tracked_dir_names,
-        python: config.python,
+        languages: if config.python { &[&PYTHON] } else { &[] },
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
@@ -99,7 +106,6 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
         project,
         include: &config.include,
         skip_bundled_files: config.skip_bundled_files,
-        languages: if config.python { &[codemap_python::LANGUAGE] } else { &[] },
         boundaries: &boundaries,
         rules: &rules,
         entry_files: &config.entry_files,

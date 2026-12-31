@@ -15,7 +15,6 @@ use crate::framework_names;
 use crate::json;
 use crate::memo::Memo;
 use crate::paths::{existing_real_path, folder_of, join, relative, resolve, text};
-use crate::python::is_python;
 use crate::resolver::Resolver;
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, package_name, without_query,
@@ -232,9 +231,9 @@ impl<'a> Finder<'a> {
         folders: &mut IndexSet<String>,
     ) {
         let importer = Importer::of(file);
-        if let Some(python) = self.resolver.python.as_ref().filter(|_| is_python(file)) {
+        if let Some(modules) = self.resolver.language_of(file) {
             if !is_indexed {
-                let looked_in = python.folders_of(file, source);
+                let looked_in = modules.folders_of(file, source);
                 folders.extend(looked_in.iter().map(|folder| join(".", folder)));
             }
             return;

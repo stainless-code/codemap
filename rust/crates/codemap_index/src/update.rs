@@ -7,7 +7,7 @@ use std::time::Instant;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FileStore, set_meta};
 use codemap_modules::{
-    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit,
+    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit, PYTHON,
     can_type_links_change, write_re_export_chains,
 };
 use codemap_names::{ChangedNames, Changes as NameChanges, Reach};
@@ -123,7 +123,7 @@ fn write(
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, mut changes } =
         snapshot;
 
-    let python = fingerprint::python(config, &inputs.python_manifests);
+    let python = fingerprint::python(config, inputs.manifests_of(&PYTHON));
     if let Some(python) = &python {
         let again = python.files_to_read_again(db, &changes, is_of_commit)?;
         if is_of_commit {
@@ -136,8 +136,8 @@ fn write(
     let mut names = NameChanges::new(db);
     let Replaced { read, added, deleted, files, links } =
         replace_files(db, config, &changes, python.as_ref(), &mut names, session)?;
-    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved)
-        .with_python(python.as_ref().map(|python| Arc::clone(&python.modules)));
+    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved);
+    let modules = fingerprint::with_languages(modules, python.as_ref());
     modules.resolve_imports_of(db, &read)?;
     let mut import_folders = changes.import_folders;
     let moves = Moves {

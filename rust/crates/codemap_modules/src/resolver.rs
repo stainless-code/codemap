@@ -1,5 +1,6 @@
 //! Which file an import leads to.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -7,19 +8,20 @@ use std::sync::Arc;
 use oxc_resolver::{
     ResolveError, ResolveOptions, TsconfigDiscovery, TsconfigOptions, TsconfigReferences,
 };
+use rusqlite::Connection;
 
 use crate::deno::Mapped;
 use crate::disk_spelling::DiskSpelling;
 use crate::door::Resolver as Oxc;
 use crate::framework_names;
 use crate::json::is_truthy;
+use crate::language::{LanguageModules, Target};
 use crate::manifest::Manifest;
 use crate::memo::Memo;
 use crate::moved::{Moved, follow};
 use crate::own_packages::OwnPackages;
 use crate::own_source::OwnSources;
 use crate::paths::{extension, folder_of, inside, join, resolve, text};
-use crate::python::{PythonModules, Target, is_python};
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, is_relative, package_name, without_query,
 };
@@ -49,7 +51,8 @@ pub(crate) struct Resolver {
     suffixes: Memo<String, Option<Suffixes>>,
     /// What those without a tsconfig know of the disk.
     without_tsconfig: Oxc,
-    pub(crate) python: Option<Arc<PythonModules>>,
+    /// Beside JavaScript.
+    pub(crate) languages: Vec<Arc<dyn LanguageModules>>,
 }
 
 /// oxc-resolver, which keeps its answers for one set of options.
@@ -132,7 +135,7 @@ impl Resolver {
             engines: Memo::default(),
             suffixes: Memo::default(),
             without_tsconfig: Oxc::default(),
-            python: None,
+            languages: Vec::new(),
         }
     }
 
@@ -178,20 +181,61 @@ impl Resolver {
             .any(|folder| codemap_disk::exists(&folder.join("node_modules").join(name)))
     }
 
-    pub(crate) fn follows_python(&self, file: &str) -> bool {
-        self.python.is_some() && is_python(file)
+    /// Nothing for JavaScript, and for a language that nobody asked for.
+    pub(crate) fn language_of(&self, file: &str) -> Option<&dyn LanguageModules> {
+        let mut languages = self.languages.iter().map(|language| &**language);
+        languages.find(|modules| (modules.language().has)(file))
     }
 
-    /// Nothing for a file that isn't Python.
-    pub(crate) fn python_target(&self, file: &str, module: &str) -> Option<Target> {
-        let python = self.python.as_ref().filter(|_| is_python(file))?;
-        Some(python.find(file, module))
+    /// Of a module as a whole. Nothing for JavaScript.
+    pub(crate) fn target_in_language(&self, file: &str, module: &str) -> Option<Target> {
+        Some(self.language_of(file)?.find(file, module, &[]))
+    }
+
+    /// The same for a row that is there already. `import` is its number in
+    /// `imports`, if it is one of those.
+    pub(crate) fn resolve_row(
+        &self,
+        db: &Connection,
+        import: Option<i64>,
+        [file, specifier]: [&str; 2],
+        kind: ImportKind,
+    ) -> rusqlite::Result<Option<String>> {
+        if let Some(modules) = self.language_of(file)
+            && modules.language().goes_by_names
+            && let Some(import) = import
+        {
+            return Ok(modules.find(file, specifier, &names_of(db, import)?).into_file());
+        }
+        Ok(self.resolve(file, specifier, kind))
+    }
+
+    /// Before the first import is resolved. Gives what the sources of each language
+    /// say about modules, see [`LanguageModules::learn`].
+    pub(crate) fn learn(&self, db: &Connection) -> rusqlite::Result<BTreeMap<&str, String>> {
+        let mut said = BTreeMap::new();
+        for modules in &self.languages {
+            let text = modules.learn(db)?;
+            if !text.is_empty() {
+                said.insert(modules.language().name, text);
+            }
+        }
+        Ok(said)
+    }
+
+    /// See [`LanguageModules::write_edges`].
+    pub(crate) fn write_edges_of_languages(
+        &self,
+        db: &Connection,
+        files: Option<&[String]>,
+    ) -> rusqlite::Result<()> {
+        self.languages.iter().try_for_each(|modules| modules.write_edges(db, files))
     }
 
     /// Both paths are relative to the project.
     pub(crate) fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
-        if let Some(target) = self.python_target(file, specifier) {
-            return if let Target::File(path) = target { Some(path) } else { None };
+        if let Some(target) = self.target_in_language(file, specifier) {
+            return target.into_file();
         }
         let source = without_query(specifier);
         let path = self.root.join(file);
@@ -481,6 +525,12 @@ impl Resolver {
             _ => path,
         }
     }
+}
+
+/// What an import takes from its module.
+fn names_of(db: &Connection, import: i64) -> rusqlite::Result<Vec<String>> {
+    let sql = "SELECT imported_name FROM import_specifiers WHERE import_id = ? ORDER BY id";
+    db.prepare_cached(sql)?.query_map([import], |row| row.get(0))?.collect()
 }
 
 fn names_tsconfig(error: &ResolveError) -> bool {
