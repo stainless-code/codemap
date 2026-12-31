@@ -2,7 +2,6 @@
 //! where an import leads goes through this, and no language knows of another.
 
 use rusqlite::Connection;
-use rustc_hash::FxHashSet;
 
 use crate::python::{is_python, layout_as_text};
 
@@ -75,9 +74,9 @@ pub trait LanguageModules: Send + Sync {
 #[derive(Clone, Copy, Debug)]
 pub struct Earlier<'a> {
     /// Files that weren't there.
-    pub came: &'a FxHashSet<&'a str>,
+    pub came: &'a [&'a str],
     /// Files that were there.
-    pub gone: &'a FxHashSet<&'a str>,
+    pub gone: &'a [&'a str],
     /// What [`LanguageModules::learn`] gave then.
     pub said: &'a str,
 }
@@ -93,8 +92,8 @@ pub struct Language {
     /// Files such as `pyproject.toml`, which say where modules are.
     pub is_manifest: fn(path: &str) -> bool,
     /// The part of a manifest that decides where imports lead, as a text to
-    /// compare. Gets the name of the file and its text.
-    pub what_counts: fn(name: &str, text: &str) -> String,
+    /// compare.
+    pub what_counts: fn(path: &str, text: &str) -> String,
     /// Whether `imports.resolved_path` is written with the other rows of a file,
     /// because more than the name of a module decides it. Nobody changes it later:
     /// such a file has to be read again if it is another one.

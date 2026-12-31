@@ -17,7 +17,7 @@ use tempfile::TempDir;
 
 static SHELF: Language = Language {
     name: "shelf",
-    has: |path| path.ends_with(".shelf"),
+    has: |path| path.rsplit('.').next() == Some("shelf"),
     is_manifest: |_| false,
     what_counts: |_, _| String::new(),
     resolves_while_reading: false,
@@ -25,7 +25,7 @@ static SHELF: Language = Language {
 
 static BOX: Language = Language {
     name: "box",
-    has: |path| path.ends_with(".box"),
+    has: |path| path.rsplit('.').next() == Some("box"),
     resolves_while_reading: true,
     ..SHELF
 };
@@ -168,7 +168,7 @@ fn what_the_sources_say_moves_imports_of_other_files() {
     assert_eq!(project.edges_of_use(), ["all.shelf", "old/shop.shelf"]);
 
     // Nothing that counts for others.
-    assert!(project.update().is_empty());
+    assert_eq!(project.update(), [""; 0]);
 
     let says = "INSERT INTO runtime_markers (file_path, kind, line_start, column_start, column_end,
                   detail) VALUES ('says.shelf', 'sys-path', 1, 0, 0, 'new')";
@@ -189,5 +189,5 @@ fn javascript_alone_leaves_no_trace() {
     let keys =
         project.rows("SELECT key FROM meta WHERE key LIKE '%language%' OR key LIKE '%said%'");
     assert!(keys.is_empty(), "{keys:?}");
-    assert!(project.edges_of_use().is_empty());
+    assert_eq!(project.edges_of_use(), [""; 0]);
 }
