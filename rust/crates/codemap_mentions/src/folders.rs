@@ -70,7 +70,7 @@ fn options(text: &str) -> Vec<(usize, String)> {
     /// Begins with the end of a name, because most words of a text have none of them.
     static OPTION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?:[pP]ath|[dD]irs?|[dD]irectory|[dD]irectories|[fF]olders?)["']?\s*:\s*(\[[^\]]*\]|["'][^"'\n]+["'])"#,
+            r#"(?:path|Path|dirs?|Dirs?|directory|Directory|directories|Directories|folders?|Folders?)["']?\s*:\s*(\[[^\]]*\]|["'][^"'\n]+["'])"#,
         )
         .expect("a valid pattern")
     });
