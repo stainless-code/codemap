@@ -19,6 +19,11 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - circular-imports > lists a file with its strongest cycle: `d.ts` only uses its import of `c.ts` in `typeof` in a type. TypeScript writes no such import, so the way has `d.ts -type-> c.ts`.
 
+### src/application/unreached-by-pattern.test.ts
+
+- a joined path > a folder that is only read: `join(__dirname, "parts")` names the folder, so something may load the files there. `src/parts/one.ts` is `possibly` used, with that place as `seen_at`, and no longer `no`.
+- a joined path > over an object of constants: The same for `src/setups/a/other.mjs`.
+
 ### src/application/dead-code-recipes.test.ts
 
 - imports of own packages that lead nowhere > unimported-exports says that its list is unsafe: The entry of `@acme/lib` is `./dist/bundle.js`, and no source belongs to it. Others may use everything the package has, so both exports are `unknown` and the list has no row. The warning still comes.
