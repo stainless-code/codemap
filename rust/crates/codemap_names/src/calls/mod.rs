@@ -16,7 +16,6 @@ use rusqlite::{Connection, Row, Statement};
 use rustc_hash::FxHashSet;
 
 use self::go::GoCall;
-pub(crate) use self::go::method_as_value;
 use self::libraries::{Libraries, TestGlobals};
 use self::python::PythonCall;
 use self::receivers::{MemberCall, Receivers, Target};
@@ -75,8 +74,16 @@ const UPDATE: &str = "
     UPDATE main.calls SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ?
     WHERE id = ?";
 
+/// Members of Go that nobody calls where they stand. They follow the same files as calls.
+const VALUES: &str = r#"
+    SELECT r.id, r.file_path, r.name, r.receiver_type, b.resolved_symbol_id
+    FROM "references" r LEFT JOIN bindings b ON b.reference_id = r.id
+    WHERE r.receiver_type IS NOT NULL"#;
+
 /// An answer that differs from the one in the index.
 type Change = (i64, Answer);
+/// The method that a reference means now, and whether it is of the same file.
+type ValueChange = (i64, Option<(i64, bool)>);
 
 pub(crate) fn resolve(
     db: &Connection,
@@ -96,6 +103,14 @@ pub(crate) fn resolve(
     }
     drop(rows);
     write_changes(db, changes)?;
+    let mut values = db.prepare(&format!("{VALUES} ORDER BY r.id"))?;
+    let mut rows = values.query([])?;
+    let mut changes = Vec::new();
+    while let Some(row) = rows.next()? {
+        changes.extend(resolver.value(row)?);
+    }
+    drop(rows);
+    write_values(db, changes)?;
     write_sources(db, index, resolver.receivers, |_| true)
 }
 
@@ -141,15 +156,24 @@ fn ask(
     let mut answered = FxHashSet::default();
     let mut unanswered = Vec::new();
     let mut resolver = Resolver::new(db, index, texts, is_library)?;
+    let mut values = db.prepare_cached(&format!("{VALUES} AND r.file_path = ? ORDER BY r.id"))?;
     for file in files {
         let mut changes = Vec::new();
+        let mut value_changes = Vec::new();
         let mut rows = calls.query([resolver.receivers.members.texts.path(file)])?;
         while let Some(row) = rows.next()? {
             changes.extend(resolver.change(row)?);
         }
+        if index.go.has(file) {
+            let mut rows = values.query([resolver.receivers.members.texts.path(file)])?;
+            while let Some(row) = rows.next()? {
+                value_changes.extend(resolver.value(row)?);
+            }
+        }
         let missed = index.missing();
         if missed.is_empty() {
             write_changes(db, changes)?;
+            write_values(db, value_changes)?;
             answered.insert(file);
         } else {
             missing.extend(missed);
@@ -164,6 +188,23 @@ fn write_changes(db: &Connection, changes: Vec<Change>) -> rusqlite::Result<()> 
     let mut update = db.prepare_cached(UPDATE)?;
     for (id, answer) in changes {
         update.execute((answer.symbol, answer.kind, answer.receiver, id))?;
+    }
+    Ok(())
+}
+
+fn write_values(db: &Connection, changes: Vec<ValueChange>) -> rusqlite::Result<()> {
+    let mut delete = db.prepare_cached("DELETE FROM bindings WHERE reference_id = ?")?;
+    let mut write = db.prepare_cached(
+        "INSERT OR REPLACE INTO bindings (reference_id, resolved_symbol_id, resolution_kind)
+         VALUES (?, ?, ?)",
+    )?;
+    for (id, method) in changes {
+        match method {
+            Some((method, is_own)) => {
+                write.execute((id, method, if is_own { "same-file" } else { "imported" }))?
+            }
+            None => delete.execute([id])?,
+        };
     }
     Ok(())
 }
@@ -196,6 +237,18 @@ impl<'a> Resolver<'a> {
             && answer.symbol == row.get(9)?
             && answer.receiver == row.get(11)?;
         Ok(if is_same { None } else { Some((row.get(0)?, answer)) })
+    }
+
+    fn value(&mut self, row: &Row) -> rusqlite::Result<Option<ValueChange>> {
+        let file = row.file(1, self.receivers.members.texts)?;
+        let found = self.go_method_as_value(file, row.text(3)?, row.text(2)?);
+        let stored: Option<i64> = row.get(4)?;
+        let is_same = found.map(|(_, id)| id) == stored;
+        Ok(if is_same {
+            None
+        } else {
+            Some((row.get(0)?, found.map(|(declared, id)| (id, declared == file))))
+        })
     }
 
     fn resolve(&mut self, row: &Row) -> rusqlite::Result<Answer> {

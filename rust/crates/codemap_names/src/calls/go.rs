@@ -71,6 +71,26 @@ struct Walk<'a, 'b> {
 }
 
 impl Resolver<'_> {
+    /// The method that `h.list` means in `handle("/", h.list)`, where nobody calls it.
+    pub(super) fn go_method_as_value(
+        &mut self,
+        file: File,
+        way: &str,
+        name: &str,
+    ) -> Option<(File, i64)> {
+        self.receivers.members.reads.start(file);
+        let texts = &mut *self.receivers.members.texts;
+        let mut walk = Walk { index: self.index, texts, read: Vec::new() };
+        let found = walk.member_behind(file, way, name).ok();
+        let read = walk.read;
+        for other in read {
+            self.receivers.members.reads.add(other);
+        }
+        let (member, _) = found.filter(|(member, _)| member.what == What::Method)?;
+        self.receivers.members.reads.add(member.file);
+        Some((member.file, member.id))
+    }
+
     pub(super) fn go(&mut self, call: &GoCall) -> Answer {
         let &GoCall { file, line, scope, callee, way } = call;
         self.receivers.members.reads.start(file);
@@ -138,21 +158,6 @@ enum Found {
     Missing,
     /// Nobody knows.
     Nothing,
-}
-
-/// The method that a name behind a dot means where nobody calls it: `h.list` in
-/// `handle("/", h.list)`.
-pub(crate) fn method_as_value(
-    index: &Index,
-    texts: &mut Texts,
-    file: File,
-    way: &str,
-    name: Name,
-) -> Option<(File, i64)> {
-    let written = texts.name_text(name).to_owned();
-    let mut walk = Walk { index, texts, read: Vec::new() };
-    let (member, _) = walk.member_behind(file, way, &written).ok()?;
-    (member.what == What::Method).then_some((member.file, member.id))
 }
 
 impl Walk<'_, '_> {
