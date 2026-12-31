@@ -316,9 +316,11 @@ pub struct Reference<'a> {
 #[derive(Debug)]
 pub struct DynamicImport<'a> {
     pub at: Position,
-    /// The name of a module, or `/tools/run.py` for a file from the root.
+    /// The name of a module, `/tools/run.py` for a file from the root, or a
+    /// `codemap_text::LoadPattern` as JSON.
     pub source: Cow<'a, str>,
-    pub is_literal: bool,
+    /// `literal`, `expression` or `pattern`.
+    pub kind: &'static str,
     pub in_async: bool,
     pub scope: u32,
 }

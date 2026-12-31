@@ -134,6 +134,7 @@ impl<'a> Walk<'a> {
         self.split_imports();
         self.add_dependencies(&file.pkg_name.name);
         self.add_exports();
+        self.add_embedded_files();
         self.facts
     }
 

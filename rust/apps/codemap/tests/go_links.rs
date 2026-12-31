@@ -365,3 +365,85 @@ fn a_change_concerns_the_tests_of_the_package() {
         assert_eq!(found, expected, "{file}");
     }
 }
+
+/// `//go:embed` puts files into the program, whole folders too.
+#[test]
+fn a_file_uses_what_it_embeds() {
+    let test = "package pages\n\nimport \"testing\"\n\nfunc TestPages(t *testing.T) { Show() }\n";
+    let (_folder, root) = project(&[
+        (
+            "pages/pages.go",
+            "package pages\n\nimport \"embed\"\n\n//go:embed all:texts *.tpl \"a file.sql\"\nvar all embed.FS\n\nfunc Show() { all.Open(\"x\") }\n",
+        ),
+        ("pages/pages_test.go", test),
+        ("pages/texts/deep/one.txt", "x"),
+        ("pages/two.tpl", "x"),
+        ("pages/a file.sql", "x"),
+        ("pages/not.txt", "x"),
+    ]);
+    for (file, is_used) in [
+        ("pages/texts/deep/one.txt", true),
+        ("pages/two.tpl", true),
+        ("pages/a file.sql", true),
+        ("pages/not.txt", false),
+    ] {
+        let found = codemap(&root, &["affected", file, "--json"]).out;
+        assert_eq!(found.contains("pages/pages_test.go"), is_used, "{file}: {found}");
+    }
+    let used = codemap(&root, &["impact", "pages/two.tpl", "--json"]).out;
+    assert!(used.contains("pages/pages.go"), "{used}");
+}
+
+/// A template and `reflect` find a method by its name, and only a text has it.
+#[test]
+fn a_method_that_only_a_text_names() {
+    let (_folder, root) = project(&[
+        (
+            "page/page.go",
+            "package page\n\ntype Page struct{}\n\nfunc (Page) Title() string { return \"\" }\n\nfunc (Page) Body() string { return \"\" }\n\nfunc (Page) Hidden() {}\n\nfunc (Page) Alone() {}\n\nconst text = `<h1>\n{{if .Title}}x{{end}}`\n",
+        ),
+        (
+            "page/call.go",
+            "package page\n\nimport \"reflect\"\n\nfunc call(p Page) { reflect.ValueOf(p).MethodByName(\"Hidden\").Call(nil) }\n",
+        ),
+        ("page/body.tpl", "Alone\n{{range .Pages}}{{$.Page.Body | html}}{{end}} Alone\n"),
+    ]);
+    for (name, place) in
+        [("Title", "page/page.go:14"), ("Hidden", "page/call.go:5"), ("Body", "page/body.tpl:2")]
+    {
+        let found = ask(&root, &format!("impact Page.{name} --json"));
+        let same_name = &found["not_checked"]["same_name"][0];
+        assert_eq!(same_name["places"], serde_json::json!([place]), "{found:#}");
+        let answer = found["answer"].as_str().unwrap();
+        assert!(!answer.contains("knows of no place"), "{answer}");
+    }
+    let alone = ask(&root, "impact Page.Alone --json");
+    assert!(alone.get("not_checked").is_none(), "{alone:#}");
+}
+
+/// Nobody uses a name of it, but it runs wherever the package is loaded.
+#[test]
+fn a_file_with_only_init_concerns_who_loads_the_package() {
+    let test = |package: &str, import: &str| {
+        format!(
+            "package {package}\n\nimport (\n\t\"testing\"\n\t{import}\n)\n\nfunc TestIt(t *testing.T) {{}}\n"
+        )
+    };
+    let (_folder, root) = project(&[
+        ("db/register.go", "package db\n\nfunc init() {}\n"),
+        ("db/open.go", "package db\n\nfunc Open() {}\n"),
+        ("only/init.go", "package only\n\nfunc init() {}\n"),
+        (
+            "use/use.go",
+            "package use\n\nimport \"example.com/app/db\"\n\nfunc Use() { db.Open() }\n",
+        ),
+        ("use/use_test.go", &test("use", "_ \"example.com/app/only\"")),
+    ]);
+    for file in ["db/register.go", "only/init.go"] {
+        let found = codemap(&root, &["affected", file, "--json"]).out;
+        assert!(found.contains("use/use_test.go"), "{file}: {found}");
+    }
+    let found = codemap(&root, &["affected", "go.mod"]);
+    let said = format!("{}{}", found.out, found.err);
+    assert!(said.contains("can't tell which tests concern `go.mod`"), "{said}");
+}

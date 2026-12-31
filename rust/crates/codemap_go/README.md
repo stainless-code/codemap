@@ -24,6 +24,10 @@ if is_go(path) {
 
 **A function for each system,** `open` in `open_unix.go` and `open_windows.go`: a call leads to the first by path. `impact` and the list of functions without a caller treat all of them as one.
 
+**`//go:embed`** is a row in `dynamic_imports` with a pattern, like `import.meta.glob`: the file uses all files that fit, and `affected` and `impact` know it.
+
+**A method that only a text names,** `{{.Title}}` in a template or `MethodByName("Title")`: `impact` reads the texts of the project when somebody asks, and lists the lines as uses on an object that nobody knows.
+
 **A method that Go or a package calls** through an interface of its own, such as `String` or `ServeHTTP`: `go_interface_methods` has the names, and `impact` says so.
 
 ## What a row means in Go

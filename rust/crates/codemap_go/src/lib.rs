@@ -6,6 +6,7 @@ mod complexity;
 mod copied;
 mod declares;
 mod depth;
+mod embedded;
 mod ends;
 mod imports;
 mod names;

@@ -301,6 +301,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 property,
                 creators: used_creators(db, &creators)?,
                 own_versions,
+                in_texts: Vec::new(),
             },
         })
     }
