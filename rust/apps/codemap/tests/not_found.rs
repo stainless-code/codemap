@@ -271,3 +271,20 @@ fn impact_names_unread_imports_of_a_constant_a_type_and_an_enum() {
     let alone = codemap(&root, &["impact", "alone"]).out;
     assert!(!alone.contains("missing"), "{alone}");
 }
+
+/// Without a `describe` or a `test` in it, only its name says that it is one.
+#[test]
+fn a_test_is_known_by_its_name_alone() {
+    let (_folder, root) = project();
+    fs::write(root.join("a.js"), "export const a = 1;\n").unwrap();
+    let endings = ["js", "mjs", "cjs", "ts", "mts", "cts"];
+    let names = endings.iter().flat_map(|end| [format!("a.test.{end}"), format!("a.spec.{end}")]);
+    let names: Vec<String> = names.chain(["_test.mjs".to_owned()]).collect();
+    for name in &names {
+        fs::write(root.join(name), "import { a } from \"./a.js\";\nassert(a);\n").unwrap();
+    }
+    let answer = codemap(&root, &["affected", "a.js"]);
+    for name in &names {
+        assert!(answer.out.contains(&format!("{name}\t")), "{name}: {}", answer.out);
+    }
+}
