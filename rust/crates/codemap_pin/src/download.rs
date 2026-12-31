@@ -3,6 +3,7 @@
 //! projects use, once for each version.
 
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -69,6 +70,8 @@ enum Failed {
     TimedOut,
     Status(String),
     Network(String),
+    /// By wget, which may be unable to go through the proxy.
+    NoTunnel(String),
 }
 
 impl Failed {
@@ -76,15 +79,43 @@ impl Failed {
         match self {
             Self::NoProgram => format!("download failed for {url}"),
             Self::TimedOut => format!(
-                "download timed out after {longest}ms: {url} (set CODEMAP_DOWNLOAD_TIMEOUT_MS to change the limit)"
+                "download timed out after {longest}ms: {url} (set CODEMAP_DOWNLOAD_TIMEOUT_MS to change the limit); {}",
+                about_proxy(url)
             ),
             Self::Status(status) => format!("download failed for {url} (HTTP {status})"),
-            Self::Network(reason) => format!("download failed for {url} ({reason})"),
+            Self::Network(reason) => {
+                format!("download failed for {url} ({reason}); {}", about_proxy(url))
+            }
+            Self::NoTunnel(reason) => format!(
+                "download failed for {url} ({reason}); the wget of Alpine can't use HTTPS_PROXY, so install curl"
+            ),
         }
     }
 }
 
+/// Its address can hold a password, so nobody sees it.
+fn about_proxy(url: &str) -> String {
+    let name = if url.starts_with("https:") { "HTTPS_PROXY" } else { "HTTP_PROXY" };
+    if given(name).is_some() {
+        format!("{name} is set, so it went through that proxy, unless NO_PROXY names the host")
+    } else {
+        format!("behind a proxy, set {name}")
+    }
+}
+
+/// In lower case or in capitals.
+fn given(name: &str) -> Option<OsString> {
+    let of = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
+    of(&name.to_ascii_lowercase()).or_else(|| of(name))
+}
+
 fn run(command: &mut Command) -> Result<Output, Failed> {
+    // wget reads only the names in lower case, and curl reads only `http_proxy`.
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] {
+        if let Some(value) = given(name) {
+            command.env(name.to_ascii_lowercase(), value);
+        }
+    }
     command.stdin(Stdio::null()).output().map_err(|error| match error.kind() {
         ErrorKind::NotFound => Failed::NoProgram,
         _ => Failed::Network(error.to_string()),
@@ -117,7 +148,12 @@ fn with_curl(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
 fn with_wget(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
     let seconds = longest.div_ceil(1000).to_string();
     let done = run(program::command("wget").args(["-T", &seconds, "-O"]).arg(to).arg(url))?;
-    if done.status.success() { Ok(()) } else { Err(Failed::Network(first_line(&done, "wget: "))) }
+    if done.status.success() {
+        return Ok(());
+    }
+    let reason = first_line(&done, "wget: ");
+    let needs_tunnel = url.starts_with("https:") && given("HTTPS_PROXY").is_some();
+    Err(if needs_tunnel { Failed::NoTunnel(reason) } else { Failed::Network(reason) })
 }
 
 fn first_line(done: &Output, start: &str) -> String {
