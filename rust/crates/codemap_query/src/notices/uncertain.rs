@@ -4,7 +4,7 @@ use codemap_answers::{Rows, sql};
 use codemap_db::has_query_table;
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection};
-use codemap_text::js;
+use codemap_text::{has_python_ending, js};
 use indexmap::IndexMap;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -19,6 +19,9 @@ const SHOW_WITH: &str = "include_uncertain=1";
 
 /// Nobody imports it, and its own file uses it.
 const IN_OWN_FILE: &str = "in_own_file";
+/// Why it says that. In Python, `only_in_all` is the other reason: then the line in
+/// `__all__` can go.
+const ONLY_IN_OWN_FILE: &str = "only_in_own_file";
 
 /// How many things a list doesn't have, because something may use them.
 #[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
@@ -67,7 +70,7 @@ const REASONS: [(&str, &str); 25] = [
     ("passed_on", "that a file passes on to nobody"),
     ("registered_by_base", "that their base class may register"),
     ("runs_when_loaded", "whose code runs when it's loaded"),
-    ("same_name_in_folder", "that most files of a folder have, so code may ask each for it"),
+    ("same_name_in_folder", "that several files have, so code may ask each for it"),
     ("syntax_error", "in a file with a syntax error"),
     ("test_data", "in folders with test data, which tests read as files"),
 ];
@@ -76,7 +79,10 @@ impl LeftOut {
     /// For people. Programs get the numbers. A short list alone would look like all
     /// there is.
     pub fn in_words(&self) -> String {
-        let shown = self.why.iter().map(|(why, count)| {
+        // These are used for certain.
+        let own = self.why.get(ONLY_IN_OWN_FILE).copied().unwrap_or_default();
+        let unclear = self.why.iter().filter(|(why, _)| *why != ONLY_IN_OWN_FILE);
+        let shown = unclear.map(|(why, count)| {
             let known = REASONS.iter().find(|(reason, _)| reason == why);
             let reason = known.map_or(&**why, |(_, words)| words);
             format!("{} {reason}", js::with_commas(*count))
@@ -84,25 +90,30 @@ impl LeftOut {
         let shown: Vec<String> = shown.collect();
         let start = match self.certain {
             certain @ 1.. if let Some(in_own_file) = self.in_own_file => {
-                format!(
-                    "{} {} more",
-                    without_import(certain, in_own_file),
-                    js::with_commas(self.count)
-                )
+                without_import(certain, in_own_file)
             }
-            0 => format!("Nothing looks unused. {}", js::with_commas(self.count)),
-            1 => format!("1 looks unused. {} more", js::with_commas(self.count)),
-            many => format!(
-                "{} look unused. {} more",
-                js::with_commas(many),
-                js::with_commas(self.count)
-            ),
+            0 => "Nothing looks unused.".to_owned(),
+            1 => "1 looks unused.".to_owned(),
+            many => format!("{} look unused.", js::with_commas(many)),
         };
-        format!(
-            "{start} may be used in a way that codemap can't follow: {}. `{}` lists them.",
-            shown.join(", "),
-            self.show_with
-        )
+        let mut sentences = vec![start];
+        if self.count > own {
+            sentences.push(format!(
+                "{} more may be used in a way that codemap can't follow: {}.",
+                js::with_commas(self.count - own),
+                shown.join(", ")
+            ));
+        }
+        if own > 0 {
+            let are = if own == 1 { "is" } else { "are" };
+            sentences.push(format!(
+                "{} more {are} used, but only in {} own file.",
+                js::with_commas(own),
+                if own == 1 { "its" } else { "their" }
+            ));
+        }
+        sentences.push(format!("`{}` lists them.", self.show_with));
+        sentences.join(" ")
     }
 }
 
@@ -187,17 +198,26 @@ pub(crate) fn judged_rows(question: &Question, db: &Connection) -> rusqlite::Res
     views::read(db, question.sql, &all.collect::<Vec<_>>(), None).map(Some)
 }
 
+/// Scripts of Python can have no ending, and nothing else that has exports.
+fn is_python(path: &str) -> bool {
+    has_python_ending(path) || !path.rsplit('/').next().unwrap_or(path).contains('.')
+}
+
 fn column(rows: &Rows, name: &str) -> Option<usize> {
     rows.columns.iter().position(|column| column == name)
 }
 
 /// Whether a row is in the list without [`SWITCH`].
 pub(crate) fn is_certain(rows: &Rows) -> impl Fn(&Vec<Value>) -> bool + use<> {
-    let used = column(rows, "used");
+    let [used, why, file] = ["used", "why", "file_path"].map(|name| column(rows, name));
     move |row| {
-        used.is_none_or(
-            |used| matches!(&row[used], Value::Text(used) if used == "no" || used == IN_OWN_FILE),
-        )
+        let text = |at: Option<usize>| match at.map(|at| &row[at]) {
+            Some(Value::Text(text)) => text.as_str(),
+            _ => "",
+        };
+        // In Python there is nothing to do about a name that only its own file uses.
+        let is_fine = || text(why) == ONLY_IN_OWN_FILE && is_python(text(file));
+        used.is_none() || text(used) == "no" || text(used) == IN_OWN_FILE && !is_fine()
     }
 }
 
@@ -222,10 +242,9 @@ pub(super) fn left_out(question: &Question, judged: &Rows) -> Option<LeftOut> {
     let count: usize = counts.values().sum();
     let certain = judged.rows.len() - count;
     let in_own_file = (question.bundled_id() == "unimported-exports").then(|| {
-        let used = column(judged, "used");
-        let is_own = |row: &&Vec<Value>| {
-            used.is_some_and(|used| row[used] == Value::Text(IN_OWN_FILE.into()))
-        };
+        // Only their `export` can go.
+        let is_own =
+            |row: &&Vec<Value>| is_certain(row) && row[why] == Value::Text(ONLY_IN_OWN_FILE.into());
         judged.rows.iter().filter(is_own).count()
     });
     let left_out = LeftOut { count, why: counts, show_with: SHOW_WITH, certain, in_own_file };

@@ -12,6 +12,7 @@ mod may_be;
 mod names;
 mod patterns;
 mod scan;
+mod script_names;
 mod strings;
 mod words;
 
@@ -29,6 +30,7 @@ pub use configs::find_configs;
 pub use dotted::{NameMention, find_name_mentions};
 pub use looked_for::{LookedFor, find_looked_for};
 use names::Names;
+pub use script_names::{ScriptName, Way, find_script_names};
 pub use words::{WordMention, find_word_mentions};
 
 /// A larger file was written by a tool.

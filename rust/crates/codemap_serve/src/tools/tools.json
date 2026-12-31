@@ -513,13 +513,13 @@
     },
     {
       "name": "impact",
-      "description": "Who calls or uses a function, method, property or component, who extends a type, which files import a file, and what is behind them: all that a change can break. Each caller comes with its line of code. The answer begins with how many and how sure. If it says that codemap knows of no missing one, you need no second search; otherwise it names where to look. Marks: `via base` calls an interface or base class, so another class may run; `by name` only has the same name; `not followed` means ask again for that one; `creates it` makes the object.",
+      "description": "Who calls or uses a function, method, property or component, who extends a type, which files import a file, what uses a package, and what is behind them: all that a change can break. Each caller comes with its line of code. The answer begins with how many and how sure. If it says that codemap knows of no missing one, you need no second search; otherwise it names where to look. Marks: `via base` calls an interface or base class, so another class may run; `by name` only has the same name; `not followed` means ask again for that one; `creates it` makes the object.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "target": {
-            "description": "Name, Class.method, Class.property, Enum.Member, or the path of a file.",
+            "description": "Name, Class.method, Class.property, Enum.Member, the path of a file, or a package such as zod. npm:zod if something else has the name.",
             "type": "string",
             "minLength": 1
           },

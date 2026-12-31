@@ -40,6 +40,16 @@ platform_files AS MATERIALIZED (
 taken(module, name, why, place) AS MATERIALIZED (
   SELECT module, name, NULL, NULL FROM module_object_uses WHERE name != '*'
   UNION
+  -- In Python, a function can have a definition for each `if` and `else`. All uses
+  -- lead to one of them.
+  SELECT s.file_path, s.name, NULL, NULL
+  FROM files f
+  CROSS JOIN symbols s ON s.file_path = f.path AND s.kind = 'function' AND s.scope_local_id = 0
+  CROSS JOIN symbols t ON t.name = s.name AND t.kind = 'function' AND t.file_path = s.file_path
+    AND t.scope_local_id = 0 AND t.id != s.id
+  CROSS JOIN bindings b ON b.resolved_symbol_id = t.id
+  WHERE f.language = 'python'
+  UNION
   SELECT module, '*',
     CASE
       WHEN file_path IN (SELECT path FROM import_only_files) THEN 'not_followed'

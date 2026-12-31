@@ -164,6 +164,26 @@ impl<'a> Walk<'a> {
         self.facts.references.push(Reference { name, at, end, kind, scope, is_write, taken });
     }
 
+    /// The types that stand in quotes where Python takes any value, as in
+    /// `Handler: TypeAlias = "Callable[[Event], None]"`.
+    pub(crate) fn quoted_types(&mut self, typ: &'a Expr) {
+        match typ {
+            Expr::StringLiteral(text) => {
+                text.value.iter().for_each(|part| self.quoted_annotation(part));
+            }
+            Expr::Subscript(subscript) if !is_literal(&subscript.value) => {
+                self.quoted_types(&subscript.slice);
+            }
+            Expr::Tuple(tuple) => tuple.elts.iter().for_each(|one| self.quoted_types(one)),
+            Expr::List(list) => list.elts.iter().for_each(|one| self.quoted_types(one)),
+            Expr::BinOp(either) => {
+                self.quoted_types(&either.left);
+                self.quoted_types(&either.right);
+            }
+            _ => {}
+        }
+    }
+
     /// `"User"` in an annotation is the name `User`.
     pub(crate) fn quoted_annotation(&mut self, text: &StringLiteral) {
         let Ok(parsed) = ruff_python_parser::parse_string_annotation(self.source, text) else {

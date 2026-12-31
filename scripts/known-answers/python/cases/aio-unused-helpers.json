@@ -9,7 +9,7 @@
       "--recipe",
       "unimported-exports",
       "--params",
-      "path_prefix=aiohttp/helpers.py,row_limit=-1"
+      "path_prefix=aiohttp/helpers.py,row_limit=-1,include_uncertain=1"
     ]
   },
   "unit": "names",
@@ -30,6 +30,7 @@
   ],
   "found": "basedpyright 1.40.3 (all references), read by hand",
   "changed": [
-    "2026-12-30, after codemap had answered: `COOKIE_MAX_LENGTH` was missing in the answer. `git grep -w` finds it on two lines of aiohttp/helpers.py and nowhere else."
+    "2026-12-30, after codemap had answered: `COOKIE_MAX_LENGTH` was missing in the answer. `git grep -w` finds it on two lines of aiohttp/helpers.py and nowhere else.",
+    "Since 2026-12-31, names that only their own file uses, and names of a package that others can install, are only counted by default. So this asks with `include_uncertain=1`."
   ]
 }

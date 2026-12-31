@@ -26,14 +26,11 @@ fn a_use_through_an_alias_is_possible() {
     let text = project.codemap(&["changes"]).out;
     for part in [
         "no certain use outside of tests found, may be used in 1 file through `$lib/api`, which leads to no file: `src/page.ts:1`",
-        "**old**",
+        "**`old`**",
         "`src/other.ts:1`",
         "Imports that lead to no file and may mean a changed one, in 2 files",
     ] {
-        assert!(
-            text.contains(part) || text.contains(&part.replace("**old**", "**`old`**")),
-            "no {part:?} in\n{text}"
-        );
+        assert!(text.contains(part), "no {part:?} in\n{text}");
     }
     for part in
         ["no use outside of tests found", "no test reaches", "and no file outside this change used"]

@@ -86,6 +86,30 @@ pub(crate) struct CallSite {
 }
 
 impl CallSite {
+    /// Where a name stands that nobody has to call.
+    pub(crate) const fn of_use(
+        file_path: String,
+        line_start: u32,
+        column_start: u32,
+        name: String,
+    ) -> Self {
+        Self {
+            id: 0,
+            file_path,
+            line_start,
+            column_start,
+            caller_name: String::new(),
+            caller_symbol_id: None,
+            callee_name: name,
+            callee_symbol_id: None,
+            callee_kind: None,
+            resolution: None,
+            receiver_symbol_id: None,
+            creates: false,
+            object_function_id: None,
+        }
+    }
+
     /// An import that couldn't be followed to the end.
     pub(crate) fn is_unfollowed_import(&self) -> bool {
         self.callee_symbol_id.is_none()
