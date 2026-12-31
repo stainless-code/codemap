@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `EngineFilter.validateAndTrim` (junit-platform-launcher/src/main/java/org/junit/platform/launcher/EngineFilter.java), with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "EngineFilter.validateAndTrim",
+      "--in",
+      "junit-platform-launcher/src/main/java/org/junit/platform/launcher/EngineFilter.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/EngineFilter.java#EngineFilter.EngineFilter"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

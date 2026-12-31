@@ -52,7 +52,7 @@ impl Parsed {
         let errors = self.errors.iter().take(MOST_ERRORS).map(|(at, message)| {
             let at = lines.position(codemap_text::count(*at));
             let message = message.clone();
-            codemap_facts::ParseError { line: at.line, column: at.column, message }
+            codemap_facts::ParseError { line: at.line, column: at.column, message, line_end: None }
         });
         errors.collect()
     }

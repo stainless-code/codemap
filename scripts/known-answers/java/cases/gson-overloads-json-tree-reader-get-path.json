@@ -1,0 +1,34 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `JsonTreeReader.getPath` (gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonTreeReader.getPath",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java#JsonTreeReader.getPath",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java#JsonTreeReader.getPreviousPath",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java#JsonTreeReader.locationString",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_afterEndOfDocument",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_atArrayEnd",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_atObjectEnd",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_emptyJsonObject",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_filledJsonObject",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_name"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

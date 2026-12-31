@@ -1,0 +1,28 @@
+{
+  "kind": "structure",
+  "question": "Which methods below src/main have a cyclomatic complexity of 13 or more, functions in them included?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.complexity >= 13 AND s.file_path LIKE '%/src/main/%'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:445",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertLinesMatch.java:122",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/condition/AbstractJreRangeCondition.java:46",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/io/TempDirDeletionStrategy.java:194",
+    "junit-jupiter-params/src/main/java/org/junit/jupiter/params/provider/EmptyArgumentsProvider.java:67",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/CollectionUtils.java:145",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java:485",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/StringUtils.java:169",
+    "junit-platform-configuration-processor/src/main/java/org/junit/platform/configuration/processor/ConfigurationParameterHandler.java:121",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/FilePosition.java:88",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/FilePosition.java:83",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/discovery/EngineDiscoveryRequestResolution.java:121"
+  ],
+  "found": "javac 17's parser: if, loops, catch, ? :, case with a value, && and ||"
+}

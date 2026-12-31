@@ -44,10 +44,11 @@ const DEFAULT_INCLUDE: [&str; 23] = [
     "!**/secrets.toml",
 ];
 
-/// Only with the settings `python`, `go` and `rust`.
+/// Only with the settings `python`, `go`, `rust` and `moreLanguages`.
 const PYTHON_INCLUDE: &str = "**/*.{py,pyi}";
 const GO_INCLUDE: &str = "**/*.go";
 const RUST_INCLUDE: &str = "**/*.rs";
+const MORE_INCLUDE: &str = "**/*.java";
 /// Where Python keeps installed packages and what it makes itself.
 const PYTHON_EXCLUDE: [&str; 6] =
     ["__pycache__", ".venv", "venv", "site-packages", ".tox", ".mypy_cache"];
@@ -81,25 +82,34 @@ const HALF_LIFE_DAYS: f64 = 90.0;
 /// The languages beside JavaScript that are read. Each is a preview, so nobody gets
 /// it unasked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "each one is a setting of its own")]
 pub struct Previews {
     pub python: bool,
     pub go: bool,
     pub rust: bool,
+    /// Those of `codemap_structure`.
+    pub more: bool,
 }
 
 impl Previews {
-    pub const ALL: Self = Self { python: true, go: true, rust: true };
+    pub const ALL: Self = Self { python: true, go: true, rust: true, more: true };
 
     fn of(user: &UserConfig) -> Self {
         Self {
             python: user.python == Some(true),
             go: user.go == Some(true),
             rust: user.rust == Some(true),
+            more: user.more_languages == Some(true),
         }
     }
 
     fn include(self) -> impl Iterator<Item = &'static str> {
-        let all = [(self.python, PYTHON_INCLUDE), (self.go, GO_INCLUDE), (self.rust, RUST_INCLUDE)];
+        let all = [
+            (self.python, PYTHON_INCLUDE),
+            (self.go, GO_INCLUDE),
+            (self.rust, RUST_INCLUDE),
+            (self.more, MORE_INCLUDE),
+        ];
         all.into_iter().filter(|(is_on, _)| *is_on).map(|(_, include)| include)
     }
 
@@ -113,7 +123,7 @@ impl Previews {
     }
 
     pub const fn is_any(self) -> bool {
-        self.python || self.go || self.rust
+        self.python || self.go || self.rust || self.more
     }
 }
 
@@ -320,6 +330,8 @@ pub struct UserConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     go: Option<bool>,
     rust: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    more_languages: Option<bool>,
     #[serde(skip_serializing_if = "TsconfigPath::is_not_set")]
     tsconfig_path: TsconfigPath,
     clones: UserClones,

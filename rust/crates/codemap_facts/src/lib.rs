@@ -105,6 +105,8 @@ pub struct ParseError {
     pub line: u32,
     pub column: u32,
     pub message: String,
+    /// Where the part ends that can't be read, if the rest of the file is known.
+    pub line_end: Option<u32>,
 }
 
 #[derive(Debug)]

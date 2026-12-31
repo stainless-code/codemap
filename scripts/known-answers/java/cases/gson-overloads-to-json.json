@@ -1,0 +1,24 @@
+{
+  "kind": "structure",
+  "question": "Where does each `toJson` of the class `Gson` begin, one line for each overload?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.name = 'toJson' AND s.parent_name = 'Gson' AND s.kind = 'method'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "gson/src/main/java/com/google/gson/Gson.java:565",
+    "gson/src/main/java/com/google/gson/Gson.java:590",
+    "gson/src/main/java/com/google/gson/Gson.java:612",
+    "gson/src/main/java/com/google/gson/Gson.java:640",
+    "gson/src/main/java/com/google/gson/Gson.java:670",
+    "gson/src/main/java/com/google/gson/Gson.java:708",
+    "gson/src/main/java/com/google/gson/Gson.java:722",
+    "gson/src/main/java/com/google/gson/Gson.java:751"
+  ],
+  "found": "javac 17's parser"
+}

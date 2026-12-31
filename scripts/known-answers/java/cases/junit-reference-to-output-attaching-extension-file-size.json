@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Who calls `OutputAttachingExtension.fileSize` (platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java) or passes it on as `Type::method`, with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "OutputAttachingExtension.fileSize",
+      "--in",
+      "platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java#OutputAttachingExtension.notEmpty",
+    "platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java#OutputAttachingExtension.readHeadOfLargestStderrFile"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

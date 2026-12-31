@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls `SearchPathUtils.isClassOrSourceFile` (junit-platform-commons/src/main/java/org/junit/platform/commons/util/SearchPathUtils.java) or passes it on as `Type::method`, with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "SearchPathUtils.isClassOrSourceFile",
+      "--in",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/SearchPathUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/DefaultClasspathScanner.java#DefaultClasspathScanner.findClassesForUri",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ModuleUtils.java#ModuleReferenceClassScanner.scan",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/SearchPathUtils.java#SearchPathUtils.isClassOrSourceFile"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

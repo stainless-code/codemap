@@ -249,11 +249,13 @@ fn hit_lines(hits: &[&Hit], unparsed: &FxHashSet<&str>, style: Style) -> Vec<Str
     let mut path = None;
     let mut symbol = None;
     let mut printed = 0;
+    let mut error_line = None;
     for (index, hit) in hits.iter().enumerate() {
         if path != Some(&hit.file_path) {
             path = Some(&hit.file_path);
             symbol = None;
             printed = 0;
+            error_line = None;
             let is_broken = unparsed.contains(&*hit.file_path);
             let note = if is_broken { "  (syntax error: functions unknown)" } else { "" };
             lines.push(style.path(&hit.file_path) + note);
@@ -263,10 +265,24 @@ fn hit_lines(hits: &[&Hit], unparsed: &FxHashSet<&str>, style: Style) -> Vec<Str
         let before = hit.before.as_deref().unwrap_or_default();
         let heading = heading(hit);
         let is_new = heading.is_some() && heading != symbol;
-        let opens_symbol = is_new && before.is_empty() && is_first_line_of_symbol(hit);
-        if let Some((title, _)) = heading.as_ref().filter(|_| is_new && !opens_symbol) {
-            lines.push(format!("  {title}"));
+        let is_near_error = hit.syntax_error_line.is_some();
+        let opens_symbol =
+            is_new && before.is_empty() && !is_near_error && is_first_line_of_symbol(hit);
+        let error = hit.syntax_error_line.map(|line| format!("(syntax error in line {line}: "));
+        let error = error.unwrap_or_default();
+        match &heading {
+            Some((title, _))
+                if is_near_error && (is_new || error_line != hit.syntax_error_line) =>
+            {
+                lines.push(format!("  {title}  {error}may be wrong)"));
+            }
+            Some((title, _)) if is_new && !opens_symbol => lines.push(format!("  {title}")),
+            None if is_near_error && error_line != hit.syntax_error_line => {
+                lines.push(format!("  {error}function unknown)"));
+            }
+            _ => {}
         }
+        error_line = hit.syntax_error_line;
         let indent = if heading.is_some() { "    " } else { "  " };
         let near = |from: u32, printed: u32, texts: &[String]| -> Vec<String> {
             (from..)
