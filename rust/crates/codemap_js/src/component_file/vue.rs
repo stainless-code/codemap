@@ -187,6 +187,13 @@ impl<'a> Template<'a, '_> {
             Some(function) => parts.push(Part::Names { function, inside }),
             None => parts.append(&mut inside),
         }
+        // `<Form.Item>` is code: a member of what the script calls `Form`.
+        let is_member =
+            |name: Place| self.text(name).contains('.') && !self.text(name).contains('-');
+        let tags = std::iter::once(element.name).chain(element.end_tag.map(|tag| tag.name));
+        for name in tags.filter(|name| is_member(*name)).collect::<Vec<_>>() {
+            self.code(name, &mut parts);
+        }
         let element = Part::Element(Element {
             names: self.names(element.name),
             written: self.text(element.name),
@@ -213,7 +220,7 @@ impl<'a> Template<'a, '_> {
     /// then for `MyShop`.
     fn names(&self, name: Place) -> Vec<&'a str> {
         let written = self.text(name);
-        if is_html(written) {
+        if is_html(written) || written.contains('.') {
             return Vec::new();
         }
         let camel = self.camel(name);

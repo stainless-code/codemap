@@ -50,7 +50,7 @@ Raise `oxc` only together with `oxc-parser` in `package.json`.
 
 What the names in a template mean:
 
-- **`<my-shop>`** is `MyShop`, `myShop` or `my-shop`, the first that the script has. A name that browsers know, such as `<label>`, is never a component.
+- **`<my-shop>`** is `MyShop`, `myShop` or `my-shop`, the first that the script has. A name that browsers know, such as `<label>`, is never a component. `<Form.Item>` is code: the member `Item` of `Form`.
 - **`:total`** stands for `:total="total"`, `ref="input"` for the variable `input`, and `v-focus` for `vFocus`, the last two only if the script has the name. `v-bind(color)` in a style is a use too.
 - **Without `<script setup>`,** `{{ total }}` is a member of the component. The index says that nobody knows which one.
 

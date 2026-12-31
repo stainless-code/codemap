@@ -109,6 +109,21 @@ fn a_tag_is_a_use_of_the_component() {
     });
 }
 
+/// `Form` is a namespace or an object, `Item` a member of it.
+#[test]
+fn a_tag_with_a_dot_is_code() {
+    let source = "<script setup>\nimport * as Form from './form'\n</script>\n<template>\n<Form.Item><Form.sub.Icon /></Form.Item>\n<my-form.Item />\n</template>\n";
+    assert_eq!(uses(source, "Form")[1..], ["5:12", "5:1", "5:30"]);
+    assert_eq!(uses(source, "Item"), ["5:6", "5:35"]);
+    read("src/Shop.vue", source, |rows| {
+        let tags = rows.jsx_elements.iter();
+        let tags: Vec<_> =
+            tags.map(|one| (one.component_name, one.namespace_prefix, one.is_lowercase)).collect();
+        assert_eq!(tags[0], ("Form.Item", Some("Form"), false));
+        assert_eq!(tags[1], ("Form.sub.Icon", Some("Form.sub"), false));
+    });
+}
+
 #[test]
 fn the_options_api_has_its_own_names() {
     let source = "<script>\nimport { save, load } from './save'\nexport default {\n  methods: { buy() { save() } },\n  created() { load() },\n}\n</script>\n<template><b @click=\"buy\">{{ save }}</b></template>\n";
