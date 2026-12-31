@@ -42,7 +42,7 @@ pub use gone::{GoneFiles, find_gone_files};
 use unfollowed::Unfollowed;
 use updates::Updates;
 pub(crate) use updates::{OtherUsers, find_other_users};
-pub use updates::{PackageUpdate, concerns_packages};
+pub use updates::{PackageUpdate, concerns_packages, package_updates_between};
 pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_with_packages};
 
 const DEFAULT_MAX_DEPTH: u32 = 50;

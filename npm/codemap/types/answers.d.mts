@@ -231,6 +231,8 @@ interface ChangesAnswer {
   import_cycles: ImportCycle[];
   grown_cycles: GrownCycle[];
   declared_packages: ChangedPackage[];
+  /** Those that a lock file brings in another version. */
+  package_updates?: PackageUpdate[];
   lost_last_use: LostUse[];
   list: DeclarationFacts[];
   left_out: number;
@@ -424,6 +426,8 @@ interface UnknownFacts {
   unresolved_imports: UnresolvedImport[];
   /** In other files, and they may mean a changed one. */
   may_import_change?: UnresolvedImport[];
+  /** Nobody knows which packages these change. */
+  unread_lockfiles?: UnreadLockfile[];
   is_coverage_measured: boolean;
 }
 
@@ -435,6 +439,12 @@ interface WithoutCode {
 interface UnresolvedImport {
   file_path: string;
   source: string;
+}
+
+interface UnreadLockfile {
+  file_path: string;
+  /** The end of a sentence, such as "it has conflicts of a merge". */
+  reason: string;
 }
 
 interface ContextAnswer {

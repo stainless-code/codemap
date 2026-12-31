@@ -349,6 +349,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 - **`impact zod` lists which files import a package and which functions, classes, types and constants use it.** It was "No indexed file defines "zod"". `npm:zod` asks for the package when something else has the name.
 
+- **`changes` lists the packages that a changed lock file brings in another version (#839),** and how many files import them. It only said that one `.json` file wasn't compared.
+
 **Projects and files**
 
 - **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.
