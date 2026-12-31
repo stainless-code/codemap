@@ -32,9 +32,9 @@ static NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"{name}(?:\.{name})+(?::{name})?|{name}:{name}")).expect("a valid pattern")
 });
 
-/// `from model import Fare`, where the name has no dot.
+/// `from model import Fare`
 static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bfrom[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+import\b").expect("a valid pattern")
+    Regex::new(r"\bfrom[ \t]+([A-Za-z_][A-Za-z0-9_.]*)[ \t]+import\b").expect("a valid pattern")
 });
 
 /// Reads all files of the project, as [`crate::find_mentions`] does.
@@ -158,109 +158,185 @@ fn mentions_in(
     let ending = named_in.rsplit_once('.').map_or("", |(_, ending)| ending);
     let mut mentions = benchmarks_in(text, named_in, own);
     if matches!(ending, "ipynb" | "qmd") {
-        mentions.extend(imports_in_notebook(text, named_in, own, modules));
+        // One with a dot is found below.
+        let is_plain = |found: &str, _: usize| !found.contains('.');
+        mentions.extend(imports_in(text, named_in, own, modules, is_plain));
+    } else if is_python {
+        let mut texts = CodeTexts { text, next: 0, open: None };
+        mentions.extend(imports_in(text, named_in, own, modules, |_, at| texts.has(at)));
     }
-    let mut comments = None;
-    let mut lines = LineCounter { text, line: 1, start: 0 };
+    let lines = LineCounter { text, line: 1, start: 0 };
+    let mut names = NamesIn { text, named_in, own, is_python, comments: None, lines, mentions };
     for found in NAME.find_iter(text) {
         let first = found.as_str().split(['.', ':']).next().unwrap_or_default();
         if !own.beginnings.contains(first) {
             continue;
         }
         if let Some(path) = script_of(text, found.range(), named_in, own) {
-            let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
-            mentions.push(NameMention {
-                path,
-                name: Some("*".to_owned()),
-                named_in: named_in.to_owned(),
-                line: lines.at(found.start()),
-                is_note: comments.has(found.start()),
-            });
+            names.add(found.start(), [(&*path, Some("*"))]);
             continue;
         }
-        // `handler=".events.clean"` in the ZCML of Zope
-        let is_relative = ending == "zcml" && text[..found.start()].ends_with("\".");
+        let before = &text[..found.start()];
+        let is_relative = if is_python {
+            // `import_module(package + ".core.tools")`
+            let quote = before.strip_suffix('.').and_then(|before| before.chars().next_back());
+            matches!(quote, Some('"' | '\'')) && text[found.end()..].chars().next() == quote
+        } else {
+            // `handler=".events.clean"` in the ZCML of Zope
+            ending == "zcml" && before.ends_with("\".")
+        };
         if !is_relative && !stands_alone(text, found.range(), is_python) {
             continue;
         }
         if is_python && !found.as_str().contains(':') {
             let words = words_behind(&text[found.end() + 1..]);
-            let named = if words.is_empty() { None } else { Some(own.ending_with(found.as_str())) };
-            let named: Vec<&String> = named.into_iter().flatten().collect();
-            if !named.is_empty() {
-                let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
-                let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
-                for path in named {
-                    mentions.extend(words.iter().map(|word| NameMention {
-                        path: path.clone(),
-                        name: Some((*word).to_owned()),
-                        named_in: named_in.to_owned(),
-                        line,
-                        is_note,
-                    }));
-                }
+            if !words.is_empty() {
+                let paths = own.ending_with(found.as_str());
+                let meant = paths.flat_map(|path| words.iter().map(|word| (&**path, Some(*word))));
+                names.add(found.start(), meant);
             }
         }
         let written = &text[found.start() - usize::from(is_relative)..found.end()];
         let Some((path, name)) = meant_by(written, named_in, modules) else {
-            // `class: helpers.Upper` in a config, where the code knows the folder, or
-            // `"helpers.Upper"` in the code beside it.
-            let folder = &named_in[..named_in.rfind('/').map_or(0, |slash| slash + 1)];
-            if let Some((module, name)) = found.as_str().split_once('.')
-                && (is_python || is_config(named_in))
-                && !name.contains(['.', ':'])
-                && name != "py"
-                && let Some(paths) = own.by_name.get(module)
-            {
-                let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
-                let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
-                let is_near = |path: &&String| {
-                    path.strip_prefix(folder).is_some_and(|rest| !rest.contains('/'))
-                };
-                let paths = paths.iter().filter(|path| !is_python || is_near(path));
-                mentions.extend(paths.map(|path| NameMention {
-                    path: path.clone(),
-                    name: Some(name.to_owned()),
-                    named_in: named_in.to_owned(),
-                    line,
-                    is_note,
-                }));
-            }
+            names.add_by_a_part(found, is_relative);
             continue;
         };
-        let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
-        let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
         // `"tests.test_auth.Backend"` in `tests/test_auth.py`: something looks it up.
-        if path == named_in && (name.is_none() || is_note || !is_python) {
+        if path == named_in && (name.is_none() || !is_python || names.place(found.start()).1) {
             continue;
         }
-        let mut add = |name| {
-            let (path, named_in) = (path.clone(), named_in.to_owned());
-            mentions.push(NameMention { path, name, named_in, line, is_note });
-        };
         let imported = if is_python { Vec::new() } else { imported_names(&text[found.end()..]) };
         if imported.is_empty() {
-            add(name);
-        }
-        for name in imported {
-            add(Some(name.to_owned()));
+            names.add(found.start(), [(&*path, name.as_deref())]);
+        } else {
+            names.add(found.start(), imported.into_iter().map(|name| (&*path, Some(name))));
         }
     }
-    mentions
+    names.mentions
 }
 
-fn imports_in_notebook(
+/// What the names in one text mean. They have to come in their order.
+struct NamesIn<'a> {
+    text: &'a str,
+    named_in: &'a str,
+    own: &'a OwnModules,
+    is_python: bool,
+    comments: Option<Comments<'a>>,
+    lines: LineCounter<'a>,
+    mentions: Vec<NameMention>,
+}
+
+impl<'a> NamesIn<'a> {
+    /// The line, and whether it's in a comment or in documentation.
+    fn place(&mut self, at: usize) -> (u32, bool) {
+        let comments = self.comments.get_or_insert_with(|| Comments::new(self.named_in, self.text));
+        (self.lines.at(at), comments.has(at))
+    }
+
+    fn add<'m>(&mut self, at: usize, meant: impl IntoIterator<Item = (&'m str, Option<&'m str>)>) {
+        let mut meant = meant.into_iter().peekable();
+        if meant.peek().is_none() {
+            return;
+        }
+        let (line, is_note) = self.place(at);
+        self.mentions.extend(meant.map(|(path, name)| NameMention {
+            path: path.to_owned(),
+            name: name.map(str::to_owned),
+            named_in: self.named_in.to_owned(),
+            line,
+            is_note,
+        }));
+    }
+
+    /// An import of the name would lead nowhere, but whoever reads it can know the folder.
+    fn add_by_a_part(&mut self, found: regex::Match<'a>, is_relative: bool) {
+        let (own, named_in, is_python) = (self.own, self.named_in, self.is_python);
+        let (at, written) = (found.start(), found.as_str());
+        // `load("core.tools")`
+        let is_given = || self.text[..at - 1].trim_ascii_end().ends_with('(');
+        if is_python && !written.contains(':') && (is_relative || is_given()) {
+            let others = own.ending_with(written).filter(|path| *path != named_in);
+            self.add(at, others.map(|path| (&**path, None)));
+        }
+        // `class: helpers.Upper` in a config, or `"helpers.Upper"` in the code beside it.
+        let folder = &named_in[..named_in.rfind('/').map_or(0, |slash| slash + 1)];
+        if let Some((module, name)) = written.split_once('.')
+            && (is_python || is_config(named_in))
+            && !name.contains(['.', ':'])
+            && name != "py"
+            && let Some(paths) = own.by_name.get(module)
+        {
+            let is_near =
+                |path: &&String| path.strip_prefix(folder).is_some_and(|rest| !rest.contains('/'));
+            let paths = paths.iter().filter(|path| !is_python || is_near(path));
+            self.add(at, paths.map(|path| (&**path, Some(name))));
+        }
+    }
+}
+
+/// Places in texts of Python that hold code, for `python -c` or a new file. They have to be
+/// asked for from the first to the last.
+struct CodeTexts<'a> {
+    text: &'a str,
+    /// How far it has looked for long texts.
+    next: usize,
+    /// The quotes of the long text there, and whether it can be code.
+    open: Option<(&'a str, bool)>,
+}
+
+impl CodeTexts<'_> {
+    fn has(&mut self, at: usize) -> bool {
+        while let Some(found) = self.text[self.next..at].find(['"', '\'']) {
+            let start = self.next + found;
+            let quotes = self.text.get(start..start + 3);
+            let Some(quotes) = quotes.filter(|it| matches!(*it, "\"\"\"" | "'''")) else {
+                self.next = start + 1;
+                continue;
+            };
+            self.next = start + 3;
+            match self.open {
+                Some((open, _)) if open == quotes => self.open = None,
+                Some(_) => {}
+                None => {
+                    // `code = f"""`, but no docstring
+                    let before =
+                        self.text[..start].trim_end_matches(|c: char| c.is_ascii_alphabetic());
+                    let before = before.trim_ascii_end();
+                    self.open = Some((quotes, before.ends_with(['=', '(', ',', '[', '+'])));
+                }
+            }
+            if self.next >= at {
+                break;
+            }
+        }
+        if let Some((_, is_code)) = self.open {
+            return is_code;
+        }
+        let line = &self.text[..at];
+        let line = &line[line.rfind('\n').map_or(0, |end| end + 1)..];
+        line.contains(['"', '\'']) && !line.contains('#')
+    }
+}
+
+/// What each `from … import …` brings that `counts`.
+fn imports_in(
     text: &str,
     named_in: &str,
     own: &OwnModules,
     modules: &PythonModules,
+    mut counts: impl FnMut(&str, usize) -> bool,
 ) -> Vec<NameMention> {
     let mut mentions = Vec::new();
     let mut lines = LineCounter { text, line: 1, start: 0 };
     for found in IMPORT.captures_iter(text) {
-        let Some(module) = found.get(1).filter(|one| own.beginnings.contains(one.as_str())) else {
-            continue;
+        let is_own = |module: &regex::Match| {
+            let first = module.as_str().split('.').next().unwrap_or_default();
+            own.beginnings.contains(first)
         };
+        let Some(module) = found.get(1).filter(is_own) else { continue };
+        if !counts(module.as_str(), module.start()) {
+            continue;
+        }
         let Some((path, None)) = meant_by(module.as_str(), named_in, modules) else { continue };
         let line = lines.at(module.start());
         mentions.extend(imported_names(&text[module.end()..]).into_iter().map(|name| {
@@ -371,7 +447,11 @@ fn imported_names(behind: &str) -> Vec<&str> {
         return Vec::new();
     }
     let names = names.trim_ascii_start();
-    let end = if names.starts_with('(') { names.find(')') } else { names.find(['\n', '"', '\\']) };
+    let end = if names.starts_with('(') {
+        names.find(')')
+    } else {
+        names.find(['\n', '"', '\'', '\\', ';'])
+    };
     let names = names[..end.unwrap_or(names.len())].trim_start_matches('(');
     let first_word = |one: &'_ str| one.split_ascii_whitespace().next().map(str::len);
     names
@@ -429,7 +509,7 @@ mod tests {
         }
         let modules = PythonModules::new(folder.path(), &[]);
         let mut own = OwnModules::default();
-        for path in ["app/auth.py", "app/web/__init__.py", "main.py"] {
+        for path in ["app/auth.py", "app/web/__init__.py", "main.py", "shop/web/forms.py"] {
             own.add(path);
         }
         let named = |text: &str, named_in: &str| {
@@ -457,6 +537,17 @@ mod tests {
                 "app/auth.py#A app/auth.py#B app/auth.py#",
             ),
             ("a = {'app.auth': 'A'}", "app/auth.py#"),
+            ("a = load('web.forms')", "shop/web/forms.py#"),
+            ("a = load(name, 'web.forms')", ""),
+            ("a = __import__(root + '.web.forms')", "shop/web/forms.py#"),
+            ("run('-c', 'from app.auth import a, b; a()')", "app/auth.py#a app/auth.py#b"),
+            ("# 'from app.auth import a'", ""),
+            ("from app.auth import a", ""),
+            (
+                "X = 1\nCODE = f\"\"\"\nfrom app.auth import a\n\"\"\"\nfrom app.auth import b",
+                "app/auth.py#a",
+            ),
+            ("def go():\n    \"\"\"\n    from app.auth import a\n    \"\"\"", ""),
         ] {
             assert_eq!(named(text, "settings.py"), expected, "{text}");
         }

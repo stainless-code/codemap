@@ -15,11 +15,20 @@ pub trait Modules {
     /// Whether `from package import name` brings a module, not something that is
     /// in one.
     fn brings_module(&self, package: &str, name: &str) -> bool;
+
+    /// Whether the settings of the project name this file as one with tests.
+    fn is_test_file(&self) -> bool {
+        false
+    }
 }
 
 impl<M: Modules> Modules for Option<M> {
     fn brings_module(&self, package: &str, name: &str) -> bool {
         self.as_ref().is_some_and(|modules| modules.brings_module(package, name))
+    }
+
+    fn is_test_file(&self) -> bool {
+        self.as_ref().is_some_and(Modules::is_test_file)
     }
 }
 
