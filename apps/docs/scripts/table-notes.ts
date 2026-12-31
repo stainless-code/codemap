@@ -333,9 +333,16 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       import_only_files: {
         holds: "A view: files of which Codemap reads only the imports.",
       },
+      other_language_files: {
+        holds: "A view: files in Python, Go and Rust, with their language.",
+      },
+      uncertain_uses: {
+        holds:
+          "Python code that nothing uses, but that a decorator or a framework may still call, with the reason. Codemap fills it when a question reads it.",
+      },
       structure_only_files: {
         holds:
-          "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports.",
+          "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports. Today these are Go and Rust.",
       },
       suppressions: {
         holds: "Comments that start with `codemap-ignore`.",
