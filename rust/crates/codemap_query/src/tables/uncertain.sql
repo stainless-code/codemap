@@ -44,6 +44,29 @@ registered(id, is_noted, seen_at) AS (
   CROSS JOIN symbols c ON c.file_path = h.child_file_path AND c.name = h.child_name
     AND c.line_start = h.child_line_start AND c.kind = 'class'
 ),
+-- Classes with tests, and those below them, which have the same tests.
+tested(id) AS (
+  SELECT s.id
+  FROM module m
+  CROSS JOIN test_suites t ON t.file_path = m.path
+  CROSS JOIN symbols s ON s.file_path = t.file_path AND s.name = t.name
+    AND s.line_start = t.line_start AND s.scope_local_id = 0
+  UNION
+  SELECT c.id
+  FROM tested b
+  CROSS JOIN type_heritage h ON h.base_symbol_id = b.id
+  CROSS JOIN symbols c ON c.file_path = h.child_file_path AND c.name = h.child_name
+    AND c.line_start = h.child_line_start AND c.kind = 'class'
+),
+-- Names that their own file uses.
+used_at_home(id) AS NOT MATERIALIZED (
+  SELECT s.id
+  FROM symbols s
+  CROSS JOIN bindings b ON b.resolved_symbol_id = s.id
+  CROSS JOIN "references" r ON r.id = b.reference_id
+  WHERE r.file_path = s.file_path AND r.is_write = 0
+    AND r.line_start NOT BETWEEN s.line_start AND s.line_end
+),
 -- `ROOT_URLCONF = "app.urls"`, and what such a module takes with `*`.
 named(path, seen_at) AS (
   SELECT path, MIN(named_in || ':' || line_start)
@@ -108,6 +131,47 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM registered r CROSS JOIN symbols s ON s.id = r.id AND s.scope_local_id = 0
   WHERE r.is_noted = 1
   UNION ALL
+  -- A class of an installed package can note the classes below it, and nobody looks
+  -- into that package. If its own file uses the class, that is what it is for.
+  SELECT 6, c.file_path, c.name, 'possibly', 'registered_by_base',
+    h.child_file_path || ':' || h.child_line_start
+  FROM module m
+  CROSS JOIN type_heritage h ON h.child_file_path = m.path AND h.base_symbol_id IS NULL
+  CROSS JOIN import_specifiers p ON p.file_path = h.child_file_path
+    AND p.local_name = substr(
+      ifnull(h.base_qualified_name, h.base_simple_name), 1,
+      instr(ifnull(h.base_qualified_name, h.base_simple_name) || '.', '.') - 1
+    )
+  CROSS JOIN imports i ON i.id = p.import_id AND i.source IN (SELECT source FROM temp.outside_modules)
+  CROSS JOIN symbols c ON c.file_path = h.child_file_path AND c.name = h.child_name
+    AND c.line_start = h.child_line_start AND c.kind = 'class' AND c.scope_local_id = 0
+  WHERE NOT EXISTS (SELECT 1 FROM used_at_home u WHERE u.id = c.id)
+  UNION ALL
+  -- Data of a test, a config, a plugin: whoever loads the file by its name can read all
+  -- that it has. A script does its work itself, and so does a test.
+  SELECT 7, e.file_path, e.name, 'possibly', 'file_not_imported', NULL
+  FROM module m
+  -- A decorator is something that a file does, but in a folder of tests that's data too.
+  CROSS JOIN files f ON f.path = m.path AND (
+    f.has_side_effects = 0 OR m.place GLOB '*/tests/*' OR m.place GLOB '*/test/*'
+  )
+  CROSS JOIN exports e ON e.file_path = m.path AND e.is_re_export = 0 AND e.kind <> 'internal'
+  WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = m.path)
+    -- `tool = "app.cli:main"` says what it takes.
+    AND m.path NOT IN (
+      SELECT path FROM temp.name_mentions WHERE is_note = 0 AND name IS NOT NULL AND name <> '*'
+    )
+    -- pytest reads it, and uses of its fixtures are known.
+    AND m.place NOT GLOB '*/conftest.py'
+    AND m.path NOT IN (SELECT s.file_path FROM tested t CROSS JOIN symbols s ON s.id = t.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM runtime_markers r WHERE r.file_path = m.path AND r.kind = 'main'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
+      WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
+    )
+  UNION ALL
   -- A script that nobody imports, and that does something when it runs.
   SELECT 6, m.path, '*', 'possibly', 'does_something_itself', NULL
   FROM module m CROSS JOIN files f ON f.path = m.path AND f.has_side_effects = 1
@@ -120,7 +184,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND (l.seen_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = l.path))
   UNION ALL
   -- `Command` in each file of `commands/`: somebody loads them all and asks for it.
-  SELECT 5, path, name, 'possibly', 'same_name_in_folder', NULL
+  SELECT 5, path, same.name, 'possibly', 'same_name_in_folder', NULL
   FROM (
     SELECT m.path, e.name, m.in_folder,
       COUNT(*) OVER (PARTITION BY m.folder, e.name) AS files
@@ -132,8 +196,13 @@ found(rank, file_path, name, used, why, seen_at) AS (
       )
     ) m
     CROSS JOIN exports e ON e.file_path = m.path AND e.is_re_export = 0 AND e.kind <> 'internal'
-  )
+  ) same
   WHERE files > 2 AND files * 2 > in_folder
+    -- `logger` is in each file too, but for that file.
+    AND NOT EXISTS (
+      SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
+      WHERE s.file_path = path AND s.name = same.name AND s.scope_local_id = 0
+    )
   UNION ALL
   -- `settings.PAGE_SIZE`, where the settings come from several files.
   SELECT 4, path, name, 'possibly', 'called_on_unknown_object', named_in || ':' || line_start
@@ -147,16 +216,30 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND replace(named_in, rtrim(named_in, replace(named_in, '/', '')), '')
       IN ('pyproject.toml', 'setup.cfg', 'setup.py', 'entry_points.txt')
   UNION ALL
+  -- `script = "build.py"`, and `.. automodule:: app.tools` for those who install it.
+  SELECT iif(n.is_note = 0, 1, 4), n.path, e.name, iif(n.is_note = 0, 'unknown', 'possibly'),
+    iif(n.is_note = 0, 'called_from_outside', 'named_in_text'), n.named_in || ':' || n.line_start
+  FROM temp.name_mentions n
+  CROSS JOIN exports e ON e.file_path = n.path AND e.is_re_export = 0 AND e.kind <> 'internal'
+  WHERE n.name = '*' AND (n.is_note = 0 OR n.path IN (SELECT path FROM temp.installed_modules))
+  UNION ALL
   -- Classes and names that Django, a server or a build asks for.
   SELECT 1, s.file_path, s.name, 'unknown', 'called_from_outside', NULL
   FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
   WHERE (m.place GLOB '*/management/commands/*' AND s.name = 'Command')
-    OR (m.place GLOB '*/migrations/*' AND s.name = 'Migration')
+    OR (s.name = 'Migration' AND EXISTS (
+      SELECT 1 FROM type_heritage h
+      WHERE h.child_file_path = s.file_path AND h.child_name = s.name
+        AND h.base_qualified_name = 'migrations.Migration'
+    ))
     OR s.name = 'urlpatterns'
     OR (m.place GLOB '*/templatetags/*' AND s.name = 'register')
     OR (m.place GLOB '*/[aw]sgi.py' AND s.name = 'application')
-    OR m.place GLOB '*/gunicorn.conf.py' OR m.place GLOB '*/docs/conf.py'
-    OR m.place GLOB '*/docs/source/conf.py'
+    OR m.place GLOB '*/gunicorn.conf.py'
+    -- The settings of Sphinx.
+    OR (m.place GLOB '*/conf.py' AND EXISTS (
+      SELECT 1 FROM exports e WHERE e.file_path = m.path AND e.name IN ('extensions', 'project')
+    ))
     OR (
       (m.place GLOB '*/models.py' OR m.place GLOB '*/apps.py') AND s.kind = 'class'
       AND m.path IN (SELECT path FROM framework_entry_files)
@@ -170,10 +253,14 @@ found(rank, file_path, name, used, why, seen_at) AS (
   SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
   FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
   WHERE s.kind = 'function' AND s.name GLOB 'pytest_*'
-    OR EXISTS (
-      SELECT 1 FROM test_suites t
-      WHERE t.file_path = s.file_path AND t.name = s.name AND t.line_start = s.line_start
+    OR s.name IN (
+      'pytestmark', 'pytest_plugins', 'collect_ignore', 'collect_ignore_glob', 'load_tests',
+      'setUpModule', 'tearDownModule', 'setup_module', 'teardown_module', 'setup_function',
+      'teardown_function'
     )
+  UNION ALL
+  SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
+  FROM tested t CROSS JOIN symbols s ON s.id = t.id
   UNION ALL
   SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
   FROM module m
@@ -228,14 +315,14 @@ found(rank, file_path, name, used, why, seen_at) AS (
   -- The documentation of something that others install.
   SELECT 4, n.path, n.name, 'possibly', 'named_in_text', n.named_in || ':' || n.line_start
   FROM temp.name_mentions n
-  WHERE n.is_note = 1 AND n.name IS NOT NULL AND n.named_in NOT GLOB '*.py'
+  WHERE n.is_note = 1 AND n.name IS NOT NULL
     AND n.path IN (SELECT path FROM temp.installed_modules)
   UNION ALL
   -- Whoever loads a module by its name reads these.
   SELECT 3, e.file_path, e.name, 'possibly', 'named_in_text', n.seen_at
   FROM named n
   CROSS JOIN exports e ON e.file_path = n.path AND e.is_re_export = 0
-    AND (e.name = upper(e.name) OR e.name IN ('urlpatterns', 'app_name', 'app', 'application', 'handler400', 'handler403', 'handler404', 'handler500'))
+    AND (e.name = upper(e.name) OR e.name IN ('urlpatterns', 'app_name', 'app', 'application', 'setup', 'handler400', 'handler403', 'handler404', 'handler500'))
   UNION ALL
   -- "Use :func:`make_server` for that", in something that others install.
   SELECT 4, e.file_path, e.name, 'possibly', 'named_in_text', d.file_path || ':' || d.line_start
@@ -251,6 +338,16 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN exports x ON x.file_path = e.re_export_resolved_path
     AND x.name IN (e.re_export_imported_name, iif(e.name = '*', x.name, NULL))
   WHERE m.place GLOB '*/__init__.py' OR e.name <> '*'
+  UNION ALL
+  -- `from .base import *` in the settings `dev.py`, which nobody imports.
+  SELECT 6, x.file_path, x.name, 'possibly', 'passed_on', e.file_path || ':' || e.line_start
+  FROM module m
+  CROSS JOIN exports e ON e.file_path = m.path AND e.is_re_export = 1 AND e.kind = 're-export'
+    AND e.name = '*'
+  CROSS JOIN symbols x ON x.file_path = e.re_export_resolved_path AND x.scope_local_id = 0
+    AND x.name = upper(x.name)
+  WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = m.path)
+    AND NOT EXISTS (SELECT 1 FROM used_at_home u WHERE u.id = x.id)
   UNION ALL
   -- `from old.place.tools import save`, and there is another `tools.py`.
   SELECT 4, e.file_path, e.name, 'possibly', 'import_leads_nowhere',

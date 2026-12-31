@@ -375,7 +375,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     assert_eq!(of("path_prefix=app/more/"), ["urlpatterns unknown called_from_outside -"]);
     assert_eq!(
         of("path_prefix=app/management/"),
-        ["Command unknown called_from_outside -", "Other no no_use_found -"]
+        ["Command unknown called_from_outside -", "Other possibly file_not_imported -"]
     );
     assert_eq!(
         of("path_prefix=conftest.py"),

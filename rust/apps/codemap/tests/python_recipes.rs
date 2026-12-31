@@ -115,7 +115,8 @@ fn commands_answer_for_python() {
     let shown: Value = serde_json::from_str(&ask("show add --source --json").out).unwrap();
     let shown = &shown["matches"][0];
     assert_eq!(shown["source"], "def add(a, b):\n    return a + b");
-    assert_eq!(gate(), [1, 1]);
+    // `newer`, and `pay`, whose file nobody has imported before.
+    assert_eq!(gate(), [2, 1]);
 }
 
 fn answer(root: &Path, question: &str, columns: &[&str]) -> Vec<String> {

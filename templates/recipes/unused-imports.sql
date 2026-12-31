@@ -69,7 +69,7 @@ marked AS MATERIALIZED (
           FROM "references" r
           WHERE r.file_path = s.file_path
             -- `import a.b` also makes `a` known.
-            AND (r.name = s.local_name OR instr(s.local_name, r.name || '.') = 1)
+            AND r.name IN (s.local_name, substr(s.local_name, 1, instr(s.local_name || '.', '.') - 1))
             AND r.kind != 'member'
             AND r.line_start NOT BETWEEN s.statement_line AND s.statement_line_end
         )

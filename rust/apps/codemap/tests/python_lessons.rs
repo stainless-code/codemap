@@ -180,7 +180,7 @@ const LESSONS: &[Lesson] = &[
     ] },
     Lesson { number: 29, files: &[
         ("pkg/__init__.py", "from .x import thing\ndef old(): pass\n__all__ = ['thing', 'old']\n"),
-        ("pkg/x.py", "def thing(): pass\n"),
+        ("pkg/x.py", "def thing(): pass\n"), ("use.py", "import pkg\n"),
     ], asks: &[
         ("SELECT name || ' ' || is_exported AS row FROM symbols WHERE kind = 'function' ORDER BY id", &["old 1", "thing 1"]),
         ("query --recipe unimported-exports", &["old no no_use_found"]),

@@ -12,6 +12,7 @@ use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comments::Comments;
+use crate::sphinx::{described_in, is_document};
 use crate::{LineCounter, Problem, read_texts};
 
 /// One place that names a module of Python, or something in it.
@@ -19,7 +20,7 @@ use crate::{LineCounter, Problem, read_texts};
 pub struct NameMention {
     /// The file of the module.
     pub path: String,
-    /// Nothing if only the module is named.
+    /// Nothing if only the module is named, and `*` for everything in it.
     pub name: Option<String>,
     pub named_in: String,
     pub line: u32,
@@ -57,6 +58,7 @@ struct OwnModules {
     beginnings: FxHashSet<String>,
     /// By the last two parts of their names, `checkout.forms`.
     by_end: FxHashMap<String, Vec<String>>,
+    paths: FxHashSet<String>,
 }
 
 impl OwnModules {
@@ -77,6 +79,7 @@ impl OwnModules {
                 self.beginnings.insert(part.to_owned());
             }
         }
+        self.paths.insert(path.to_owned());
         let mut parts = module_of(path).rsplit('/');
         if let (Some(last), Some(before)) = (parts.next(), parts.next()) {
             self.by_end.entry(format!("{before}.{last}")).or_default().push(path.to_owned());
@@ -145,10 +148,32 @@ fn mentions_in(
     let mut lines = LineCounter { text, line: 1, start: 0 };
     for found in NAME.find_iter(text) {
         let first = found.as_str().split(['.', ':']).next().unwrap_or_default();
-        if !own.beginnings.contains(first) || !stands_alone(text, found.range(), is_python) {
+        if !own.beginnings.contains(first) {
             continue;
         }
-        if is_python && !found.as_str().contains(':') {
+        if let Some(path) = script_of(text, found.range(), named_in, own) {
+            let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
+            mentions.push(NameMention {
+                path,
+                name: Some("*".to_owned()),
+                named_in: named_in.to_owned(),
+                line: lines.at(found.start()),
+                is_note: comments.has(found.start()),
+            });
+            continue;
+        }
+        let is_quoted = stands_alone(text, found.range(), is_python);
+        if !is_quoted {
+            // Code in a long text: a program that a test hands to something else. The
+            // code around it says itself what it uses.
+            let may_be_in_a_text = is_python && stands_alone(text, found.range(), false);
+            if !may_be_in_a_text
+                || !comments.get_or_insert_with(|| Comments::new(named_in, text)).has(found.start())
+            {
+                continue;
+            }
+        }
+        if is_quoted && is_python && !found.as_str().contains(':') {
             let words = words_behind(&text[found.end() + 1..]);
             let named = if words.is_empty() { None } else { Some(own.ending_with(found.as_str())) };
             let named: Vec<&String> = named.into_iter().flatten().collect();
@@ -167,16 +192,20 @@ fn mentions_in(
             }
         }
         let Some((path, name)) = meant_by(found.as_str(), named_in, modules) else { continue };
-        if path == named_in {
-            continue;
-        }
         let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
         let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
+        let is_only_a_name = is_quoted && is_python;
+        let imported =
+            if is_only_a_name { Vec::new() } else { imported_names(&text[found.end()..]) };
+        // `"tests.test_auth.Backend"` in `tests/test_auth.py`: something looks it up. An
+        // import in a docstring tells others how to get it.
+        if path == named_in && imported.is_empty() && (name.is_none() || is_note) {
+            continue;
+        }
         let mut add = |name| {
             let (path, named_in) = (path.clone(), named_in.to_owned());
             mentions.push(NameMention { path, name, named_in, line, is_note });
         };
-        let imported = if is_python { Vec::new() } else { imported_names(&text[found.end()..]) };
         if imported.is_empty() {
             add(name);
         }
@@ -184,7 +213,38 @@ fn mentions_in(
             add(Some(name.to_owned()));
         }
     }
+    if is_document(named_in) {
+        mentions.extend(described_in(text).into_iter().filter_map(|one| {
+            let (path, name) = meant_by(&one.name, named_in, modules)?;
+            let name = if one.is_whole_module { Some("*".to_owned()) } else { name };
+            let named_in = named_in.to_owned();
+            Some(NameMention { path, name, named_in, line: one.line, is_note: true })
+        }));
+    }
     mentions
+}
+
+/// `build.py` in the `script = "build.py"` of a `pyproject.toml`. Before a `=`, it says
+/// how a tool treats the file.
+fn script_of(
+    text: &str,
+    found: std::ops::Range<usize>,
+    named_in: &str,
+    own: &OwnModules,
+) -> Option<String> {
+    let folder = named_in.strip_suffix("pyproject.toml")?;
+    if !text[found.clone()].ends_with(".py") {
+        return None;
+    }
+    let start = text[..found.start].rfind(['"', '\''])? + 1;
+    let quote = text.as_bytes()[start - 1];
+    if text.as_bytes().get(found.end) != Some(&quote)
+        || text[found.end + 1..].trim_start_matches([' ', '\t']).starts_with('=')
+    {
+        return None;
+    }
+    let path = text[start..found.end].trim_start_matches("./");
+    own.paths.get(&format!("{folder}{path}")).cloned()
 }
 
 /// In Python only a string that is nothing but the name counts, because
@@ -296,6 +356,11 @@ mod tests {
             ("X = 'app.missing.Backend'", "app/__init__.py#missing"),
             ("X = 'other.auth.Backend'", ""),
             ("# 'app.auth.Backend'", "app/auth.py#Backend (note)"),
+            ("X = 'main.run'", "main.py#run"),
+            (
+                "T = \"\"\"\nimport app.auth\napp.auth.login()\nfrom app.auth import a, b\n\"\"\"",
+                "app/auth.py# (note) app/auth.py#login (note) app/auth.py#a (note) app/auth.py#b (note)",
+            ),
             // Whoever gets both may look for the one in the other.
             ("a = get('app.auth', 'Backend')", "app/auth.py#Backend app/auth.py#"),
             ("a = {'app.auth': ('A', ['B', 'c d']), 'x': 'C'}, 'D'", "app/auth.py#"),
