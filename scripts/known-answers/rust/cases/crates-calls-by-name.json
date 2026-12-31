@@ -1,0 +1,35 @@
+{
+  "kind": "callers",
+  "question": "On which lines is a function `spawn_blocking` called, whatever stands before it?",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=spawn_blocking,row_limit=-1"
+    ]
+  },
+  "unit": "lines",
+  "with_tests": true,
+  "answer": [
+    "src/bin/crates-io/admin/dialoguer.rs:6",
+    "src/bin/crates-io/admin/migrate.rs:50",
+    "src/bin/crates-io/admin/render_readmes.rs:244",
+    "src/bin/crates-io/admin/upload_index.rs:23",
+    "src/controllers/git.rs:42",
+    "src/tasks.rs:14",
+    "src/tasks.rs:25",
+    "src/tasks.rs:34",
+    "src/worker/jobs/archive_version_downloads.rs:69",
+    "src/worker/jobs/build_crate_zip.rs:58",
+    "src/worker/jobs/dump_db.rs:48",
+    "src/worker/jobs/index/archive.rs:156",
+    "src/worker/jobs/index/sync.rs:140",
+    "src/worker/jobs/index/sync.rs:47",
+    "src/worker/jobs/readmes.rs:39"
+  ],
+  "found": "syn 3.0.14"
+}

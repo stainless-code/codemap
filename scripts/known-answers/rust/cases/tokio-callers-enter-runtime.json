@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `enter_runtime` (tokio/src/runtime/context/runtime.rs)? One of them only exists on Emscripten.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "enter_runtime",
+      "--in",
+      "tokio/src/runtime/context/runtime.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/runtime/event_loop/mod.rs#Core.turn",
+    "tokio/src/runtime/handle.rs#Handle.block_on_inner",
+    "tokio/src/runtime/scheduler/current_thread/mod.rs#CurrentThread.block_on",
+    "tokio/src/runtime/scheduler/multi_thread/mod.rs#MultiThread.block_on",
+    "tokio/src/runtime/scheduler/multi_thread/worker.rs#run"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

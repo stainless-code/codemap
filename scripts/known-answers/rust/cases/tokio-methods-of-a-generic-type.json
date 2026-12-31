@@ -1,0 +1,25 @@
+{
+  "kind": "structure",
+  "question": "Which methods does tokio/src/sync/mutex.rs give `MutexGuard`, those of traits too?",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND s.parent_name = 'MutexGuard' AND s.file_path = 'tokio/src/sync/mutex.rs'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/sync/mutex.rs#MutexGuard.deref",
+    "tokio/src/sync/mutex.rs#MutexGuard.deref_mut",
+    "tokio/src/sync/mutex.rs#MutexGuard.drop",
+    "tokio/src/sync/mutex.rs#MutexGuard.fmt",
+    "tokio/src/sync/mutex.rs#MutexGuard.map",
+    "tokio/src/sync/mutex.rs#MutexGuard.mutex",
+    "tokio/src/sync/mutex.rs#MutexGuard.skip_drop",
+    "tokio/src/sync/mutex.rs#MutexGuard.try_map"
+  ],
+  "found": "syn 3.0.14"
+}

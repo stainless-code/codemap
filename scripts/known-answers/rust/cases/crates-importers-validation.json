@@ -1,0 +1,25 @@
+{
+  "kind": "dependents",
+  "question": "Which files name something that crates/crates_io_validation/src/lib.rs declares, by `use` or by a path, also through a re-export? A `mod` line and a call of a method don't count. It is the root of a crate.",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=crates/crates_io_validation/src/lib.rs,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "crates/crates_io_database/src/models/token/scopes.rs",
+    "src/controllers/krate.rs",
+    "src/controllers/krate/publish.rs",
+    "src/controllers/version.rs",
+    "src/tests/krate/publish/validation.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

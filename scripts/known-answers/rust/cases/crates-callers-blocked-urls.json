@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `remove_blocked_urls` (crates/crates_io_api_types/src/external_urls.rs)?",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "impact",
+      "remove_blocked_urls",
+      "--in",
+      "crates/crates_io_api_types/src/external_urls.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/crates_io_api_types/src/external_urls.rs#domain_blocked_invalid_url",
+    "crates/crates_io_api_types/src/external_urls.rs#domain_blocked_no_url_provided",
+    "crates/crates_io_api_types/src/external_urls.rs#url_is_blocked",
+    "crates/crates_io_api_types/src/lib.rs#EncodableCrate.from",
+    "crates/crates_io_api_types/src/lib.rs#EncodableVersion.from"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

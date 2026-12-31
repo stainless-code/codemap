@@ -1,0 +1,19 @@
+{
+  "kind": "unused exports",
+  "question": "Which files does nothing reach? `#[path]` names two of them, and one only counts on Windows.",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unreached-files",
+      "--params",
+      "path_prefix=crates/,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [],
+  "found": "rust-analyzer 0.3.3170, and the `mod` lines of the two files that it leaves out, read by hand"
+}

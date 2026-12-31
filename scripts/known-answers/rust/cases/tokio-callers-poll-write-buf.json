@@ -1,0 +1,24 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `poll_write_buf` (tokio-util/src/util/poll_buf.rs)? The call is in `ready!(…)`.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "poll_write_buf",
+      "--in",
+      "tokio-util/src/util/poll_buf.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": ["tokio-util/src/codec/framed_impl.rs#FramedImpl.poll_flush"],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

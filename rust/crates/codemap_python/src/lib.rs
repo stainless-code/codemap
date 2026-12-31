@@ -17,6 +17,7 @@ mod search_path;
 mod statements;
 mod symbols;
 mod tests;
+mod uses;
 mod walk;
 
 use codemap_db::rows::{Cell, Rows};
@@ -30,6 +31,7 @@ pub use imports::{Modules, NoModules};
 pub use offers::names_of_module;
 pub use outline::outline;
 pub use statements::{ImportStatement, NamePlace, import_statements};
+pub use uses::{Imported, MemberUse, NameUse, Places, When, is_keyword, is_name, places};
 use walk::Walk;
 
 /// In `files.language`.

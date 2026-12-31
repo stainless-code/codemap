@@ -1,0 +1,31 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `rclassn` (crates/globset/src/glob.rs)? The calls are in the arguments of an own macro, `syntax!`, that makes a test of each. Without expanding it, the place is the top of the module.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "rclassn",
+      "--in",
+      "crates/globset/src/glob.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    [
+      "crates/globset/src/glob.rs#(top)",
+      "crates/globset/src/glob.rs#cls18",
+      "crates/globset/src/glob.rs#cls19",
+      "crates/globset/src/glob.rs#posix4"
+    ]
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

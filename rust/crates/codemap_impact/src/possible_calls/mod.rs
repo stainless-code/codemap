@@ -342,9 +342,9 @@ fn find_passed_on(
     steps: &[WalkStep],
 ) -> rusqlite::Result<Vec<(UseWithoutCall, bool)>> {
     let ids = steps.iter().map(|WalkStep { ids, holder, .. }| match holder.as_deref() {
-        None => PassedOnIds { ids, unnamed_ids: &[] },
         Some("") => PassedOnIds { ids: &[], unnamed_ids: ids },
-        Some(_) => PassedOnIds { ids: &[], unnamed_ids: &[] },
+        // Also of a class, whose body can name its methods in Python: `items = _items`.
+        _ => PassedOnIds { ids, unnamed_ids: &[] },
     });
     rows(db, &PASSED_ON, [json(&ids.collect::<Vec<_>>())], |row| {
         let found = UseWithoutCall {

@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `non_matching_bytes` (crates/regex/src/non_matching.rs)? Four methods have the same name.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "non_matching_bytes",
+      "--in",
+      "crates/regex/src/non_matching.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/regex/src/config.rs#ConfiguredHIR.non_matching_bytes",
+    "crates/regex/src/non_matching.rs#extract"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

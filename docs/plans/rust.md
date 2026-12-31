@@ -339,6 +339,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.
 - **A `package.json` may begin with a byte order mark,** and `pnpm-workspace.yaml` may say `packages: ["packages/*"]`. The packages of such a project weren't found.
 - **`$$` in an import of an own package means `$$`.**
+- **Imports in the markup of a Svelte file count,** as in `{#await import("./Map.svelte")}`. `affected` missed the tests behind them without saying so.
 - **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
 - **A Vue, Svelte or Astro page may have thousands of unclosed tags.** One of 700 KB took a minute or hit the time limit, and takes 10 ms now.
 
@@ -475,6 +476,7 @@ These need the owner, or a lane that takes them:
 2. **Decided on 30 December 2026: no signing with Apple or Microsoft,** as with 0.18.1 and most tools of this kind. macOS needs an ad-hoc signature, which the build makes without an account. Only an archive that somebody downloads with a browser gets a warning. If people report that it stops them: Apple's programme costs 99 USD a year, and the [SignPath Foundation](https://signpath.org/terms) signs open source for Windows for free, once it is released.
 3. **Which platforms the first release has.** All 19 build and start on GitHub, OpenHarmony only on the C library of Alpine. The preview has the eight that pass all tests, the release all.
 4. **Whether a pin may still name a version before Rust.** `codemap_pin` starts those with the Node from their archive. That code exists only for old versions. Without it, codemap would say that the project pins a version from before, and which file to change.
+5. **Decided on 31 December 2026: the release waits for Python and Go,** until both meet [the bar](#when-a-language-is-done). Rust, Vue and Java follow in later versions. The preview doesn't wait.
 
 ### The order
 
