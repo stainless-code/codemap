@@ -5,15 +5,18 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::libraries::Libraries;
+use crate::python::Target;
 use crate::resolver::Resolver;
 use crate::specifier::is_in_node_modules;
 
 /// How many are named, those that fail most often.
 const SHOWN: usize = 5;
 const KEY: &str = "resolution_coverage";
+/// The same for scripts and for Python, with the setting `python`.
+pub const BY_LANGUAGE: &str = "resolution_coverage_by_language";
 
 /// How many imports lead somewhere: the value of `resolution_coverage` in `meta`.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Coverage {
     pub total: u32,
     /// They lead to a file of the index.
@@ -26,6 +29,50 @@ pub struct Coverage {
     /// The most frequent ones, with their number.
     pub top_unresolved: Vec<(String, u32)>,
     pub top_not_indexed: Vec<(String, u32)>,
+}
+
+/// Counts the imports of one language, or of all.
+#[derive(Default)]
+struct Counter {
+    coverage: Coverage,
+    unresolved: IndexMap<String, u32>,
+    not_indexed: IndexMap<String, u32>,
+}
+
+enum Leads {
+    ToFile,
+    ToPackage,
+    /// To a file that isn't in the index.
+    Outside,
+    Nowhere,
+}
+
+impl Counter {
+    fn add(&mut self, source: &str, leads: &Leads) {
+        let Self { coverage, unresolved, not_indexed } = self;
+        coverage.total += 1;
+        match leads {
+            Leads::ToFile => coverage.resolved += 1,
+            Leads::ToPackage => coverage.external += 1,
+            Leads::Outside => {
+                coverage.not_indexed += 1;
+                *not_indexed.entry(source.to_owned()).or_default() += 1;
+            }
+            Leads::Nowhere => {
+                coverage.unresolved += 1;
+                *unresolved.entry(source.to_owned()).or_default() += 1;
+            }
+        }
+    }
+
+    fn finish(self) -> Coverage {
+        let Self { coverage, unresolved, not_indexed } = self;
+        Coverage {
+            top_unresolved: most_frequent(unresolved),
+            top_not_indexed: most_frequent(not_indexed),
+            ..coverage
+        }
+    }
 }
 
 /// How many imports lead somewhere.
@@ -70,38 +117,42 @@ const IMPORTS: &str = "
     ORDER BY i.id";
 
 impl Coverage {
-    pub(crate) fn of(
+    /// Counts, and stores what it finds.
+    pub(crate) fn count(
         db: &Connection,
         resolver: &Resolver,
         libraries: &Libraries,
     ) -> rusqlite::Result<Self> {
-        let mut coverage = Self::default();
-        let (mut unresolved, mut not_indexed) = (IndexMap::new(), IndexMap::new());
+        let [mut all, mut scripts, mut python] = <[Counter; 3]>::default();
         let mut statement = db.prepare(IMPORTS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
-            let source = row.get_ref(1)?.as_str()?;
+            let (file, source) = (row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
             let target = row.get_ref(2)?.as_str_or_null()?;
-            coverage.total += 1;
-            let is_external = match target {
-                Some(target) => is_in_node_modules(target),
-                None => libraries.has(resolver, row.get_ref(0)?.as_str()?, source),
+            let of_language =
+                if resolver.follows_python(file) { &mut python } else { &mut scripts };
+            let leads = match target {
+                Some(target) if is_in_node_modules(target) => Leads::ToPackage,
+                Some(_) if row.get(3)? => Leads::ToFile,
+                Some(_) => Leads::Outside,
+                None => match resolver.python_target(file, source) {
+                    // It is there, and there is no file to lead to.
+                    Some(Target::Folder) => continue,
+                    Some(Target::Package | Target::StandardLibrary) => Leads::ToPackage,
+                    None if libraries.has(resolver, file, source) => Leads::ToPackage,
+                    _ => Leads::Nowhere,
+                },
             };
-            if is_external {
-                coverage.external += 1;
-            } else if target.is_none() {
-                coverage.unresolved += 1;
-                *unresolved.entry(source.to_owned()).or_default() += 1;
-            } else if row.get(3)? {
-                coverage.resolved += 1;
-            } else {
-                coverage.not_indexed += 1;
-                *not_indexed.entry(source.to_owned()).or_default() += 1;
-            }
+            all.add(source, &leads);
+            of_language.add(source, &leads);
         }
-        coverage.top_unresolved = most_frequent(unresolved);
-        coverage.top_not_indexed = most_frequent(not_indexed);
-        Ok(coverage)
+        let all = all.finish();
+        codemap_db::set_meta(db, KEY, &js::stringify(&all.for_storage()))?;
+        if resolver.python.is_some() {
+            let both = [scripts, python].map(|one| one.finish().for_storage());
+            codemap_db::set_meta(db, BY_LANGUAGE, &js::stringify(&both))?;
+        }
+        Ok(all)
     }
 
     /// What an earlier run has counted.
@@ -120,10 +171,6 @@ impl Coverage {
         }))
     }
 
-    pub(crate) fn store(&self, db: &Connection) -> rusqlite::Result<()> {
-        codemap_db::set_meta(db, KEY, &self.json())
-    }
-
     /// The share of the imports within the project that lead to no file of the
     /// index, with three digits.
     pub fn unresolved_ratio(&self) -> f64 {
@@ -135,7 +182,7 @@ impl Coverage {
         (f64::from(missing) / f64::from(own) * 1000.0).round() / 1000.0
     }
 
-    fn json(&self) -> String {
+    fn for_storage(&self) -> ResolutionCoverage {
         let list = |top: &[(String, u32)]| {
             let entry = |(specifier, count): &(String, u32)| SpecifierCount {
                 specifier: specifier.clone(),
@@ -143,7 +190,7 @@ impl Coverage {
             };
             top.iter().map(entry).collect()
         };
-        js::stringify(&ResolutionCoverage {
+        ResolutionCoverage {
             total: self.total,
             resolved: self.resolved,
             external: self.external,
@@ -152,7 +199,7 @@ impl Coverage {
             unresolved_ratio: self.unresolved_ratio(),
             top_unresolved: list(&self.top_unresolved),
             top_not_indexed: list(&self.top_not_indexed),
-        })
+        }
     }
 }
 

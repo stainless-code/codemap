@@ -18,7 +18,10 @@ pub(crate) fn to_path(url: &str) -> Option<PathBuf> {
     if cfg!(windows) {
         // `/C:/folder`, and `//server/share`
         return Some(if is_here {
-            PathBuf::from(path.trim_start_matches('/'))
+            let bare = path.trim_start_matches('/');
+            // A report from another system has no drive.
+            let has_drive = bare.as_bytes().get(1) == Some(&b':');
+            PathBuf::from(if has_drive { bare } else { &path })
         } else {
             PathBuf::from(format!("//{host}{path}"))
         });

@@ -10,14 +10,16 @@ mod hashes;
 mod imports;
 mod repeats;
 mod suffixes;
+mod whole_files;
 
 use codemap_db::Insert;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_text::CloneTokens;
 
 use code::{Code, Section};
-use groups::{Group, groups};
-use repeats::Candidates;
+use groups::groups;
+use repeats::{Candidates, Repeat};
+use whole_files::whole_files;
 
 /// The config knows no other mode.
 const MODE: &str = "strict";
@@ -61,18 +63,24 @@ pub fn find_copies(db: &Connection, min_tokens: u64) -> rusqlite::Result<Found> 
     let min_tokens = u32::try_from(min_tokens).unwrap_or(u32::MAX);
     let sections = [Section::Code, Section::Imports]
         .map(|section| Candidates::of(&code, &tokens, section, min_tokens));
+    let whole_files = whole_files(&code, &tokens, min_tokens);
     // What follows needs room too.
     drop(tokens);
-    let groups: Vec<Group> =
-        sections.iter().flat_map(|candidates| groups(&code, candidates, min_tokens)).collect();
+    let [of_code, of_imports] = sections.map(|candidates| groups(&code, &candidates, min_tokens));
+    let groups: Vec<Group> = of_code
+        .into_iter()
+        .map(|repeat| Group::of(repeat, false))
+        .chain(whole_files)
+        .chain(of_imports.into_iter().map(|repeat| Group::of(repeat, true)))
+        .collect();
     let instances = instances(db, &code, &groups)?;
     db.execute_batch("DELETE FROM clone_instances; DELETE FROM clone_groups;")?;
     let columns = "id, mode, token_length, instance_count, is_imports";
     Insert::new(db, "clone_groups", columns)?.rows(
         &(1_i64..).zip(&groups).collect::<Vec<_>>(),
         |row, (id, group)| {
-            let instances = codemap_text::count(group.starts.len());
-            row.add(&[id, &MODE, &group.length, &instances, &(group.section == Section::Imports)])
+            let instances = codemap_text::count(group.copies.len());
+            row.add(&[id, &MODE, &group.length, &instances, &group.is_imports])
         },
     )?;
     let columns = "group_id, file_path, line_start, line_end, token_start, token_length";
@@ -82,6 +90,30 @@ pub fn find_copies(db: &Connection, min_tokens: u64) -> rusqlite::Result<Found> 
         row.add(&[&copy.token_start, &copy.token_length])
     })?;
     Ok(Found { groups: groups.len(), instances: instances.len() })
+}
+
+struct Group {
+    /// How long it is without markers. That of whole files has the imports too.
+    length: u32,
+    copies: Vec<Copied>,
+    is_imports: bool,
+}
+
+struct Copied {
+    /// The place among the tokens of all files.
+    start: u32,
+    /// Without markers.
+    length: u32,
+    /// The place of the last token, from the first one.
+    last_token: u32,
+}
+
+impl Group {
+    fn of(repeat: Repeat, is_imports: bool) -> Self {
+        let Repeat { starts, length, last_token } = repeat;
+        let copies = starts.into_iter().map(|start| Copied { start, length, last_token });
+        Self { length, copies: copies.collect(), is_imports }
+    }
 }
 
 struct Instance {
@@ -97,15 +129,15 @@ struct Instance {
 fn instances(db: &Connection, code: &Code, groups: &[Group]) -> rusqlite::Result<Vec<Instance>> {
     let mut instances = Vec::new();
     for (id, group) in (1..).zip(groups) {
-        for &start in &group.starts {
+        for &Copied { start, length, last_token } in &group.copies {
             let file = code.file_at(start);
             let token_start = start - code.files[file].start;
             instances.push(Instance {
                 group: id,
                 file,
                 token_start,
-                token_length: group.length,
-                last_token: token_start + group.last_token,
+                token_length: length,
+                last_token: token_start + last_token,
                 line_start: 0,
                 line_end: 0,
             });

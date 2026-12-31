@@ -11,7 +11,7 @@ use codemap_plan::Plan;
 use codemap_project::{Config, Refusal};
 use codemap_query::format::Folder;
 use codemap_query::{
-    Answers, Batch, CountAnswer, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
+    Answers, Batch, Findings, GroupBy, LeftOut, Measured, Notices, Prepared, Question, Shape,
     compare_with_baseline, files_changed_since, format, group_rows,
 };
 use codemap_recipes::{Action, Recipe, Resolved, Values};
@@ -23,9 +23,9 @@ use serde_json::Value;
 use super::search::MOST_HITS;
 use super::{Tool, check, read};
 use crate::answer::{Answer, Failure, JSON, Notes, PLAIN, SARIF};
+use crate::checkout::{Call, Checkout};
 use crate::index::Open;
 use crate::log;
-use crate::server::{Call, Server};
 
 /// More than any client takes. One question must not take the memory of all.
 const MOST_MEGABYTES: usize = 32;
@@ -147,12 +147,14 @@ struct Found {
     text: String,
     content_type: Option<&'static str>,
     actions: Option<Value>,
+    /// Unless the text has it
+    left_out: Option<LeftOut>,
     messages: Vec<String>,
 }
 
 impl Found {
     fn json(json: String) -> Self {
-        Self { text: json, content_type: None, actions: None, messages: Vec::new() }
+        Self { text: json, content_type: None, actions: None, left_out: None, messages: Vec::new() }
     }
 }
 
@@ -192,8 +194,8 @@ impl<'a> Statement<'a> {
             ..Question::default()
         }
         .prepare(&open.db, config)?;
-        let Notices { messages, not_measured } = question.notices()?;
-        let found = self.show(config, &question, not_measured.is_none())?;
+        let Notices { messages, left_out, not_measured } = question.notices()?;
+        let found = self.show(config, &question, not_measured.is_none(), left_out)?;
         Ok(Found { messages, ..found })
     }
 
@@ -202,10 +204,12 @@ impl<'a> Statement<'a> {
         config: &Config,
         question: &Prepared,
         is_measured: bool,
+        left_out: Option<LeftOut>,
     ) -> Result<Found, String> {
         let Options { summary, group_by, baseline, .. } = self.options;
         let is_summary = *summary == Some(true);
-        let shape = Shape { actions: &self.actions, is_measured, is_summary };
+        let actions = &*self.actions;
+        let shape = Shape { actions, left_out: left_out.as_ref(), is_measured, is_summary };
         let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
         let rows = question.rows()?;
         if let Some(name) = baseline {
@@ -216,7 +220,8 @@ impl<'a> Statement<'a> {
             return Ok(Found::json(js::stringify(&answer)));
         }
         if let Some(format) = self.options.foreign_format() {
-            return self.format(format, &rows.into_objects(), &config.root, is_measured);
+            let found = self.format(format, &rows.into_objects(), &config.root, is_measured)?;
+            return Ok(Found { left_out, ..found });
         }
         if let Some(by) = *group_by {
             let groups = group_rows(rows.into_objects(), by, &config.root, group)?;
@@ -227,12 +232,11 @@ impl<'a> Statement<'a> {
                 Some(group) => Findings::in_groups(&rows.into_objects(), group)?.count,
                 None => rows.len(),
             };
-            let count = is_measured.then_some(count);
-            return Ok(Found::json(js::stringify(&CountAnswer { count })));
+            return Ok(Found::json(js::stringify(&shape.count(count))));
         }
         let has_use = !self.actions.is_empty() && !rows.is_empty() && !rows.has_actions();
         let actions = has_use.then(|| self.actions.iter().cloned().collect());
-        Ok(Found { actions, ..Found::json(rows.to_json()) })
+        Ok(Found { actions, left_out, ..Found::json(rows.to_json()) })
     }
 
     fn format(
@@ -267,23 +271,19 @@ impl<'a> Statement<'a> {
     }
 }
 
-pub(super) fn open(
-    server: &'static Server,
-    reads_churn: bool,
-    call: &Call,
-) -> Result<Open, Failure> {
+pub(super) fn open(checkout: &Checkout, reads_churn: bool, call: &Call) -> Result<Open, Failure> {
     let need = Need { reader: "This query", churn: reads_churn, no_update: false };
-    server.index.open(&call.config, &need, call)
+    checkout.index.open(&call.config, &need, call)
 }
 
 fn send(found: Found, open: Open) -> Answer {
-    let Found { text, content_type, actions, messages } = found;
+    let Found { text, content_type, actions, left_out, messages } = found;
     let answer = match content_type {
         Some(content_type) => Answer::text(text, content_type),
         None => Answer::json(text),
     };
     Answer {
-        notes: Notes { warning: joined(&messages), actions, ..Notes::default() },
+        notes: Notes { warning: joined(&messages), actions, left_out, ..Notes::default() },
         ..answer.with(open)
     }
 }
@@ -312,14 +312,14 @@ struct One {
     options: Options,
 }
 
-pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn one(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let One { sql, texts, regex, ignore_case, whole_word, r#in, options } = read(args)?;
     if texts.is_none() && (regex || ignore_case || whole_word || r#in.is_some()) {
         let reason = "regex, ignore_case, whole_word and in are for `texts`.";
         return Err(Failure::new(400, reason));
     }
     options.check()?;
-    let open = open(server, sql::reads_churn(&sql), call)?;
+    let open = open(checkout, sql::reads_churn(&sql), call)?;
     let search = texts.map(|texts| Request {
         texts,
         regex,
@@ -333,9 +333,9 @@ pub(super) fn one(server: &'static Server, args: Value, call: &Call) -> Result<A
     Ok(send(found, open))
 }
 
-pub(super) fn batch(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn batch(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let batch: Batch = read(args)?;
-    let open = open(server, batch.reads_churn(), call)?;
+    let open = open(checkout, batch.reads_churn(), call)?;
     let Answers { texts, messages } = batch.answer(&open.db, &call.config, Some(MOST_MEGABYTES));
     let found = Found::json(format!("[{}]", texts.join(",")));
     Ok(send(Found { messages, ..found }, open))
@@ -362,13 +362,13 @@ struct OfRecipe {
 
 /// What the recipe measured at the base, as JSON.
 fn read_base(
-    server: &'static Server,
+    checkout: &Checkout,
     call: &Call,
     question: Question,
     measured: &Measured,
     base: &str,
 ) -> Result<String, Failure> {
-    let place = &server.settings.place;
+    let place = &checkout.settings.place;
     let location = Location {
         root: &place.root,
         state_dir: &place.state_dir,
@@ -376,7 +376,7 @@ fn read_base(
     };
     let mut unprepared = None;
     let prepare = |base: &Base| {
-        server.index.prepare_base(base, call).map_err(|failure| {
+        checkout.index.prepare_base(base, call).map_err(|failure| {
             let reason = failure.message.clone();
             unprepared = Some(failure);
             reason
@@ -387,9 +387,9 @@ fn read_base(
         .map_err(|reason| unprepared.unwrap_or_else(|| failure(reason)))
 }
 
-pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn recipe(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let OfRecipe { recipe: id, params, position, base, options } = read(args)?;
-    let catalog = server.catalog();
+    let catalog = checkout.catalog();
     let recipe =
         catalog.find(&id).ok_or_else(|| Failure::new(404, catalog.unknown(&id, "codemap")))?;
     options.check()?;
@@ -411,7 +411,7 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
                 values: &values.0,
                 ..Question::default()
             };
-            vec![Cell::Text(read_base(server, call, question, measured, base)?)]
+            vec![Cell::Text(read_base(checkout, call, question, measured, base)?)]
         }
         _ => Vec::new(),
     };
@@ -423,9 +423,9 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
     };
     // A position needs all others to compare with.
     let open = if measured.is_some() {
-        server.index.open(&call.config, &need, call)?
+        checkout.index.open(&call.config, &need, call)?
     } else {
-        server.index.open_part(&call.config, &need, &choose, call)?
+        checkout.index.open_part(&call.config, &need, &choose, call)?
     };
     let measured_sql = measured.map(|measured| measured.sql(has_position, base.is_some()));
     let statement = Statement {
@@ -438,6 +438,6 @@ pub(super) fn recipe(server: &'static Server, args: Value, call: &Call) -> Resul
         options: &options,
     };
     let found = statement.answer(call, &open).map_err(failure)?;
-    Server::remember_run(&call.config, &recipe.id);
+    Checkout::remember_run(&call.config, &recipe.id);
     Ok(send(found, open))
 }

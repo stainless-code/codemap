@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `CronValidator` (hc/front/validators.py) directly? A class is called when an object of it is made.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "impact",
+      "CronValidator",
+      "--in",
+      "hc/front/validators.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "hc/front/forms.py#AddCheckForm.clean_schedule",
+    ["hc/front/forms.py#CronPreviewForm", "hc/front/forms.py#schedule"],
+    ["hc/front/forms.py#CronForm", "hc/front/forms.py#schedule"],
+    "hc/front/views.py#validate_schedule"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand",
+  "changed": [
+    "2026-12-30, after codemap's first answer: the two calls in the body of a class may also have the name of the field that they give a value, `schedule`. codemap says that for TypeScript too."
+  ]
+}

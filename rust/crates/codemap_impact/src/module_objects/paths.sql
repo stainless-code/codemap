@@ -36,5 +36,10 @@ paths(symbol_id, module, name, path, length) AS (
 )
 SELECT p.symbol_id, p.module, p.path,
        CASE WHEN s.kind IN ('interface', 'type') THEN 'type'
-            WHEN s.kind NOT IN ('class', 'enum', 'namespace') THEN 'value' END AS space
+            WHEN s.kind NOT IN ('class', 'enum', 'namespace') THEN 'value' END AS space,
+       p.length > 1 AND EXISTS (
+         SELECT 1 FROM exports e
+         WHERE e.file_path = p.module AND e.kind = 'internal'
+           AND e.name = substr(p.path, 1, instr(p.path, '.') - 1)
+       ) AS is_internal
 FROM paths p CROSS JOIN symbols s ON s.id = p.symbol_id

@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which files below hc/ does nothing load? Django finds migrations, commands, admin.py, apps.py, models.py and template tags by their place, and loads what settings and `include()` name in a string.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unreached-files",
+      "--params",
+      "path_prefix=hc/,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [],
+  "found": "Python's own finders over all imports, git grep for the dotted name of each file that is left, and Django's documentation for the rest"
+}

@@ -312,7 +312,8 @@ pub(crate) fn walk_impact<'db>(
     };
     let mut warnings = Vec::from_iter(crate::answer::notes::unfollowed_warning(&matches));
     if matches.is_empty() {
-        let coverage = ResolutionCoverage::read(db)?;
+        let coverage =
+            ResolutionCoverage::read(db, target.matched_in.first().unwrap_or(&target.name))?;
         warnings.extend(coverage.and_then(|coverage| coverage.graph_empty_warning()));
     }
     drop(walk);

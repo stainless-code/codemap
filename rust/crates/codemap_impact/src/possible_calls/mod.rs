@@ -15,6 +15,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
 use std::sync::LazyLock;
 
+use crate::languages::Languages;
 use crate::module_objects::ModuleObjectSearch;
 use crate::place::Place;
 use crate::sql::{NOT_CLOSING_TAG, NOT_IMPORT_OR_EXPORT, json, rows};
@@ -167,6 +168,7 @@ pub(crate) fn find_possible_calls(
     is_list_cut: bool,
 ) -> rusqlite::Result<Found> {
     let steps = &open.steps[..];
+    let languages = Languages::of(db, steps.iter().map(|step| &*step.file_path))?;
     let passed_on = find_passed_on(db, steps)?;
     let as_value: Vec<_> = passed_on.iter().filter(|(_, is_jsx)| !is_jsx).collect();
     let mut steps_in_objects: IndexSet<usize> =
@@ -188,6 +190,7 @@ pub(crate) fn find_possible_calls(
     )?;
     let mut uses_of_names = names::UsesOfNames::find(
         db,
+        languages,
         steps_in_objects.iter().map(|step| &steps[*step]),
         &open.unknown_bare_calls,
         &through_modules.references,
@@ -202,7 +205,9 @@ pub(crate) fn find_possible_calls(
         &members,
         &open.named_base_members,
     )?;
-    found_calls.extend(keys::find_calls_through_keys(db, &in_objects)?);
+    let mut through_keys = keys::find_calls_through_keys(db, &in_objects)?;
+    languages.keep_calls(db, &mut through_keys, |found| found.call_id)?;
+    found_calls.extend(through_keys);
     found_calls.extend(uses_of_names.few_calls_from_objects(steps, &open.unknown_bare_calls));
     found_calls.extend(through_modules.open_calls);
     for (call_id, function) in &open.replaced_calls {
@@ -245,9 +250,12 @@ pub(crate) fn find_possible_calls(
     objects_passed_on.extend(unknown_holders::find_defaults_passed_on(db, &unnamed)?);
     list.module_passed_on(&objects_passed_on)?;
     list.in_unnamed_objects(&unnamed)?;
-    let from_unknown_files =
-        unknown_holders::find_taken_from_unknown_files(db, &importables, &open.module_objects)?;
-    list.taken_from_unknown_files(&from_unknown_files)?;
+    // Only scripts have `import(path)`.
+    if languages != Languages::Others {
+        let from_unknown_files =
+            unknown_holders::find_taken_from_unknown_files(db, &importables, &open.module_objects)?;
+        list.taken_from_unknown_files(&from_unknown_files)?;
+    }
     list.creators(std::mem::take(&mut open.creators));
     list.own_versions(std::mem::take(&mut open.own_versions));
     list.in_components(&find_imports_in_components(db, &importables)?);

@@ -47,6 +47,10 @@ pub struct Summary {
     pub changed_files: Vec<String>,
     /// Rows of files that aren't in the index any more.
     pub pruned_orphans: usize,
+    /// The folder of the project that relative paths count from, because the
+    /// report of a package lies there.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub counted_from: String,
     /// The folder that was dropped from the start of the paths, because the
     /// report comes from a checkout elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -1,6 +1,8 @@
 //! Who else may call a function, in the words of the answer. That none of these
 //! is left out is the question of `never_complete.rs`.
 
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
 use std::fs;
 
 use codemap_impact::{Directions, ImpactQuestion, find_impact};
@@ -40,21 +42,47 @@ const PARTS: &str = "export const api = { files: { save() {}, last() {} }, users
 #[test]
 fn an_answer_names_who_else_may_hold_the_function() {
     for (own, other, expected) in CASES {
-        let folder = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(folder.path()).unwrap();
-        for (file, code) in [("package.json", "{}"), ("a.ts", own), ("b.ts", other)] {
-            fs::write(root.join(file), code).unwrap();
-        }
-        let state = root.join(".codemap");
-        let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
-        let need = Need { reader: "This test", churn: false, no_update: false };
-        let index = open_current(&config, &need, &mut |_| ()).unwrap();
-        let question = ImpactQuestion {
-            target: "save",
-            direction: Directions::Up,
-            ..ImpactQuestion::default()
-        };
-        let answer = find_impact(&index.db, Some(&config), &question).unwrap().to_string();
+        let files = [("package.json", "{}"), ("a.ts", *own), ("b.ts", *other)];
+        let answer = ask(&files, "save", "a.ts");
         assert!(answer.contains(expected), "{own}\n{other}\n\n{answer}");
     }
+}
+
+#[test]
+fn no_script_uses_something_of_python() {
+    let own = "class Box:\n    def turn(self): pass\ndef save(): pass\n";
+    let other = "const Keys = { T: 'turn' };\n(x as any)[Keys.T]();
+const { save, turn } = await import(path);\nsave();\nturn();";
+    let files = [
+        (".codemap/config.json", r#"{"python":true}"#),
+        ("a.py", own),
+        ("b.ts", other),
+        ("c.ts", FUNCTION),
+    ];
+    for name in ["save", "turn"] {
+        let answer = ask(&files, name, "a.py");
+        assert!(answer.contains(CERTAIN), "{name}\n\n{answer}");
+    }
+    let answer = ask(&files, "save", "c.ts");
+    assert!(answer.contains("first b.ts:3"), "{answer}");
+}
+
+fn ask(files: &[(&str, &str)], target: &str, in_path: &str) -> String {
+    let folder = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(folder.path()).unwrap();
+    let state = root.join(".codemap");
+    fs::create_dir(&state).unwrap();
+    for (file, code) in files {
+        fs::write(root.join(file), code).unwrap();
+    }
+    let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
+    let need = Need { reader: "This test", churn: false, no_update: false };
+    let index = open_current(&config, &need, &mut |_| ()).unwrap();
+    let question = ImpactQuestion {
+        target,
+        in_path: Some(in_path),
+        direction: Directions::Up,
+        ..ImpactQuestion::default()
+    };
+    find_impact(&index.db, Some(&config), &question).unwrap().to_string()
 }

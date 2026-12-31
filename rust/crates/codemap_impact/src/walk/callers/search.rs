@@ -13,6 +13,7 @@ use super::super::definitions::{
 };
 use super::bases::BaseMembers;
 use super::{Caller, Link, caller_node};
+use crate::languages::Languages;
 use crate::module_objects::ModuleObjectSearch;
 use crate::object_functions::find_certain_calls;
 use crate::possible_calls::BareCall;
@@ -57,6 +58,8 @@ pub(super) struct CallerSearch<'db> {
     pub(super) target_calls: FxHashSet<i64>,
     target_step: CallerStep,
     is_defined: bool,
+    /// Where the target can be used.
+    languages: Languages,
     values: Values<'db>,
     calls_named: Remembered<String, CallSite>,
     calls_in_objects: Remembered<i64, CallSite>,
@@ -111,8 +114,10 @@ impl<'db> CallerSearch<'db> {
         } else {
             target_step.anywhere.insert(name.clone());
         }
+        let languages = Languages::of(db, targets.iter().map(|one| &*one.file_path))?;
         Ok(Self {
             db,
+            languages,
             is_defined: walk.namesakes.iter().any(|one| is_own(&one)),
             targets,
             target_ids,
@@ -182,7 +187,8 @@ impl<'db> CallerSearch<'db> {
         calls_of_bases: &[Rc<CallSite>],
     ) -> rusqlite::Result<Vec<Caller>> {
         let mut callers: IndexMap<_, Caller> = IndexMap::new();
-        let calls = self.calls_worth_a_look(step, calls_of_bases)?;
+        let mut calls = self.calls_worth_a_look(step, calls_of_bases)?;
+        self.languages.keep_calls(self.db, &mut calls, |call| call.id)?;
         self.find_replaced(step, &calls)?;
         for call in calls {
             if self.replaced_calls.contains_key(&call.id) {

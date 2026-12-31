@@ -11,21 +11,23 @@ mod system;
 
 use std::sync::Arc;
 
-pub use bell::{Bell, Pace};
+pub use bell::{Bell, End, Pace};
 use codemap_project::Config;
 use places::Places;
 
-/// Rings the bell from now on, until the program ends. What changed before this
-/// comes back is nobody's to report, so look once more after it.
+/// Rings the bell from now on, as long as the watcher is kept. What changed before
+/// this comes back is nobody's to report, so look once more after it.
 pub fn watch(config: &Config, bell: &Arc<Bell>) -> Result<Watcher, String> {
     let places = Arc::new(Places::of(config));
-    system::watch(Arc::clone(&places), Arc::clone(bell))?;
-    Ok(Watcher { places })
+    let system = system::watch(Arc::clone(&places), Arc::clone(bell))?;
+    Ok(Watcher { places, _system: system })
 }
 
 #[derive(Debug)]
 pub struct Watcher {
     places: Arc<Places>,
+    /// Gives everything back to the system when it is dropped.
+    _system: system::Watching,
 }
 
 impl Watcher {

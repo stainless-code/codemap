@@ -1,0 +1,46 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `absolute_reverse` (hc/lib/urls.py) directly?",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "impact",
+      "absolute_reverse",
+      "--in",
+      "hc/lib/urls.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "hc/accounts/models.py#Profile.notifications_url",
+    "hc/accounts/models.py#Profile.reports_unsub_url",
+    "hc/accounts/models.py#Profile.send_instant_login_link",
+    "hc/accounts/models.py#Profile.send_change_email_link",
+    "hc/accounts/models.py#Profile.send_transfer_request",
+    "hc/accounts/models.py#Project.checks_url",
+    "hc/accounts/models.py#Project.auth_metrics_url",
+    "hc/api/models.py#Check.details_url",
+    "hc/api/models.py#Check.cloaked_url",
+    "hc/api/models.py#Channel.send_verify_link",
+    "hc/api/models.py#Channel.get_unsub_link",
+    "hc/api/models.py#Channel.send_signal_captcha_alert",
+    "hc/api/models.py#Notification.status_url",
+    "hc/front/views.py#badges",
+    "hc/integrations/discord/views.py#add",
+    "hc/integrations/discord/views.py#add_complete",
+    "hc/integrations/pd/views.py#add",
+    "hc/integrations/po/views.py#add",
+    "hc/integrations/pushbullet/views.py#add",
+    "hc/integrations/telegram/management/commands/settelegramwebhook.py#Command.handle",
+    "hc/integrations/trello/views.py#add",
+    "hc/lib/badges.py#get_badge_url",
+    "hc/logs/management/commands/sendlogs.py#Command.handle"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

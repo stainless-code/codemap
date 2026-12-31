@@ -10,6 +10,7 @@ import {
   HITS_DDL,
   MODULE_OBJECT_USES_DDL,
   SCHEMA_VERSION,
+  UNCERTAIN_USES_DDL,
 } from "./db";
 import type { CodemapDatabase } from "./db";
 
@@ -31,6 +32,7 @@ test.each([
   ["query/hits.sql", HITS_DDL],
   ["query/file_mentions.sql", FILE_MENTIONS_DDL],
   ["query/module_object_uses.sql", MODULE_OBJECT_USES_DDL],
+  ["query/uncertain_uses.sql", UNCERTAIN_USES_DDL],
 ])("the Rust version compiles in the same %s", (name, text) => {
   const path = join(SCHEMA, name);
   if (process.env["UPDATE_CASES"]) {

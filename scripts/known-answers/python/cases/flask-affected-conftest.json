@@ -1,0 +1,17 @@
+{
+  "kind": "tests",
+  "question": "Which test files can a change of examples/tutorial/tests/conftest.py reach? No test imports it: pytest loads it for all tests below its folder.",
+  "project": "flask",
+  "ask": {
+    "codemap": ["affected", "examples/tutorial/tests/conftest.py", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "examples/tutorial/tests/test_auth.py",
+    "examples/tutorial/tests/test_blog.py",
+    "examples/tutorial/tests/test_db.py",
+    "examples/tutorial/tests/test_factory.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep; followed step by step, with the conftest.py files that pytest loads and the __init__.py files that Python runs first"
+}

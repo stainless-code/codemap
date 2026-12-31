@@ -10,6 +10,6 @@ CROSS JOIN calls c ON c.callee_name = n.name
 WHERE (n.name = p.callee
     OR substr(n.name, -length(p.callee) - 1) = '.' || p.callee)
   AND substr(c.file_path, 1, length(p.path_prefix)) = p.path_prefix
-  AND (c.provenance IS NULL OR c.provenance = 'ast')
+  AND c.provenance IS NOT 'creates'
 ORDER BY c.file_path, c.line_start, c.column_start
 LIMIT (SELECT row_limit FROM params);

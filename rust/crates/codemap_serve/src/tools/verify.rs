@@ -8,7 +8,7 @@ use super::query::open;
 use super::read;
 use super::search::MOST_HITS;
 use crate::answer::{Answer, Failure};
-use crate::server::{Call, Server};
+use crate::checkout::{Call, Checkout};
 
 const NOTHING_TO_CHECK: &str =
     "codemap verify: nothing to check. Pass `cite` and/or `text` to check.";
@@ -22,14 +22,14 @@ struct Args {
     text: Option<String>,
 }
 
-pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let refuse = |reason: String| Failure::new(400, reason);
     let args: Args = read(args)?;
     let citations = args.citations().map_err(refuse)?;
     let surface = Surface::read(&args.surface, "decision surface").map_err(refuse)?;
-    let open = open(server, sql::reads_churn(&surface.sql), call)?;
+    let open = open(checkout, sql::reads_churn(&surface.sql), call)?;
     let bounds = call.stop.bounds(MOST_HITS);
-    let (catalog, config) = (server.catalog(), &call.config);
+    let (catalog, config) = (checkout.catalog(), &call.config);
     let report = verify(&surface, "", citations, &catalog, &open.db, config, Some(&bounds))
         .map_err(refuse)?;
     Ok(Answer::json(js::stringify(&report)).with(open))

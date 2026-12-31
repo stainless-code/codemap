@@ -55,13 +55,16 @@ Output (JSON):
   "changed_files" names the files that changed after the report was written,
   and "skipped.compiled_files" counts those with the places of compiled code
   and no source map. Both are there only if there are any.
+  "counted_from" is the folder of the package that relative paths count from,
+  if the report lies in it.
   "stripped_prefix" is the folder that was dropped from the start of the paths.
   "possible_prefixes" lists folders for --strip-prefix, each with how many
   files fit, when it isn't clear which one is right.
 
 Paths inside a report are matched as project-relative, repository-relative
 (when the project is a folder in its repository), or absolute inside the
-project. If none of them belongs to this checkout, and nearly all of them
+project. In a repository with many packages, those in the report of a package
+may count from its folder. If none of them belongs to this checkout, and nearly all of them
 are in the index without the folder that they have in common, that folder is
 dropped. Files that are not in the index count as unmatched_files. Build
 the index first (`codemap`); ingest refuses without one.
@@ -151,6 +154,12 @@ fn show(summary: &Summary) {
     let Summary { ingested, skipped, changed_files, pruned_orphans, format, source, .. } = summary;
     print(format!("# ingest-coverage format={} source={}", format.name(), source.display()));
     print(format!("  ingested: {} functions / {} files", ingested.symbols, ingested.files));
+    if !summary.counted_from.is_empty() {
+        print(format!(
+            "  paths:    counted from {}, because the report lies there",
+            summary.counted_from
+        ));
+    }
     if let Some(prefix) = &summary.stripped_prefix {
         print(format!(
             "  elsewhere: {prefix} was dropped from the start of the paths, and {} of {} files are in the index",

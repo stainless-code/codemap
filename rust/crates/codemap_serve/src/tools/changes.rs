@@ -11,8 +11,8 @@ use serde_json::Value;
 
 use super::{Opened, read};
 use crate::answer::{Answer, Failure, PLAIN};
+use crate::checkout::{Call, Checkout};
 use crate::log;
-use crate::server::{Call, Server};
 
 #[derive(Deserialize)]
 struct Args {
@@ -31,13 +31,13 @@ enum Format {
     Json,
 }
 
-pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Args { base, limit, format } = read(args)?;
     let limit = match limit {
         Some(limit) => usize::try_from(limit).ok(),
         None => Some(DEFAULT_LIMIT),
     };
-    let location = server.settings.place.location();
+    let location = checkout.settings.place.location();
     let Location { root, state_dir, .. } = location;
     let base = find_base(root, base.as_deref().unwrap_or(DEFAULT_BASE))?;
     let warn = &mut |line: &str| log(line);
@@ -47,11 +47,11 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     let config = Config::resolve(root, state_dir, user, &Overrides::default(), warn)?;
     let (commit, user) = (&*base.commit, &settings.user);
     let old = Base { config: &config, commit, user, with_all_files: false };
-    server.index.prepare_base(&old, call)?;
+    checkout.index.prepare_base(&old, call)?;
 
     let mut opened = Opened::default();
     let need = Need { reader: "codemap changes", churn: false, no_update: false };
-    let open = || opened.take(server.index.open(&config, &need, call));
+    let open = || opened.take(checkout.index.open(&config, &need, call));
     let question = Question { config: &config, base, settings, limit };
     let found = find_facts(question, open, warn);
     let facts = opened.found(found)?;

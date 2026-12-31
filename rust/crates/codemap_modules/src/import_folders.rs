@@ -12,6 +12,7 @@ use crate::disk_state::{CHANGED_SINCE_READ, hash, state_before, state_of};
 use crate::json;
 use crate::memo::Memo;
 use crate::paths::{existing_real_path, folder_of, join, relative, resolve, text};
+use crate::python::is_python;
 use crate::resolver::Resolver;
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, package_name, without_query,
@@ -191,9 +192,13 @@ fn other_names(path: &Path, folder: &str, is_indexed: &dyn Fn(&str) -> bool) -> 
     Some(hash(&names.join("\n")))
 }
 
+/// Or of Python, which writes such a folder when it runs.
 fn is_of_editor_or_system(name: &str) -> bool {
     let is_swap_file = matches!(name.as_bytes(), [.., b'.', b's', b'w', b'a'..=b'p']);
-    name == ".DS_Store" || name.starts_with(".#") || name.ends_with(['~', '#']) || is_swap_file
+    matches!(name, ".DS_Store" | "__pycache__")
+        || name.starts_with(".#")
+        || name.ends_with(['~', '#'])
+        || is_swap_file
 }
 
 pub(crate) struct Finder<'a> {
@@ -216,6 +221,13 @@ impl<'a> Finder<'a> {
         folders: &mut IndexSet<String>,
     ) {
         let importer = Importer::of(file);
+        if let Some(python) = self.resolver.python.as_ref().filter(|_| is_python(file)) {
+            if !is_indexed {
+                let looked_in = python.folders_of(file, source);
+                folders.extend(looked_in.iter().map(|folder| join(".", folder)));
+            }
+            return;
+        }
         let (places, sources) = self.places_of(file, importer, without_query(source));
         // Nothing goes before it.
         let is_settled = |place: &str| {
