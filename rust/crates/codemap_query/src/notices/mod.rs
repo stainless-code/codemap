@@ -98,6 +98,9 @@ impl Prepared<'_> {
         let messages = &mut notices.messages;
         // What makes the whole list wrong comes before what it doesn't have.
         messages.splice(0..0, UnsafeLists::new(db, config).notices(question.recipe_id())?);
+        if unsafe_list::OF_UNUSED_CODE.contains(&question.recipe_id()) {
+            messages.extend(unread::old_ignore_comments(db, question.recipe_id())?);
+        }
         messages.extend(unread::crowded_folder(question, db)?);
         if notices.wrong_setting != Some("params") {
             messages.extend(untied::uses(question, db)?);

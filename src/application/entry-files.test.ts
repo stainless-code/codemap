@@ -172,7 +172,7 @@ describe("the folders of Nitro", () => {
     ];
     const { rows } = createProject({
       ...Object.fromEntries(
-        [...loaded, ...unused].map((file) => [file, "register();\n"]),
+        [...loaded, ...unused].map((file) => [file, "export default 1;\n"]),
       ),
       "package.json": "{}",
       "apps/plain/package.json": withPackage("vite"),

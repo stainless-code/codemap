@@ -75,16 +75,19 @@ it("shows the messages of query in every format", async () => {
   const [ofExports, ofFunctions] = DEAD_CODE.map((id) =>
     messagesOfQuery(root, id),
   );
-  expect(ofExports).toEqual([
+  expect(ofExports!.toSorted()).toEqual([
     expect.stringContaining("1 file exports with `module.exports`"),
-    expect.stringContaining("1 import of the project's own packages"),
     expect.stringContaining("1 .vue file isn't read"),
+    expect.stringContaining("1 import of the project's own packages"),
   ]);
-  expect(ofFunctions).toEqual([
+  const onlyFunctions = ofFunctions!.filter(
+    (message) => !ofExports!.includes(message),
+  );
+  expect(onlyFunctions).toEqual([
     expect.stringContaining("No coverage data is loaded"),
-    ...ofExports!,
     expect.stringContaining('the old name "untested-and-dead"'),
   ]);
+  expect(ofFunctions).toHaveLength(ofExports!.length + onlyFunctions.length);
 
   const { gates } = JSON.parse(run(root, "gate", "--json").out);
   expect(
@@ -100,7 +103,7 @@ it("shows the messages of query in every format", async () => {
     'Gates "unimported-exports", "exported-functions-without-callers"';
   const notices = [
     ...ofExports!.map((message) => `${both}: ${message}`),
-    ...[ofFunctions![0], ofFunctions!.at(-1)].map(
+    ...onlyFunctions.map(
       (message) => `Gate "exported-functions-without-callers": ${message}`,
     ),
   ];
