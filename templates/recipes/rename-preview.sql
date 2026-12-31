@@ -13,7 +13,7 @@ matched_symbols AS (
   WHERE s.name = p.old_name
     AND s.name != 'this'
     -- Without their uses, the rename would be half a rename.
-    AND s.file_path NOT IN (SELECT path FROM structure_only_files)
+    AND s.file_path NOT IN (SELECT path FROM other_language_files)
     AND (p.define_in IS NULL OR s.file_path = p.define_in)
     AND (p.define_line IS NULL OR s.name_line = p.define_line)
     AND (p.kind_filter IS NULL OR s.kind = p.kind_filter)
@@ -247,7 +247,7 @@ reference_rows AS (
           AND c.line_start = r.line_start
           AND c.column_start = r.column_start
           AND c.callee_name = r.name
-          AND (c.provenance IS NULL OR c.provenance = 'ast')
+          AND c.provenance IS NOT 'creates'
       ) THEN 'call_site'
       ELSE 'reference'
     END,

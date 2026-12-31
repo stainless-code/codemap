@@ -1,0 +1,30 @@
+{
+  "kind": "imports",
+  "question": "Which files import aiohttp/_websocket/reader.py?",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=aiohttp/_websocket/reader.py,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "aiohttp/_websocket/_wrbase.py",
+    "aiohttp/client.py",
+    "aiohttp/client_proto.py",
+    "aiohttp/client_ws.py",
+    "aiohttp/http_websocket.py",
+    "aiohttp/web_ws.py",
+    "tests/test_benchmarks_http_websocket.py",
+    "tests/test_websocket_data_queue.py",
+    "tests/test_websocket_parser.py",
+    "tests/test_websocket_writer.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep"
+}

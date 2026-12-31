@@ -52,7 +52,9 @@ const PLACE = /^(.+\.\w+):([\d,]+)$/;
 const pathOf = (item: string) => item.replace(/(#|:\d+$).*/, "");
 
 function itemOf(row: Row, unit: Unit): string {
-  const path = String(row.file_path ?? row.descendant_file_path);
+  const path = String(
+    row.file_path ?? row.test_path ?? row.descendant_file_path,
+  );
   const name = String(row.caller_name ?? row.name ?? row.descendant_name);
   if (unit === "files") return path;
   if (unit === "names") return name;

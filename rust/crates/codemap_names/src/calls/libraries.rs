@@ -103,6 +103,11 @@ impl<'a> Libraries<'a> {
         Ok(found)
     }
 
+    /// Whether an import that leads to no file belongs to a library.
+    pub(super) fn is_library(&mut self, file: &str, source: &str) -> bool {
+        (self.is_library)(file, source)
+    }
+
     fn leads_to_library(&mut self, file: &str, source: &str, target: Option<&str>) -> bool {
         target.map_or_else(|| (self.is_library)(file, source), is_in_dependency)
     }

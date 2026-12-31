@@ -4,7 +4,19 @@ use ruff_python_ast::{Decorator, Expr, Stmt, StmtClassDef, StmtFunctionDef};
 use ruff_text_size::Ranged;
 
 use crate::facts::Suite;
-use crate::walk::{AroundKind, Walk};
+use crate::walk::{AroundKind, FileKind, Walk};
+
+/// Classes of unittest, Django and its REST framework, which have no test.
+const LIBRARY_BASES: [&str; 8] = [
+    "APITestCase",
+    "APITransactionTestCase",
+    "IsolatedAsyncioTestCase",
+    "LiveServerTestCase",
+    "SimpleTestCase",
+    "StaticLiveServerTestCase",
+    "TestCase",
+    "TransactionTestCase",
+];
 
 /// What the file says about its tests.
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,7 +61,8 @@ struct Skipped {
 
 impl<'a> Walk<'a> {
     /// `test_…` at the top level is one of pytest, in a class one of the class.
-    pub(crate) fn test(&mut self, function: &StmtFunctionDef, lines: (u32, u32)) -> Option<usize> {
+    /// Whether pytest runs it.
+    pub(crate) fn test(&mut self, function: &StmtFunctionDef, lines: (u32, u32)) -> bool {
         let name = self.text(function.name.range());
         let around = self.innermost();
         let parent = around.suite;
@@ -60,11 +73,11 @@ impl<'a> Walk<'a> {
                 AroundKind::Function => false,
             };
         if !is_test {
-            return None;
+            return false;
         }
         let framework = parent.map_or("pytest", |class| self.facts.suites[class].framework);
         self.add_suite(name, lines, false, &function.decorator_list, framework);
-        None
+        framework == "pytest"
     }
 
     /// `class TestApi`, or one with a base such as `SimpleTestCase`. One without
@@ -79,7 +92,13 @@ impl<'a> Walk<'a> {
             Stmt::FunctionDef(function) => function.name.id.starts_with("test"),
             _ => false,
         });
-        let is_test = has_test_base || (has_tests && self.can_have_tests());
+        // The base of other tests: a library's class gives it none.
+        let is_empty_base = !has_tests
+            && matches!(class.bases(), [base] if {
+                let base = self.text(base.range());
+                LIBRARY_BASES.contains(&base.rsplit('.').next().unwrap_or(base))
+            });
+        let is_test = has_test_base && !is_empty_base || (has_tests && self.can_have_tests());
         if !is_test {
             return None;
         }
@@ -90,7 +109,7 @@ impl<'a> Walk<'a> {
 
     /// Whether the name of the file, or what it imports, speaks for tests.
     fn can_have_tests(&self) -> bool {
-        self.is_test_file || self.tests.has_pytest || self.tests.is_unittest
+        self.file == FileKind::Test || self.tests.has_pytest || self.tests.is_unittest
     }
 
     fn add_suite(

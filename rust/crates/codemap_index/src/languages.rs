@@ -6,6 +6,7 @@ use codemap_db::rows::{Cell, Rows, Table};
 use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
 use codemap_text::{CloneTokens, Marker};
 
+use crate::python::PythonProject;
 use crate::rows::{add_script, add_script_parts, add_stylesheet, add_test_suites};
 
 pub(crate) trait Language: Sync {
@@ -17,7 +18,7 @@ pub(crate) trait Language: Sync {
 
     /// Adds only the rows that say which other files it loads, and which tests it
     /// has. `place` is the path of the file.
-    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell);
+    fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell);
 
     /// In the message when it crashes.
     fn parser(&self) -> &'static str {
@@ -30,8 +31,16 @@ pub(crate) struct SourceFile<'a> {
     pub(crate) path: &'a str,
     pub(crate) source: &'a str,
     pub(crate) wants_clone_tokens: bool,
+    /// With the setting `python`. Without it, only what the file says itself.
+    pub(crate) python: Option<&'a PythonProject>,
     /// Adds its row in `files`, which has to be the first one.
     pub(crate) add_to: &'a dyn Fn(&mut Rows, HasSideEffects) -> Cell,
+}
+
+impl SourceFile<'_> {
+    fn modules(&self) -> impl codemap_python::Modules {
+        self.python.map(|project| project.seen_from(self.path))
+    }
 }
 
 /// Whether importing the file does something by itself.
@@ -97,10 +106,10 @@ impl Language for Script {
         Extracted { failure, clone_tokens, markers: None }
     }
 
-    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+    fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
         let arena = Allocator::new();
         let FileRows { imports, exports, dynamic_imports, test_suites, .. } =
-            codemap_js::extract(&arena, source, path);
+            codemap_js::extract(&arena, file.source, file.path);
         let parts = ScriptRows { imports, exports, dynamic_imports, ..Default::default() };
         add_script_parts(rows, place, &parts);
         add_test_suites(rows, place, &test_suites);
@@ -124,9 +133,9 @@ impl Language for ScriptParts {
         Extracted { failure, ..Extracted::default() }
     }
 
-    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
+    fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
         let arena = Allocator::new();
-        if let Some(parts) = codemap_js::extract_script_parts(&arena, source, path) {
+        if let Some(parts) = codemap_js::extract_script_parts(&arena, file.source, file.path) {
             add_script_parts(rows, place, &parts);
         }
     }
@@ -149,9 +158,9 @@ impl Language for Css {
         Extracted::default()
     }
 
-    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
-        if !codemap_css::is_too_deep(source) {
-            let Stylesheet { imports, .. } = codemap_css::extract(source, path);
+    fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
+        if !codemap_css::is_too_deep(file.source) {
+            let Stylesheet { imports, .. } = codemap_css::extract(file.source, file.path);
             add_stylesheet(rows, place, &Stylesheet { imports, ..Stylesheet::default() });
         }
     }
@@ -168,7 +177,13 @@ impl Language for Python {
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
         (file.add_to)(rows, false);
-        let found = codemap_python::extract(file.source, file.path, rows, file.wants_clone_tokens);
+        let found = codemap_python::extract(
+            file.source,
+            file.path,
+            rows,
+            file.wants_clone_tokens,
+            &file.modules(),
+        );
         Extracted {
             failure: found.failure,
             clone_tokens: found.clone_tokens,
@@ -176,8 +191,9 @@ impl Language for Python {
         }
     }
 
-    fn add_imports_and_tests(&self, path: &str, source: &str, rows: &mut Rows, place: Cell) {
-        codemap_python::add_imports_and_tests(source, path, rows, place);
+    fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
+        let SourceFile { source, path, .. } = file;
+        codemap_python::add_imports_and_tests(source, path, rows, place, &file.modules());
     }
 }
 

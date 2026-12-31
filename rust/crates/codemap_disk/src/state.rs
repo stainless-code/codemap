@@ -20,6 +20,7 @@ struct State {
     /// People can set the time above, but not this one.
     #[cfg(unix)]
     changed: i128,
+    is_folder: bool,
 }
 
 const NANOSECONDS: i128 = 1_000_000_000;
@@ -34,6 +35,7 @@ impl State {
             size: found.size(),
             modified: time(found.mtime(), found.mtime_nsec()),
             changed: time(found.ctime(), found.ctime_nsec()),
+            is_folder: found.is_dir(),
         }
     }
 
@@ -46,7 +48,19 @@ impl State {
             size: found.len(),
             modified: modified
                 .map_or(i128::MAX, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX)),
+            is_folder: found.is_dir(),
         }
+    }
+
+    /// Without what changes together with the names in a folder.
+    fn without_names(self) -> Self {
+        if !self.is_folder {
+            return self;
+        }
+        #[cfg(unix)]
+        return Self { size: 0, modified: 0, changed: 0, ..self };
+        #[cfg(not(unix))]
+        return Self { size: 0, modified: 0, ..self };
     }
 }
 
@@ -55,13 +69,24 @@ impl State {
 struct Place {
     own: Option<State>,
     target: Option<State>,
+    has_names: bool,
 }
 
 impl Place {
-    fn now(path: &Path) -> Self {
-        let Ok(found) = fs::symlink_metadata(path) else { return Self { own: None, target: None } };
-        let target = if found.is_symlink() { fs::metadata(path).ok() } else { None };
-        Self { own: Some(State::of(&found)), target: target.as_ref().map(State::of) }
+    /// `has_names` says whether the names in it count if it is a folder.
+    fn now(path: &Path, has_names: bool) -> Self {
+        let state = |found: &Metadata| {
+            let state = State::of(found);
+            if has_names { state } else { state.without_names() }
+        };
+        let found = fs::symlink_metadata(path).ok();
+        let is_link = found.as_ref().is_some_and(Metadata::is_symlink);
+        let target = if is_link { fs::metadata(path).ok() } else { None };
+        Self { own: found.as_ref().map(state), target: target.as_ref().map(state), has_names }
+    }
+
+    fn is_folder(&self) -> bool {
+        self.target.or(self.own).is_some_and(|state| state.is_folder)
     }
 }
 
@@ -108,18 +133,17 @@ impl Remembered {
             return None;
         }
         let is_old = |state: &State| clock.is_after(state);
-        // What is missing was not there before either if its folder is old.
-        let is_old_folder = |path: &Path| {
-            let above = path.ancestors().skip(1).find_map(|folder| fs::metadata(folder).ok());
-            above.is_some_and(|found| is_old(&State::of(&found)))
-        };
         let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
         notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         let places = notes.into_iter().map(|(path, was)| {
-            let place = Place::now(&path);
+            let place = Place::now(&path, was != Was::Folder);
             let is_sure = match (was, &place.own) {
-                (Was::There, Some(own)) => is_old(own) && place.target.as_ref().is_none_or(is_old),
-                (Was::Missing, None) => is_old_folder(&path),
+                (Was::Folder, _) if !place.is_folder() => false,
+                (Was::There | Was::Folder, Some(own)) => {
+                    is_old(own) && place.target.as_ref().is_none_or(is_old)
+                }
+                // The look has seen the same.
+                (Was::Missing, None) => true,
                 _ => false,
             };
             is_sure.then(|| (path.into_boxed_path(), place))
@@ -138,7 +162,11 @@ impl Remembered {
                 let Some(rest) = self.0.get(start..).filter(|rest| !rest.is_empty()) else {
                     return;
                 };
-                if rest.iter().take(AT_ONCE).any(|(path, place)| Place::now(path) != *place) {
+                if rest
+                    .iter()
+                    .take(AT_ONCE)
+                    .any(|(path, place)| Place::now(path, place.has_names) != *place)
+                {
                     is_same.store(false, Ordering::Relaxed);
                 }
             }
@@ -169,7 +197,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::*;
-    use crate::{exists, metadata, noting, read, read_dir};
+    use crate::{canonicalize, exists, is_dir, metadata, noting, read, read_dir};
 
     struct Project(tempfile::TempDir);
 
@@ -270,6 +298,38 @@ mod tests {
         assert!(!remembered.is_same());
     }
 
+    /// Other programs write to `/tmp` or a home folder all the time.
+    #[test]
+    fn names_in_a_folder_count_only_if_somebody_has_read_them() {
+        let project = Project::new();
+        project.remembered();
+        let look = |look: &dyn Fn(&Path)| {
+            project.remembered();
+            let clock = Clock::read(&project.at("own/clock")).unwrap();
+            let ((), notes) = noting(|| look(&project.at("out")));
+            Remembered::of(notes, clock).unwrap()
+        };
+        let asked = look(&|folder| {
+            assert!(is_dir(folder));
+            canonicalize(folder).unwrap();
+        });
+        let read = look(&|folder| {
+            read_dir(folder).unwrap();
+            assert!(is_dir(folder));
+        });
+        project.write("out/new", "");
+        assert!(asked.is_same());
+        assert!(!read.is_same());
+
+        fs::rename(project.at("out"), project.at("away")).unwrap();
+        assert!(!asked.is_same(), "it is gone");
+        fs::create_dir(project.at("out")).unwrap();
+        assert!(!asked.is_same(), "it is another one");
+        fs::remove_dir(project.at("out")).unwrap();
+        std::os::unix::fs::symlink(project.at("away"), project.at("out")).unwrap();
+        assert!(!asked.is_same(), "it is a link to the same one");
+    }
+
     /// Two changes can have the same time. So only what is older than the look
     /// counts, and however the times fall, a change is never missed.
     #[test]
@@ -303,8 +363,12 @@ mod tests {
         let (_, notes) = noting(|| exists(&project.at("in/x")));
         project.write("in/x", "");
         assert!(Remembered::of(notes, clock).is_none(), "it is there now");
-        let (_, notes) = noting(|| exists(&project.at("in/y")));
-        assert!(Remembered::of(notes, clock).is_none(), "its folder has changed");
+        let (_, notes) = noting(|| {
+            exists(&project.at("in/x"));
+            fs::remove_file(project.at("in/x")).unwrap();
+            exists(&project.at("in/x"))
+        });
+        assert!(Remembered::of(notes, clock).is_none(), "it went during the look");
     }
 
     #[test]

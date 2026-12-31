@@ -1,0 +1,31 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `authorize` (hc/api/decorators.py) directly? It is used as a decorator, and calling a decorator with a function is a call.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "impact",
+      "authorize",
+      "--in",
+      "hc/api/decorators.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "hc/api/views.py#create_check",
+    "hc/api/views.py#channels",
+    "hc/api/views.py#update_check",
+    "hc/api/views.py#delete_check",
+    "hc/api/views.py#pause",
+    "hc/api/views.py#resume",
+    "hc/api/views.py#pings",
+    "hc/api/views.py#ping_body"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

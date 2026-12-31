@@ -97,7 +97,7 @@ violations AS (
   JOIN banned_call_rules r
     ON c.file_path GLOB r.from_glob
    AND c.callee_name GLOB r.callee_glob
-  WHERE c.provenance IS NULL OR c.provenance = 'ast'
+  WHERE c.provenance IS NOT 'creates'
 )
 SELECT
   v.file_path,

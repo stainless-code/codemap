@@ -1,0 +1,40 @@
+{
+  "kind": "imports",
+  "question": "Which files import opentelemetry-proto/src/opentelemetry/proto/resource/v1/resource_pb2.py? Beside it is resource_pb2.pyi, which only type checkers read.",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=opentelemetry-proto/src/opentelemetry/proto/resource/v1/resource_pb2.py,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "only": "\\.py$",
+  "answer": [
+    "exporter/opentelemetry-exporter-otlp-json-common/tests/test_log_encoder.py",
+    "exporter/opentelemetry-exporter-otlp-proto-common/src/opentelemetry/exporter/otlp/proto/common/_internal/__init__.py",
+    "exporter/opentelemetry-exporter-otlp-proto-common/src/opentelemetry/exporter/otlp/proto/common/_internal/metrics_encoder/__init__.py",
+    "exporter/opentelemetry-exporter-otlp-proto-common/tests/test_log_encoder.py",
+    "exporter/opentelemetry-exporter-otlp-proto-common/tests/test_metrics_encoder.py",
+    "exporter/opentelemetry-exporter-otlp-proto-common/tests/test_trace_encoder.py",
+    "exporter/opentelemetry-exporter-otlp-proto-grpc/src/opentelemetry/exporter/otlp/proto/grpc/exporter.py",
+    "exporter/opentelemetry-exporter-otlp-proto-grpc/tests/logs/test_otlp_logs_exporter.py",
+    "exporter/opentelemetry-exporter-otlp-proto-grpc/tests/test_otlp_trace_exporter.py",
+    "exporter/opentelemetry-exporter-otlp-proto-http/src/opentelemetry/exporter/otlp/proto/http/metric_exporter/__init__.py",
+    "exporter/opentelemetry-exporter-otlp-proto-http/src/opentelemetry/exporter/otlp/proto/http/trace_exporter/encoder/__init__.py",
+    "exporter/opentelemetry-exporter-otlp-proto-http/tests/metrics/test_otlp_metrics_exporter.py",
+    "opentelemetry-proto/src/opentelemetry/proto/logs/v1/logs_pb2.py",
+    "opentelemetry-proto/src/opentelemetry/proto/metrics/v1/metrics_pb2.py",
+    "opentelemetry-proto/src/opentelemetry/proto/processcontext/v1development/process_context_pb2.py",
+    "opentelemetry-proto/src/opentelemetry/proto/profiles/v1development/profiles_pb2.py",
+    "opentelemetry-proto/src/opentelemetry/proto/trace/v1/trace_pb2.py",
+    "tests/opentelemetry-docker-tests/tests/declconfig/test_scenario_schema.py",
+    "tests/opentelemetry-test-utils/src/opentelemetry/test/_otlp_test_server.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep"
+}

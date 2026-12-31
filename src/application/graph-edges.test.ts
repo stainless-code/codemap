@@ -1253,7 +1253,7 @@ describe("#366 barrel and import aliases", () => {
     const sql = getQueryRecipeSql("exported-functions-without-callers");
     if (!sql) throw new Error("Unknown recipe");
     expect(
-      query<{ name: string }>(sql, ["", 100, ""]).map((row) => row.name),
+      query<{ name: string }>(sql, ["", 100, "", 0]).map((row) => row.name),
     ).toEqual(["unused"]);
   });
 });
@@ -1288,7 +1288,7 @@ describe("#276 namespace member calls bind to their member symbol", () => {
     const sql = getQueryRecipeSql("exported-functions-without-callers");
     if (!sql) throw new Error("Unknown recipe");
     expect(
-      query<{ name: string }>(sql, ["", 100, ""])
+      query<{ name: string }>(sql, ["", 100, "", 0])
         .map((row) => row.name)
         .sort(),
     ).toEqual(["never", "uncalled"]);

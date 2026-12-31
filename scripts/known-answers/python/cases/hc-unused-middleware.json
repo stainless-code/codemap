@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which public names of hc/accounts/middleware.py does no other file use? Both classes are only in strings of hc/settings.py.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=hc/accounts/middleware.py,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [],
+  "found": "basedpyright finds no use; MIDDLEWARE in hc/settings.py has both"
+}

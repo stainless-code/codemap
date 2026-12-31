@@ -268,7 +268,7 @@ impl<'a> Run<'a> {
         if let Some(reason) = notices.not_measured {
             return Err(reason);
         }
-        let mut warnings = notices.messages;
+        let mut warnings = notices.in_words();
         let mut grown = Vec::new();
         let cut = match scope {
             Scope::All => now.cut_notice(Some(&rows)),

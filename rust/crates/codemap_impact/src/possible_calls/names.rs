@@ -1,11 +1,10 @@
-use std::sync::LazyLock;
-
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
 use super::not_checked::SameName;
 use super::{BareCall, Counts, StepCall, WalkStep};
+use crate::languages::Languages;
 use crate::sql::{json, rows};
 
 /// Beyond this, nobody counts on.
@@ -21,13 +20,14 @@ const IS_OF_REPLACEABLE_MEMBER: &str = "EXISTS (
           WHERE m.id = c.callee_symbol_id AND (own.kind = 'interface' OR EXISTS (
             SELECT 1 FROM type_heritage h WHERE h.base_symbol_id = own.id)))";
 
-static USES_OF_NAME: LazyLock<String> = LazyLock::new(|| {
+fn uses_of_name(languages: Languages) -> String {
     format!(
         include_str!("uses_of_name.sql"),
         is_of_replaceable_member = IS_OF_REPLACEABLE_MEMBER,
         limit = MAX_COUNTED + 1,
+        in_same_language = languages.condition("r.file_path"),
     )
-});
+}
 
 /// Uses of a name as `.name`, of which nobody knows whose member it is.
 #[derive(Debug, Default)]
@@ -49,12 +49,14 @@ impl UsesOfNames {
         known_calls: &IndexSet<i64>,
     ) -> rusqlite::Result<Self> {
         let mut wanted: IndexMap<&str, bool> = IndexMap::new();
+        let steps: Vec<&WalkStep> = steps.collect();
+        let languages = Languages::of(db, steps.iter().map(|step| &*step.file_path))?;
         for step in steps {
             *wanted.entry(&step.name).or_default() |= step.may_replace_others;
         }
         let params = [json(known_references), json(known_calls), json(&wanted)];
         let found: Vec<(String, String)> =
-            rows(db, &USES_OF_NAME, params, |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows(db, &uses_of_name(languages), params, |row| Ok((row.get(0)?, row.get(1)?)))?;
         let mut uses = IndexMap::new();
         for (name, call_ids) in found {
             let ids: Vec<Option<i64>> =

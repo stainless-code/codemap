@@ -88,6 +88,10 @@ signal-hook = "0.4"
 stacker = "0.1"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tempfile = "3"
+toml = { version = "1", default-features = false, features = [
+  "parse",
+  "serde",
+] }
 unicode-normalization = "0.1"
 unicode-width = "0.2"
 

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use codemap_disk::Kind;
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
@@ -9,7 +10,7 @@ use crate::disk_spelling::DiskSpelling;
 use crate::disk_state::hash;
 use crate::json::{self, Object, is_truthy};
 use crate::manifest::dependency_in;
-use crate::paths::folder_of;
+use crate::paths::{folder_of, name_of};
 use crate::suffixes::REACT_NATIVE;
 
 /// What the resolver reads of a manifest. A new field has to be added here.
@@ -63,11 +64,20 @@ pub(super) fn find_manifests(
 ) -> Vec<String> {
     let mut paths = tracked_exceptions(root, project, git_files);
     let mut open = vec![String::new()];
+    // In there, only what Git lists counts. `tree.rs` in `codemap_project` has to
+    // find the same.
+    let mut caches: Vec<String> = Vec::new();
     while let Some(folder) = open.pop() {
         let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else {
             continue;
         };
-        for entry in entries.flatten() {
+        let entries: Vec<_> = entries.flatten().collect();
+        let is_marked = entries.iter().any(|entry| entry.file_name() == "CACHEDIR.TAG");
+        if is_marked && !folder.is_empty() && codemap_disk::is_cache(&root.join(&folder)) {
+            caches.push(folder + "/");
+            continue;
+        }
+        for entry in entries {
             let (Ok(kind), name) = (entry.file_type(), entry.file_name()) else {
                 continue;
             };
@@ -79,10 +89,23 @@ pub(super) fn find_manifests(
                 if name != "node_modules" && !has_part(name, project.exclude_dir_names) {
                     open.push(path);
                 }
-            } else if !kind.is_symlink() && matches!(name, MANIFEST | TSCONFIG) {
+            } else if !kind.is_symlink()
+                && (matches!(name, MANIFEST | TSCONFIG)
+                    || project.python && codemap_text::is_python_manifest(name))
+            {
                 paths.push(path);
             }
         }
+    }
+    let is_listed = |path: &&String| {
+        matches!(name_of(path), MANIFEST | TSCONFIG)
+            && caches.iter().any(|cache| path.starts_with(cache))
+            && !has_part(path, project.exclude_dir_names)
+            && !has_part(path, &["node_modules".to_owned()])
+            && is_file_without_links(root, path)
+    };
+    if !caches.is_empty() {
+        paths.extend(git_files.iter().filter(is_listed).cloned());
     }
     paths
 }
@@ -141,8 +164,8 @@ pub(super) fn beside_tracked_files(
 
 fn is_file_without_links(root: &Path, path: &str) -> bool {
     let ends = path.match_indices('/').map(|(at, _)| at).chain([path.len()]);
-    ends.map(|end| codemap_disk::symlink_metadata(&root.join(&path[..end])))
-        .all(|found| found.is_ok_and(|found| !found.is_symlink()))
+    ends.map(|end| codemap_disk::own_kind(&root.join(&path[..end])))
+        .all(|kind| kind.is_ok_and(|kind| kind != Kind::Link))
         && codemap_disk::is_file(&root.join(path))
 }
 

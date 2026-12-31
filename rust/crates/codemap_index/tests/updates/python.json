@@ -1,0 +1,99 @@
+{
+  "pyproject.toml": [
+    "[project]\nname = \"shop\"\n",
+    "[project]\nname = \"shop\"\n[tool.setuptools.packages.find]\nwhere = [\"lib\"]\n",
+    "[tool.pytest.ini_options]\npythonpath = [\"lib\"]\n"
+  ],
+  "shop/__init__.py": [
+    "from .price import total\nfrom . import price\n",
+    "from .price import total as price\n",
+    "",
+    "from .price import *\n__all__ = ['total']\n",
+    "from .cart import Cart\nfrom .money.sums import total\n",
+    "from .price.deep import *\nfrom shop.money.sums import total\nfrom shop.price import *\n"
+  ],
+  "shop/price.py": [
+    "RATE = 2\ndef total(x):\n    return x * RATE\ndef half(x):\n    return total(x) / 2\n",
+    "def total(x, y):\n    return x\n",
+    "from .money.sums import total\n",
+    "class total:\n    def __init__(self): pass\n"
+  ],
+  "shop/price/__init__.py": [
+    "def total(x):\n    return 1\n",
+    "from .deep import total\n"
+  ],
+  "shop/price/deep.py": ["def total(x):\n    return 2\n", "RATE = 1\n"],
+  "shop/money/__init__.py": ["", "from .sums import total\n", "sums = 1\n"],
+  "shop/money/sums.py": [
+    "def total(x):\n    return sum(x)\n",
+    "from ..price import total\n",
+    "def other(): pass\n"
+  ],
+  "shop/cart.py": [
+    "from . import price\nfrom .base import Base\nclass Cart(Base):\n    def pay(self):\n        self.check()\n        return price.total(self.items)\n",
+    "from .price import total, RATE\nfrom .base import Base as B\nclass Cart(B):\n    def pay(self):\n        super().pay()\n        return total(RATE)\n    def check(self): pass\n",
+    "import shop.price\nimport shop.money.sums as s\nclass Cart:\n    def pay(self):\n        return shop.price.total(s.total([]))\n",
+    "def pay():\n    from .price import total\n    return total(1)\n",
+    "from .money import sums\nfrom shop import total\ndef pay():\n    return sums.total(total(1))\n",
+    "from .gen import Value\ndef pay():\n    Value.get(Value())\n    from tools import other\n    other()\n"
+  ],
+  "shop/base.py": [
+    "class Base:\n    def check(self): pass\n    def pay(self): return self.check()\n",
+    "from .root import Base\n",
+    "from .root import Root\nclass Base(Root):\n    def pay(self): return self.check()\n",
+    "class Base(:\n"
+  ],
+  "shop/root.py": [
+    "class Root:\n    def check(self): pass\nBase = Root\n",
+    "class Base:\n    def check(self): pass\n    def pay(self): pass\nclass Root(Base): pass\n",
+    "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .cart import Cart\nclass Root:\n    def go(self, x: 'Cart'): pass\n"
+  ],
+  "lib/json.py": ["def loads(x): pass\n"],
+  "lib/tools.py": [
+    "def helper(): pass\ndef other(): return helper()\n",
+    "from shop import *\ndef helper(): return total(1)\n"
+  ],
+  "tools.py": ["def helper(): return 1\n"],
+  "main.py": [
+    "import json\nfrom tools import helper\nfrom shop.cart import Cart\ndef run():\n    json.loads('')\n    helper()\n    Cart().pay()\n    Cart.pay(None)\nif __name__ == '__main__':\n    run()\n",
+    "from shop import *\nfrom lib.tools import *\ndef run():\n    helper()\n    return total(1)\n",
+    "import shop\nimport shop.money\ndef run():\n    return shop.total(shop.price.half(shop.money.total(1)))\n",
+    "import shop\nshop.price.total(1)\nshop.money.sums.total(1)\nshop.cart.Cart()\nshop.gen.other()\nx: shop.price.total\n"
+  ],
+  "conftest.py": [
+    "import pytest\npytest_plugins = ['tests.plugin']\n@pytest.fixture\ndef app(): return 1\n",
+    "pytest_plugins = ['tests.other']\n",
+    "",
+    "import sys, os\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), 'lib'))\n"
+  ],
+  "tests/__init__.py": ["", "from .plugin import mail\n"],
+  "tests/plugin.py": [
+    "import pytest\n@pytest.fixture\ndef mail(app): pass\n@pytest.fixture(name='db')\ndef make_db(): pass\n",
+    "import pytest\n@pytest.fixture(name='app')\ndef mail(): pass\n"
+  ],
+  "tests/conftest.py": [
+    "import pytest\nfrom shop.price import total\n@pytest.fixture\ndef app(app): return total(1)\n",
+    "from .plugin import *\n",
+    "def app(): pass\n",
+    "import pytest\n@pytest.fixture(autouse=True)\ndef path(monkeypatch):\n    monkeypatch.syspath_prepend('shop')\n"
+  ],
+  "tests/test_shop.py": [
+    "import pytest\nfrom shop.cart import Cart\ndef test_pay(app, mail):\n    Cart().pay()\n@pytest.mark.parametrize('db', [1])\ndef test_given(db): pass\nclass TestIt:\n    @pytest.fixture\n    def app(self): pass\n    def test_in(self, app, db): pass\n",
+    "from shop import price, total\nfrom unittest import TestCase\nclass Test(TestCase):\n    def test_a(self):\n        self.help()\n        price.total(total(1))\n    def help(self): pass\n",
+    "from .plugin import mail\ndef test_mail(mail, app): pass\n"
+  ],
+  "tests/deep/conftest.py": [
+    "import pytest\n@pytest.fixture\ndef db(app): pass\n",
+    ""
+  ],
+  "tests/deep/test_more.py": [
+    "def test_db(db, app): pass\n",
+    "from shop import total\ndef test_total(): total(1)\n",
+    "def test_late():\n    import price\n    import tools\n    from money import sums\n    price.total(1)\n    tools.other()\n    sums.total(1)\n"
+  ],
+  "shop/gen.py": ["globals()\n", "class Value: pass\n"],
+  "shop/gen.pyi": [
+    "class Value:\n    def get(self): ...\n",
+    "def other(): ...\n"
+  ]
+}

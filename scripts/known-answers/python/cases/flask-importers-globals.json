@@ -1,0 +1,37 @@
+{
+  "kind": "imports",
+  "question": "Which files import src/flask/globals.py?",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=src/flask/globals.py,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "src/flask/__init__.py",
+    "src/flask/app.py",
+    "src/flask/blueprints.py",
+    "src/flask/cli.py",
+    "src/flask/ctx.py",
+    "src/flask/debughelpers.py",
+    "src/flask/helpers.py",
+    "src/flask/json/__init__.py",
+    "src/flask/logging.py",
+    "src/flask/templating.py",
+    "src/flask/views.py",
+    "src/flask/wrappers.py",
+    "tests/conftest.py",
+    "tests/test_appctx.py",
+    "tests/test_basic.py",
+    "tests/test_session_interface.py",
+    "tests/test_testing.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep"
+}

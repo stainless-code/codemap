@@ -90,7 +90,9 @@ fn show(found: &Affected, request: &Request) {
         let fallback = test.package_fallback.as_ref();
         let fallback =
             fallback.map_or_else(String::new, |import| format!("\twhole package: {import}"));
-        print(format!("{}\t(depth {}){fallback}", test.test_path, test.impact_depth));
+        let loaded = test.loaded_through.as_ref();
+        let loaded = loaded.map_or_else(String::new, |file| format!("\tthrough {file}"));
+        print(format!("{}\t(depth {}){fallback}{loaded}", test.test_path, test.impact_depth));
     }
 }
 

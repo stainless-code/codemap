@@ -12,22 +12,50 @@ use rusqlite::{Connection, OptionalExtension};
 /// Ends the condition for a path that such a file doesn't have.
 pub const PATHS: &str = "(SELECT path FROM structure_only_files)";
 
-/// `files.language`, how people write it, and the endings of its files.
-const LANGUAGES: [(&str, &str, &[&str]); 1] = [("python", "Python", &["py", "pyi"])];
+/// The same for the files of any language that isn't JavaScript. `rename` and
+/// `apply` don't edit them, and no `package.json` speaks of their imports.
+pub const OTHER_LANGUAGES: &str = "(SELECT path FROM other_language_files)";
 
-/// How many there are: `2,943 Python files`.
+/// A language that isn't JavaScript.
+struct Language {
+    /// `files.language`
+    name: &'static str,
+    /// As people write it.
+    shown: &'static str,
+    endings: &'static [&'static str],
+    /// Whether the index knows where its imports lead and what its names mean.
+    is_followed: bool,
+}
+
+const LANGUAGES: [Language; 3] = [
+    Language { name: "go", shown: "Go", endings: &["go"], is_followed: false },
+    Language { name: "python", shown: "Python", endings: &["py", "pyi"], is_followed: true },
+    Language { name: "rust", shown: "Rust", endings: &["rs"], is_followed: false },
+];
+
+/// How many files there are of each language: `2,943 Python files`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unfollowed(Vec<(&'static str, usize)>);
+pub struct FileCounts(Vec<(&'static str, usize)>);
 
-impl Unfollowed {
-    /// Those whose path starts with `prefix`. Nothing without one.
-    pub fn below(db: &Connection, prefix: &str) -> rusqlite::Result<Option<Self>> {
-        let mut find = db.prepare_cached(
+impl FileCounts {
+    /// Those that nobody follows, and whose path starts with `prefix`. Nothing
+    /// without one.
+    pub fn unfollowed_below(db: &Connection, prefix: &str) -> rusqlite::Result<Option<Self>> {
+        Self::below(db, PATHS, prefix)
+    }
+
+    /// The same for all files that aren't scripts.
+    pub fn others_below(db: &Connection, prefix: &str) -> rusqlite::Result<Option<Self>> {
+        Self::below(db, OTHER_LANGUAGES, prefix)
+    }
+
+    fn below(db: &Connection, paths: &str, prefix: &str) -> rusqlite::Result<Option<Self>> {
+        let mut find = db.prepare_cached(&format!(
             "SELECT f.language, count(*)
-             FROM structure_only_files s CROSS JOIN files f ON f.path = s.path
+             FROM {paths} s CROSS JOIN files f ON f.path = s.path
              WHERE substr(f.path, 1, length(?1)) = ?1
-             GROUP BY f.language ORDER BY f.language",
-        )?;
+             GROUP BY f.language ORDER BY f.language"
+        ))?;
         let found = find.query_map([prefix], |row| {
             let language: String = row.get(0)?;
             Ok((name_of(&language), row.get::<_, i64>(1)?))
@@ -38,8 +66,8 @@ impl Unfollowed {
         Ok((!found.is_empty()).then_some(Self(found)))
     }
 
-    /// Among these files.
-    pub fn among<'a>(
+    /// Those among these files that nobody follows.
+    pub fn unfollowed_among<'a>(
         db: &Connection,
         paths: impl IntoIterator<Item = &'a str>,
     ) -> rusqlite::Result<Option<Self>> {
@@ -59,7 +87,7 @@ impl Unfollowed {
     }
 }
 
-impl fmt::Display for Unfollowed {
+impl fmt::Display for FileCounts {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         for (at, (name, files)) in self.0.iter().enumerate() {
             let before = if at == 0 { "" } else { " and " };
@@ -73,24 +101,34 @@ impl fmt::Display for Unfollowed {
 /// `Python` for a file of a language at level 1, and nothing for any other. One
 /// that isn't in the index, because it was deleted, counts by its ending.
 pub fn language_of(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static str>> {
+    let language = find_language(db, path)?.filter(|language| !language.is_followed);
+    Ok(language.map(|language| language.shown))
+}
+
+/// `Python` for any file that isn't JavaScript, followed or not.
+pub fn other_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static str>> {
+    Ok(find_language(db, path)?.map(|language| language.shown))
+}
+
+fn find_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static Language>> {
     let language: Option<String> = db
         .prepare_cached("SELECT language FROM files WHERE path = ?")?
         .query_row([path], |row| row.get(0))
         .optional()?;
     if let Some(language) = language {
-        let found = LANGUAGES.iter().find(|(name, ..)| *name == language);
-        return Ok(found.map(|(_, shown, _)| *shown));
+        return Ok(LANGUAGES.iter().find(|one| one.name == language));
     }
     let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
     let by_ending = LANGUAGES
         .iter()
-        .find(|(_, _, endings)| endings.iter().any(|one| one.eq_ignore_ascii_case(ending)));
-    let Some((name, shown, _)) = by_ending else { return Ok(None) };
+        .find(|language| language.endings.iter().any(|one| one.eq_ignore_ascii_case(ending)));
+    let Some(language) = by_ending else { return Ok(None) };
     // With the language switched off, such a file is only a text.
-    let is_read = db.prepare_cached("SELECT 1 FROM files WHERE language = ?")?.exists([name])?;
-    Ok(is_read.then_some(*shown))
+    let is_read =
+        db.prepare_cached("SELECT 1 FROM files WHERE language = ?")?.exists([language.name])?;
+    Ok(is_read.then_some(language))
 }
 
 fn name_of(language: &str) -> &'static str {
-    LANGUAGES.iter().find(|(name, ..)| *name == language).map_or("other", |(_, shown, _)| shown)
+    LANGUAGES.iter().find(|one| one.name == language).map_or("other", |one| one.shown)
 }
