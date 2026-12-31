@@ -32,9 +32,9 @@ registered(id, is_noted, seen_at) AS (
         AND p.source GLOB 'django.*models'
     )
     OR EXISTS (
-      -- `Base = declarative_base()`
+      -- `Base = declarative_base()`: nobody knows what such a class does.
       SELECT 1 FROM symbols v CROSS JOIN calls k ON k.file_path = v.file_path
-        AND k.line_start = v.line_start AND k.callee_name GLOB '*declarative_base'
+        AND k.line_start = v.line_start
       WHERE v.name = h.base_simple_name AND v.kind IN ('const', 'var')
     )
   UNION
@@ -166,10 +166,21 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
     )
   UNION ALL
-  -- People load an example themselves, and tools what is in their own folder.
+  -- `import_module(name)` can load any file. What tests load that way is their own.
+  SELECT 8, m.path, '*', 'possibly', 'loaded_by_computed_name', c.seen_at
+  FROM (
+    SELECT MIN(file_path || ':' || line_start) AS seen_at FROM temp.computed_names
+    WHERE pattern IS NULL AND file_path NOT IN (SELECT path FROM test_files)
+  ) c
+  CROSS JOIN module m
+  WHERE c.seen_at IS NOT NULL
+  UNION ALL
+  -- People load an example themselves, and tools what is in their own folder. A
+  -- template becomes a file of another project.
   SELECT 7, path, '*', 'possibly', 'called_from_outside', NULL
   FROM module
   WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*' OR place GLOB '*/.*/*'
+    OR place GLOB '*{{*'
   UNION ALL
   -- A copy of another package offers more than this project needs.
   SELECT 5, m.path, e.name, 'unknown', 'called_from_outside', NULL

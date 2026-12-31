@@ -141,7 +141,7 @@ const CASES: &[Sure] = &[
         ("tests/__init__.py", ""), ("tests/helpers.py", "def helper(): pass\nhelper()\n"),
     ], uses: &[
         ("indent", &["unknown called_from_outside"]), ("fill", &["unknown called_from_outside"]), ("join", &[]),
-        ("lost", &["possibly called_from_outside"]), ("inner", &["no only_in_own_file"]), ("helper", &["no only_in_own_file"]),
+        ("lost", &["possibly called_from_outside"]), ("inner", DATA), ("helper", DATA),
     ] },
     Sure { what: "a package that nobody else installs", files: &[
         ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Private :: Do Not Upload\"]\n"),

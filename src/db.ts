@@ -1086,22 +1086,39 @@ built_in(path) AS (
     WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 
-    -- What a test reads as a file.
+    -- What a test reads as a file. In Python that is also each file in a folder of tests
+    -- that no test gets to by an import.
     CREATE VIEW IF NOT EXISTS test_data_files AS
-    WITH data(path) AS (
+    WITH RECURSIVE data(path) AS (
       SELECT path FROM files
       WHERE '/' || path GLOB '*/fixtures/*' OR '/' || path GLOB '*/__fixtures__/*'
         OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
         OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
         OR '/' || path GLOB '*/__testdata__/*'
-        OR '/' || path GLOB '*/tests/*samples/*' OR '/' || path GLOB '*/tests/*snapshots/*'
-        OR '/' || path GLOB '*/tests/data/*'
+    ),
+    in_tests(path) AS (
+      SELECT path FROM files
+      WHERE language = 'python' AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
+    ),
+    in_use(path) AS (
+      SELECT path FROM in_tests t
+      WHERE '/' || path GLOB '*/conftest.py' OR '/' || path GLOB '*/test_*.py' OR path GLOB '*_test.py'
+        OR EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
+        OR EXISTS (
+          SELECT 1 FROM dependencies d
+          WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM in_tests)
+        )
+      UNION
+      SELECT d.to_path FROM in_use u CROSS JOIN dependencies d ON d.from_path = u.path
     )
     SELECT t.path FROM data t
     WHERE NOT EXISTS (
       SELECT 1 FROM dependencies d
       WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM data)
-    );
+    )
+    UNION
+    SELECT path FROM in_tests
+    WHERE path NOT IN (SELECT path FROM in_use) AND path NOT GLOB '*__init__.py';
 
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS

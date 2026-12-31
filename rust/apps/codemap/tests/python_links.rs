@@ -420,11 +420,20 @@ fn functions_files_and_imports_that_nobody_uses() {
         ["alone no no_use_found -", "page unknown has_decorator app/tools.py:2"]
     );
     what_is_left_out_is_said_in_every_form(&root);
-    let files = ask(&root, "query --json --recipe unreached-files");
-    let shown = |row: &Value| format!("{} {}", row["file_path"], row["named_in"]).replace('"', "");
+    let files = ask(&root, "query --json --recipe unreached-files --params include_uncertain=1");
+    let shown = |row: &Value| {
+        format!("{} {} {}", row["file_path"], row["used"], row["named_in"]).replace('"', "")
+    };
     let mut files: Vec<String> = files.as_array().unwrap().iter().map(shown).collect();
     files.sort_unstable();
-    assert_eq!(files, ["app/dead.py app/doc.py:1", "app/deader.py README.md:1", "app/doc.py null"]);
+    assert_eq!(
+        files,
+        [
+            "app/dead.py possibly app/doc.py:1",
+            "app/deader.py possibly README.md:1",
+            "app/doc.py no null"
+        ]
+    );
     let imports = ask(&root, "query --json --recipe unused-imports --params in_file=tests");
     let shown =
         |row: &Value| format!("{} {}", row["line_start"], row["unused_names"].as_str().unwrap());
@@ -597,8 +606,11 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     // Nobody installs it, and now a name can mean any module.
     write(&root, "pyproject.toml", "[project]\nname = \"shop\"\n");
     write(&root, "tools/any.py", "import importlib, sys\nimportlib.import_module(sys.argv[1])\n");
-    let certain = ["shop/_old.py", "shop/api.py", "tools/once.py"];
-    assert_eq!(list(""), certain.map(|file| format!("{file} no no_use_found -")));
+    let unreached = ["shop/_old.py", "shop/api.py", "tools/once.py"];
+    let place = "possibly loaded_by_computed_name tools/any.py:2";
+    let all = unreached.map(|file| format!("{file} {place}"));
+    assert_eq!(list(" --params include_uncertain=1"), all);
+    assert_eq!(list(""), [""; 0]);
     let said = codemap(&root, &["query", "--recipe", "unreached-files"]).err;
     let open = "One place loads a Python module by a name that only the running program knows, the first one is tools/any.py:2.";
     assert!(said.contains(open), "{said}");
