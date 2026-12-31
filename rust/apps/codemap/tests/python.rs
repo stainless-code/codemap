@@ -45,21 +45,16 @@ fn recipes_that_are_only_for_scripts_say_so() {
 }
 
 #[test]
-fn python_files_are_not_edited() {
+fn what_does_not_edit_python_says_so() {
     let (_folder, root) = PYTHON.project(true);
-    for (question, reason) in [
-        ("rename only_python x --dry-run", "codemap doesn't edit Python files yet"),
-        ("rename save x --define-in app/save.py --dry-run", "\"save\" is in app/save.py."),
-        (
-            "apply migrate-deprecated --params symbol=only_python,replacement=x --dry-run",
-            "\"only_python\" is in app/save.py.",
-        ),
-    ] {
-        let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>());
-        assert_eq!(answer.code, Some(1), "{question}: {}", answer.out);
-        let said = format!("{}{}", answer.out, answer.err);
-        assert!(said.contains(reason), "{question}: {said}");
-    }
+    let migrate = "apply migrate-deprecated --params symbol=only_python,replacement=x --dry-run";
+    let answer = codemap(&root, &migrate.split(' ').collect::<Vec<_>>());
+    assert_eq!(answer.code, Some(1), "{}", answer.out);
+    let reason = "\"only_python\" is in app/save.py. codemap doesn't edit Python files yet";
+    assert!(format!("{}{}", answer.out, answer.err).contains(reason), "{}", answer.err);
+    let preview = "query --recipe rename-preview --params old=only_python,new=x";
+    let answer = codemap(&root, &preview.split(' ').collect::<Vec<_>>());
+    assert!(answer.err.contains("it is a symbol of Python, which these rows don't know."));
     fs::write(root.join("app/tidy.py"), "import os\nimport json\ndef tidy(): pass\n").unwrap();
     let answer = codemap(&root, &["apply", "unused-imports", "--dry-run"]).out;
     assert!(

@@ -40,6 +40,7 @@ impl<'a> Walk<'a> {
     pub(crate) fn asks_for_own_name(&mut self, expression: &'a Expr) -> bool {
         if let Some(name) = self.own_name(expression) {
             self.push_reference(self.text(name), name, "value", 0, false);
+            self.note_own_name(name);
             if let Expr::Call(call) = expression {
                 call.arguments.args.first().into_iter().for_each(|one| self.own_module(one));
                 call.arguments.args.iter().skip(1).for_each(|value| self.visit_expr(value));

@@ -5,6 +5,7 @@ mod collisions;
 pub(crate) mod exports;
 pub(crate) mod modules;
 mod private_member;
+mod python;
 pub(crate) mod skipped;
 mod taken_out;
 mod uses;
@@ -29,6 +30,7 @@ use check::Check;
 use exports::Exports;
 use modules::Lookup;
 use private_member::{Member, Uses, declared_at};
+pub(crate) use python::{PythonRename, is_for_python};
 use skipped::{Search, Unseen, broken_files, in_order};
 use taken_out::TakenOut;
 
@@ -299,6 +301,6 @@ fn files_beside(file: &str) -> Vec<String> {
     both.flatten().collect()
 }
 
-fn said(reason: &str) -> String {
+pub(crate) fn said(reason: &str) -> String {
     format!("codemap rename: {reason}")
 }
