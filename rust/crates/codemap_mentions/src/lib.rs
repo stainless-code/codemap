@@ -5,6 +5,7 @@ mod commands;
 mod comments;
 mod dotted;
 mod includes;
+mod looked_for;
 mod names;
 mod patterns;
 mod scan;
@@ -22,6 +23,7 @@ use rustc_hash::FxHashSet;
 
 use comments::Comments;
 pub use dotted::{NameMention, find_name_mentions};
+pub use looked_for::{LookedFor, find_looked_for};
 use names::Names;
 pub use words::{WordMention, find_word_mentions};
 
