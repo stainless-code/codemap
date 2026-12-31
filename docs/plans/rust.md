@@ -319,6 +319,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 **New**
 
 - **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct, also in texts that call the file by an import name. In a project with Python it corrects those imports too. Also a tool of the servers.
+- **`codemap move <file>#<name> <other file>`** takes one declaration to another file, with its comments and imports. Everybody who imports it follows. It refuses if the code would mean something else there, or if a value would be missing while the files load. `--keep-export` keeps the name in the old file.
 - **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused.
 - **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
 - **`codemap apply migrate-deprecated` takes a replacement from another module.** With `replacement_from`, each file gets the import that it needs, and loses the old one.

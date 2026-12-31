@@ -1,11 +1,11 @@
 ---
 title: Move a file and correct its imports
-description: Move a file or a folder, and every import still leads to it. Look at the changes first, and see which paths you have to change by hand.
+description: Move a file, a folder or a single function, and every import still leads to it. Look at the changes first, and see which paths you have to change by hand.
 sidebar:
   label: Move
 search:
   boost: 2
-  keywords: ["move", "file", "folder", "imports", "refactor", "rename file"]
+  keywords: ["move", "file", "folder", "imports", "refactor", "rename file", "move function", "move symbol", "extract to file"]
 related:
   - /guides/rename
   - /guides/who-uses-this
@@ -73,6 +73,39 @@ Every import that leads to a moved file, and every import in it: `import`, `expo
 The first 20 places are shown, with the number of the others. `--json` has them all.
 
 **Imports in Python are corrected only where Codemap reads Python.** Otherwise check them yourself if Python files move.
+
+## A single function, class or type
+
+Name it behind the file. The other file can be new, or there already:
+
+```bash
+codemap move packages/excalidraw/appState.ts#resolveInputDevice packages/excalidraw/inputDevice.ts --dry-run
+```
+
+```text
+move: would move resolveInputDevice from packages/excalidraw/appState.ts to packages/excalidraw/inputDevice.ts
+move: would correct 4 imports in 4 files
+  - packages/excalidraw/appState.ts:18 - import type { InputDevice } from "./types";
+  - packages/excalidraw/components/App.wheel.ts:3 import { resolveInputDevice } from "../appState"; -> import { resolveInputDevice } from "../inputDevice";
+  - packages/excalidraw/components/main-menu/DefaultItems.tsx:24 import { resolveInputDevice } from "../../appState"; -> import { resolveInputDevice } from "../../inputDevice";
+  - packages/excalidraw/tests/wheel.test.tsx:11 import { resolveInputDevice } from "../appState"; -> import { resolveInputDevice } from "../inputDevice";
+move: nothing is left to check by hand.
+Nothing was written. Add --yes to do it.
+```
+
+The code stays as it is, with the comments above it. The imports that it needs come along, and those that only it needed go from the old file. If the old file still uses it, it gets an import. If the code needs something that stays in the old file, that gets the word `export`.
+
+This works in TypeScript and JavaScript files with `import` and `export`. Vue, Svelte and Astro files can use what moves, but nothing can move out of them or into them.
+
+**When it says no,** nothing is written, and the output has the reason:
+
+- **Only the moved code uses a helper.** The output has the finished command that moves both: `codemap move src/a.ts#parsePrice,toCents src/price.ts`.
+- **Something would mean something else there:** a name that the other file already has, `this` of the file, `import.meta.url`, or another `"use client"`.
+- **A value would be missing while the files load,** because both would import each other.
+- **A place can't follow,** such as `import * as a` with `a.parsePrice`. With `--keep-export` the old file still exports the name, and such places stay as they are. Use it also if your package is published and others import the name from the old file.
+- **It is a default export,** or one of several in `const a = 1, b = 2`.
+
+**What it lists for you to check:** a call that runs when the new file loads now, two files that import each other from now on, mocks of the old file in tests, and texts that name the function together with its old file.
 
 ## In one commit
 

@@ -8,7 +8,7 @@ let answer = apply_recipe(&index.db, &request)?;               // rows of a reci
 let answer = apply_rows(Some(&index.db), root, &read_rows(json)?, mode)?; // rows that someone brings
 let answer = apply_until_empty(&request, 10, &mut |changed| /* an index that knows them */)?;
 commit(root, message, &answer)?;                               // `--commit`
-let moved = move_files(&index.db, &MoveRequest { config, from, to, mode, commits })?; // `codemap move`
+let moved = move_files(&index.db, &MoveRequest { config, from, to, mode, commits, keeps_export })?; // `codemap move`
 ```
 
 `fill_rows` and `rename_refusal` are for whoever only shows the rows of these recipes, and only if the recipe came with codemap.
@@ -56,6 +56,19 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`commit_move`** commits the files of the move and nothing else. On a disk that ignores case, Git keeps the old spelling of a name in a commit with `--only`. So a name that only changes its case is committed with everything that is staged, and refused if that is more.
 - **The edits are rows for `apply`,** and the new places are one more kind of change in `replace.rs`: first all texts are replaced at the old places, then the files get the new ones. Nothing is ever replaced there. If one step fails, everything goes back, and a folder that was made for the move is taken away again.
 
+### A symbol
+
+`from` with a `#`, as in `src/a.ts#parsePrice`, moves declarations to another file. A file that really has this name counts first. The code is in `moving/symbol/`:
+
+- **`code.rs`** reads one file with `oxc_semantic`: what each statement declares, what it uses, and which uses run while the file loads. A use in a function waits for a call, unless the function is called right there.
+- **`plan.rs`** and **`source.rs`** refuse what can't move: a default export, a statement with other names in it, a file without imports and exports, `this` of the file, `import.meta.url`, a variable that somebody else gives a new value. A type and a value with one name move together, and so do the overloads of a function and `Button.displayName = "…"`.
+- **`pieces.rs`** says which text moves: with the comments right above it and the one behind it on the line. Licenses, `@file` and `#region` stay. A new file gets the directives of the old one, `@ts-check` and the like.
+- **`arriving.rs`** writes the file at the new place, **`staying.rs`** the old one, and **`users.rs`** everybody else. **`links.rs`** brings names into import statements and takes them out, so the rest of a statement stays byte for byte. A barrel with `export *` gets a line of its own for the name.
+- **`loading.rs`** looks at new circles between files. A function declaration is there before any code runs, everything else isn't. If one of two files in a circle reads such a value of the other while it loads, the move is refused, because it depends on the first import of the program which of them comes first. All other new circles are listed.
+- **Every changed text is parsed again** before anything is written. A syntax error refuses the move.
+
+A helper that only the moved code uses, and that isn't exported, would have to become an export. So the move is refused, with the command that takes both.
+
 ## Exports that nobody imports
 
 `unexport/` is behind the recipe `remove-export-keyword`. It has no TypeScript version. `unimported-exports` says who imports what, so both always agree. `file.rs` then decides from the tree of each file: a type stays an export if another export needs it in its own type, also through types that aren't exported, because `tsc --declaration` has to name it. Where a type is written down, as in `function f(): number`, the code behind it doesn't count. What stays is in `skipped_uses`, each with a reason.
@@ -101,6 +114,7 @@ cargo test -p codemap_edits     # tests/apply.json, the same as src/apply-cases.
 bun tasks/renames.ts <project> <own folder> <seed> <count>   # random renames with both versions
 bun tasks/renames-checked.ts <project> <own folder> <seed> <count>   # the same there and back, with `tsc` as the judge
 bun tasks/moves.ts <project> <own folder> <seed> <count>     # random moves in the same way
+bun tasks/symbols.ts <project> <own folder> <seed> <count>   # random declarations to other files
 just outside src/cli/cmd-apply.test.ts src/cli/cmd-rename.test.ts src/cli/cmd-rename-report.test.ts
 ```
 
