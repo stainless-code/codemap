@@ -30,7 +30,7 @@ const USAGE = `usage: bun rust/tasks/updates.ts <folder | small> <seed> <seconds
 
 The project is copied first. "small" is a workspace of a few files, where each
 step takes little time. KEEP=<folder> keeps the state before and after a step
-that went wrong.`;
+that went wrong. ONLY=<regex> takes only the steps with such a name.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
@@ -127,6 +127,11 @@ const readJson = (path: string): Record<string, unknown> => {
   }
 };
 
+/** Many files have these, so nothing but the way to them says who is meant. */
+const EVERYDAY = ["data", "id"];
+/** Files with a module as a value. Only the last few get edits, so that they add up. */
+const handedOn: { path: string; name: string; module: string }[] = [];
+
 let made = 0;
 const STEPS: Record<string, () => string> = {
   "add a function": () => {
@@ -134,6 +139,55 @@ const STEPS: Record<string, () => string> = {
     const n = made++;
     write(path, `${read(path)}\nexport function made${n}() { return ${n}; }\n`);
     return path;
+  },
+  "add or delete an export with an everyday name": () => {
+    const isNear = handedOn.length > 0 && next(3) > 0;
+    const path = isNear ? pick(handedOn.slice(-4)).module : pick(codeFiles());
+    if (!existsSync(at(path))) return `${path} (gone)`;
+    const name = pick(EVERYDAY);
+    const text = read(path);
+    const old = new RegExp(
+      `^.*\\bexport (const|function) ${name}\\b.*\\n`,
+      "m",
+    );
+    const value = pick([
+      `class Of${name} { run() {} } export const ${name} = new Of${name}();`,
+      `export function ${name}() {}`,
+    ]);
+    const isThere = old.test(text);
+    write(path, isThere ? text.replace(old, "") : `${value}\n${text}`);
+    return `${path} ${isThere ? "without" : "with"} ${name}`;
+  },
+  "hand on a module": () => {
+    const [path, module] = [pick(codeFiles()), pick(codeFiles())];
+    const name = `whole${made++}`;
+    const from = `"${pathTo(path, module)}"`;
+    const inner = `import * as inner${name} from ${from};`;
+    const text = pick([
+      `${inner}\nexport const ${name} = inner${name};`,
+      `${inner}\nexport class Of${name} { static ${name} = inner${name}; }\nexport const ${name} = Of${name}.${name};`,
+      `export const ${name} = await import(${from});`,
+      `export * as ${name} from ${from};`,
+    ]);
+    write(path, `${text}\n${read(path)}`);
+    handedOn.push({ path, name, module });
+    return `${path} ${text}`;
+  },
+  "use a module that is handed on": () => {
+    if (handedOn.length === 0) return "(none)";
+    const { path: from, name } = pick(handedOn.slice(-4));
+    const path = pick(codeFiles());
+    const one = pick(EVERYDAY);
+    const own = `got${made++}`;
+    const text = `import { ${name} } from "${pathTo(path, from)}";
+export const ${own} = ${name}.${one};
+${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
+    write(path, text + read(path));
+    // Whoever imports this one comes to the module through two files.
+    const last = pick(codeFiles());
+    const use = `import { ${own} } from "${pathTo(last, path)}";\n${own}.run();\n`;
+    write(last, use + read(last));
+    return `${path} ${name}.${one}, ${last} ${own}.run`;
   },
   "delete a line": () => {
     const path = pick(codeFiles());
@@ -372,7 +426,13 @@ if (isSmall) {
   const others = Object.keys(STEPS);
   for (const name of others) STEPS[`${name} `] = STEPS[name]!;
   // What a manifest names has to fit together, so they come more often.
-  for (const name of ["add a package that is built", "add or delete a twin"]) {
+  for (const name of [
+    "add a package that is built",
+    "add or delete a twin",
+    "add or delete an export with an everyday name",
+    "hand on a module",
+    "use a module that is handed on",
+  ]) {
     for (let more = 0; more < 5; more++)
       STEPS[`${name} ${more}`] = STEPS[name]!;
   }
@@ -380,6 +440,9 @@ if (isSmall) {
     STEPS[`take another variant ${more}`] = STEPS["take another variant"]!;
   }
 }
+
+const only = new RegExp(process.env["ONLY"] ?? "");
+const stepNames = Object.keys(STEPS).filter((name) => only.test(name));
 
 const stateOf = (name: string) => join(folder, name);
 const NOT_COMPARED =
@@ -429,7 +492,7 @@ try {
     if (KEEP) keepAs("before");
     history.push(`-- step ${steps + 1}`);
     for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
-      const name = pick(Object.keys(STEPS));
+      const name = pick(stepNames);
       history.push(`${name}: ${STEPS[name]!()}`);
     }
     const args = steps % 3 === 2 ? ["query", "SELECT 1, 'churn'"] : [];
