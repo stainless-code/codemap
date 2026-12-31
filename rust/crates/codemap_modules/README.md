@@ -52,6 +52,15 @@ codemap_db::rebuild(&mut db, |db| {
 
 `module_cycles.path` holds the shortest way around from each file. In a ring of thousands of files that import each other one after the other, that is a way through all of them for each, so its size grows with the square.
 
+## Names that nobody imports
+
+When Nuxt builds an app, it writes an import of `useCart` into each file that calls it. `given/` does the same: such an import is a row of `imports` with the `kind` `given`, the source `#imports` or `#components`, and the place of the first use. So `impact`, `affected`, the cycles and all recipes follow it like any other, and a rename has nothing to edit in it.
+
+- **By the folders alone,** as in [Nuxt's docs](https://nuxt.com/docs/4.x/directory-structure): the top of `composables/`, `utils/` and `shared/`, all of `server/utils/`, and `components/`, where `common/TagList.vue` is `<CommonTagList>`. With `app/` and with `layers/*/`, whose names come behind those of the app. The server has other names than the app.
+- **A name of the file itself wins,** also a parameter around the use.
+- **A name that two files give leads nowhere,** and so does one out of a folder that only the config names. `followed_files` has all others, and for the rest `impact` and `affected` still say that uses may be missing.
+- **Every update finds all of them again,** because each file can give a name or hide it, and writes only what is different. Without a `nuxt.config.*` that is one look at the paths.
+
 ## The fingerprint
 
 Seven hashes with `:` between them. The next run compares them with its own.

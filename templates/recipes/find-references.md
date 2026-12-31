@@ -52,7 +52,7 @@ What `is_write` says:
 | `x++`, `o.x++`, `delete x`, `delete o.x`         | 2× — `is_write=0` and `=1` |
 | `function f(x = 1)` (parameter with a default)   | 2× — `is_write=0` and `=1` |
 
-Not listed: `o[key]`, `o[0]`, private `#x`, the keys of an object literal (`{ x: 1 }`) and class fields. Nor are uses in a `.vue`, `.svelte`, `.astro` or `.mdx` file, because Codemap reads only the imports there: a message says in how many lines the name is written, and `codemap search` finds them.
+Not listed: `o[key]`, `o[0]`, private `#x`, the keys of an object literal (`{ x: 1 }`) and class fields. Nor are uses in a `.svelte`, `.astro` or `.mdx` file, or a `.vue` file with a template in another language, because Codemap reads only the imports there: a message says in how many lines the name is written, and `codemap search` finds them.
 
 For app-wide rename: every row's `(file_path, line_start, column_start, column_end)` is a TextEdit-ready coordinate. Pair with `codemap show` to anchor the rename.
 
