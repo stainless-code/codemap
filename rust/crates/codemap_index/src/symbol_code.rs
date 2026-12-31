@@ -236,6 +236,8 @@ impl Work for File {
             path,
             source: text,
             wants_clone_tokens: false,
+            // The names of symbols don't depend on other files.
+            python: None,
             add_to: &|rows, _| rows.text(path),
         };
         let extracted = language.extract(&file, &mut rows);

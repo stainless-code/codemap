@@ -119,7 +119,7 @@ impl Session {
             "initialize" => Ok(self.hello(&params)),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(self.list_tools()),
-            "resources/list" => Ok(resources::list(&self.server.catalog())),
+            "resources/list" => Ok(resources::list(&self.server.own.catalog())),
             "resources/templates/list" => Ok(resources::templates()),
             "tools/call" => {
                 let args = params.shift_remove("arguments");
@@ -234,15 +234,16 @@ impl Session {
             // https://github.com/google-gemini/gemini-cli/issues/27403
             args.shift_remove("wait_for_previous");
         }
-        let args = match check(name, tool.schema(), args, &|recipe| self.server.params_of(recipe)) {
-            Ok(args) => args,
-            Err(issues) => {
-                return Ok(refused(&format!(
-                    "Input validation error: Invalid arguments for tool {name}: {}",
-                    issues.for_mcp()
-                )));
-            }
-        };
+        let args =
+            match check(name, tool.schema(), args, &|recipe| self.server.own.params_of(recipe)) {
+                Ok(args) => args,
+                Err(issues) => {
+                    return Ok(refused(&format!(
+                        "Input validation error: Invalid arguments for tool {name}: {}",
+                        issues.for_mcp()
+                    )));
+                }
+            };
         Ok(match self.server.answer(tool, args, stop) {
             Ok(answer) => {
                 let blocks: Vec<Value> =
@@ -257,8 +258,7 @@ impl Session {
         let Some(uri) = params.get("uri").and_then(Value::as_str) else {
             return Err(Refused::invalid("resources/read needs the uri of a resource"));
         };
-        let read = self.server.call(stop).and_then(|call| resources::read(self.server, uri, &call));
-        match read {
+        match self.server.read(uri, stop) {
             Ok(Some(resource)) => Ok(json!({
                 "contents": [
                     { "uri": uri, "mimeType": resource.content_type, "text": resource.text },

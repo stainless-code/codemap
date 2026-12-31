@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 use rusqlite::Connection;
@@ -52,7 +53,7 @@ pub(crate) struct Exports {
 
 const EXPORTS: &str = "
     SELECT file_path, name, is_re_export = 1 AND re_export_source <> '',
-           re_export_resolved_path, re_export_imported_name
+           re_export_resolved_path, re_export_imported_name, kind
     FROM exports";
 
 const IN_NAMESPACE: &str = r#"
@@ -63,6 +64,9 @@ const IN_NAMESPACE: &str = r#"
     JOIN "references" r ON r.file_path = s.file_path AND r.scope_local_id = s.local_id
       AND r.kind = 'value'
     WHERE n.kind = 'namespace' AND n.is_default_export = 1 AND n.scope_local_id = 0"#;
+
+/// The kind of what a module in Python has, but doesn't offer.
+const INTERNAL: &str = "internal";
 
 impl Exports {
     pub(super) fn new(loaded: &Rc<Loaded>) -> Self {
@@ -104,8 +108,16 @@ impl Exports {
             if is_re_export {
                 let is_module = imported.is_none();
                 let name_there = imported.unwrap_or(name);
-                self.named
-                    .insert((file, name), ReExport { file: target, name: name_there, is_module });
+                let to = ReExport { file: target, name: name_there, is_module };
+                // A module in Python can import a name in two ways, and the first one
+                // that leads into the project counts.
+                let is_second = target.is_none() || row.text(5)? == INTERNAL;
+                match self.named.entry((file, name)) {
+                    Entry::Occupied(known) if is_second && known.get().file.is_some() => {}
+                    entry => {
+                        entry.insert_entry(to);
+                    }
+                }
             } else {
                 self.local.insert((file, name), imported.unwrap_or(name));
             }

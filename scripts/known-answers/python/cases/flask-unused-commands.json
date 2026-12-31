@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which functions of src/flask/cli.py does nobody use? `@click.command` and `@cli.command` register some, and pyproject.toml starts `main`.",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "exported-functions-without-callers",
+      "--params",
+      "file_path=src/flask/cli.py,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [],
+  "found": "basedpyright (all references) and pyproject.toml, read by hand. Nobody uses `_path_is_ancestor`, a private name"
+}

@@ -44,6 +44,9 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
 
 /// `file` and `name` are those of the reference.
 fn bind<'a>(row: &Row, file: File, name: Name, index: &'a Index) -> rusqlite::Result<Binding<'a>> {
+    if index.python.has(file) {
+        return Ok(index.resolve_python(file, name, row.get(3)?));
+    }
     let space = if row.text(4)? == "type" { Space::Type } else { Space::Value };
     let is_write: bool = row.get(7)?;
     let link = if space == Space::Type || is_write {

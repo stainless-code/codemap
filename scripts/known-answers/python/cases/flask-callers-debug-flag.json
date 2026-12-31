@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `get_debug_flag` (src/flask/helpers.py) directly?",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "impact",
+      "get_debug_flag",
+      "--in",
+      "src/flask/helpers.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "src/flask/app.py#Flask.run",
+    "src/flask/cli.py#ScriptInfo.load_app",
+    "src/flask/cli.py#run_command",
+    "src/flask/sansio/app.py#App.make_config",
+    "tests/test_helpers.py#TestHelpers.test_get_debug_flag"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

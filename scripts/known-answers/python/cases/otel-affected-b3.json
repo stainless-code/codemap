@@ -1,0 +1,19 @@
+{
+  "kind": "tests",
+  "question": "Which test files can a change of propagator/opentelemetry-propagator-b3/src/opentelemetry/propagators/b3/__init__.py reach?",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "affected",
+      "propagator/opentelemetry-propagator-b3/src/opentelemetry/propagators/b3/__init__.py",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "propagator/opentelemetry-propagator-b3/benchmarks/trace/propagation/test_benchmark_b3_format.py",
+    "propagator/opentelemetry-propagator-b3/tests/test_b3_format.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep; followed step by step, with the conftest.py files that pytest loads and the __init__.py files that Python runs first"
+}

@@ -104,7 +104,7 @@ fn route(
             let tools: Vec<Value> = Tool::all().iter().map(Tool::summary).collect();
             Response::json(&json!({ "tools": tools }))
         }
-        ("GET", "/resources") => Response::json(&resources::list_for_http(&server.catalog())),
+        ("GET", "/resources") => Response::json(&resources::list_for_http(&server.own.catalog())),
         ("GET", path) if path.starts_with("/resources/") => {
             resource(server, &path["/resources/".len()..], stop)
         }
@@ -116,9 +116,9 @@ fn route(
 }
 
 fn freshness_of(server: &Server) -> Option<Freshness> {
-    let config = server.settings.without_running().ok()?;
+    let config = server.own.settings.without_running().ok()?;
     let mut freshness = Freshness::read(&open_read_only(&config.database).ok()?, &config).ok()?;
-    server.index.watch.describe(&mut freshness, false);
+    server.own.index.watch.describe(&mut freshness, false);
     Some(freshness)
 }
 
@@ -151,8 +151,7 @@ fn resource(server: &'static Server, encoded: &str, stop: &Stop) -> Response {
     let Some(uri) = percent_decoded(encoded) else {
         return Response::error(400, "codemap serve: invalid percent-encoding in resource URI.");
     };
-    let read = server.call(stop.clone()).and_then(|call| resources::read(server, &uri, &call));
-    match read {
+    match server.read(&uri, stop.clone()) {
         Ok(Some(resource)) => Response::new(200, resource.content_type, resource.text),
         Ok(None) => Response::error(
             404,
@@ -180,7 +179,7 @@ fn tool(
         Err(limit) => Err(format!("codemap serve: request body exceeds {limit} bytes.")),
     };
     let args = args.and_then(|args| {
-        check(name, tool.schema(), args, &|recipe| server.params_of(recipe)).map_err(|issues| {
+        check(name, tool.schema(), args, &|recipe| server.own.params_of(recipe)).map_err(|issues| {
             format!("codemap serve: invalid args for tool \"{name}\" — {}", issues.for_http())
         })
     });

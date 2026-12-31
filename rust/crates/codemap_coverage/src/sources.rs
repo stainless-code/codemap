@@ -36,6 +36,11 @@ impl Source {
             return Err(refusal(format!("path not found: {}", path.display())));
         };
         if request.is_runtime {
+            if request.strip_prefix.is_some() {
+                return Err(refusal(
+                    "V8 coverage needs the files that ran, so it can't come from a checkout elsewhere. Write Istanbul JSON or LCOV there, for example with `c8 report --reporter=lcov`.".to_owned(),
+                ));
+            }
             let source = Self::runtime(path, found.is_dir())?;
             if let Self::V8 { files, .. } = &source {
                 files.iter().try_for_each(|file| check(file))?;

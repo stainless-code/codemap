@@ -1,8 +1,11 @@
+use codemap_db::unfollowed;
+use codemap_modules::BY_LANGUAGE;
 use codemap_text::js;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Deserialize;
 
-/// How many imports lead to a file, as the last full run counted them.
+/// How many imports lead to a file, as the last run counted them. An import in
+/// Python never leads to a script, so each language has its own numbers.
 #[derive(Debug, Deserialize)]
 pub(crate) struct ResolutionCoverage {
     pub(crate) resolved: usize,
@@ -12,6 +15,8 @@ pub(crate) struct ResolutionCoverage {
     unresolved_ratio: f64,
     top_unresolved: Vec<Specifier>,
     top_not_indexed: Vec<Specifier>,
+    #[serde(skip)]
+    is_python: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,13 +31,17 @@ const MANY_UNRESOLVED: f64 = 0.2;
 const FEW_IMPORTS: usize = 5;
 
 impl ResolutionCoverage {
-    pub(crate) fn read(db: &Connection) -> rusqlite::Result<Option<Self>> {
-        let stored: Option<String> = db
-            .query_row("SELECT value FROM meta WHERE key = 'resolution_coverage'", [], |row| {
-                row.get(0)
-            })
-            .optional()?;
-        Ok(stored.and_then(|stored| serde_json::from_str(&stored).ok()))
+    /// Of the language of this file.
+    pub(crate) fn read(db: &Connection, file: &str) -> rusqlite::Result<Option<Self>> {
+        let is_python = unfollowed::other_language(db, file)?.is_some();
+        let stored = match codemap_db::meta(db, BY_LANGUAGE)? {
+            Some(both) => serde_json::from_str(&both)
+                .ok()
+                .map(|[scripts, python]: [Self; 2]| if is_python { python } else { scripts }),
+            None => codemap_db::meta(db, "resolution_coverage")?
+                .and_then(|stored| serde_json::from_str(&stored).ok()),
+        };
+        Ok(stored.map(|stored| Self { is_python, ..stored }))
     }
 
     /// The import that most often leads nowhere.
@@ -58,8 +67,13 @@ impl ResolutionCoverage {
             .map(|top| format!("{} ({})", top.specifier, top.count))
             .collect();
         let top = if top.is_empty() { String::new() } else { format!("; top: {}", top.join(", ")) };
+        let repair = if self.is_python {
+            "codemap looks beside the importing file, in `src/` and in the folders that `pyproject.toml`, `setup.py` or `setup.cfg` name. Name the missing folder there, or fix the import paths."
+        } else {
+            "Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges."
+        };
         Some(format!(
-            "Graph result is empty, but {failed} of {local} local import specifiers ({percent}%) do not produce dependency edges in this index (unresolved: {unresolved}, not indexed: {not_indexed}){top}. Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges."
+            "Graph result is empty, but {failed} of {local} local import specifiers ({percent}%) do not produce dependency edges in this index (unresolved: {unresolved}, not indexed: {not_indexed}){top}. {repair}"
         ))
     }
 }

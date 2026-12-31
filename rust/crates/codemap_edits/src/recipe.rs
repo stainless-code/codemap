@@ -8,6 +8,7 @@ use std::path::Path;
 use codemap_answers::{Rows, errors, sql};
 use codemap_modules::{Modules, Planned, Tsconfig};
 use codemap_project::{Config, config, find_files, paths};
+use indexmap::IndexMap;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 use rustc_hash::FxHashSet;
@@ -95,6 +96,7 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
     let project = LazyProject::new(config);
     // One of the project with the same name may mean something else.
     let known = if recipe.is_bundled { recipe.id } else { "" };
+    let mut not_edited = None;
     let (rows, skipped) = if known == RENAME {
         project.rename(db, recipe.sql, values, !pass.written.is_empty())?
     } else if known == UNEXPORT {
@@ -105,6 +107,9 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
         project.replace(db, recipe.sql, values, &from)?
     } else {
         let rows = read_rows(db, recipe.sql, values)?;
+        if imports::RECIPES.contains(&known) {
+            not_edited = about_other_languages(db, &rows)?;
+        }
         let rows = project.fill(db, known, values, rows, For::Applying)?;
         let modules = || project.modules();
         let unseen = || find_unseen(db, config);
@@ -116,7 +121,24 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
     let places = NewPlaces::default();
     let mut answer = apply(Some(db), &config.root, &rows, places, pass.mode, &before_write)?;
     answer.skipped_uses = skipped;
+    answer.hint = answer.hint.or(not_edited);
     Ok(answer)
+}
+
+/// What the recipe finds in files that codemap only reads.
+fn about_other_languages(db: &Connection, rows: &[Row]) -> Result<Option<String>, Problem> {
+    let ask = Ask::new(db);
+    let mut found: IndexMap<&str, usize> = IndexMap::new();
+    for path in rows.iter().filter_map(|row| text(row, "file_path")) {
+        if let Some(language) = ask.unfollowed_language(path) {
+            *found.entry(language).or_default() += 1;
+        }
+    }
+    ask.finish()?;
+    let parts: Vec<String> =
+        found.iter().map(|(language, rows)| format!("{rows} in {language} files")).collect();
+    Ok((!parts.is_empty())
+        .then(|| format!("Left out: {}, which codemap doesn't edit yet.", parts.join(", "))))
 }
 
 fn check_consent(request: &Request, mode: Mode) -> Result<(), Problem> {

@@ -14,13 +14,15 @@ loop {
 
 ## It only rings
 
-It never says which files have changed, and nobody trusts it when it is silent. Each question looks at the files itself (`open_current`), and the watcher only has that done before somebody asks. So these known traps cost a moment, and never a wrong answer:
+It never says which files have changed, and nobody trusts it when it is silent. Each question looks at the files itself (`open_current`, or `Memory` in a server), and the watcher only has that done before somebody asks. So these known traps cost a moment, and never a wrong answer:
 
 - **macOS** reports late under load, and drops reports of large bursts.
 - **Linux** drops them too when too many wait.
 - **Windows** reports only that some were lost.
 
 The system says when it lost something, and then the bell rings too.
+
+Whoever drops the `Watcher` gives everything back to the system, and `bell.close()` sends home whoever waits. A server does that with a worktree that nobody asks about any more.
 
 ## What rings
 

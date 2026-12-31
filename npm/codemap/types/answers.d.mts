@@ -98,6 +98,11 @@ interface AffectedTest {
   impact_depth: number;
   /** The import that only says which package the test needs. */
   package_fallback?: string;
+  /**
+   * The `conftest.py` or `__init__.py` on the way that pytest or Python loads by
+   * itself. No import leads to the test.
+   */
+  loaded_through?: string;
 }
 
 interface AffectedAnswer {
@@ -1046,6 +1051,21 @@ interface IngestCoverageAnswer {
   changed_files?: string[];
   /** Rows of files that aren't in the index any more. */
   pruned_orphans: number;
+  /**
+   * The folder of the project that relative paths count from, because the
+   * report of a package lies there.
+   */
+  counted_from?: string;
+  /**
+   * The folder that was dropped from the start of the paths, because the
+   * report comes from a checkout elsewhere.
+   */
+  stripped_prefix?: string;
+  /**
+   * Folders that somebody can pass as the prefix to strip, when it isn't clear
+   * which one is right.
+   */
+  possible_prefixes?: CoveragePrefix[];
   format: CoverageFormat;
 }
 
@@ -1060,6 +1080,13 @@ interface SkippedCoverage {
   outside_root: number;
   /** Files whose places are those of compiled code, without a source map. */
   compiled_files?: number;
+}
+
+/** A folder that isn't here, at the start of the paths in a report. */
+interface CoveragePrefix {
+  prefix: string;
+  /** How many files of the report are in the index without it. */
+  files: number;
 }
 
 type CoverageFormat = "istanbul" | "lcov" | "v8";
@@ -1122,6 +1149,8 @@ interface ComparisonAnswer {
   current_row_count: number | null;
   /** What to do with the added rows, from the recipe. */
   actions?: RecipeAction[];
+  /** What isn't in the rows, because something may use it. */
+  left_out?: LeftOut;
   added: RowsOrCount;
   removed: RowsOrCount;
 }
@@ -1135,6 +1164,16 @@ interface Baseline {
   git_ref: string | null;
   /** Milliseconds since 1970. */
   created_at: number;
+}
+
+/** How many things a list doesn't have, because something may use them. */
+interface LeftOut {
+  /** How many there are. */
+  count: number;
+  /** How many for each value of `why`, the most first. */
+  why: Record<string, number>;
+  /** The parameter that lists them too. */
+  show_with: string;
 }
 
 /** A summary has only the number: `null` if the data for it is missing. */
@@ -1220,6 +1259,8 @@ interface GroupedAnswer {
   group_by: GroupBy;
   /** What to do with the rows, from the recipe. */
   actions?: RecipeAction[];
+  /** What isn't in the groups, because something may use it. */
+  left_out?: LeftOut;
   groups: RowGroup[];
 }
 
@@ -1262,6 +1303,8 @@ interface SavedBaseline {
 interface CountAnswer {
   /** `null` if the data for it is missing, such as coverage. */
   count: number | null;
+  /** What isn't in the number, because something may use it. */
+  left_out?: LeftOut;
 }
 
 /** Rows that somebody can cite, and `codemap verify` can check later. */

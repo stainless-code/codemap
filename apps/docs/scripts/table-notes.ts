@@ -301,7 +301,11 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       clone_groups: {
         holds:
           "Blocks of code that stand in several places. Empty until the [setting `clones`](/reference/config) is on.",
-        columns: { token_length: "Length in words and signs of the code" },
+        columns: {
+          token_length: "Length in words and signs of the code",
+          is_imports:
+            "1 if the block is only a list of imports. The recipes leave these out",
+        },
       },
       clone_instances: {
         holds: "The places of each block.",
@@ -328,6 +332,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       },
       import_only_files: {
         holds: "A view: files of which Codemap reads only the imports.",
+      },
+      structure_only_files: {
+        holds:
+          "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports.",
       },
       suppressions: {
         holds: "Comments that start with `codemap-ignore`.",

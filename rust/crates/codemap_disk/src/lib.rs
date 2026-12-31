@@ -30,6 +30,8 @@ pub struct Notes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Was {
     There,
+    /// A folder, and nobody has read the names in it. So they may change.
+    Folder,
     Missing,
     /// It came or went during the look.
     Both,
@@ -78,23 +80,34 @@ impl Notes {
     }
 
     fn note(&mut self, path: PathBuf, was: Was) {
-        self.paths
-            .entry(path)
-            .and_modify(|before| {
-                if *before != was {
-                    *before = Was::Both;
-                }
-            })
-            .or_insert(was);
+        self.paths.entry(path).and_modify(|before| *before = before.and(was)).or_insert(was);
+    }
+}
+
+impl Was {
+    fn and(self, later: Self) -> Self {
+        match (self, later) {
+            (one, other) if one == other => one,
+            (Self::There, Self::Folder) | (Self::Folder, Self::There) => Self::There,
+            _ => Self::Both,
+        }
     }
 }
 
 fn note<T>(path: &Path, found: io::Result<T>) -> io::Result<T> {
+    note_as(path, found, |_| Was::There)
+}
+
+fn note_as<T>(path: &Path, found: io::Result<T>, was: impl FnOnce(&T) -> Was) -> io::Result<T> {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
-            // A file that can't be read is there too.
-            let is_there = found.is_ok() || fs::symlink_metadata(path).is_ok();
-            open.note(path.to_owned(), if is_there { Was::There } else { Was::Missing });
+            let was = match &found {
+                Ok(found) => was(found),
+                // A file that can't be read is there too.
+                Err(_) if fs::symlink_metadata(path).is_ok() => Was::There,
+                Err(_) => Was::Missing,
+            };
+            open.note(path.to_owned(), was);
         }
     });
     found
@@ -142,7 +155,10 @@ pub fn read_link(path: &Path) -> io::Result<PathBuf> {
 
 /// Without the `\\?\` that Windows puts in front.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    note(path, planned::real(path))
+    note_as(path, planned::real(path), |found| match fs::symlink_metadata(found) {
+        Ok(found) if found.is_dir() => Was::Folder,
+        _ => Was::There,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,12 +173,14 @@ pub enum Kind {
 /// What is there, behind a link too. Whoever only asks whether something is there
 /// asks this: a file that counts without being on the disk needs only one place.
 pub fn kind(path: &Path) -> io::Result<Kind> {
-    metadata(path).map(|found| Kind::from(found.file_type()))
+    let found = planned::at(path).and_then(fs::metadata);
+    note_as(path, found.map(|found| Kind::from(found.file_type())), |kind| kind.was())
 }
 
 /// The same for a link itself.
 pub fn own_kind(path: &Path) -> io::Result<Kind> {
-    symlink_metadata(path).map(|found| Kind::from(found.file_type()))
+    let found = planned::at_itself(path).and_then(fs::symlink_metadata);
+    note_as(path, found.map(|found| Kind::from(found.file_type())), |kind| kind.was())
 }
 
 impl From<FileType> for Kind {
@@ -177,6 +195,12 @@ impl From<FileType> for Kind {
         } else {
             Self::Other
         }
+    }
+}
+
+impl Kind {
+    fn was(self) -> Was {
+        if self == Self::Folder { Was::Folder } else { Was::There }
     }
 }
 
@@ -209,6 +233,15 @@ pub fn entries(folder: &Path) -> Vec<(String, Kind)> {
     let entry =
         |entry: DirEntry| Some((text(entry.file_name()), Kind::from(entry.file_type().ok()?)));
     entries.filter_map(entry).collect()
+}
+
+/// Whether a program has marked the folder as its cache, as Cargo does with `target`.
+/// Nothing in it says anything about the project.
+/// <https://bford.info/cachedir/>
+pub fn is_cache(folder: &Path) -> bool {
+    const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+    let tag = read_start(&folder.join("CACHEDIR.TAG"), SIGNATURE.len() as u64);
+    tag.is_ok_and(|tag| tag == SIGNATURE)
 }
 
 /// The names in a folder as the disk spells them, in no particular order.

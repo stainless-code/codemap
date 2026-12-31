@@ -1,9 +1,11 @@
 //! What an answer doesn't know, or doesn't show. Without a word about it, an
 //! empty list would look like good news.
 
+mod copied_imports;
 mod cut;
 mod member_calls;
 mod missing;
+mod uncertain;
 mod unclear;
 mod unfollowed;
 mod unread;
@@ -18,11 +20,13 @@ use codemap_impact::Problem;
 use crate::Prepared;
 
 pub use missing::why_no_base;
+pub use uncertain::LeftOut;
 pub use unsafe_list::UnsafeLists;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notices {
     pub messages: Vec<String>,
+    pub left_out: Option<LeftOut>,
     /// Why the answer has no number at all. A count would then be a lie.
     pub not_measured: Option<String>,
 }
@@ -32,6 +36,14 @@ struct Missing {
     message: String,
     /// The answer says nothing without it.
     is_blind: bool,
+}
+
+impl Notices {
+    /// For an answer that has no place for numbers.
+    pub fn in_words(self) -> Vec<String> {
+        let left_out = self.left_out.as_ref().map(LeftOut::in_words);
+        self.messages.into_iter().chain(left_out).collect()
+    }
 }
 
 impl Prepared<'_> {
@@ -67,12 +79,15 @@ impl Prepared<'_> {
         let mut notices = Notices {
             not_measured: missing.iter().find(|one| one.is_blind).map(|one| one.message.clone()),
             messages: missing.into_iter().map(|one| one.message).collect(),
+            left_out: uncertain::left_out(question, db)?,
         };
         let messages = &mut notices.messages;
         messages.extend(UnsafeLists::new(db, config).notices(question.recipe_id())?);
         messages.extend(unread::crowded_folder(question, db)?);
         messages.extend(unclear::exports(question, db)?);
         messages.extend(untied::uses(question, db)?);
+        messages.extend(copied_imports::find(question, db)?);
+        messages.extend(uncertain::open_loads(question, db)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
         }

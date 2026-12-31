@@ -9045,11 +9045,11 @@
         },
         {
           "table": "clone_groups",
-          "row": "[1,\"strict\",51,3]"
+          "row": "[1,\"strict\",51,3,0]"
         },
         {
           "table": "clone_groups",
-          "row": "[2,\"strict\",47,4]"
+          "row": "[2,\"strict\",47,4,0]"
         },
         {
           "table": "clone_instances",
@@ -9722,7 +9722,7 @@
         },
         {
           "table": "clone_groups",
-          "row": "[1,\"strict\",3,2]"
+          "row": "[1,\"strict\",3,2,0]"
         },
         {
           "table": "clone_instances",

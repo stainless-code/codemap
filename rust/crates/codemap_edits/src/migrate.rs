@@ -185,7 +185,7 @@ fn find_targets(
         "SELECT id, file_path, kind, line_start, scope_local_id = 0, is_exported,
                 COALESCE(doc_comment, '') LIKE '%@deprecated%'
          FROM symbols WHERE name = ? AND file_path NOT IN {} ORDER BY file_path, line_start",
-        unfollowed::PATHS
+        unfollowed::OTHER_LANGUAGES
     );
     let all: Vec<Declaration> = ask.list(&sql, [symbol], |row| {
         Ok(Declaration {

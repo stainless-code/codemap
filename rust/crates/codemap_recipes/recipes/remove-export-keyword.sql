@@ -13,6 +13,8 @@ FROM params p
 CROSS JOIN exports e
 WHERE e.is_default = 0
   AND e.is_re_export = 0
+  -- Only TypeScript and JavaScript have the word.
+  AND e.file_path NOT IN (SELECT path FROM other_language_files)
   AND (
     p.in_file IS NULL
     OR e.file_path = rtrim(p.in_file, '/')

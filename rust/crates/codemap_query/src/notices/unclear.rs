@@ -62,9 +62,7 @@ const UNCLEAR: &str = "
           SELECT 1 FROM import_specifiers i
           CROSS JOIN imports ON imports.id = i.import_id AND imports.resolved_path = o.file_path
           WHERE i.imported_name = o.name
-        ) OR EXISTS (
-          SELECT 1 FROM module_object_uses u WHERE u.module = o.file_path AND u.name = o.name
-        )
+        ) OR (o.file_path, o.name) IN (SELECT module, name FROM module_object_uses)
       )
     ORDER BY w.file_path, w.line_start, w.module, s.file_path, s.line_start";
 

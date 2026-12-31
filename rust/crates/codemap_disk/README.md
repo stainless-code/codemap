@@ -27,7 +27,7 @@ planned.look(|| is_file(&new_path)); // true, and the disk is as before
 
 ## What it compares
 
-For each path that somebody asked for, also if nothing was there: the disk, the number of the file, its size, and the times of the last change of its content and of its settings (`ctime`). Behind a link, the same for what it leads to. A folder has another time as soon as a name in it comes, goes or changes. `lstat` for all of it, on up to 8 threads, takes 6 ms for 8,700 paths and 26 ms for 35,000 (Mac Studio, December 2026), and no other program has to start.
+For each path that somebody asked for, also if nothing was there: the disk, the number of the file, its size, and the times of the last change of its content and of its settings (`ctime`). Behind a link, the same for what it leads to. A folder has another time as soon as a name in it comes, goes or changes. That counts only if somebody has read its names: of a folder that was only asked for its kind or its real path, such as `/tmp` above a project, only the disk and the number count. `lstat` for all of it, on up to 8 threads, takes 6 ms for 8,700 paths and 26 ms for 35,000 (Mac Studio, December 2026), and no other program has to start.
 
 `ctime` is what catches a program that sets the old time again, and a change through another name of the same file.
 
@@ -37,8 +37,8 @@ Two changes in a row can have the same time: on ext4 the clock only moves every 
 
 It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. A time in the future is never sure, and `doubt()` says that a look depended on something else.
 
-What was missing counts as long as its folder is old enough. Else it could have been there during the look.
+What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure.
 
 ## Nobody looks past it
 
-`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, see `parallel.rs` in `codemap_index`. Git reads the disk by itself, so `look_at_rules_of_git` and `look_at_folders` in `codemap_project` name what it goes by.
+`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, see `parallel.rs` in `codemap_index`. Git reads the disk by itself, so `git_rules.rs` and `folders.rs` in `codemap_project` name what it goes by.

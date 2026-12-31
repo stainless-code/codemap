@@ -8,7 +8,7 @@ UNION ALL SELECT 'bindings', json_array("reference_id", "resolved_symbol_id", "r
 UNION ALL SELECT 'boundary_rules', json_array("name", "from_glob", "to_glob", "action") FROM "boundary_rules"
 UNION ALL SELECT 'call_sources', json_array("source_path", "file_path") FROM "call_sources"
 UNION ALL SELECT 'calls', json_array("id", "file_path", "caller_name", "caller_scope", "callee_name", "line_start", "column_start", "column_end", "args_count", "is_method_call", "is_constructor_call", "is_optional_chain", "is_optional_member", "callee_symbol_id", "callee_resolution_kind", "provenance", "caller_symbol_id", "this_class_scope_id", "this_is_static", "scope_local_id", "receiver_type", "receiver_symbol_id") FROM "calls"
-UNION ALL SELECT 'clone_groups', json_array("id", "mode", "token_length", "instance_count") FROM "clone_groups"
+UNION ALL SELECT 'clone_groups', json_array("id", "mode", "token_length", "instance_count", "is_imports") FROM "clone_groups"
 UNION ALL SELECT 'clone_instances', json_array("id", "group_id", "file_path", "line_start", "line_end", "token_start", "token_length") FROM "clone_instances"
 UNION ALL SELECT 'clone_token_streams', json_array("content_hash", "mode", "token_count", "tokens", "lines") FROM "clone_token_streams"
 UNION ALL SELECT 'components', json_array("id", "file_path", "name", "props_type", "hooks_used", "is_default_export") FROM "components"

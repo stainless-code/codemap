@@ -1059,21 +1059,22 @@ The pass concatenates every cached stream into one integer array with a **separa
 
 Group ids and instance order are assigned deterministically — groups by `(token_length desc, instance_count desc, first instance)`, instances by `(file_path, token_start)` — so two runs over the same tree write byte-identical rows and goldens stay stable.
 
-| Column (`clone_groups`) | Type       | Description                                                                                         |
-| ----------------------- | ---------- | --------------------------------------------------------------------------------------------------- |
-| id                      | INTEGER PK | Deterministic rank of the group in the detection pass, starting at 1.                               |
-| mode                    | TEXT       | Matching mode recorded on the group (`strict` today).                                               |
-| token_length            | INTEGER    | Length of the repeated run in code tokens (`>= clones.minTokens`; `/`, `f:*`, `hole` do not count). |
-| instance_count          | INTEGER    | Number of occurrences (files × positions) in the group.                                             |
+| Column (`clone_groups`) | Type       | Description                                                                                                                                                                      |
+| ----------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id                      | INTEGER PK | Deterministic rank of the group in the detection pass, starting at 1.                                                                                                            |
+| mode                    | TEXT       | Matching mode recorded on the group (`strict` today).                                                                                                                            |
+| token_length            | INTEGER    | Length of the repeated run in code tokens (`>= clones.minTokens`; `/`, `f:*`, `hole` do not count). For whole files with little code, the Rust version counts their imports too. |
+| instance_count          | INTEGER    | Number of occurrences (files × positions) in the group.                                                                                                                          |
+| is_imports              | INTEGER    | 1 for a list of `import`, `export … from` and `require`. Only the Rust version sets it; the recipes leave these groups out.                                                      |
 
-| Column (`clone_instances`) | Type       | Description                                                                      |
-| -------------------------- | ---------- | -------------------------------------------------------------------------------- |
-| id                         | INTEGER PK | Insertion order — groups in rank order, instances by `(file_path, token_start)`. |
-| group_id                   | INTEGER    | FK → `clone_groups.id` (`ON DELETE CASCADE`).                                    |
-| file_path                  | TEXT       | FK → `files.path` (`ON DELETE CASCADE`).                                         |
-| line_start / line_end      | INTEGER    | 1-based span of the run in the file.                                             |
-| token_start                | INTEGER    | 0-based index of the first token in that file's stream.                          |
-| token_length               | INTEGER    | Token count of this instance (equals the group's `token_length`).                |
+| Column (`clone_instances`) | Type       | Description                                                                                                                               |
+| -------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| id                         | INTEGER PK | Insertion order — groups in rank order, instances by `(file_path, token_start)`.                                                          |
+| group_id                   | INTEGER    | FK → `clone_groups.id` (`ON DELETE CASCADE`).                                                                                             |
+| file_path                  | TEXT       | FK → `files.path` (`ON DELETE CASCADE`).                                                                                                  |
+| line_start / line_end      | INTEGER    | 1-based span of the run in the file.                                                                                                      |
+| token_start                | INTEGER    | 0-based index of the first token in that file's stream.                                                                                   |
+| token_length               | INTEGER    | Token count of this instance (equals the group's `token_length`, except for whole files, where the imports before the code are left out). |
 
 Both tables are additive and derived, so a v41 index that predates them is **not** a rebuild trigger. The toggle itself is: `meta.clones_enabled` records the state at the last reindex and a mismatch upgrades the next incremental run to a full rebuild, because only a full pass tokenises every file. Bundled recipe `clones` (groups with instances) is documented in [`templates/recipes/clones.md`](../templates/recipes/clones.md); ranking files by duplicated code is `files-by-duplicated-tokens` ([`templates/recipes/files-by-duplicated-tokens.md`](../templates/recipes/files-by-duplicated-tokens.md)); `duplicates` stays the whole-function structural matcher.
 
@@ -1656,10 +1657,6 @@ Key covering indexes:
 | `idx_imports_source`        | `source, file_path`                                                                            | "Who imports X?" queries                            |
 | `idx_imports_resolved`      | `resolved_path, file_path`                                                                     | Resolved path lookups                               |
 | `idx_exports_name`          | `name, file_path, kind, is_default`                                                            | Export lookup by name                               |
-| `idx_components_name`       | `name, file_path, props_type, hooks_used`                                                      | Component search by name                            |
 | `idx_components_file`       | `file_path, name`                                                                              | Components in a directory                           |
 | `idx_dependencies_to`       | `to_path, from_path`                                                                           | Reverse dependency lookups                          |
 | `idx_markers_kind`          | `kind, file_path, line_number, content`                                                        | Marker listing by kind                              |
-| `idx_css_variables_name`    | `name, value, scope, file_path`                                                                | CSS token lookup by name                            |
-| `idx_css_classes_name`      | `name, file_path, is_module`                                                                   | CSS class lookup                                    |
-| `idx_css_keyframes_name`    | `name, file_path`                                                                              | Keyframe lookup                                     |

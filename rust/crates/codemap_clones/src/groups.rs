@@ -3,19 +3,17 @@ use std::cmp::Reverse;
 use rustc_hash::FxHashMap;
 
 use crate::code::Code;
-use crate::repeats::{Repeat, repeats};
-
-pub(crate) type Group = Repeat;
+use crate::repeats::{Candidates, Repeat, repeats};
 
 /// The longest repeats first, without those that a longer one already covers at
 /// each of their places.
-pub(crate) fn groups(code: &Code, tokens: Vec<u32>, min_tokens: u32) -> Vec<Group> {
-    let mut repeats = repeats(code, tokens, min_tokens);
+pub(crate) fn groups(code: &Code, candidates: &Candidates, min_tokens: u32) -> Vec<Repeat> {
+    let mut repeats = repeats(code, candidates, min_tokens);
     repeats.sort_by(|a, b| {
         let key = |repeat: &Repeat| (Reverse(repeat.length), Reverse(repeat.starts.len()));
         key(a).cmp(&key(b)).then_with(|| a.starts.cmp(&b.starts))
     });
-    let mut kept: Vec<Group> = Vec::new();
+    let mut kept: Vec<Repeat> = Vec::new();
     let mut kept_at: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
     for repeat in repeats {
         let is_covered = kept_at.get(&repeat.starts[0]).is_some_and(|groups| {

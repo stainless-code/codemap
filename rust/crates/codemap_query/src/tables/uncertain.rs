@@ -1,0 +1,81 @@
+//! `uncertain_uses`: things in Python that no code uses, but that a decorator, a
+//! framework, a test tool or a text may use.
+
+use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{UNCERTAIN_USES, has_query_table};
+use codemap_mentions::{Problem, find_name_mentions};
+use codemap_modules::PythonModules;
+use codemap_project::Config;
+
+use super::computed;
+
+const MENTIONS: &str =
+    "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
+const MODULES: &str = "
+    DROP TABLE IF EXISTS temp.installed_modules;
+    CREATE TEMP TABLE installed_modules (path);
+    DROP TABLE IF EXISTS temp.computed_names;
+    CREATE TEMP TABLE computed_names (pattern, file_path, line_start)";
+
+pub(super) fn fill(
+    db: &Connection,
+    config: &Config,
+    files: Option<&[String]>,
+) -> Result<(), Problem> {
+    db.execute_batch(MODULES)?;
+    if let Some(modules) = codemap_index::python_modules(config) {
+        add_name_mentions(db, config, &modules, files)?;
+        add_modules(db, &modules)?;
+    }
+    db.execute_batch(UNCERTAIN_USES)?;
+    db.execute_batch(include_str!("uncertain.sql"))?;
+    Ok(())
+}
+
+/// Texts that name something in Python. Several tables come from them.
+pub(super) fn add_name_mentions(
+    db: &Connection,
+    config: &Config,
+    modules: &PythonModules,
+    files: Option<&[String]>,
+) -> Result<(), Problem> {
+    if has_query_table(db, "name_mentions")? {
+        return Ok(());
+    }
+    let mentions = find_name_mentions(db, config, modules, files)?;
+    db.execute_batch(MENTIONS)?;
+    let mut insert = db.prepare("INSERT INTO temp.name_mentions VALUES (?, ?, ?, ?, ?)")?;
+    for mention in mentions {
+        let place = (mention.named_in, mention.line, mention.is_note);
+        insert.execute((mention.path, mention.name, place.0, place.1, place.2))?;
+    }
+    Ok(())
+}
+
+/// What code outside of the project can load, and what code in it loads by a name
+/// that it puts together.
+fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()> {
+    let mut files = db.prepare("SELECT path FROM files WHERE language = 'python'")?;
+    let mut insert = db.prepare("INSERT INTO temp.installed_modules VALUES (?)")?;
+    let files = files.query_map([], |row| row.get::<_, String>(0))?;
+    for file in files {
+        let file = file?;
+        if modules.is_installed(&file) {
+            insert.execute([file])?;
+        }
+    }
+    let mut names = db.prepare(
+        "SELECT d.file_path, d.source_text, d.line_start
+         FROM files f CROSS JOIN dynamic_imports d ON d.file_path = f.path
+         WHERE f.language = 'python' AND d.source_kind = 'expression'",
+    )?;
+    let mut insert = db.prepare("INSERT INTO temp.computed_names VALUES (?, ?, ?)")?;
+    let mut names = names.query([])?;
+    while let Some(row) = names.next()? {
+        let (file, expression, line): (String, String, u32) =
+            (row.get(0)?, row.get(1)?, row.get(2)?);
+        // Without a pattern, it can load any module.
+        insert.execute((computed::pattern(&expression, &file), file, line))?;
+    }
+    Ok(())
+}

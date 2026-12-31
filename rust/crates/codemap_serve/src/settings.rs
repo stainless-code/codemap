@@ -43,6 +43,18 @@ impl Settings {
         Ok(Self { place, loaded: Mutex::new(Loaded { version, config }) })
     }
 
+    /// Nobody has read the file yet, so the defaults count until then.
+    pub(crate) fn unread(place: Place) -> Result<Self, Refusal> {
+        let config = Arc::new(place.config(UserConfig::default())?);
+        Ok(Self { place, loaded: Mutex::new(Loaded { version: None, config }) })
+    }
+
+    /// Whether the settings come from the file as it is now. Otherwise it is a
+    /// program that hasn't run.
+    pub(crate) fn are_current(&self) -> bool {
+        self.place.version().is_ok_and(|version| self.loaded().version == version)
+    }
+
     fn loaded(&self) -> MutexGuard<'_, Loaded> {
         self.loaded.lock().unwrap_or_else(PoisonError::into_inner)
     }

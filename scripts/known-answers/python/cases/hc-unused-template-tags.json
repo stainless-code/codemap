@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which functions of hc/front/templatetags/hc_extras.py does nobody use? Django calls them from templates, through `@register.filter` and `@register.simple_tag`.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "exported-functions-without-callers",
+      "--params",
+      "file_path=hc/front/templatetags/hc_extras.py,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [],
+  "found": "Read by hand: every function without `@register\u2026` is used in the file"
+}

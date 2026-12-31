@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use super::{read, whole_number};
 use crate::answer::{Answer, Failure};
+use crate::checkout::{Call, Checkout};
 use crate::index::Open;
-use crate::server::{Call, Server};
 
 const MOST_PASSES: u32 = 10;
 
@@ -57,7 +57,7 @@ pub(super) const fn check_consent(is_dry_run: bool, is_agreed: bool) -> Result<(
     }
 }
 
-pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let args: Args = read(args)?;
     let refuse = |reason: &str| Failure::new(400, format!("codemap apply: {reason}"));
     let of_recipe = args.of_recipe();
@@ -73,9 +73,9 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     let Args { recipe, rows, dry_run, .. } = &args;
     let mode = if *dry_run { Mode::DryRun } else { Mode::Apply };
     // The end of the server waits for files that are being written.
-    server.life.writing(|| match (recipe, rows) {
-        (Some(id), _) => run_recipe(server, id, &args, mode, call),
-        (None, Some(rows)) => run_rows(server, rows.clone(), mode, call),
+    checkout.life.writing(|| match (recipe, rows) {
+        (Some(id), _) => run_recipe(checkout, id, &args, mode, call),
+        (None, Some(rows)) => run_rows(checkout, rows.clone(), mode, call),
         (None, None) => Err(refuse("pass recipe or rows.")),
     })
 }
@@ -85,9 +85,9 @@ pub(super) fn failure_of(problem: &Problem) -> Failure {
     Failure::new(status, problem.to_string())
 }
 
-fn open(server: &'static Server, call: &Call) -> Result<Open, Failure> {
+fn open(checkout: &Checkout, call: &Call) -> Result<Open, Failure> {
     let need = Need { reader: "This apply", churn: false, no_update: false };
-    server.index.open(&call.config, &need, call)
+    checkout.index.open(&call.config, &need, call)
 }
 
 /// With the state of the index that the rows come from, before the edits.
@@ -98,14 +98,14 @@ fn answer_from(done: &codemap_edits::Answer, news: Option<(Freshness, bool)>) ->
 }
 
 fn run_recipe(
-    server: &'static Server,
+    checkout: &Checkout,
     id: &str,
     args: &Args,
     mode: Mode,
     call: &Call,
 ) -> Result<Answer, Failure> {
     let config = &call.config;
-    let catalog = server.catalog();
+    let catalog = checkout.catalog();
     let recipe =
         catalog.find(id).ok_or_else(|| Failure::new(404, catalog.unknown(id, "codemap")))?;
     let params = args.params.clone().unwrap_or_default();
@@ -127,7 +127,7 @@ fn run_recipe(
     };
     let mut news = None;
     let mut open = |call: &Call| {
-        let Open { db, freshness, has_news } = open(server, call)?;
+        let Open { db, freshness, has_news } = open(checkout, call)?;
         news = Some((freshness, has_news));
         Ok(db)
     };
@@ -148,16 +148,11 @@ fn run_recipe(
     Ok(answer_from(&done, news))
 }
 
-fn run_rows(
-    server: &'static Server,
-    rows: Value,
-    mode: Mode,
-    call: &Call,
-) -> Result<Answer, Failure> {
+fn run_rows(checkout: &Checkout, rows: Value, mode: Mode, call: &Call) -> Result<Answer, Failure> {
     let config = &call.config;
     let rows = read_rows(rows).map_err(|problem| failure_of(&problem))?;
     // Rows alone don't need an index, but one that is there is asked.
-    let index = config.database.exists().then(|| open(server, call)).transpose()?;
+    let index = config.database.exists().then(|| open(checkout, call)).transpose()?;
     let db = index.as_ref().map(|index| &index.db);
     let done = apply_rows(db, &config.root, &rows, mode).map_err(|problem| failure_of(&problem))?;
     Ok(answer_from(&done, index.map(|index| (index.freshness, index.has_news))))

@@ -7,8 +7,8 @@ use serde_json::Value;
 use super::apply::{check_consent, failure_of};
 use super::read;
 use crate::answer::{Answer, Failure};
+use crate::checkout::{Call, Checkout};
 use crate::index::Open;
-use crate::server::{Call, Server};
 
 #[derive(Deserialize)]
 struct Args {
@@ -21,7 +21,7 @@ struct Args {
     commit_message: Option<String>,
 }
 
-pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Args { from, to, dry_run, yes, commit_message } = read(args)?;
     check_consent(dry_run, yes)
         .map_err(|reason| Failure::new(400, format!("codemap move: {reason}")))?;
@@ -34,9 +34,9 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
         commits: commit_message.is_some(),
     };
     // The end of the server waits for files that are being written.
-    server.life.writing(|| {
+    checkout.life.writing(|| {
         let need = Need { reader: "This move", churn: false, no_update: false };
-        let Open { db, freshness, has_news } = server.index.open(config, &need, call)?;
+        let Open { db, freshness, has_news } = checkout.index.open(config, &need, call)?;
         let done = move_files(&db, &request).map_err(|problem| failure_of(&problem))?;
         if let Some(message) = &commit_message {
             commit_move(&config.root, message, &done).map_err(|problem| failure_of(&problem))?;

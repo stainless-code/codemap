@@ -31,6 +31,7 @@ fn outcome(answer: &Answer, name: &str, is_dry_run: bool) -> Vec<String> {
     } else {
         format!("apply {name}: no rows applicable.")
     });
+    lines.extend(answer.hint.clone());
     lines
 }
 

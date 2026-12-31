@@ -1,5 +1,6 @@
 //! Stores the test coverage of functions, from a report that a test runner wrote.
 
+mod elsewhere;
 mod istanbul;
 mod lcov;
 mod report;
@@ -17,6 +18,7 @@ use codemap_project::Refusal;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+pub use elsewhere::Prefix;
 use sources::Source;
 
 const OUTDATED: &str = "The index is from an older build. Run `codemap --full`.";
@@ -29,6 +31,9 @@ pub struct Request<'a> {
     pub is_runtime: bool,
     /// For a server, which must not read anything outside of the project.
     pub is_confined: bool,
+    /// A folder at the start of the paths in the report that isn't here. Without
+    /// it, `ingest` looks for one itself.
+    pub strip_prefix: Option<&'a str>,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
@@ -42,6 +47,18 @@ pub struct Summary {
     pub changed_files: Vec<String>,
     /// Rows of files that aren't in the index any more.
     pub pruned_orphans: usize,
+    /// The folder of the project that relative paths count from, because the
+    /// report of a package lies there.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub counted_from: String,
+    /// The folder that was dropped from the start of the paths, because the
+    /// report comes from a checkout elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stripped_prefix: Option<String>,
+    /// Folders that somebody can pass as the prefix to strip, when it isn't clear
+    /// which one is right.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub possible_prefixes: Vec<Prefix>,
     pub format: Format,
     #[serde(skip)]
     pub source: PathBuf,
@@ -107,7 +124,8 @@ pub fn ingest(db: &mut Connection, root: &Path, request: &Request) -> Result<Sum
         }
         Source::V8 { folder, files } => (Format::V8, v8::read(root, folder, files)?),
     };
-    store::store(db, root, &report, format, &source).map_err(sql)
+    let strip_prefix = request.strip_prefix.map(|prefix| report.folder(prefix)).transpose()?;
+    store::store(db, root, &report, format, &source, strip_prefix.as_deref()).map_err(sql)
 }
 
 /// Files with coverage from before their last change. Each run of the index

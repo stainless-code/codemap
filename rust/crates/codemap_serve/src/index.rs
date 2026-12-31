@@ -1,21 +1,23 @@
 //! The index of a server: made while the server already answers, and opened
 //! for each call.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
-    AutoIndexed, Choose, Freshness, Need, Opened, Part, Problem, Running, has_index,
+    AutoIndexed, Choose, Freshness, Memory, Need, Opened, Part, Problem, Running, has_index,
     has_whole_index, open_current, open_if_current, open_only_imports, open_part,
 };
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
 use crate::answer::Failure;
+use crate::checkout::Call;
 use crate::helper::{Done, Helper, Work};
-use crate::server::Call;
+use crate::runs::Runs;
 use crate::watch::Watch;
 
 /// Clients of MCP often give up after 60 s.
@@ -49,27 +51,31 @@ pub(crate) struct Index {
     /// For the index of another commit
     base_run: Helper,
     pub(crate) watch: Watch,
+    memory: Memory,
+    last_question: Mutex<Option<Instant>>,
 }
 
 impl Index {
-    pub(crate) fn new() -> Self {
-        Self { run: Helper::new(), base_run: Helper::new(), watch: Watch::default() }
+    /// Runs end without `needs`.
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<PathBuf>) -> Self {
+        Self {
+            run: Helper::new(runs, needs.clone()),
+            base_run: Helper::new(runs, needs),
+            watch: Watch::default(),
+            memory: Memory::default(),
+            last_question: Mutex::default(),
+        }
     }
 
     /// The index for an answer, up to date unless the config forbids that.
-    pub(crate) fn open(
-        &'static self,
-        config: &Config,
-        need: &Need,
-        call: &Call,
-    ) -> Refusable<Open> {
+    pub(crate) fn open(&self, config: &Config, need: &Need, call: &Call) -> Refusable<Open> {
         self.open_with(config, need, None, call)
     }
 
     /// As [`Self::open`], for a question that needs only some files as long as
     /// there is no index of all. If a run for all is going on, it waits for that.
     pub(crate) fn open_part(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         choose: Choose,
@@ -85,7 +91,7 @@ impl Index {
     /// Nothing of that is left for the next call. So if it takes too long, a run
     /// for the whole index begins, which goes on after this call.
     pub(crate) fn open_imports(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         call: &Call,
@@ -108,12 +114,13 @@ impl Index {
     }
 
     fn open_with(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         choose: Option<Choose>,
         call: &Call,
     ) -> Refusable<Open> {
+        *self.last_question.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         let mut auto_indexed = None;
         let mut need = *need;
         let mut part: Option<Part> = None;
@@ -121,10 +128,12 @@ impl Index {
             if let Some(newer) = newer_version(config) {
                 return Err(newer);
             }
+            let mut commit = None;
             let opened = if config.auto_index && !need.no_update {
-                let db = open_if_current(config, &need)
+                let db = open_if_current(config, &need, &self.memory)
                     .map_err(|problem| why_unreadable(config, need, &problem))?;
-                db.map(|db| Opened { db, freshness: None })
+                commit = db.as_ref().map(|(_, commit)| commit.clone());
+                db.map(|(db, _)| Opened { db, freshness: None })
             } else {
                 // A run of this call has stored what was chosen for it.
                 let chosen = || Ok(part.clone());
@@ -141,7 +150,11 @@ impl Index {
                 let has_news = freshness.is_some() || auto_indexed.is_some();
                 let freshness = match freshness {
                     Some(freshness) => freshness,
-                    None => Freshness::read(&db, config).map_err(broken)?,
+                    None => match commit {
+                        Some(commit) => Freshness::read_at(&db, commit),
+                        None => Freshness::read(&db, config),
+                    }
+                    .map_err(broken)?,
                 };
                 let mut freshness = Freshness { auto_indexed, ..freshness };
                 self.watch.describe(&mut freshness, config.auto_index);
@@ -170,12 +183,7 @@ impl Index {
 
     /// The index as it is, for what doesn't depend on the files. Makes one only
     /// if there is none that can be read.
-    pub(crate) fn open_any(
-        &'static self,
-        config: &Config,
-        reader: &str,
-        call: &Call,
-    ) -> Refusable<Open> {
+    pub(crate) fn open_any(&self, config: &Config, reader: &str, call: &Call) -> Refusable<Open> {
         if let Some(newer) = newer_version(config) {
             return Err(newer);
         }
@@ -194,9 +202,22 @@ impl Index {
         }
     }
 
+    /// Looks once more after a run in the background, so that the next question only
+    /// compares times. Not while nobody asks: people edit for hours beside a server
+    /// that they don't use.
+    pub(crate) fn look_ahead(&self, config: &Config) {
+        const IN_USE: Duration = Duration::from_mins(10);
+        let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
+        if config.auto_index && last.is_some_and(|last| last.elapsed() < IN_USE) {
+            let need = Need { reader: "codemap", churn: true, no_update: false };
+            // If it fails, the next question says why.
+            drop(open_if_current(config, &need, &self.memory));
+        }
+    }
+
     /// Brings the index up to date, also if questions don't. Gives what the run
     /// did, if there was anything to do.
-    pub(crate) fn update(&'static self, config: &Config) -> Refusable<Option<AutoIndexed>> {
+    pub(crate) fn update(&self, config: &Config) -> Refusable<Option<AutoIndexed>> {
         if let Some(newer) = newer_version(config) {
             return Err(newer);
         }
@@ -220,7 +241,7 @@ impl Index {
 
     /// Makes the index of another commit, unless it is there. If that is not
     /// possible, whoever opens it gets the reason.
-    pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
+    pub(crate) fn prepare_base(&self, base: &Base, call: &Call) -> Refusable<()> {
         let work = Work { command: &[BASE_INDEX, base.commit], config: base.config, part: None };
         let not_yet = || {
             "The index of the base commit is being built. Repeat the same call in a few seconds."

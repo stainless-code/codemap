@@ -1,0 +1,22 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `attach_enctype_error_multidict` (src/flask/debughelpers.py) directly? The import is inside of the function.",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "impact",
+      "attach_enctype_error_multidict",
+      "--in",
+      "src/flask/debughelpers.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": ["src/flask/wrappers.py#Request._load_form_data"],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

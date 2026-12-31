@@ -465,6 +465,7 @@ fn a_question_about_tests_reads_only_the_imports() {
         if id == 2 {
             assert!(answer.contains(r#"\"mode\":\"imports\",\"files\":4"#), "{answer}");
             assert!(answer.contains(r#"\"coverage\":\"full\""#), "{answer}");
+            assert!(!answer.contains("No indexed commit"), "{answer}");
         }
     }
 
@@ -738,7 +739,10 @@ fn a_path_of_another_checkout_is_no_calm_answer() {
     git(root, &["commit", "-qm", "one"]);
     git(root, &["worktree", "add", "-q", "worktrees/other"]);
     let inside = "worktrees/other/a.css";
-    let full = root.join(inside).to_str().unwrap().to_owned();
+    let beside = tempfile::tempdir().unwrap();
+    let clone = dunce::canonicalize(beside.path()).unwrap().join("clone");
+    git(root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    let full = clone.join("a.css").to_str().unwrap().to_owned();
     let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
     for (id, (tool, arguments)) in [
         ("affected", json!({ "paths": ["a.css", inside] })),

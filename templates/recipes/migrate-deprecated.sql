@@ -27,7 +27,7 @@ targets AS MATERIALIZED (
   FROM symbols s
   JOIN wanted w ON s.name = w.symbol
   WHERE s.scope_local_id = 0
-    AND s.file_path NOT IN (SELECT path FROM structure_only_files)
+    AND s.file_path NOT IN (SELECT path FROM other_language_files)
     AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
     AND CASE
       WHEN w.require_deprecated = 0 THEN
@@ -352,7 +352,7 @@ use_rows AS (
           AND c.line_start = r.line_start
           AND c.column_start = r.column_start
           AND c.callee_name = r.name
-          AND (c.provenance IS NULL OR c.provenance = 'ast')
+          AND c.provenance IS NOT 'creates'
       ) THEN 'call_site'
       ELSE 'reference'
     END,

@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       source TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require')),
+      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy')),
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS files (
         )
       ),
       provenance TEXT CHECK (
-        provenance IS NULL OR provenance IN ('ast', 'creates')
+        provenance IS NULL OR provenance IN ('ast', 'creates', 'fixture')
       ),
       -- Same file as the call, so both are always replaced together. A foreign
       -- key would need an index.
@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS files (
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -505,7 +505,8 @@ CREATE TABLE IF NOT EXISTS files (
       id             INTEGER PRIMARY KEY,
       mode           TEXT NOT NULL CHECK (mode IN ('strict','renamed','loose')),
       token_length   INTEGER NOT NULL,
-      instance_count INTEGER NOT NULL
+      instance_count INTEGER NOT NULL,
+      is_imports     INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS clone_instances (
@@ -555,17 +556,18 @@ CREATE TABLE IF NOT EXISTS files (
       SELECT file_path, line_number, source, is_type_only, resolved_path IS NOT NULL
       FROM imports
       WHERE (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
-        AND file_path NOT IN (SELECT path FROM structure_only_files)
+        AND file_path NOT IN (SELECT path FROM other_language_files)
       UNION ALL
       SELECT file_path, line_start, re_export_source, 0, NULL
       FROM exports
       WHERE is_re_export = 1 AND re_export_resolved_path IS NULL
+        AND file_path NOT IN (SELECT path FROM other_language_files)
       UNION ALL
       SELECT file_path, line_start, source_text, 0, resolved_path IS NOT NULL
       FROM dynamic_imports
       WHERE source_kind = 'literal'
         AND (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
-        AND file_path NOT IN (SELECT path FROM structure_only_files)
+        AND file_path NOT IN (SELECT path FROM other_language_files)
     ),
     named AS (
       SELECT *, substr(source, 1, instr(source || '/', '/') - 1) AS first_part
@@ -754,6 +756,27 @@ built_in(path) AS (
   JOIN code_files c
     ON substr(c.dir, 1, length(n.declared_in) - length('package.json')) = substr(n.declared_in, 1, length(n.declared_in) - length('package.json'))
   WHERE n.package = 'nextra' AND c.name GLOB '_meta.*'
+  UNION ALL
+  -- What a person, a build, a server, pytest or Django starts in Python.
+  SELECT path
+  FROM (
+    SELECT path, rtrim(path, replace(path, '/', '')) AS dir
+    FROM other_language_files WHERE language = 'python'
+  ) p
+  WHERE substr(path, length(dir) + 1) IN (
+      'manage.py', 'setup.py', 'conftest.py', '__main__.py', 'wsgi.py', 'asgi.py',
+      'noxfile.py', 'fabfile.py', 'gunicorn.conf.py'
+    )
+    OR substr(path, length(dir) + 1) NOT GLOB '*.py*'
+    OR '/' || path GLOB '*/management/commands/*' OR '/' || path GLOB '*/migrations/*'
+    OR '/' || path GLOB '*/templatetags/*' OR '/' || path GLOB '*/docs/conf.py'
+    OR '/' || path GLOB '*/docs/source/conf.py' OR '/' || path GLOB '*/alembic/*'
+    OR (
+      substr(path, length(dir) + 1) IN ('models.py', 'admin.py', 'apps.py')
+      AND EXISTS (SELECT 1 FROM files f WHERE f.path IN (dir || 'apps.py', dir || 'migrations/__init__.py'))
+    )
+  UNION ALL
+  SELECT file_path FROM runtime_markers WHERE kind = 'main'
 )
     SELECT path, MIN(rule) AS rule
     FROM (
@@ -778,11 +801,16 @@ built_in(path) AS (
       OR '/' || f.path GLOB '*.e2e.*'
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 
+    -- What they import comes from no package.json.
+    CREATE VIEW IF NOT EXISTS other_language_files AS
+    SELECT path, language FROM files WHERE language IN ('python','go','rust');
+    -- Every question asks for them, and most projects have none.
+    CREATE INDEX IF NOT EXISTS idx_files_other_language ON files(language, path)
+    WHERE language IN ('python','go','rust');
+
     -- Nobody follows their imports and names yet, so what they use is unknown.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
-    SELECT path FROM files WHERE language = 'python';
-    -- Every question asks for them, and most projects have none.
-    CREATE INDEX IF NOT EXISTS idx_files_structure_only ON files(language, path) WHERE language = 'python';
+    SELECT path FROM files WHERE language IN ('python','go','rust') AND language <> 'python';
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue');
@@ -821,11 +849,25 @@ built_in(path) AS (
         )
       UNION
       SELECT d.to_path FROM linked l CROSS JOIN dependencies d ON d.from_path = l.path
+      UNION
+      -- Python runs the packages around a module first.
+      SELECT f.path FROM linked l
+      CROSS JOIN files f ON f.path = rtrim(
+          iif(l.path GLOB '*/__init__.py', substr(l.path, 1, length(l.path) - 12), l.path),
+          replace(iif(l.path GLOB '*/__init__.py', substr(l.path, 1, length(l.path) - 12), l.path), '/', '')
+        ) || '__init__.py'
+      WHERE l.path GLOB '*.py'
     )
     SELECT path
     FROM files
-    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs', 'python')
       AND path NOT IN (SELECT path FROM linked WHERE path IS NOT NULL);
+
+    -- Things that no code uses, but that something else may use. Empty here: a
+    -- query that reads it gets a table with this name, because filling it takes
+    -- longer than most queries.
+    CREATE VIEW IF NOT EXISTS uncertain_uses AS
+    SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
 
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,

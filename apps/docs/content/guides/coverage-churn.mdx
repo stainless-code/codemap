@@ -42,6 +42,48 @@ codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=
 
 `files-by-coverage` lists whole files, and `exports-by-coverage` only what other files can use.
 
+## A report from GitHub Actions
+
+The tests already run there, so take the report from there. In the workflow, keep it:
+
+```yaml
+- run: npx vitest run --coverage --coverage.reporter=json
+- uses: actions/upload-artifact@v7
+  with:
+    name: coverage
+    path: coverage/coverage-final.json
+```
+
+Then fetch it with the [GitHub CLI](https://cli.github.com), from a run of the commit that you have checked out:
+
+```bash
+gh run list --commit "$(git rev-parse HEAD)"
+gh run download <run-id> --name coverage --dir coverage
+codemap ingest-coverage coverage/coverage-final.json
+```
+
+The paths in this report start with a folder that you don't have, such as `/home/runner/work/app/app`. Codemap drops it and says so:
+
+```text
+  elsewhere: /home/runner/work/app/app was dropped from the start of the paths, and 212 of 214 files are in the index
+```
+
+The same works for a report from a container or from another system. When more than one folder fits, or too few files do, nothing is dropped. Codemap then names the folders, and you pick one:
+
+```bash
+codemap ingest-coverage coverage/coverage-final.json --strip-prefix /home/runner/work/app/app
+```
+
+## A report of one package
+
+In a repository with many packages, the tests of a package often name its files from its own folder: `src/index.ts` for `packages/cart/src/index.ts`. Load the report from where it lies:
+
+```bash
+codemap ingest-coverage packages/cart/coverage/lcov.info
+```
+
+Codemap then looks for the files in `packages/cart`, and the answer says so. Each package has its own report. A new one replaces only the numbers of the files that it names.
+
 ## Complex and often changed
 
 This needs no coverage report, only the Git history:

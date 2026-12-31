@@ -1,0 +1,37 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `send` (hc/lib/emails.py) directly? `message.send()` and `requests.send()` are something else.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "impact",
+      "send",
+      "--in",
+      "hc/lib/emails.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "hc/lib/emails.py#login",
+    "hc/lib/emails.py#transfer_request",
+    "hc/lib/emails.py#alert",
+    "hc/lib/emails.py#verify_email",
+    "hc/lib/emails.py#report",
+    "hc/lib/emails.py#nag",
+    "hc/lib/emails.py#flapping_notice",
+    "hc/lib/emails.py#deletion_notice",
+    "hc/lib/emails.py#deletion_scheduled",
+    "hc/lib/emails.py#sms_limit",
+    "hc/lib/emails.py#call_limit",
+    "hc/lib/emails.py#sudo_code",
+    "hc/lib/emails.py#signal_rate_limited",
+    "hc/lib/tests/test_emails.py#EmailsTestCase.test_it_requires_smtp_configuration"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

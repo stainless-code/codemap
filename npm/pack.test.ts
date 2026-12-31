@@ -101,6 +101,16 @@ describe.skipIf(process.platform === "win32")("a release", () => {
     }
   });
 
+  test("a small one has only the platforms of every release", () => {
+    const small = join(work, "small");
+    pack({ ...release, out: small, isSmall: true });
+    const names = PLATFORMS.filter(({ required }) => required).map(packageName);
+    const main = readFileSync(join(small, "npm/codemap/package.json"), "utf8");
+    const { optionalDependencies } = JSON.parse(main);
+    expect(Object.keys(optionalDependencies)).toEqual(names);
+    expect(readdirSync(join(small, "npm"))).toHaveLength(names.length + 1);
+  });
+
   test("it isn't packed without a required platform", () => {
     const empty = { ...release, programs: work, out: join(work, "none") };
     expect(() => pack(empty)).toThrow("has no program for");
