@@ -15,9 +15,12 @@ pub(super) fn write_entries(
     db: &Connection,
     manifest: &ManifestFile,
     files: &IndexSet<String>,
+    is_in_workspace: bool,
 ) -> rusqlite::Result<()> {
     let name = manifest.name();
-    let is_private = manifest.fields.get("private") == Some(&Value::Bool(true)) || name.is_none();
+    let is_private = manifest.is_marked_private()
+        || name.is_none()
+        || is_in_workspace && is_of_no_use_outside(manifest);
     let mut insert = db.prepare_cached(
         "INSERT INTO package_entries
            (declared_in, package_name, is_private, kind, subpath, file_path)
@@ -33,6 +36,25 @@ pub(super) fn write_entries(
         }
     }
     Ok(())
+}
+
+/// Node runs no TypeScript below `node_modules`. So a package whose entries are
+/// its sources is only for the workspace, unless something says how to publish it.
+fn is_of_no_use_outside(manifest: &ManifestFile) -> bool {
+    const FOR_OTHERS: [&str; 3] = ["bin", "files", "publishConfig"];
+    if FOR_OTHERS.iter().any(|field| manifest.fields.contains_key(*field)) {
+        return false;
+    }
+    let entries = declared_entries(manifest);
+    let is_source = |target: &str| {
+        let is_code = without_extension(target).len() < target.len();
+        is_code.then(|| {
+            [".ts", ".tsx", ".mts", ".cts"].iter().any(|end| target.ends_with(end))
+                && !target.contains(".d.")
+        })
+    };
+    let mut kinds = entries.iter().filter_map(|(_, target)| is_source(target)).peekable();
+    kinds.peek().is_some() && kinds.all(|is_source| is_source)
 }
 
 /// Subpath and target.

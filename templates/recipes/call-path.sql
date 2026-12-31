@@ -154,20 +154,24 @@ call_walk(node, file, symbol, hops_left) AS (
       )
     )
 ),
+-- `is_nearest` marks one definition for each name, the one with the fewest hops.
 call_nearest AS (
-  SELECT node, file, symbol, MIN(hops_left) AS hops_left
-  FROM call_walk
-  WHERE file IS NULL OR file != ''
-  GROUP BY node, file, symbol
+  SELECT
+    node, file, symbol, hops_left,
+    is_by_name = 1 AND ROW_NUMBER() OVER (
+      PARTITION BY node, is_by_name ORDER BY hops_left
+    ) = 1 AS is_nearest
+  FROM (
+    SELECT
+      node, file, symbol, MIN(hops_left) AS hops_left,
+      file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM members m WHERE m.id = symbol) AS is_by_name
+    FROM call_walk
+    WHERE file IS NULL OR file != ''
+    GROUP BY node, file, symbol
+  )
 ),
-name_nearest AS (
-  SELECT node, file, symbol, MIN(hops_left) AS hops_left
-  FROM call_nearest cn
-  WHERE file IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM members m WHERE m.id = cn.symbol)
-  GROUP BY node
-),
--- The calls that lead one hop nearer, by the same rules.
+-- The calls that lead one hop nearer, by the same rules. Each arm looks its calls
+-- up by index, for one definition at a time.
 call_step(
   id, caller, file, symbol, callee, next_node, next_file, next_symbol, hops_left
 ) AS (
@@ -175,71 +179,66 @@ call_step(
     c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
     c.callee_name, n.node, n.file, n.symbol, n.hops_left + 1
   FROM call_nearest n
-  CROSS JOIN followed_calls c ON c.callee_name = n.node
-  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE n.file IS NULL
-    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = n.node)
-    AND (
-      c.callee_resolution_kind IS NOT 'library'
-      OR NOT (SELECT yes FROM to_is_own)
-    )
-  UNION ALL
-  SELECT
-    c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
-    c.callee_name, n.node, n.file, n.symbol, n.hops_left + 1
-  FROM call_nearest n
-  CROSS JOIN symbols d ON d.name = n.node
-    AND (
-      d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
-      -- `constructor(private save: () => void)` declares a property.
-      OR d.class_scope_id IS NOT NULL
-    )
-  CROSS JOIN followed_calls c ON c.callee_symbol_id = d.id
-  WHERE n.file IS NULL
-    AND c.provenance IS NOT 'creates'
-  UNION ALL
-  SELECT
-    c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
-    c.callee_name, n.node, n.file, n.symbol, n.hops_left + 1
-  FROM call_nearest n
-  CROSS JOIN followed_calls c ON c.callee_symbol_id = n.symbol
-  WHERE n.symbol != 0
-  UNION ALL
-  SELECT
-    c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
-    c.callee_name, n.node, n.file, n.symbol, n.hops_left + 1
-  FROM call_nearest n
-  CROSS JOIN followed_calls c ON c.callee_name = n.node AND c.file_path = n.file
-  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE c.provenance IS NOT 'creates'
-    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
-    AND c.callee_resolution_kind IS NOT 'library'
-  UNION ALL
-  SELECT
-    c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
-    c.callee_name, n.node, n.file, n.symbol, n.hops_left + 1
-  FROM name_nearest n
-  CROSS JOIN followed_calls c ON c.callee_name = n.node
-  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE c.provenance IS NOT 'creates'
-    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
-    AND c.callee_resolution_kind IS NOT 'library'
-    AND (
-      (
-        c.callee_symbol_id IS NULL
-        AND c.callee_resolution_kind IN ('imported', 're-exported')
+  CROSS JOIN followed_calls c ON c.id IN (
+    SELECT k.id
+    FROM calls k
+    LEFT JOIN symbols r ON r.id = k.callee_symbol_id
+    WHERE n.file IS NULL
+      AND k.callee_name = n.node
+      AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = n.node)
+      AND (
+        k.callee_resolution_kind IS NOT 'library'
+        OR NOT (SELECT yes FROM to_is_own)
       )
-      OR NOT EXISTS (
-        SELECT 1
-        FROM declared d
-        CROSS JOIN declared e ON e.name = d.name AND e.file_path > d.file_path
-        WHERE d.name = n.node
+    UNION ALL
+    SELECT k.id
+    FROM symbols d
+    CROSS JOIN calls k ON k.callee_symbol_id = d.id
+    WHERE n.file IS NULL
+      AND d.name = n.node
+      AND (
+        d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
+        -- `constructor(private save: () => void)` declares a property.
+        OR d.class_scope_id IS NOT NULL
       )
-    )
+      AND k.provenance IS NOT 'creates'
+    UNION ALL
+    SELECT k.id FROM calls k
+    WHERE n.symbol != 0 AND k.callee_symbol_id = n.symbol
+    UNION ALL
+    SELECT k.id
+    FROM calls k
+    LEFT JOIN symbols r ON r.id = k.callee_symbol_id
+    WHERE k.callee_name = n.node
+      AND k.file_path = n.file
+      AND k.provenance IS NOT 'creates'
+      AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+      AND k.callee_resolution_kind IS NOT 'library'
+    UNION ALL
+    SELECT k.id
+    FROM calls k
+    LEFT JOIN symbols r ON r.id = k.callee_symbol_id
+    WHERE n.is_nearest = 1
+      AND k.callee_name = n.node
+      AND k.provenance IS NOT 'creates'
+      AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+      AND k.callee_resolution_kind IS NOT 'library'
+      AND (
+        (
+          k.callee_symbol_id IS NULL
+          AND k.callee_resolution_kind IN ('imported', 're-exported')
+        )
+        OR NOT EXISTS (
+          SELECT 1
+          FROM declared d
+          CROSS JOIN declared e ON e.name = d.name AND e.file_path > d.file_path
+          WHERE d.name = n.node
+        )
+      )
+  )
 ),
 -- The best step from each node, and the best first step under the key ''. Both come
--- from one read of `call_step`: SQLite 3.54 takes at most 1,000 tables in a query
--- after it has put every CTE in the places that name it.
+-- from one read of `call_step`.
 call_best(
   caller, file, symbol, hops_left, id, next_node, next_file, next_symbol, next_hops,
   choice

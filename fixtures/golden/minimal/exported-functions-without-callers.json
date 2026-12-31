@@ -4,8 +4,8 @@
     "file_path": "src/components/shop/ShopButton.tsx",
     "line_start": 4,
     "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
+    "why": "imported_not_called",
+    "seen_at": "src/components/shop/index.ts:3",
     "coverage_pct": 0
   },
   {
@@ -40,8 +40,8 @@
     "file_path": "src/bench/call-attribution/exports.tsx",
     "line_start": 9,
     "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
+    "why": "imported_not_called",
+    "seen_at": "src/bench/call-attribution/usage.tsx:5",
     "coverage_pct": null
   },
   {
@@ -58,8 +58,8 @@
     "file_path": "src/bench/stale-multi-helpers.ts",
     "line_start": 5,
     "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
+    "why": "imported_not_called",
+    "seen_at": "src/bench/stale-multi-import.ts:1",
     "coverage_pct": null
   },
   {

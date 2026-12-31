@@ -11,6 +11,8 @@ use codemap_project::Config;
 use codemap_project::config::Overrides;
 
 const HANDED_ON: &str = "the whole module or object with `save` is passed on in b.ts:2";
+/// So that nobody else has to load `a.ts`.
+const IMPORTER: (&str, &str) = ("index.ts", "import './a';");
 const CERTAIN: &str = "codemap knows of no place that may call it.";
 const UNKNOWN_PATH: &str =
     "1 line may take it out of a file whose path is only known when the code runs, first b.ts:1";
@@ -21,6 +23,16 @@ const CASES: &[(&str, &str, &str)] = &[
     ("app.save = () => {};", "", "can't follow the object that holds `save` in a.ts:1"),
     ("export default { save() {} };", "import a from './a';\nregister(a);", HANDED_ON),
     ("export default { save() {} };", "", "can't follow the object that holds `save` in a.ts:1"),
+    (
+        "function f() { new Stream({ save() {} }); }",
+        "",
+        "can't follow the object that holds `save` in a.ts:1",
+    ),
+    (
+        "class A { hooks = { save() {} }; }",
+        "",
+        "can't follow the object that holds `save` in a.ts:1",
+    ),
     // A part of one.
     (PARTS, "import { api } from './a';\nregister(api.files);", HANDED_ON),
     (PARTS, "import { api } from './a';\nregister(api.users);", CERTAIN),
@@ -42,7 +54,7 @@ const PARTS: &str = "export const api = { files: { save() {}, last() {} }, users
 #[test]
 fn an_answer_names_who_else_may_hold_the_function() {
     for (own, other, expected) in CASES {
-        let files = [("package.json", "{}"), ("a.ts", *own), ("b.ts", *other)];
+        let files = [IMPORTER, ("package.json", "{}"), ("a.ts", *own), ("b.ts", *other)];
         let answer = ask(&files, "save", "a.ts");
         assert!(answer.contains(expected), "{own}\n{other}\n\n{answer}");
     }
@@ -91,6 +103,17 @@ const FROM_OUTSIDE: &[(&str, &str, &str)] = &[
         "the decorator `@Get` in a.ts:1 gets `list` and may call it",
     ),
     ("list", "class A { @Get() list() {} }\nclass B { @Get() list() {} }", "and 1 more like it"),
+    (
+        "Dto",
+        "class Dto {}\nclass A { add(@Body() dto: Dto) {} }",
+        "the decorator `@Body` in a.ts:2 is on something of this type, and may call `Dto`",
+    ),
+    (
+        "Dto",
+        "class Dto {}\nclass A { @Field() dto: Dto; }",
+        "the decorator `@Field` in a.ts:2 is on something of this type",
+    ),
+    ("Dto", "class Dto {}\nclass A { add(@Body() id: string, dto: Dto) {} }", CERTAIN),
     // A class whose code isn't there.
     (
         "render",
@@ -159,7 +182,8 @@ const FROM_OUTSIDE: &[(&str, &str, &str)] = &[
 #[test]
 fn an_answer_names_what_calls_a_function_from_outside() {
     for (target, code, expected) in FROM_OUTSIDE {
-        let answer = ask(&[("package.json", "{}"), ("a.ts", *code)], target, "a.ts");
+        let files = [IMPORTER, ("package.json", "{}"), ("a.ts", *code)];
+        let answer = ask(&files, target, "a.ts");
         assert!(answer.contains(expected), "{target}\n{code}\n\n{answer}");
     }
 }
@@ -192,6 +216,44 @@ fn a_module_that_is_exported_as_a_name_can_be_followed() {
 }
 
 #[test]
+fn an_answer_names_who_imports_a_file_from_outside() {
+    let page =
+        "export default function Page() {}\nexport async function load() {}\nfunction own() {}";
+    let api =
+        "export function open() {}\nexport class Shop { close() {} }\nfunction own() {}\nopen();";
+    let package = |more: &str| format!(r#"{{"name":"shop","exports":"./index.ts"{more}}}"#);
+    let ask = |more: &str, target, in_path| {
+        let files = [
+            ("package.json", &*package(more)),
+            ("index.ts", "export * from './api';"),
+            ("api.ts", api),
+            ("app/page.tsx", page),
+        ];
+        ask(&files, target, in_path)
+    };
+    let started =
+        "`app/page.tsx` is a file that a framework, a tool or a person starts, which may call";
+    for (target, in_path, expected) in [
+        ("Page", "app/page.tsx", format!("{started} `Page`")),
+        ("load", "app/page.tsx", format!("{started} `load`")),
+        ("own", "app/page.tsx", CERTAIN.to_owned()),
+        ("Shop", "api.ts", "the package `shop` offers `Shop` in index.ts".to_owned()),
+        ("close", "api.ts", "the package `shop` offers `close` in index.ts".to_owned()),
+        ("own", "api.ts", CERTAIN.to_owned()),
+        // Somebody calls it, so nobody takes it for unused.
+        ("open", "api.ts", "codemap knows of no missing one.".to_owned()),
+    ] {
+        let answer = ask("", target, in_path);
+        assert!(answer.contains(&expected), "{target}\n\n{answer}");
+    }
+    let answer = ask(r#","private":true"#, "Shop", "api.ts");
+    assert!(
+        answer.contains("nothing that codemap reads imports `index.ts`, and what else loads it"),
+        "{answer}"
+    );
+}
+
+#[test]
 fn no_script_uses_something_of_python() {
     let own = "class Box:\n    def turn(self): pass\ndef save(): pass\n";
     let other = "const Keys = { T: 'turn' };\n(x as any)[Keys.T]();
@@ -216,6 +278,7 @@ fn ask(files: &[(&str, &str)], target: &str, in_path: &str) -> String {
     let state = root.join(".codemap");
     fs::create_dir(&state).unwrap();
     for (file, code) in files {
+        fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         fs::write(root.join(file), code).unwrap();
     }
     let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();

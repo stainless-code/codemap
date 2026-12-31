@@ -7,8 +7,7 @@ sidebar:
   label: Tables for SQL
 search:
   boost: 2
-  keywords:
-    ["sql", "schema", "tables", "columns", "calls", "symbols", "sqlite", "ddl"]
+  keywords: ["sql", "schema", "tables", "columns", "calls", "symbols", "sqlite", "ddl"]
 related:
   - /recipes
   - /reference/own-recipes
@@ -63,7 +62,7 @@ WHERE from_path LIKE 'src/ui/%' AND to_path LIKE 'src/server/%'
 
 `codemap schema` prints the `CREATE` statements of your version.
 
-`calls` and `"references"` name their file by a number in the index, which halves its size in a large project. Codemap shows them with `file_path`, so you can query both like the other tables. Only a `LEFT JOIN` that finds their rows by the path alone is slow, because SQLite then reads all of them first. Ask with `NOT EXISTS` instead. Which files call nothing?
+`calls` and `"references"` are views. Their rows are in `call_rows` and `reference_rows`, which name the file by a number, and `file_numbers` has its path. That halves the index of a large project. You can query both like tables. Only a `LEFT JOIN` that finds their rows by the path alone is slow, because SQLite then reads all of them first. Ask with `NOT EXISTS` instead. Which files call nothing?
 
 ```sql
 SELECT path
@@ -71,15 +70,15 @@ FROM files
 WHERE NOT EXISTS (SELECT 1 FROM calls WHERE calls.file_path = files.path)
 ```
 
-Other programs, such as `sqlite3`, see the number: `calls.file` is an `id` of `file_numbers`, which has the `path`. In a query of Codemap, that is `main.calls`.
+In programs other than Codemap, such as `sqlite3`, every `LEFT JOIN` on these two views is that slow.
 
 Three tables are filled for each query that reads them, and never stored:
 
-| Table                                   | Holds                                                                                                                                                                                                       |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`hits`](/reference/cli#the-table-hits) | Every line that has a text, with `--text`                                                                                                                                                                   |
-| `file_mentions`                         | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, `is_note`, which is 1 for a comment or a document, and `is_string`, which is 1 where code only has the path in a string |
-| `module_object_uses`                    | What code takes from a whole module, as after `import * as x`: `module`, `name` (`*` for the whole object), `file_path`, `line_start`                                                                       |
+| Table | Holds |
+| --- | --- |
+| [`hits`](/reference/cli#the-table-hits) | Every line that has a text, with `--text` |
+| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, `is_note`, which is 1 for a comment or a document, and `is_string`, which is 1 where code only has the path in a string |
+| `module_object_uses` | What code takes from a whole module, as after `import * as x`: `module`, `name` (`*` for the whole object), `file_path`, `line_start` |
 
 Which files get into these tables is in [Languages and limits](/start/languages-and-limits).
 
@@ -93,11 +92,11 @@ One row for each file in the index.
 
 Columns: `path`, `content_hash`, `size`, `line_count`, `language`, `last_modified`, `indexed_at`, `is_barrel`, `has_side_effects`
 
-| Column             | Meaning                                                        |
-| ------------------ | -------------------------------------------------------------- |
-| `path`             | From the project folder. All other tables name files like this |
-| `is_barrel`        | 1 when the file only passes exports on                         |
-| `has_side_effects` | 1 when code at the top level runs on import                    |
+| Column | Meaning |
+| --- | --- |
+| `path` | From the project folder. All other tables name files like this |
+| `is_barrel` | 1 when the file only passes exports on |
+| `has_side_effects` | 1 when code at the top level runs on import |
 
 ### symbols
 
@@ -105,19 +104,19 @@ Functions, classes, methods, types, constants and everything else with a name.
 
 Columns: `id`, `file_path`, `name`, `kind`, `line_start`, `line_end`, `signature`, `is_exported`, `is_default_export`, `members`, `doc_comment`, `value`, `parent_name`, `visibility`, `complexity`, `cognitive_complexity`, `name_line`, `name_column_start`, `name_column_end`, `scope_local_id`, `body_line_count`, `param_count`, `nesting_depth`, `return_type`, `is_async`, `is_generator`, `body_hash`, `class_scope_id`, `value_type`, `object_path`
 
-| Column                 | Meaning                                                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`                 | `function`, `const`, `let`, `var`, `class`, `interface`, `type`, `enum`, `namespace`, `method`, `property`, `getter`, `setter`, `param` or `type-param` |
-| `parent_name`          | The class or function around it, or `NULL`                                                                                                              |
-| `line_start`           | Start of the definition. `name_line` is the line of the name                                                                                            |
-| `visibility`           | From the JSDoc tag: `public`, `private`, `internal`, `alpha` or `beta`                                                                                  |
-| `complexity`           | Ways through the function: each `if`, loop and `case` adds one                                                                                          |
-| `cognitive_complexity` | How hard it is to follow, by Sonar's rules. Nested code counts more                                                                                     |
-| `body_line_count`      | Length of a function in lines                                                                                                                           |
-| `value`                | Of a constant, when it is a simple value                                                                                                                |
-| `members`              | Of an enum, as JSON                                                                                                                                     |
-| `body_hash`            | The same for functions with the same structure                                                                                                          |
-| `scope_local_id`       | The scope it is in: `scopes.local_id` of the same file, 0 for the top level                                                                             |
+| Column | Meaning |
+| --- | --- |
+| `kind` | `function`, `const`, `let`, `var`, `class`, `interface`, `type`, `enum`, `namespace`, `method`, `property`, `getter`, `setter`, `param` or `type-param` |
+| `parent_name` | The class or function around it, or `NULL` |
+| `line_start` | Start of the definition. `name_line` is the line of the name |
+| `visibility` | From the JSDoc tag: `public`, `private`, `internal`, `alpha` or `beta` |
+| `complexity` | Ways through the function: each `if`, loop and `case` adds one |
+| `cognitive_complexity` | How hard it is to follow, by Sonar's rules. Nested code counts more |
+| `body_line_count` | Length of a function in lines |
+| `value` | Of a constant, when it is a simple value |
+| `members` | Of an enum, as JSON |
+| `body_hash` | The same for functions with the same structure |
+| `scope_local_id` | The scope it is in: `scopes.local_id` of the same file, 0 for the top level |
 
 ### type_members
 
@@ -125,8 +124,8 @@ Properties and methods of interfaces and object types.
 
 Columns: `id`, `file_path`, `symbol_name`, `name`, `type`, `is_optional`, `is_readonly`, `doc_comment`, `line_start`
 
-| Column        | Meaning                |
-| ------------- | ---------------------- |
+| Column | Meaning |
+| --- | --- |
 | `symbol_name` | The type it belongs to |
 
 ### type_heritage
@@ -135,9 +134,9 @@ What a class or interface extends or implements.
 
 Columns: `id`, `child_file_path`, `child_name`, `child_kind`, `child_line_start`, `child_scope_local_id`, `child_class_scope_id`, `relation`, `base_simple_name`, `base_qualified_name`, `base_file_path`, `base_symbol_id`, `resolution_kind`, `type_args`
 
-| Column           | Meaning                                                    |
-| ---------------- | ---------------------------------------------------------- |
-| `relation`       | `extends` or `implements`                                  |
+| Column | Meaning |
+| --- | --- |
+| `relation` | `extends` or `implements` |
 | `base_symbol_id` | The base in `symbols`, `NULL` when Codemap doesn't know it |
 
 ### function_params
@@ -146,11 +145,11 @@ The parameters of functions and methods.
 
 Columns: `id`, `file_path`, `owner_name`, `owner_kind`, `position`, `name`, `type_text`, `default_text`, `is_rest`, `is_optional`, `line_start`, `column_start`, `column_end`
 
-| Column       | Meaning                   |
-| ------------ | ------------------------- |
-| `owner_name` | The function              |
-| `position`   | From 0                    |
-| `type_text`  | The type as it is written |
+| Column | Meaning |
+| --- | --- |
+| `owner_name` | The function |
+| `position` | From 0 |
+| `type_text` | The type as it is written |
 
 ### components
 
@@ -158,8 +157,8 @@ React components.
 
 Columns: `id`, `file_path`, `name`, `props_type`, `hooks_used`, `is_default_export`
 
-| Column       | Meaning |
-| ------------ | ------- |
+| Column | Meaning |
+| --- | --- |
 | `hooks_used` | As JSON |
 
 ### file_metrics
@@ -180,10 +179,10 @@ The nested areas of a file in which names are visible.
 
 Columns: `file_path`, `local_id`, `kind`, `parent_local_id`, `line_start`, `line_end`, `owner_symbol_name`
 
-| Column            | Meaning                                    |
-| ----------------- | ------------------------------------------ |
-| `local_id`        | Number within the file. 0 is the top level |
-| `parent_local_id` | The scope around it                        |
+| Column | Meaning |
+| --- | --- |
+| `local_id` | Number within the file. 0 is the top level |
+| `parent_local_id` | The scope around it |
 
 ### decorators
 
@@ -191,8 +190,8 @@ Decorators, and what they stand on.
 
 Columns: `id`, `file_path`, `target_symbol_id`, `target_kind`, `name`, `line`, `column_start`, `args_text`
 
-| Column             | Meaning                          |
-| ------------------ | -------------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `target_symbol_id` | The decorated thing in `symbols` |
 
 ## Who uses what
@@ -203,17 +202,17 @@ One row for each call.
 
 Columns: `id`, `file_path`, `caller_name`, `caller_scope`, `callee_name`, `line_start`, `column_start`, `column_end`, `args_count`, `is_method_call`, `is_constructor_call`, `is_optional_chain`, `is_optional_member`, `callee_symbol_id`, `callee_resolution_kind`, `provenance`, `caller_symbol_id`, `this_class_scope_id`, `this_is_static`, `scope_local_id`, `receiver_type`, `receiver_symbol_id`
 
-| Column                   | Meaning                                                                                                                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `caller_name`            | The function around the call, or `<module>`                                                                                                                                       |
-| `caller_symbol_id`       | The same in `symbols`. `NULL` at the top level of a file                                                                                                                          |
-| `caller_scope`           | The caller with everything around it, such as `UserService.run`                                                                                                                   |
-| `callee_name`            | As it is written: `save`, `user.save` or `this.save`. `user["save"]` counts as `user.save`                                                                                        |
-| `callee_symbol_id`       | The called function in `symbols`. `NULL` when Codemap doesn't know it                                                                                                             |
+| Column | Meaning |
+| --- | --- |
+| `caller_name` | The function around the call, or `<module>` |
+| `caller_symbol_id` | The same in `symbols`. `NULL` at the top level of a file |
+| `caller_scope` | The caller with everything around it, such as `UserService.run` |
+| `callee_name` | As it is written: `save`, `user.save` or `this.save`. `user["save"]` counts as `user.save` |
+| `callee_symbol_id` | The called function in `symbols`. `NULL` when Codemap doesn't know it |
 | `callee_resolution_kind` | How it was found: `same-file`, `imported`, `re-exported`, `library`, `global` or `unresolved`. `key` for a call such as `store[key]()`, whose name only the running program knows |
-| `args_count`             | `NULL` with a spread argument                                                                                                                                                     |
-| `provenance`             | `creates` marks a row that is no call: the function stores another one in an object                                                                                               |
-| `line_start`             | Where in the file. Lines count from 1, columns from 0                                                                                                                             |
+| `args_count` | `NULL` with a spread argument |
+| `provenance` | `creates` marks a row that is no call: the function stores another one in an object |
+| `line_start` | Where in the file. Lines count from 1, columns from 0 |
 
 ### references
 
@@ -221,10 +220,10 @@ Each place where a name is used. The table needs quotes in SQL: `"references"`.
 
 Columns: `id`, `file_path`, `name`, `line_start`, `column_start`, `column_end`, `kind`, `scope_local_id`, `is_write`, `is_optional_member`, `is_shorthand`, `unindexed_scope_local_id`, `is_qualifier`, `taken_members`
 
-| Column           | Meaning                                                                     |
-| ---------------- | --------------------------------------------------------------------------- |
-| `kind`           | `value`, `type`, `jsx` or `member`                                          |
-| `is_write`       | 1 where the name gets a value                                               |
+| Column | Meaning |
+| --- | --- |
+| `kind` | `value`, `type`, `jsx` or `member` |
+| `is_write` | 1 where the name gets a value |
 | `scope_local_id` | The scope it is in: `scopes.local_id` of the same file, 0 for the top level |
 
 ### bindings
@@ -233,11 +232,11 @@ Which definition a use in `references` means.
 
 Columns: `reference_id`, `resolved_symbol_id`, `resolution_kind`, `is_external`
 
-| Column               | Meaning                                 |
-| -------------------- | --------------------------------------- |
-| `reference_id`       | The use, `references.id`                |
+| Column | Meaning |
+| --- | --- |
+| `reference_id` | The use, `references.id` |
 | `resolved_symbol_id` | The definition, `symbols.id`, or `NULL` |
-| `is_external`        | 1 when it comes from a package          |
+| `is_external` | 1 when it comes from a package |
 
 ### jsx_elements
 
@@ -245,9 +244,9 @@ JSX tags.
 
 Columns: `id`, `file_path`, `component_name`, `line_start`, `line_end`, `column_start`, `column_end`, `is_self_closing`, `is_fragment`, `namespace_prefix`, `parent_element_id`, `children_count`, `is_lowercase`
 
-| Column              | Meaning                              |
-| ------------------- | ------------------------------------ |
-| `is_lowercase`      | 1 for an HTML tag such as `div`      |
+| Column | Meaning |
+| --- | --- |
+| `is_lowercase` | 1 for an HTML tag such as `div` |
 | `parent_element_id` | The tag around it, `jsx_elements.id` |
 
 ### jsx_attributes
@@ -256,8 +255,8 @@ The attributes of JSX tags.
 
 Columns: `id`, `element_id`, `name`, `line`, `column_start`, `column_end`, `value_kind`, `value_text`
 
-| Column       | Meaning                    |
-| ------------ | -------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `element_id` | The tag, `jsx_elements.id` |
 
 ### import_only_uses
@@ -266,10 +265,10 @@ A view: what `.vue`, `.svelte`, `.astro` and `.mdx` files import. Codemap reads 
 
 Columns: `symbol_id`, `file_path`, `line_start`, `column_start`, `is_whole_module`
 
-| Column            | Meaning                          |
-| ----------------- | -------------------------------- |
-| `symbol_id`       | The imported thing, `symbols.id` |
-| `is_whole_module` | 1 for `import * as`              |
+| Column | Meaning |
+| --- | --- |
+| `symbol_id` | The imported thing, `symbols.id` |
+| `is_whole_module` | 1 for `import * as` |
 
 ## Imports and exports
 
@@ -279,11 +278,11 @@ Which file imports which. The shortest way to ask about files.
 
 Columns: `from_path`, `to_path`, `kind`
 
-| Column      | Meaning                               |
-| ----------- | ------------------------------------- |
-| `from_path` | The importing file                    |
-| `to_path`   | The imported file                     |
-| `kind`      | `static`, or `dynamic` for `import()` |
+| Column | Meaning |
+| --- | --- |
+| `from_path` | The importing file |
+| `to_path` | The imported file |
+| `kind` | `static`, or `dynamic` for `import()` |
 
 ### imports
 
@@ -291,11 +290,11 @@ Import statements, and `require()`.
 
 Columns: `id`, `file_path`, `source`, `kind`, `resolved_path`, `specifiers`, `is_type_only`, `line_number`, `line_end`
 
-| Column          | Meaning                                  |
-| --------------- | ---------------------------------------- |
-| `source`        | As it is written, such as `~/utils/date` |
-| `resolved_path` | The file it leads to, or `NULL`          |
-| `specifiers`    | The imported names, as JSON              |
+| Column | Meaning |
+| --- | --- |
+| `source` | As it is written, such as `~/utils/date` |
+| `resolved_path` | The file it leads to, or `NULL` |
+| `specifiers` | The imported names, as JSON |
 
 ### import_specifiers
 
@@ -303,11 +302,11 @@ One row for each imported name.
 
 Columns: `id`, `file_path`, `import_id`, `source`, `line`, `column_start`, `column_end`, `imported_name`, `imported_line`, `imported_column`, `local_name`, `kind`, `is_type_only`, `specifier_column_start`, `specifier_column_end`
 
-| Column          | Meaning                     |
-| --------------- | --------------------------- |
-| `import_id`     | The statement, `imports.id` |
-| `imported_name` | The name in the other file  |
-| `local_name`    | The name in this file       |
+| Column | Meaning |
+| --- | --- |
+| `import_id` | The statement, `imports.id` |
+| `imported_name` | The name in the other file |
+| `local_name` | The name in this file |
 
 ### exports
 
@@ -315,9 +314,9 @@ Exported names.
 
 Columns: `id`, `file_path`, `name`, `kind`, `is_default`, `re_export_source`, `re_export_resolved_path`, `re_export_imported_name`, `line_start`, `line_end`, `column_start`, `column_end`, `local_line`, `local_column`, `is_re_export`, `statement_line_start`, `is_type_only`
 
-| Column             | Meaning                          |
-| ------------------ | -------------------------------- |
-| `is_re_export`     | 1 for `export … from`            |
+| Column | Meaning |
+| --- | --- |
+| `is_re_export` | 1 for `export … from` |
 | `re_export_source` | The file or package after `from` |
 
 ### re_export_chains
@@ -326,11 +325,11 @@ Where a name that a file passes on is really defined.
 
 Columns: `from_file`, `from_name`, `to_file`, `to_name`, `hops`, `truncated`
 
-| Column      | Meaning                      |
-| ----------- | ---------------------------- |
-| `to_file`   | The file with the definition |
-| `hops`      | Files on the way             |
-| `truncated` | 1 when the end wasn't found  |
+| Column | Meaning |
+| --- | --- |
+| `to_file` | The file with the definition |
+| `hops` | Files on the way |
+| `truncated` | 1 when the end wasn't found |
 
 ### module_cycles
 
@@ -338,11 +337,11 @@ Files that import each other in a circle.
 
 Columns: `file_path`, `cycle_id`, `cycle_size`, `kind`, `path`
 
-| Column     | Meaning                                                      |
-| ---------- | ------------------------------------------------------------ |
-| `cycle_id` | The same for all files of one cycle                          |
-| `kind`     | `static`, `lazy` or `type`: the weakest import that it needs |
-| `path`     | The shortest way from the file back to itself                |
+| Column | Meaning |
+| --- | --- |
+| `cycle_id` | The same for all files of one cycle |
+| `kind` | `static`, `lazy` or `type`: the weakest import that it needs |
+| `path` | The shortest way from the file back to itself |
 
 ### dynamic_imports
 
@@ -350,8 +349,8 @@ Places with `import()`.
 
 Columns: `id`, `file_path`, `line_start`, `column_start`, `source_kind`, `source_text`, `resolved_path`, `in_async_fn`, `scope_local_id`, `returned_to`, `type_taken`
 
-| Column        | Meaning                               |
-| ------------- | ------------------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `source_kind` | `literal`, `template` or `expression` |
 
 ### package_imports
@@ -362,14 +361,14 @@ Columns: `file_path`, `line_number`, `package`, `is_type_only`, `is_resolved`
 
 ### declared_packages
 
-What each `package.json` declares, and which packages the `imports` of a `deno.json` or `deno.jsonc` name.
+What each `package.json` declares.
 
 Columns: `declared_in`, `package`, `kind`, `version`, `imported_as`, `short_name`, `commands`, `required_peers`
 
-| Column        | Meaning                                         |
-| ------------- | ----------------------------------------------- |
-| `declared_in` | The `package.json`, `deno.json` or `deno.jsonc` |
-| `commands`    | Commands of the installed package, as JSON      |
+| Column | Meaning |
+| --- | --- |
+| `declared_in` | The `package.json` |
+| `commands` | Commands of the installed package, as JSON |
 
 ### package_mentions
 
@@ -377,13 +376,13 @@ Scripts and settings that name a declared package.
 
 Columns: `file_path`, `package`, `line_number`, `word`, `is_possible`
 
-| Column        | Meaning                                       |
-| ------------- | --------------------------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `is_possible` | 1 when the word may belong to another command |
 
 ### package_entries
 
-The files that a `package.json`, `deno.json` or `deno.jsonc` offers to others.
+The files that a `package.json` offers to others.
 
 Columns: `declared_in`, `package_name`, `is_private`, `kind`, `subpath`, `file_path`
 
@@ -391,14 +390,14 @@ Columns: `declared_in`, `package_name`, `is_private`, `kind`, `subpath`, `file_p
 
 ### test_suites
 
-Each `describe`, `it`, `test` and `Deno.test`.
+Each `describe`, `it` and `test`.
 
 Columns: `id`, `file_path`, `name`, `kind`, `line_start`, `line_end`, `parent_suite_id`, `is_skipped`, `is_only`, `is_todo`, `is_conditional`, `framework`
 
-| Column            | Meaning                                                         |
-| ----------------- | --------------------------------------------------------------- |
-| `parent_suite_id` | The `describe` around it, `test_suites.id`                      |
-| `framework`       | `vitest`, `jest`, `bun-test`, `node-test`, `mocha` or `unknown` |
+| Column | Meaning |
+| --- | --- |
+| `parent_suite_id` | The `describe` around it, `test_suites.id` |
+| `framework` | `vitest`, `jest`, `bun-test`, `node-test`, `mocha` or `unknown` |
 
 ### test_files
 
@@ -412,10 +411,10 @@ Coverage of functions, after [`codemap ingest-coverage`](/reference/cli#ingest-c
 
 Columns: `file_path`, `name`, `line_start`, `coverage_pct`, `hit_statements`, `total_statements`
 
-| Column         | Meaning                                              |
-| -------------- | ---------------------------------------------------- |
-| `name`         | The function, or `<module>` for the rest of the file |
-| `coverage_pct` | 0 to 100. `NULL` when there was nothing to measure   |
+| Column | Meaning |
+| --- | --- |
+| `name` | The function, or `<module>` for the rest of the file |
+| `coverage_pct` | 0 to 100. `NULL` when there was nothing to measure |
 
 ### file_churn
 
@@ -423,11 +422,11 @@ Commits of each file, from [the Git history](/reference/config#git-history).
 
 Columns: `file_path`, `commit_count`, `weighted_commits`, `lines_added`, `lines_removed`, `last_commit_at`, `churn_trend`, `computed_at`, `source`, `commit_days`
 
-| Column             | Meaning                                       |
-| ------------------ | --------------------------------------------- |
-| `weighted_commits` | Older commits count less: half after 90 days  |
-| `churn_trend`      | `accelerating`, `stable` or `cooling`         |
-| `lines_added`      | `NULL` unless the setting `churn.lines` is on |
+| Column | Meaning |
+| --- | --- |
+| `weighted_commits` | Older commits count less: half after 90 days |
+| `churn_trend` | `accelerating`, `stable` or `cooling` |
+| `lines_added` | `NULL` unless the setting `churn.lines` is on |
 
 ## Errors, waiting and logging
 
@@ -437,10 +436,10 @@ Each `try`, and what its `catch` does.
 
 Columns: `id`, `file_path`, `containing_scope_local_id`, `try_line_start`, `try_line_end`, `has_catch`, `catch_param`, `catch_rethrows`, `catch_logs_only`, `catch_is_empty`, `has_finally`
 
-| Column            | Meaning                            |
-| ----------------- | ---------------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `catch_logs_only` | 1 when it only writes to `console` |
-| `catch_rethrows`  | 1 when it throws again             |
+| `catch_rethrows` | 1 when it throws again |
 
 ### async_calls
 
@@ -448,10 +447,10 @@ Each `await`.
 
 Columns: `id`, `file_path`, `caller_scope`, `awaited_expression`, `awaited_callee_name`, `line_start`, `column_start`, `in_loop`, `in_try`, `scope_local_id`
 
-| Column    | Meaning             |
-| --------- | ------------------- |
-| `in_loop` | 1 inside of a loop  |
-| `in_try`  | 1 inside of a `try` |
+| Column | Meaning |
+| --- | --- |
+| `in_loop` | 1 inside of a loop |
+| `in_try` | 1 inside of a `try` |
 
 ### runtime_markers
 
@@ -459,10 +458,10 @@ Columns: `id`, `file_path`, `caller_scope`, `awaited_expression`, `awaited_calle
 
 Columns: `id`, `file_path`, `kind`, `line_start`, `column_start`, `column_end`, `detail`, `scope_local_id`
 
-| Column   | Meaning                                         |
-| -------- | ----------------------------------------------- |
-| `kind`   | `console`, `debugger`, `throw` or `process-env` |
-| `detail` | The method, the variable, or what is thrown     |
+| Column | Meaning |
+| --- | --- |
+| `kind` | `console`, `debugger`, `throw` or `process-env` |
+| `detail` | The method, the variable, or what is thrown |
 
 ### parse_errors
 
@@ -478,8 +477,8 @@ Custom properties such as `--blue-50`.
 
 Columns: `id`, `file_path`, `name`, `value`, `scope`, `line_number`
 
-| Column  | Meaning                                    |
-| ------- | ------------------------------------------ |
+| Column | Meaning |
+| --- | --- |
 | `scope` | `@theme`, or `:root` for every other place |
 
 ### css_classes
@@ -488,8 +487,8 @@ Class names.
 
 Columns: `id`, `file_path`, `name`, `is_module`, `line_number`
 
-| Column      | Meaning                   |
-| ----------- | ------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `is_module` | 1 in a `.module.css` file |
 
 ### css_keyframes
@@ -506,10 +505,10 @@ Blocks of code that stand in several places. Empty until the [setting `clones`](
 
 Columns: `id`, `mode`, `token_length`, `instance_count`, `is_imports`
 
-| Column         | Meaning                                                               |
-| -------------- | --------------------------------------------------------------------- |
-| `token_length` | Length in words and signs of the code                                 |
-| `is_imports`   | 1 if the block is only a list of imports. The recipes leave these out |
+| Column | Meaning |
+| --- | --- |
+| `token_length` | Length in words and signs of the code |
+| `is_imports` | 1 if the block is only a list of imports. The recipes leave these out |
 
 ### clone_instances
 
@@ -517,8 +516,8 @@ The places of each block.
 
 Columns: `id`, `group_id`, `file_path`, `line_start`, `line_end`, `token_start`, `token_length`
 
-| Column     | Meaning                      |
-| ---------- | ---------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `group_id` | The block, `clone_groups.id` |
 
 ## Settings and Codemap itself
@@ -553,8 +552,8 @@ A view: files that something loads without an import.
 
 Columns: `path`, `rule`
 
-| Column | Meaning                                                     |
-| ------ | ----------------------------------------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `rule` | `built-in`, or `setting` for a file that `entryFiles` names |
 
 ### unlinked_files
@@ -593,8 +592,8 @@ Comments that start with `codemap-ignore`.
 
 Columns: `id`, `file_path`, `line_number`, `recipe_id`
 
-| Column        | Meaning                                     |
-| ------------- | ------------------------------------------- |
+| Column | Meaning |
+| --- | --- |
 | `line_number` | The line it is for, or 0 for the whole file |
 
 ### query_baselines

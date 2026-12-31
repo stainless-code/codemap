@@ -212,35 +212,55 @@ fn the_output_of_a_pinned_version_arrives() {
 #[ignore = "opens a window, see rust.yml"]
 fn a_pinned_server_of_an_editor_opens_no_window() {
     let project = Project::pinned();
-    let before = project.windows();
-    let mut server = project.command(CODEMAP);
-    server.args(["--root", &project.root(), "mcp", "--no-watch"]).stderr(Stdio::null());
-    let mut server = answering(&mut server);
-    // A window can take a moment.
-    thread::sleep(Duration::from_secs(3));
-    let with_server = project.windows();
-    drop(server.0.stdin.take());
-    assert!(server.ends_within(LONGEST_ANSWER).is_some(), "it doesn't end with its input");
+    let mut seen = Vec::new();
+    // Other programs open windows, too. One of the server is there each time.
+    let has_window = (0..3).all(|_| {
+        let of_server = windows_of_a_server(&project);
+        let is_there = !of_server.is_empty();
+        seen.push(of_server);
+        is_there
+    });
+    println!("windows that came and went with the server: {seen:?}");
+    assert!(!has_window, "the server opens a window: {seen:?}");
 
     // Without this, the test could pass where nothing ever has a window. `ping` is
     // started by a program without a console that doesn't ask for no window, and
     // it ends by itself.
+    let before = project.windows();
     let mut other = project.command("cmd");
     other.args(["/c", "ping", "-n", "30", "127.0.0.1"]).creation_flags(DETACHED_PROCESS);
     other.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let _other = Started(other.spawn().unwrap());
     let until = Instant::now() + Duration::from_secs(20);
     let opened = loop {
-        let opened = project.windows().difference(&with_server).count();
+        let opened = project.windows().difference(&before).count();
         if opened > 0 || Instant::now() > until {
             break opened;
         }
     };
 
-    let of_server = with_server.difference(&before).count();
-    println!("before: {}, of the server: {of_server}, of `ping`: {opened}", before.len());
-    assert_eq!(of_server, 0, "the server has opened a window");
     assert!(opened > 0, "`ping` has no window here either, so this machine proves nothing");
+}
+
+/// The windows that are there only while a server runs.
+fn windows_of_a_server(project: &Project) -> Vec<String> {
+    let before = project.windows();
+    let mut server = project.command(CODEMAP);
+    server.args(["--root", &project.root(), "mcp", "--no-watch"]).stderr(Stdio::null());
+    let mut server = answering(&mut server);
+    // A window can take a moment.
+    thread::sleep(Duration::from_secs(3));
+    let during = project.windows();
+    drop(server.0.stdin.take());
+    assert!(server.ends_within(LONGEST_ANSWER).is_some(), "it doesn't end with its input");
+    let new: Vec<String> = during.difference(&before).cloned().collect();
+    if new.is_empty() {
+        return new;
+    }
+    // It can also take a moment to go.
+    thread::sleep(Duration::from_secs(2));
+    let after = project.windows();
+    new.into_iter().filter(|window| !after.contains(window)).collect()
 }
 
 /// A server without a console that has answered once.

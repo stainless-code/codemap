@@ -1,12 +1,14 @@
-//! The texts of `templates/agent-content`, compiled in.
+//! The texts of `templates/agent-content`, compiled in, and the one that a server
+//! sends at the start.
 
 use codemap_db::rusqlite::Connection;
 use codemap_query::{TableDefinition, read_schema};
 use codemap_recipes::{Catalog, Recipe};
 use codemap_text::js;
 
-pub const MCP_INSTRUCTIONS: &str =
-    include_str!("../../../../templates/agent-content/mcp-instructions.md");
+/// What a server sends at the start. It belongs together with the texts of the tools,
+/// in `tools.json` of `codemap_serve`.
+pub const MCP_INSTRUCTIONS: &str = include_str!("mcp-instructions.md");
 
 const RULE: &str = include_str!("../../../../templates/agent-content/rule/00-full.md");
 

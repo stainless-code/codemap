@@ -24,14 +24,20 @@ function sqlOf(create: (db: CodemapDatabase) => void): string {
   return `${statements.join("\n").trim()}\n`;
 }
 
-/** Without `main`, SQLite would find the view. */
+/**
+ * External: a name without `main` would mean the temporary view.
+ * https://www.sqlite.org/lang_naming.html
+ */
 const withIndexesInMain = (sql: string): string =>
   sql.replaceAll(/EXISTS (?=\w+ ON "?(?:calls|references)"?\()/g, "$&main.");
 
 test.each([
   ["tables.sql", withNumbers(sqlOf(createTables))],
   ["indexes.sql", withIndexesInMain(withNumbers(sqlOf(createBaseIndexes)))],
-  ["link_indexes.sql", withIndexesInMain(withNumbers(sqlOf(createResolutionIndexes)))],
+  [
+    "link_indexes.sql",
+    withIndexesInMain(withNumbers(sqlOf(createResolutionIndexes))),
+  ],
   ["version.txt", `${SCHEMA_VERSION}`],
   ["query/hits.sql", HITS_DDL],
   ["query/file_mentions.sql", FILE_MENTIONS_DDL],

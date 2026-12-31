@@ -14,11 +14,14 @@ use crate::module_objects::{ModuleObjectSearch, read_members};
 use crate::place::Place;
 use crate::sql::{NOT_IMPORT_OR_EXPORT, json, rows};
 
-/// Without `exports.save = …`, whose imports are known.
+/// Without members of classes, and without `exports.save = …`, whose imports are
+/// known. An object in a function has the function as its parent.
 const PLACES_OF_FUNCTIONS: &str = r#"
   SELECT id.key, s.file_path, s.name_line
   FROM json_each(?) id CROSS JOIN symbols s ON s.id = id.value
-  WHERE NOT EXISTS (
+  WHERE s.class_scope_id IS NULL
+    AND (COALESCE(s.parent_name, '') = '' OR s.kind = 'method' AND s.object_path IS NULL)
+    AND NOT EXISTS (
     SELECT 1 FROM "references" e
     WHERE e.file_path = s.file_path AND e.line_start = s.name_line
       AND e.column_end + 1 = s.name_column_start AND e.name = 'exports')"#;
@@ -32,7 +35,7 @@ pub(super) fn find_in_unnamed_objects(
 ) -> rusqlite::Result<Vec<StepUse>> {
     let mut asked = Vec::new();
     for (index, step) in steps.iter().enumerate() {
-        if step.is_target && step.holder.as_deref() == Some("") {
+        if step.is_target && step.holder.is_some() {
             let ids = step.ids.iter().filter(|id| !in_named_objects.contains(id));
             asked.extend(ids.map(|id| (index, *id)));
         }

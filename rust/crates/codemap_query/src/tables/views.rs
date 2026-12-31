@@ -145,7 +145,8 @@ fn count_full_reads(db: &Connection, sql: &str) -> rusqlite::Result<usize> {
             copied.push(step.get("id")?);
             count += 1;
         } else if ["main.calls", "main.references"].iter().any(|table| what.contains(table))
-            && !copied.contains(&step.get("parent")?) {
+            && !copied.contains(&step.get("parent")?)
+        {
             let reads_all = what.starts_with("SCAN")
                 || ["ANY(file)", "AUTOMATIC"].iter().any(|way| what.contains(way));
             count += usize::from(reads_all);

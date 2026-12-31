@@ -5,18 +5,7 @@ sidebar:
   label: How answers stay current
 search:
   boost: 2
-  keywords:
-    [
-      "index",
-      "stale",
-      "outdated",
-      "watch",
-      "autoIndex",
-      "there is no index",
-      "update",
-      "worktree",
-      "lock",
-    ]
+  keywords: ["index", "stale", "outdated", "watch", "autoIndex", "there is no index", "update", "worktree", "lock"]
 related:
   - /reference/config
   - /reference/cli
@@ -85,11 +74,11 @@ The same goes for a file whose code is nested thousands of levels deep. Its reas
 
 `codemap context` says it for programs, in `index_freshness`. MCP answers have the same.
 
-| Field                                  | Meaning                                                                                                          |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `pending_sync`                         | `true` while an update is waiting or running                                                                     |
-| `commit_drift`                         | `true` when the index is from another commit than the one you are on                                             |
-| `coverage.coverage`                    | `full`, or `partial` when only some files are in the index                                                       |
-| `coverage.indexed_files`               | How many files are in the index, of `coverage.include_set_files`                                                 |
+| Field | Meaning |
+| --- | --- |
+| `pending_sync` | `true` while an update is waiting or running |
+| `commit_drift` | `true` when the index is from another commit than the one you are on |
+| `coverage.coverage` | `full`, or `partial` when only some files are in the index |
+| `coverage.indexed_files` | How many files are in the index, of `coverage.include_set_files` |
 | `resolution_coverage.unresolved_ratio` | The part of your own imports that lead to no file in the index, from 0 to 1. With many, lists of users have gaps |
-| `warning`                              | One sentence when something is off, else `null`                                                                  |
+| `warning` | One sentence when something is off, else `null` |
