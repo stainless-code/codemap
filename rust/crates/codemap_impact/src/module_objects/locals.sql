@@ -1,19 +1,24 @@
 WITH modules(file_path) AS (SELECT value FROM json_each(?)),
-namespaces(file_path, name) AS (
-  SELECT m.file_path, e.name
-  FROM modules m
-  CROSS JOIN import_specifiers s ON s.kind = 'namespace' AND s.file_path = m.file_path
+behind(from_file, to_file) AS MATERIALIZED (
+  SELECT DISTINCT r.from_file, r.to_file
+  FROM modules m CROSS JOIN re_export_chains r ON r.from_file = m.file_path
+),
+-- Once for each file: others may pass on its names in hundreds of places.
+own_namespaces(file_path, name, local_name) AS MATERIALIZED (
+  SELECT s.file_path, e.name, s.local_name
+  FROM (SELECT file_path FROM modules UNION SELECT to_file FROM behind) f
+  CROSS JOIN import_specifiers s ON s.kind = 'namespace' AND s.file_path = f.file_path
   {exports_of_specifier}
+),
+namespaces(file_path, name) AS (
+  SELECT o.file_path, o.name
+  FROM modules m CROSS JOIN own_namespaces o ON o.file_path = m.file_path
   UNION
   SELECT r.from_file, r.from_name
-  FROM (
-    SELECT DISTINCT r.from_file, r.to_file
-    FROM modules m CROSS JOIN re_export_chains r ON r.from_file = m.file_path
-  ) behind
-  CROSS JOIN import_specifiers s ON s.kind = 'namespace' AND s.file_path = behind.to_file
-  {exports_of_specifier}
-  CROSS JOIN re_export_chains r ON r.to_file = behind.to_file
-    AND r.to_name IN (e.name, s.local_name) AND r.from_file = behind.from_file
+  FROM behind b
+  CROSS JOIN own_namespaces o ON o.file_path = b.to_file
+  CROSS JOIN re_export_chains r ON r.to_file = b.to_file
+    AND r.to_name IN (o.name, o.local_name) AND r.from_file = b.from_file
   UNION
   SELECT r.from_file, r.from_name
   FROM modules m
