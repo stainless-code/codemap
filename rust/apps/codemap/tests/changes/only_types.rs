@@ -76,6 +76,17 @@ fn one_step_only_for_types_is_enough() {
 }
 
 #[test]
+fn a_link_that_no_import_states_always_counts() {
+    let project = Project::new(&[
+        ("package.json", "{ \"dependencies\": { \"react-native\": \"1\" } }"),
+        ("src/menu.ts", "export const menu = 1;\n"),
+        ("src/menu.ios.ts", "export const menu = 2;\n"),
+        ("test/menu.test.ts", "import { menu } from \"../src/menu\";\ntest(\"it\", () => menu);\n"),
+    ]);
+    assert_eq!(project.affected(&["src/menu.ios.ts"]), ["test/menu.test.ts"]);
+}
+
+#[test]
 fn a_test_of_types_needs_them() {
     let project = project(&[(
         "test/a.test-d.ts",

@@ -98,6 +98,30 @@ pub(crate) fn lazy_links<'a>(
     .collect()
 }
 
+/// The links that stand in the code. Others come from a rule, such as `menu.ios.ts` for
+/// `./menu` in React Native, and nothing says what they bring.
+pub(crate) fn stated_links<'a>(
+    db: &Connection,
+    importers: impl Iterator<Item = &'a str>,
+) -> rusqlite::Result<FxHashSet<Link>> {
+    db.prepare(
+        "WITH importer(path) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
+         SELECT i.file_path, i.resolved_path
+         FROM importer CROSS JOIN imports i ON i.file_path = importer.path
+         WHERE i.resolved_path IS NOT NULL
+         UNION
+         SELECT e.file_path, e.re_export_resolved_path
+         FROM importer CROSS JOIN exports e ON e.file_path = importer.path
+         WHERE e.re_export_resolved_path IS NOT NULL
+         UNION
+         SELECT d.file_path, d.resolved_path
+         FROM importer CROSS JOIN dynamic_imports d ON d.file_path = importer.path
+         WHERE d.resolved_path IS NOT NULL",
+    )?
+    .query_map([json_list(importers)], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .collect()
+}
+
 pub(crate) fn decorated_files(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     db.prepare("SELECT DISTINCT file_path FROM decorators")?
         .query_map([], |row| row.get(0))?

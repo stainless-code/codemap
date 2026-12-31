@@ -48,7 +48,7 @@ fn a_file_that_only_types_name_has_importers() {
 
         let impact = codemap(root, &["impact", "src/page.ts"]);
         assert!(impact.contains("has direct imports in 1 file."), "{import}\n{impact}");
-        let affected = codemap(root, &["affected", "src/page.ts"]);
+        let affected = codemap(root, &["affected", "src/page.ts", "--with-types"]);
         assert!(affected.contains("src/user.test.ts"), "{import}\n{affected}");
         assert_eq!(column(root, "unreached-files", "file_path"), [Value::Null; 0], "{import}");
         assert!(column(root, "fan-in", "to_path").contains(&"src/page.ts".into()), "{import}");

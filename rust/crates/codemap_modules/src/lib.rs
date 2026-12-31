@@ -248,9 +248,12 @@ impl Modules {
         let loading = loading_links::loading_links(db, &exports, links, false, keeps)?;
         let mut left: FxHashSet<Link> = links.difference(&loading).cloned().collect();
         let importers = || left.iter().map(|(importer, _)| importer.as_str());
+        let stated = loading_links::stated_links(db, importers())?;
         let lazy = loading_links::lazy_links(db, importers())?;
         let passed_on = loading_links::passed_on_links(db, importers())?;
-        left.retain(|link| !lazy.contains(link) && !passed_on.contains(link));
+        left.retain(|link| {
+            stated.contains(link) && !lazy.contains(link) && !passed_on.contains(link)
+        });
         Ok(left)
     }
 

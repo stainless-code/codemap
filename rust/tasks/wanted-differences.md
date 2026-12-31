@@ -172,6 +172,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - a function under a local name that comes from an object > is a place to look at when several functions have the name: Nothing in the project imports the file, so what loads it may call the function. The README of `codemap_impact` has the rule. The answer names the file in `outside_callers`.
 
+### src/cli/cmd-declaration-imports.test.ts
+
+- an import that only a declaration file answers > lets affected find the test, also without an index: The test needs only the types of the change, so it can't fail because of it. The answer says so, and `--with-types` lists it.
+
 ### src/cli/cmd-impact-keys.test.ts
 
 - a call through a constant > leads to the function, also with the constant of another file: A block has a scope of its own. The `OTHER` in the `if` ends there, so `bell[OTHER]()` below certainly calls `ring`.
