@@ -47,6 +47,33 @@ struct Taken {
 /// By file. All of the project, because any file can give a name or take it away.
 type Wanted = BTreeMap<String, Vec<Taken>>;
 
+/// Whether a file gives `export` under the same name when it moves from `old` to
+/// `new`. `configs` are the paths of all `nuxt.config.*`.
+pub fn is_given_after_move(configs: &[String], export: &str, old: &str, new: &str) -> bool {
+    let given = |path: &str| {
+        let apps = nuxt::apps(configs);
+        let of_root = |app: &nuxt::App| {
+            let roots = app.roots.iter().filter(|root| path.starts_with(root.as_str()));
+            let root = roots.max_by_key(|root| root.len())?;
+            Some((root.len(), app.folder.clone()))
+        };
+        let (root, app) = apps.iter().filter_map(of_root).max()?;
+        let below = &path[root..];
+        let (sides, name) = match nuxt::gives(below, below.starts_with("app/"))? {
+            Gives::Exports(sides) if export == "default" => (sides, nuxt::name_of_default(path)),
+            Gives::Exports(sides) => (sides, export.to_owned()),
+            Gives::Component => (&[Side::App][..], nuxt::name_of_component(inside(below))),
+        };
+        Some((app, sides.to_vec(), name))
+    };
+    given(old) == given(new)
+}
+
+/// Below the folder `components/`.
+fn inside(path: &str) -> &str {
+    path.split_once("components/").map_or("", |(_, inside)| inside)
+}
+
 /// Writes the rows as they have to be, and says for which files that made a
 /// difference. Costs one look at the paths where no framework does this.
 pub(crate) fn update(db: &Connection) -> rusqlite::Result<Vec<String>> {
@@ -124,8 +151,7 @@ fn names_of(db: &Connection, app: &nuxt::App) -> rusqlite::Result<Names> {
                     }
                 }
                 Some(Gives::Component) => {
-                    let inside = path.split_once("components/").map_or("", |(_, inside)| inside);
-                    let name = nuxt::name_of_component(inside);
+                    let name = nuxt::name_of_component(inside(&path));
                     for name in [format!("Lazy{name}"), name] {
                         names
                             .entry((Side::App, name))

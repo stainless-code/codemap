@@ -153,3 +153,94 @@ fn a_template_in_another_language_stays_open() {
     assert!(answer.contains("Pug.vue"), "{answer}");
     assert!(answer.contains("whose calls codemap doesn't read"), "{answer}");
 }
+
+/// Nobody imports anything here: Nuxt gives all names by its folders.
+fn nuxt() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let files = [
+        ("package.json", "{ \"name\": \"shop\", \"dependencies\": { \"nuxt\": \"^4.0.0\" } }"),
+        ("nuxt.config.ts", "export default defineNuxtConfig({});\n"),
+        ("app/composables/useCart.ts", "export const useCart = () => money(1);\n"),
+        ("app/composables/deep/useDeep.ts", "export const useDeep = () => 1;\n"),
+        ("app/utils/money.ts", "export const money = (n: number) => n;\n"),
+        (
+            "app/components/Cart.vue",
+            "<script setup lang=\"ts\">\nconst cart = useCart()\nconst deep = useDeep()\n</script>\n<template><b>{{ money(cart) }}</b></template>\n",
+        ),
+        ("app/components/common/TagList.vue", "<template><Cart /></template>\n"),
+        ("app/pages/index.vue", "<template><CommonTagList /><LazyCart /></template>\n"),
+        ("server/utils/tax.ts", "export const tax = () => 1;\n"),
+        ("server/api/cart.ts", "export default defineEventHandler(() => tax() + useCart());\n"),
+        (
+            "test/cart.test.ts",
+            "import Cart from '../app/components/Cart.vue';\nit('is', () => Cart);\n",
+        ),
+    ];
+    for (file, text) in files {
+        let path = folder.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    folder
+}
+
+#[test]
+fn a_test_is_found_through_names_that_nuxt_gives() {
+    let folder = nuxt();
+    for file in ["app/composables/useCart.ts", "app/utils/money.ts"] {
+        let answer = codemap(folder.path(), &["affected", file]);
+        assert!(answer.contains("test/cart.test.ts\t"), "{file}: {answer}");
+    }
+}
+
+#[test]
+fn a_name_that_nuxt_gives_has_callers() {
+    let folder = nuxt();
+    let answer = codemap(folder.path(), &["impact", "useCart"]);
+    assert!(answer.contains("2 Cart: const cart = useCart()"), "{answer}");
+    // The server has other names than the app.
+    assert!(!answer.contains("defineEventHandler"), "{answer}");
+    let answer = codemap(folder.path(), &["impact", "tax"]);
+    assert!(answer.contains("server/api/cart.ts"), "{answer}");
+    let answer = codemap(folder.path(), &["impact", "Cart"]);
+    assert!(answer.contains("<Cart />") && answer.contains("<LazyCart />"), "{answer}");
+}
+
+/// Nobody wrote it, so a query can tell it apart, and no edit looks for it.
+#[test]
+fn a_given_import_says_so() {
+    let folder = nuxt();
+    let root = folder.path();
+    let sql =
+        "SELECT file_path || ' ' || source || ' ' || resolved_path || ' ' || specifiers AS given
+               FROM imports WHERE kind = 'given' ORDER BY 1";
+    let answer = codemap(root, &["query", "--json", sql]);
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(answer.lines().find(|line| line.starts_with('[')).unwrap()).unwrap();
+    let rows: Vec<&str> = rows.iter().map(|row| row["given"].as_str().unwrap()).collect();
+    assert_eq!(
+        rows,
+        [
+            "app/components/Cart.vue #imports app/composables/useCart.ts [\"useCart\"]",
+            "app/components/Cart.vue #imports app/utils/money.ts [\"money\"]",
+            "app/components/common/TagList.vue #components app/components/Cart.vue [\"Cart\"]",
+            "app/composables/useCart.ts #imports app/utils/money.ts [\"money\"]",
+            "app/pages/index.vue #components app/components/Cart.vue [\"LazyCart\"]",
+            "app/pages/index.vue #components app/components/common/TagList.vue [\"CommonTagList\"]",
+            "server/api/cart.ts #imports server/utils/tax.ts [\"tax\"]",
+        ]
+    );
+    codemap(root, &["rename", "money", "price", "--yes"]);
+    let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
+    assert!(read("app/components/Cart.vue").contains("{{ price(cart) }}"));
+    assert_eq!(read("app/composables/useCart.ts"), "export const useCart = () => price(1);\n");
+    let unused = codemap(root, &["query", "--recipe", "unused-imports"]);
+    assert!(unused.contains("(no results)"), "{unused}");
+    let moved = codemap(root, &["move", "app/utils/money.ts", "app/utils/prices.ts", "--yes"]);
+    assert!(!moved.contains("Nuxt gives"), "{moved}");
+    // In another folder, the tag has another name.
+    let shop = "app/components/shop/Cart.vue";
+    let moved = codemap(root, &["move", "app/components/Cart.vue", shop, "--dry-run"]);
+    assert!(moved.contains("Nuxt gives this name because of the place of"), "{moved}");
+    assert!(moved.contains("app/components/common/TagList.vue:1"), "{moved}");
+}
