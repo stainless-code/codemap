@@ -449,6 +449,9 @@ const noteTypeLinks = (dynamicImports: readonly Row[]) => {
   }
 };
 
+const isTypeLink = ({ from_path, to_path }: Row) =>
+  typeLinks.some(([from, to]) => from === from_path && to === to_path);
+
 /** Such a type links two files of one cycle, so the whole cycle may be new. */
 const noteTypeCycles = (cycles: readonly Row[]) => {
   const byType = cycles.filter(({ kind }) => kind === "type");
@@ -855,6 +858,14 @@ export const WANTED: readonly Wanted[] = [
     columns: {
       "file_metrics.const_count": (_, __, row) => isReadNow(row),
       "file_metrics.export_count": (_, __, row) => isReadNow(row),
+    },
+  },
+  {
+    name: "A type in `import()` counts like `import type`",
+    added: { dependencies: isTypeLink },
+    // With an `import()` of the same file, it was only there as that.
+    gone: {
+      dependencies: (row) => row["kind"] === "dynamic" && isTypeLink(row),
     },
   },
   {

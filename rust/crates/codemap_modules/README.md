@@ -123,7 +123,8 @@ Better than the TypeScript version. None of the six projects has it, so a compar
   `beside_tracked_files` adds these files to the fingerprint.
 
 - **An import that only `typeof` in a type uses closes no cycle at run time.** After `import { b } from "./b"; type B = typeof b;`, TypeScript writes no import, unless `verbatimModuleSyntax` is on. The cycle is `type` here, and `static` there.
-- **A type in `import()` closes a cycle.** With `import("./b").B` in `a.ts` and `import type { A } from "./a"` in `b.ts`, both are in `module_cycles` as `type`. There, only `import type` counts.
+- **A type in `import()` counts like `import type`.** `declare const page: typeof import("./page")` in TypeScript and `@type {import("./types").Doc}` in JavaScript have a `static` row in `dependencies`. There, they have none, so `impact page.ts` says that no file imports it, and `affected page.ts` finds no test.
+- **Such a type closes a cycle.** With `import("./b").B` in `a.ts` and `import type { A } from "./a"` in `b.ts`, both are in `module_cycles` as `type`. There, only `import type` counts.
 
 ## Known differences
 
