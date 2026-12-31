@@ -237,3 +237,37 @@ fn affected_names_imports_through_an_alias_that_nobody_can_follow() {
         }
     }
 }
+
+/// Functions had this note before. Nothing calls these, but something may use them.
+#[test]
+fn impact_names_unread_imports_of_a_constant_a_type_and_an_enum() {
+    let (_folder, root) = project();
+    for (path, code) in [
+        (
+            "a.ts",
+            "export const most = 3;\nexport interface Shop {}\nexport enum State { Open }\nexport const alone = 1;\n",
+        ),
+        (
+            "b.ts",
+            "import { most, State } from \"$lib/a\";\nimport type { Shop } from \"$lib/a\";\nimport { alone } from \"./a\";\n",
+        ),
+        ("c.vue", "<script setup lang=\"ts\">\nimport { most } from \"./a\";\n</script>\n"),
+    ] {
+        fs::write(root.join(path), code).unwrap();
+    }
+    let nowhere = "1 file imports its name from a path that leads to no file, first b.ts";
+    let component = "1 file whose calls codemap doesn't read imports it, first c.vue:2";
+    for (asked, expected) in [
+        ("most", format!("Uses may be missing: {component}, and {nowhere}:1")),
+        ("Shop", format!("Uses may be missing: {nowhere}:2")),
+        ("State", format!("Uses may be missing: {nowhere}:1")),
+        ("State.Open", format!("Uses may be missing: {nowhere}:1")),
+    ] {
+        let answer = codemap(&root, &["impact", asked]);
+        assert!(answer.out.contains(&expected), "{asked}: {}", answer.out);
+        let json = codemap(&root, &["impact", asked, "--json"]).out;
+        assert!(json.contains("\"terminated_by\":\"not_everything_checked\""), "{asked}: {json}");
+    }
+    let alone = codemap(&root, &["impact", "alone"]).out;
+    assert!(!alone.contains("missing"), "{alone}");
+}

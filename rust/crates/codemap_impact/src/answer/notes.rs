@@ -124,6 +124,12 @@ pub(super) fn unchecked_note(facts: &[String], may_miss_one: bool) -> String {
     format!("{start} {} (`not_checked`).", facts.join(", and "))
 }
 
+/// For a constant or a type.
+pub(super) fn unread_uses_note(name: &str, not_checked: &NotChecked) -> String {
+    let facts = unchecked_of_target(name, not_checked, &[]);
+    format!("Uses may be missing: {} (`not_checked`).", facts.join(", and "))
+}
+
 /// Nothing if no line uses the name for another class.
 pub(super) fn uses_of_others_note(name: &str, found: &PropertyUses) -> Option<String> {
     let others = found.lines_of_other_classes;

@@ -281,6 +281,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`unread-enum-members` and `files-by-untested-churn` are new:** enum members that nothing reads, and files that change often with few of their lines run by tests.
 - **`impact State.Gone` names the lines that read a member of an enum,** or says that none does.
 - **`package-mismatches` reads workflows with Windows line ends.**
+- **`impact` on a constant, a type or an enum names imports that lead nowhere or stand in a file whose code isn't read,** such as `.vue`. It used to say that it knows of no use.
 - **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
 

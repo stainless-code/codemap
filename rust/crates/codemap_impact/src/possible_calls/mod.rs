@@ -242,7 +242,7 @@ pub(crate) fn find_possible_calls(
     list.creators(std::mem::take(&mut open.creators));
     list.own_versions(std::mem::take(&mut open.own_versions));
     list.in_components(&find_imports_in_components(db, &importables)?);
-    list.imports_to_no_file(&find_imports_to_no_file(db, &importables)?);
+    list.imports_to_no_file(&find_imports_to_no_file(db, &importables, false)?);
 
     // One row for each line, with the last use on it.
     let mut by_place: IndexMap<Place, UseWithoutCall> = IndexMap::new();
@@ -257,6 +257,30 @@ pub(crate) fn find_possible_calls(
         uses: by_place.into_values().collect(),
         may_be_imported_by_itself: importables::may_be_imported_by_itself(db, &importables)?,
     })
+}
+
+/// Imports that may use a constant or a type, and that lead nowhere or stand in
+/// a file whose code isn't read.
+pub(crate) fn find_unread_imports(
+    db: &Connection,
+    name: &str,
+    ids: &[i64],
+) -> rusqlite::Result<Option<NotChecked>> {
+    let importables: Vec<_> =
+        ids.iter().map(|id| Importable { step: 0, symbol_id: *id, is_target: true }).collect();
+    let steps = [WalkStep {
+        ids: ids.to_vec(),
+        is_target: true,
+        name: name.to_owned(),
+        holder: None,
+        file_path: String::new(),
+        is_in_namespace: false,
+        may_replace_others: false,
+    }];
+    let mut list = not_checked::List::new(db, &steps, FxHashSet::from_iter([name]));
+    list.in_components(&find_imports_in_components(db, &importables)?);
+    list.imports_to_no_file(&find_imports_to_no_file(db, &importables, true)?);
+    Ok(list.finish())
 }
 
 fn step_ids(steps: &[WalkStep]) -> impl Iterator<Item = StepIds<'_>> {

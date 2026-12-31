@@ -24,7 +24,7 @@ use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
 use crate::place::Place;
-use crate::possible_calls::{NotChecked, PossibleCalls, find_possible_calls};
+use crate::possible_calls::{NotChecked, PossibleCalls, find_possible_calls, find_unread_imports};
 use crate::properties::{PropertyUses, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero};
 use crate::subtypes::find_unresolved_subtypes;
@@ -379,14 +379,21 @@ fn check_callers(
     let WalkedImpact { target, terminated_by, .. } = walk;
     let terminated_by = *terminated_by;
     if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
+        let ids: Vec<_> = callers.file_of_target.keys().copied().collect();
+        let not_checked = find_unread_imports(db, &target.name, &ids)?;
+        let unread = not_checked.as_ref().map(|found| notes::unread_uses_note(&target.name, found));
         return Ok(Doubts {
             uses: Vec::new(),
             of_target: Vec::new(),
             warnings: Vec::new(),
-            notes: gaps,
-            terminated_by,
+            notes: unread.into_iter().chain(gaps).collect(),
+            terminated_by: if not_checked.is_some() && terminated_by == Termination::Exhausted {
+                Termination::NotEverythingChecked
+            } else {
+                terminated_by
+            },
             possible_calls: None,
-            not_checked: None,
+            not_checked,
         });
     }
     let name = &target.name;

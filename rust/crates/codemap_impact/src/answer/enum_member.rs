@@ -10,6 +10,7 @@ use crate::Problem;
 use crate::left_out::left_out_note;
 use crate::member_name::{MemberName, find_enums, split_member_name};
 use crate::place::Place;
+use crate::possible_calls::find_unread_imports;
 use crate::sql::{has_rows, json, rows};
 use crate::test_files::find_test_files;
 use crate::walk::{Backend, Directions, Target, Termination, WalkedImpact, defining_files};
@@ -52,6 +53,7 @@ pub(super) fn answer(
     files.dedup();
     let ids: Vec<_> = enums.iter().map(|found| found.id).collect();
     let is_asked = question.direction != Directions::Down;
+    let not_checked = if is_asked { find_unread_imports(db, holder, &ids)? } else { None };
     let mut uses = if is_asked {
         let read = |row: &rusqlite::Row| {
             Ok(row_of_use(Place::read(row, 0)?, row.get(2)?, name.to_owned(), false))
@@ -68,7 +70,11 @@ pub(super) fn answer(
         depth_limit: 1,
         matches: Vec::new(),
         max_depth_reached: 0,
-        terminated_by: Termination::Exhausted,
+        terminated_by: if not_checked.is_some() {
+            Termination::NotEverythingChecked
+        } else {
+            Termination::Exhausted
+        },
         skipped_backends: None,
         base_members: Vec::new(),
     };
@@ -104,6 +110,7 @@ pub(super) fn answer(
             "Only reads by name are listed. `Object.values({holder})`, `{holder}[key]`, or a number or text from outside can stand for it too: `impact {holder}` counts all uses of the enum."
         ));
     }
+    found.extend(not_checked.as_ref().map(|open| notes::unread_uses_note(holder, open)));
     found.extend(notes::left_out_code_notes(&left_out));
     Ok(Some(Impact {
         answer,
@@ -120,6 +127,6 @@ pub(super) fn answer(
         matches,
         summary,
         possible_calls: None,
-        not_checked: None,
+        not_checked,
     }))
 }
