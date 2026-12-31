@@ -57,6 +57,13 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - a function that a tool imports by itself > may have more uses: useTime: The same.
 - a function that a tool imports by itself > isn't one that is in a package without one: The same, without a sentence about Nuxt.
 
+### src/application/import-only-files.test.ts
+
+- an import in a component file > counts as a use of what it names: Vue files are read with their templates, so an import that nothing uses is an unused import, and its function has no caller, as in any other file.
+- an import in a component file > is a use in `codemap changes`: The same. A use counts where the name is used, not where it is imported.
+- commands that edit code > rename names the lines in a component file and leaves them: `rename` changes the name in the script and the template of `A.vue`. It still only names the line in `b.astro`.
+- commands that edit code > migrate-deprecated names the lines in a component file and leaves them: The same for `migrate-deprecated`.
+
 ### src/application/index-guard.test.ts
 
 - MCP transports > answers MCP affected from a scoped index on an unindexed repo: `affected` makes no index. It reads the imports of all files, so the summary says `full`, and there is no partial index.
@@ -93,6 +100,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - the message about modules that are handed on > names the exports of one file, however many they are: The same.
 - the message about modules that are handed on > counts each export once, at its first place: The same.
 - the message about modules that are handed on > counts only functions without a call for the list of functions: The same.
+- what counts as a use of a module object > a component file: Vue files are read with their templates, so `<x.a />` is a use of `a` alone. `b` and `T` are in the list, as they are for a `.tsx` file.
 
 ### src/application/object-function-calls.test.ts
 
@@ -179,6 +187,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - impact says in another word what it could not check > doesn't call the list of unlock complete: `toLock` hands on an object with `unlock`. The answer names that line, too.
 - impact says in another word what it could not check > counts a common name once, with the functions that have it: The answer also says that `common.ts` has `First.run` and `Second.run`, that it covers both, and how to ask for one of them.
 - impact says in another word what it could not check > doesn't call the list of run complete: The same.
+- impact says in another word what it could not check > names the component files that import it, or the class that has it: Vue files are read with their templates, so `shown()` in `A.vue` is a caller, and the file is no longer one whose calls aren't known. For `b.svelte` the answer is as before.
 
 ### src/cli/cmd-impact-possible-calls.test.ts
 
@@ -205,6 +214,11 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 ### src/cli/cmd-index-performance.test.ts
 
 - CLI --performance report of a full rebuild > assigns the whole run to phases, each with its peak memory: The test wants every phase to need more than 20 MB. Here one needs 13 MB.
+
+### src/cli/cmd-rename.test.ts
+
+- files that rename does not read > lists the lines with the name in comp.vue: `rename` writes the new name into the script and the template of a `.vue` file, so it has no lines to list. In this test the lines stand outside of both, where they are text, and the file stays as it is.
+- a file that only `export {}` makes a module > keeps its private names out of the unread files: `fn()` in `comp.vue` calls a name that nobody declares. `rename` changes only the function in `lib.ts` and names that line, so that somebody looks at it, as it does for the same call in a `.ts` file.
 
 ### src/cli/cmd-search.test.ts
 

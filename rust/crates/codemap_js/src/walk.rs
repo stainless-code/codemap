@@ -61,16 +61,16 @@ use crate::unindexed::Space;
 
 pub(crate) struct Walk<'a> {
     pub cx: Context<'a>,
-    symbols: Symbols<'a>,
+    pub symbols: Symbols<'a>,
     results: FunctionResults<'a>,
-    complexity: Complexity,
+    pub complexity: Complexity,
     body_text: CanonicalText,
-    components: Components<'a>,
-    references: References<'a>,
-    jsx: Jsx,
-    imports: DynamicImports<'a>,
+    pub components: Components<'a>,
+    pub references: References<'a>,
+    pub jsx: Jsx,
+    pub imports: DynamicImports<'a>,
     requires: Requires<'a>,
-    behavior: Behavior,
+    pub behavior: Behavior,
     tests: Tests,
 }
 
@@ -195,7 +195,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Functions without a name have a scope, but nothing in the index to call.
-    fn enter_unnamed_function(&mut self, function: FunctionValue<'a>, kind: ScopeKind) {
+    pub(crate) fn enter_unnamed_function(&mut self, function: FunctionValue<'a>, kind: ScopeKind) {
         let lines = self.cx.line_range(function.span());
         self.cx.scopes.push(kind, "", lines);
         self.cx.push_params(function.params(), UNNAMED);
@@ -489,6 +489,13 @@ impl<'a> Walk<'a> {
         self.behavior.exit_loop();
     }
 
+    /// For what only the whole file can say.
+    pub(crate) fn finish_program(&mut self, it: &Program<'a>) {
+        self.imports.exit_program(&mut self.cx, it);
+        push_types_in_docs(&mut self.cx);
+        push_names_of_augmented(&mut self.cx, &self.symbols.modules.augmentations);
+    }
+
     /// `a.b` behind `implements` is a member expression in ESTree.
     fn heritage_name(&mut self, name: &'a TSTypeName<'a>) {
         match name {
@@ -516,9 +523,7 @@ impl<'a> Visit<'a> for Walk<'a> {
         let it = self.alloc(it);
         self.symbols.program(&self.cx, it);
         walk::walk_program(self, it);
-        self.imports.exit_program(&mut self.cx, it);
-        push_types_in_docs(&mut self.cx);
-        push_names_of_augmented(&mut self.cx, &self.symbols.modules.augmentations);
+        self.finish_program(it);
     }
 
     // Names

@@ -3,6 +3,7 @@
 mod check;
 mod collisions;
 pub(crate) mod exports;
+mod in_markup;
 pub(crate) mod modules;
 mod private_member;
 mod python;
@@ -11,6 +12,7 @@ mod taken_out;
 mod uses;
 mod words;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use codemap_js::Allocator;
@@ -211,8 +213,16 @@ impl Project<'_> {
             let through_modules = search.uses_through_modules();
             let taken_out = TakenOut::new(&through_modules, &exports)
                 .map_err(|reason| Problem::Refused(said(&reason)))?;
-            let rows: Vec<Row> =
-                rows.iter().filter_map(|row| taken_out.correct(row, rename)).collect();
+            let mut unwritable = BTreeSet::new();
+            let mut corrected = Vec::with_capacity(rows.len());
+            for row in rows.iter().filter_map(|row| taken_out.correct(row, rename)) {
+                let place = Site::of(&row).map(|site| (site.file.to_owned(), site.line));
+                match in_markup::correct(row, rename, parts.sources) {
+                    Some(row) => corrected.push(row),
+                    None => unwritable.extend(place),
+                }
+            }
+            let rows = corrected;
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
             let mut skipped = search.find(&sites, &through_modules, &parts.broken, &unseen()?);
             let mut left_out = if rename.leaves_places_out() {
@@ -242,6 +252,7 @@ impl Project<'_> {
                 .map(|site| (site.file.to_owned(), site.line))
                 .collect();
             skipped.extend(in_order(left_out));
+            skipped.extend(in_order(unwritable));
             // `constructor(private name)` is a parameter and a member.
             let rows = [rows, of_member.rows].concat();
             skipped.extend(of_member.skipped);

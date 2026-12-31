@@ -43,7 +43,7 @@
       "index.ts": "export { State as Status } from \"./state\";\nexport * from \"./more\";\n",
       "state.ts": "export enum State { A, B }\nexport enum Inside { A, B }\n",
       "more.ts": "export enum More { A }\n",
-      "page.vue": "<script setup lang=\"ts\">\nimport { Tab } from \"./tab\";\n</script>\n<template>{{ Tab.One }}</template>\n",
+      "page.vue": "<script setup lang=\"ts\">\nimport { Tab } from \"./tab\";\n</script>\n<template lang=\"pug\">{{ Tab.One }}</template>\n",
       "tab.ts": "export enum Tab { One }\n",
       "gone.ts": "export enum Lost { A }\n",
       "use.ts": "import { Lost } from \"@app/lost\";\nconsole.log(Lost.A);\n",

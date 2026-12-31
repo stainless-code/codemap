@@ -251,7 +251,10 @@ fn impact_names_unread_imports_of_a_constant_a_type_and_an_enum() {
             "b.ts",
             "import { most, State } from \"$lib/a\";\nimport type { Shop } from \"$lib/a\";\nimport { alone } from \"./a\";\n",
         ),
-        ("c.vue", "<script setup lang=\"ts\">\nimport { most } from \"./a\";\n</script>\n"),
+        (
+            "c.vue",
+            "<script setup lang=\"ts\">\nimport { most } from \"./a\";\n</script>\n<template lang=\"pug\"></template>\n",
+        ),
     ] {
         fs::write(root.join(path), code).unwrap();
     }

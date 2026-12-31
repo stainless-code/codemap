@@ -76,7 +76,10 @@
       {
         "recipe": "unimported-exports",
         "columns": ["file_path", "name", "why"],
-        "is": ["src/utils.ts nowhere no_use_found"]
+        "is": [
+          "src/App.vue plain no_use_found",
+          "src/utils.ts nowhere no_use_found"
+        ]
       }
     ]
   },
