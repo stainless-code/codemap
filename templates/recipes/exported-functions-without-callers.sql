@@ -292,6 +292,8 @@ uncalled AS MATERIALIZED (
       AND (s.name GLOB 'Test*' OR s.name GLOB 'Benchmark*' OR s.name GLOB 'Fuzz*' OR s.name GLOB 'Example*'))
     AND (s.file_path, s.name) NOT IN (SELECT file_path, name FROM twins_in_use)
     AND s.file_path NOT GLOB '*.pyi'
+    -- Nobody has compared the list with another judge yet.
+    AND s.file_path NOT GLOB '*.rs'
     AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
     AND p.file_path IN ('', s.file_path)

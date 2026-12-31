@@ -27,13 +27,15 @@ import {
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
 import GO_VARIANTS from "../crates/codemap_index/tests/updates/go.json";
+import RUST_VARIANTS from "../crates/codemap_index/tests/updates/rust.json";
 import { goSteps, isGo } from "./go-steps";
 import { isPython, pythonSteps } from "./python-steps";
+import { isRust, rustSteps } from "./rust-steps";
 
-const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go> <seed> <seconds> [program]
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go | small-rust> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time, and "small-go" is the same in Go. A project gets the
+step takes little time, and "small-go" and "small-rust" are the same in these languages. A project gets the
 steps for the language that most of its files have. UPDATES=<n> compares only
 after n updates, for large projects. KEEP=<folder> keeps the state before and
 after a step that went wrong. ONLY=<regex> takes only the steps with such a name.`;
@@ -43,6 +45,7 @@ if (!given || !seedText || !seconds) throw new Error(USAGE);
 const VARIANTS = {
   small: WORKSPACE_VARIANTS,
   "small-go": GO_VARIANTS as Record<string, string[]>,
+  "small-rust": RUST_VARIANTS as Record<string, string[]>,
 }[given];
 const isSmall = VARIANTS !== undefined;
 if (!isSmall && !existsSync(given)) throw new Error(`There is no ${given}`);
@@ -114,6 +117,7 @@ const LANGUAGES = [
   { isCode: isScript, again: ["again.ts", "export const again = 1;\n"] },
   { isCode: isGo, preview: "go", again: ["again.go", "package again\n"] },
   { isCode: isPython, preview: "python", again: ["again.py", "again = 1\n"] },
+  { isCode: isRust, preview: "rust", again: ["again.rs", "fn again() {}\n"] },
 ];
 const count = ({ isCode }: { isCode: (path: string) => boolean }) =>
   files().filter(isCode).length;
@@ -452,6 +456,17 @@ const stepsOfLanguage = () => {
     return goSteps({ next, pick, read, write, files, remove, exists: has });
   if (preview === "python")
     return pythonSteps({ files, has, read, write, move, remove, next });
+  if (preview === "rust")
+    return rustSteps({
+      next,
+      pick,
+      read,
+      write,
+      files,
+      move,
+      remove,
+      exists: has,
+    });
   return TYPESCRIPT_STEPS;
 };
 Object.assign(STEPS, stepsOfLanguage());

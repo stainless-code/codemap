@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 codemap_clones.workspace = true
+codemap_crates.workspace = true
 codemap_css.workspace = true
 codemap_db.workspace = true
 codemap_disk.workspace = true

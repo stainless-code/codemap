@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 71;
+export const SCHEMA_VERSION = 72;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -356,7 +356,8 @@ export function createTables(db: CodemapDatabase) {
       -- Edge provenance: 'static' for import / re-export, 'dynamic' for a
       -- resolved literal import(). Composite PK keeps one row per pair and
       -- static edges insert first, so they win collisions (INSERT OR IGNORE).
-      -- 'package' for two files of one package in Go, which need no import.
+      -- 'package' for two files that need no import: of one package in Go, or in Rust
+      -- a type and an impl of it in another file.
       kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic', 'package')),
       PRIMARY KEY (from_path, to_path)
     ) STRICT, WITHOUT ROWID;
@@ -516,7 +517,7 @@ export function createTables(db: CodemapDatabase) {
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','cargo-test','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
@@ -1173,7 +1174,7 @@ built_in(path) AS (
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust');
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});

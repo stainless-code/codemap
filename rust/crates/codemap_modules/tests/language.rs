@@ -21,12 +21,14 @@ static SHELF: Language = Language {
     is_manifest: |_| false,
     what_counts: |_, _| String::new(),
     resolves_while_reading: false,
+    has_edges_from_names: false,
 };
 
 static BOX: Language = Language {
     name: "box",
     has: |path| path.rsplit('.').next() == Some("box"),
     resolves_while_reading: true,
+    has_edges_from_names: false,
     ..SHELF
 };
 
