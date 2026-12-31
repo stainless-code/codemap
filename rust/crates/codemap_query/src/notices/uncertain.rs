@@ -1,6 +1,6 @@
 //! What a list of unused things leaves out, because something may use it.
 
-use codemap_answers::Rows;
+use codemap_answers::{Rows, sql};
 use codemap_db::has_query_table;
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection};
@@ -28,7 +28,7 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 20] = [
+const REASONS: [(&str, &str); 24] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that something outside of the code calls or may call"),
     (
@@ -46,13 +46,17 @@ const REASONS: [(&str, &str); 20] = [
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
     ("loaded_by_framework", "that a framework offers to all files by name"),
     ("member", "that are members, whose uses codemap doesn't follow"),
-    ("named_in_text", "that a string or a config names"),
+    ("named_by_computed_name", "that code may ask for by a computed name"),
+    ("named_in_text", "that a string, a config or the documentation names"),
     (
         "not_followed",
         "in a language, or behind a component file, whose names codemap doesn't follow",
     ),
     ("package_without_start", "in packages of which codemap knows no start"),
     ("passed_on", "that a file passes on to nobody"),
+    ("registered_by_base", "that their base class may register"),
+    ("runs_when_loaded", "whose code runs when it's loaded"),
+    ("same_name_in_folder", "that most files of a folder have, so code may ask each for it"),
     ("syntax_error", "in a file with a syntax error"),
     ("test_data", "in folders with test data, which tests read as files"),
 ];
@@ -92,11 +96,12 @@ pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Resu
     if question.value(SWITCH).is_none() {
         return Ok(messages);
     }
-    for (table, places, what) in [
-        ("computed_names", PYTHON, "a Python module by a name"),
-        ("module_object_uses", SCRIPTS, "a file by a path"),
+    for (read, table, places, what) in [
+        ("uncertain_uses", "computed_names", PYTHON, "a Python module by a name"),
+        ("module_object_uses", "module_object_uses", SCRIPTS, "a file by a path"),
     ] {
-        if !has_query_table(db, table)? {
+        // An earlier question to the same index can have left the table.
+        if !sql::reads(question.sql, read) || !has_query_table(db, table)? {
             continue;
         }
         let sql = format!(

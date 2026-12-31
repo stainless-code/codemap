@@ -43,7 +43,7 @@ impl PythonProject {
             source.is_some_and(|source| self.modules.find(package, &source) == own)
         };
         let names: FxHashSet<String> =
-            codemap_python::names_of_module(&String::from_utf8_lossy(&source))
+            codemap_python::names_of_module(&codemap_text::text_of(source))
                 .into_iter()
                 .filter_map(|(name, source)| (!is_own_module(source)).then_some(name))
                 .collect();

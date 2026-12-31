@@ -1,0 +1,77 @@
+//! Functions of Python that run although no code names them: the language calls them,
+//! or a decorator has them.
+
+use codemap_text::PLAIN_DECORATORS;
+use rusqlite::Connection;
+
+use crate::sql::{json, rows};
+
+const TARGETS: &str = "
+    SELECT s.name, s.parent_name FROM json_each(?) id
+    CROSS JOIN symbols s ON s.id = id.value
+    CROSS JOIN files f ON f.path = s.file_path AND f.language = 'python'";
+
+const DECORATORS: &str = "
+    SELECT d.name, d.file_path || ':' || d.line FROM json_each(?) id
+    CROSS JOIN decorators d ON d.target_symbol_id = id.value
+    CROSS JOIN files f ON f.path = d.file_path AND f.language = 'python'
+    ORDER BY d.id";
+
+/// Code that makes Python call a method, for the ones that people ask for most.
+const WRITTEN_AS: [(&str, &str); 16] = [
+    ("__call__", "thing()"),
+    ("__enter__", "with thing:"),
+    ("__exit__", "with thing:"),
+    ("__aenter__", "async with thing:"),
+    ("__aexit__", "async with thing:"),
+    ("__iter__", "for one in thing:"),
+    ("__next__", "for one in thing:"),
+    ("__getitem__", "thing[key]"),
+    ("__setitem__", "thing[key] = value"),
+    ("__contains__", "key in thing"),
+    ("__len__", "len(thing)"),
+    ("__str__", "str(thing)"),
+    ("__repr__", "repr(thing)"),
+    ("__eq__", "thing == other"),
+    ("__get__", "owner.thing"),
+    ("__getattr__", "thing.name"),
+];
+
+/// Why the callers that codemap knows may not be all.
+pub(super) fn calls_by_itself(
+    db: &Connection,
+    target_ids: &[i64],
+) -> rusqlite::Result<Option<String>> {
+    let ids = json(target_ids);
+    let targets: Vec<(String, Option<String>)> =
+        rows(db, TARGETS, [&ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let is_special = |name: &str| {
+        name.len() > 4 && name.starts_with("__") && name.ends_with("__")
+            // The calls of the class are theirs.
+            && !matches!(name, "__init__" | "__new__")
+    };
+    if let Some((name, class)) = targets.iter().find(|(name, _)| is_special(name)) {
+        let code = WRITTEN_AS.iter().find(|(method, _)| method == name);
+        let example = code.map_or_else(String::new, |(_, code)| format!(", as for `{code}`"));
+        let users = class.as_ref().map_or_else(String::new, |class| {
+            format!(" `impact {class}` lists the places that use the class.")
+        });
+        return Ok(Some(format!(
+            "Python calls `{name}` by itself{example}, and codemap doesn't list those places.{users}"
+        )));
+    }
+    if targets.is_empty() {
+        return Ok(None);
+    }
+    let decorators: Vec<(String, String)> =
+        rows(db, DECORATORS, [&ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let keeps = |name: &str| {
+        let last = name.rsplit('.').next().unwrap_or(name);
+        !PLAIN_DECORATORS.contains(&last) && !matches!(last, "setter" | "getter" | "deleter")
+    };
+    Ok(decorators.iter().find(|(name, _)| keeps(name)).map(|(name, place)| {
+        format!(
+            "The decorator `@{name}` ({place}) gets the function and may keep it, so something may call it that codemap doesn't know (`has_decorator`)."
+        )
+    }))
+}

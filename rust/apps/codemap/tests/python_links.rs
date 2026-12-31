@@ -596,7 +596,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     // Nobody installs it, and now a name can mean any module.
     write(&root, "pyproject.toml", "[project]\nname = \"shop\"\n");
     write(&root, "tools/any.py", "import importlib, sys\nimportlib.import_module(sys.argv[1])\n");
-    let certain = ["shop/_old.py", "shop/api.py", "tools/any.py", "tools/once.py"];
+    let certain = ["shop/_old.py", "shop/api.py", "tools/once.py"];
     assert_eq!(list(""), certain.map(|file| format!("{file} no no_use_found -")));
     let said = codemap(&root, &["query", "--recipe", "unreached-files"]).err;
     let open = "One place loads a Python module by a name that only the running program knows, the first one is tools/any.py:2.";

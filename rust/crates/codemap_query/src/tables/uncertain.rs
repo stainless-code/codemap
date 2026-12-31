@@ -5,11 +5,10 @@
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports};
-use codemap_mentions::{Problem, find_name_mentions};
+use codemap_mentions::{Problem, find_name_mentions, find_word_mentions};
 use codemap_modules::PythonModules;
 use codemap_project::Config;
-
-use super::computed;
+use codemap_text::PLAIN_DECORATORS;
 
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
@@ -21,7 +20,11 @@ const MODULES: &str = "
     DROP TABLE IF EXISTS temp.installed_modules;
     CREATE TEMP TABLE installed_modules (path);
     DROP TABLE IF EXISTS temp.computed_names;
-    CREATE TEMP TABLE computed_names (pattern, file_path, line_start)";
+    CREATE TEMP TABLE computed_names (pattern, file_path, line_start);
+    DROP TABLE IF EXISTS temp.plain_decorators;
+    CREATE TEMP TABLE plain_decorators (name);
+    DROP TABLE IF EXISTS temp.word_mentions;
+    CREATE TEMP TABLE word_mentions (path, name, named_in, line_start, is_member)";
 
 pub(super) fn fill(
     db: &Connection,
@@ -40,6 +43,15 @@ pub(super) fn fill(
     if let Some(modules) = codemap_index::python_modules(config) {
         add_name_mentions(db, config, &modules, files)?;
         add_modules(db, &modules)?;
+        let mut insert = db.prepare("INSERT INTO temp.word_mentions VALUES (?, ?, ?, ?, ?)")?;
+        for mention in find_word_mentions(db, config)? {
+            let place = (mention.named_in, mention.line);
+            insert.execute((mention.path, mention.name, place.0, place.1, mention.is_member))?;
+        }
+    }
+    let mut insert = db.prepare("INSERT INTO temp.plain_decorators VALUES (?)")?;
+    for name in PLAIN_DECORATORS {
+        insert.execute([name])?;
     }
     db.execute_batch(include_str!("uncertain.sql"))?;
     Ok(())
@@ -98,7 +110,7 @@ fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()>
         let (file, expression, line): (String, String, u32) =
             (row.get(0)?, row.get(1)?, row.get(2)?);
         // Without a pattern, it can load any module.
-        insert.execute((computed::pattern(&expression, &file), file, line))?;
+        insert.execute((codemap_text::load_pattern_of(&expression, &file), file, line))?;
     }
     Ok(())
 }
