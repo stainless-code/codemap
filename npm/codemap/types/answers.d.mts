@@ -231,7 +231,7 @@ interface ChangesAnswer {
   /** Only in Go. */
   other_versions?: OtherVersion[];
   /** Only for Go: removed methods that an interface of the project asks for. */
-  asked_methods: AskedMethod[];
+  asked_methods?: AskedMethod[];
   /** Only in Python. */
   still_called?: StillCalled[];
   import_cycles: ImportCycle[];

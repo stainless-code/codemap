@@ -762,7 +762,6 @@
         "changed_settings",
         "package_names",
         "removed_exports_in_use",
-        "asked_methods",
         "import_cycles",
         "grown_cycles",
         "declared_packages",

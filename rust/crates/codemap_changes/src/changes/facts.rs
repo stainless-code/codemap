@@ -50,6 +50,7 @@ pub struct ChangeFacts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_versions: Vec<OtherVersion>,
     /// Only for Go: removed methods that an interface of the project asks for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asked_methods: Vec<AskedMethod>,
     /// Only in Python.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
