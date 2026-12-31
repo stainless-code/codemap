@@ -3,5 +3,11 @@
     "packages/lib/src",
     "packages",
     "packages/lib"
+  ],
+  "package_entries": [
+    ["app/package.json","app",0,"package",null,null],
+    ["package.json",null,1,"package",null,null],
+    ["packages/lib/package.json","@me/lib",1,"export",".","packages/lib/src/index.ts"],
+    ["packages/lib/package.json","@me/lib",1,"package",null,null]
   ]
 }

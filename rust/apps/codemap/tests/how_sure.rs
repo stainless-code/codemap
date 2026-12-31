@@ -41,7 +41,7 @@ const WORDS: [&str; 5] = ["file_path", "name", "used", "why", "seen_at"];
 fn exports_and_functions() -> Value {
     json!({
         "package.json": r#"{"name":"shop","private":true,"workspaces":["lib","own"]}"#,
-        "lib/package.json": r#"{"name":"@shop/lib","version":"1.0.0","exports":"./index.ts"}"#,
+        "lib/package.json": r#"{"name":"@shop/lib","version":"1.0.0","files":["*"],"exports":"./index.ts"}"#,
         "lib/index.ts": "export { offered } from \"./offered\";\n",
         "lib/offered.ts": "export function offered() {}\nexport function kept() {}\n",
         "own/package.json": r#"{"name":"@shop/own","private":true,"exports":"./index.ts"}"#,
@@ -180,7 +180,10 @@ fn the_answer_says_what_it_left_out() {
     assert_eq!(found["count"], 8);
     assert_eq!(found["left_out"]["count"], 10);
     assert_eq!(found["left_out"]["why"]["file_not_imported"], 3);
-    assert!(ask(&[]).err.contains("`include_uncertain=1` lists them."), "{}", ask(&[]).err);
+    let said = ask(&[]).err;
+    let first = "8 look unused. 10 more may be used in a way that codemap can't follow: ";
+    assert!(said.starts_with(first), "{said}");
+    assert!(said.contains("`include_uncertain=1` lists them."), "{said}");
 
     let cut = ask(&["--params", "row_limit=2", "--json"]);
     assert_eq!(serde_json::from_str::<Vec<Value>>(&cut.out).unwrap().len(), 2);
@@ -189,7 +192,7 @@ fn the_answer_says_what_it_left_out() {
 
 /// Without its `export`, the file that passes it on breaks. That file comes first.
 #[test]
-fn an_export_that_another_file_names_is_never_certainly_unused() {
+fn an_export_that_another_file_names_never_looks_unused() {
     let user = "import { test } from \"vitest\";\nimport \"./outer\";\nimport \"./inner\";\nimport \"./code\";\ntest(\"a\", () => {});\n";
     let forms = [
         ("export { x } from \"./inner\";\n", "x", "x"),
@@ -358,4 +361,50 @@ fn what_may_be_a_script_or_is_broken_is_not_certain() {
         let certain = ["src/Menu.web.ts idle no no_use_found -"];
         assert_eq!(list(&root, recipe, "", &WORDS), certain, "{recipe}");
     }
+}
+
+/// Node runs no TypeScript below `node_modules`.
+#[test]
+fn a_package_that_nobody_can_install_offers_nothing_to_others() {
+    let user = "import { test } from \"vitest\";\nimport { used } from \"@app/icons\";\ntest(\"a\", () => { used(); });\n";
+    let unused = |package: &str, root: &str| {
+        let (_folder, root) = project(&json!({
+            "package.json": root,
+            "icons/package.json": package,
+            "icons/src/index.ts": "export function used() {}\nexport function idle() {}\n",
+            "app.test.ts": user,
+        }));
+        list(&root, "unimported-exports", "", &["name"])
+    };
+    let workspace = r#"{"private":true,"workspaces":["icons"]}"#;
+    let source = r#"{"name":"@app/icons","version":"0.0.1","exports":"./src/index.ts"}"#;
+    assert_eq!(unused(source, workspace), ["idle"]);
+    for for_others in [
+        r#"{"name":"@app/icons","exports":"./src/index.ts","files":["src"]}"#,
+        r#"{"name":"@app/icons","exports":"./src/index.ts","publishConfig":{"exports":"./dist/index.js"}}"#,
+        r#"{"name":"@app/icons","exports":"./dist/index.js"}"#,
+        r#"{"name":"@app/icons","exports":{"types":"./src/index.ts","default":"./dist/index.js"}}"#,
+    ] {
+        assert_eq!(unused(for_others, workspace), [""; 0], "{for_others}");
+    }
+    assert_eq!(unused(source, "{}"), [""; 0]);
+}
+
+/// Whoever deletes such a function has to take the import away, too.
+#[test]
+fn a_function_that_nobody_calls_may_still_be_imported() {
+    let (_folder, root) = project(&json!({
+        "a.test.ts": "import { test } from \"vitest\";\nimport { idle } from \"./b\";\nimport \"./c\";\ntest(\"a\", () => {});\n",
+        "b.ts": "export function idle() {}\nexport function passed() {}\nexport function alone() {}\nexport default function main() {}\n",
+        "c.ts": "export { passed, default as start } from \"./b\";\n",
+    }));
+    assert_eq!(
+        list(&root, "exported-functions-without-callers", "", &WORDS),
+        [
+            "b.ts alone no no_use_found -",
+            "b.ts idle no imported_not_called a.test.ts:2",
+            "b.ts main no imported_not_called c.ts:1",
+            "b.ts passed no imported_not_called c.ts:1",
+        ]
+    );
 }
