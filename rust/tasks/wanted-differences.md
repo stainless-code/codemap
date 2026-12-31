@@ -294,17 +294,14 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 - http-server — managed watch session > starts one watcher on the first tool call, not on /health, and keeps it: It counts the watchers of the TypeScript code. The Rust server watches from its start, and `/health` starts nothing. `a_server_says_what_its_watcher_does` in `apps/codemap/tests/watch.rs` checks that an index follows its files while nobody asks. No test counts the watchers.
 - http-server — while the watcher gets ready > answers the first lookup from the watcher's first look, and checks for every later one: It counts how often the TypeScript code looks at the files. The Rust server looks for every question, also for the first. `a_question_goes_by_the_settings_of_now` and `watch.rs` in `apps/codemap/tests` check the right answer after an edit.
 
-### src/application/run-index.test.ts
-
-- runCodemapIndex > rebuilds an on-disk older v41 index via --full: It puts today's indexes over a table of that time with the TypeScript code, and fails there, before codemap is asked. `way_back.rs` begins with a real index of 0.18.1.
-- runCodemapIndex > rebuilds an on-disk older v41 index via --files: The same.
-
 ### src/application/rule-packs.test.ts
 
 - rule packs — index wiring > repairs an index missing the rule tables on an incremental run: It deletes tables of a current index. No version of codemap does that, so no Rust test counts it.
 
 ### src/application/run-index.test.ts
 
+- runCodemapIndex > rebuilds an on-disk older v41 index via --full: It puts today's indexes over a table of that time with the TypeScript code, and fails there, before codemap is asked. `way_back.rs` begins with a real index of 0.18.1.
+- runCodemapIndex > rebuilds an on-disk older v41 index via --files: The same.
 - runCodemapIndex > after a run > keeps no answer about own packages (failed: true): It lets a run fail with settings that the config doesn't allow. `a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index` in `apps/codemap/tests/runs.rs` checks a failed run.
 - runCodemapIndex > after a run > that failed, Git no longer reads the history: The same settings. Rust refuses them before Git starts.
 - runCodemapIndex > a reconcile failure does not mask the error that ended the run: It replaces two functions of the TypeScript code. No Rust test counts it.
