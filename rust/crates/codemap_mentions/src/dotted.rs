@@ -197,7 +197,7 @@ fn mentions_in(
         let Some((path, name)) = meant_by(found.as_str(), named_in, modules) else {
             // `class: helpers.Upper` in a config, where the code knows the folder.
             if let Some((module, name)) = found.as_str().split_once('.')
-                && !is_python
+                && is_config(named_in)
                 && !name.contains(['.', ':'])
                 && name != "py"
                 && let Some(paths) = own.by_name.get(module)
@@ -260,6 +260,11 @@ fn imports_in_notebook(
         }));
     }
     mentions
+}
+
+fn is_config(path: &str) -> bool {
+    let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
+    matches!(ending, "yaml" | "yml" | "toml" | "json" | "ini" | "cfg" | "conf")
 }
 
 /// All files in the `benchmark_dir` of `asv`, which looks for names in them.

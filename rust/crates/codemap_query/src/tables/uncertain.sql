@@ -76,11 +76,6 @@ used_at_home(id) AS NOT MATERIALIZED (
   WHERE r.file_path = s.file_path AND r.is_write = 0
     AND r.line_start NOT BETWEEN s.line_start AND s.line_end
 ),
-used_anywhere(id) AS NOT MATERIALIZED (
-  SELECT b.resolved_symbol_id
-  FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
-  WHERE r.is_write = 0
-),
 -- `ROOT_URLCONF = "app.urls"`, and what such a module takes with `*`.
 named(path, seen_at) AS (
   SELECT path, MIN(named_in || ':' || line_start)
@@ -106,18 +101,22 @@ loaded AS MATERIALIZED (
   UNION ALL
   SELECT path, 'unknown', 'in_public_package', manifest FROM temp.installed_modules
 ),
+broken(path, seen_at) AS MATERIALIZED (
+  SELECT m.path, m.path || ':' || MIN(e.line)
+  FROM parse_errors e CROSS JOIN module m ON m.path = e.file_path
+  GROUP BY m.path
+),
 found(rank, file_path, name, used, why, seen_at) AS (
   SELECT 1, path, '*', used, why, seen_at FROM loaded
   UNION ALL
   -- What a broken file says is only a part of it.
-  SELECT 0, m.path, n.name, 'unknown', 'syntax_error', e.file_path || ':' || e.line
-  FROM module m
-  CROSS JOIN (SELECT file_path, MIN(line) AS line FROM parse_errors GROUP BY 1) e
-    ON e.file_path = m.path
-  CROSS JOIN (
-    SELECT file_path, name FROM exports UNION ALL SELECT file_path, name FROM symbols
-    UNION ALL SELECT path, '*' FROM module
-  ) n ON n.file_path = m.path
+  SELECT 0, path, '*', 'unknown', 'syntax_error', seen_at FROM broken
+  UNION ALL
+  SELECT 0, b.path, e.name, 'unknown', 'syntax_error', b.seen_at
+  FROM broken b CROSS JOIN exports e ON e.file_path = b.path
+  UNION ALL
+  SELECT 0, b.path, s.name, 'unknown', 'syntax_error', b.seen_at
+  FROM broken b CROSS JOIN symbols s ON s.file_path = b.path
   UNION ALL
   -- `globals()[name]`, `eval(text)`
   SELECT 3, m.path, e.name, 'possibly', 'named_by_computed_name', r.file_path || ':' || r.line_start
@@ -216,15 +215,25 @@ found(rank, file_path, name, used, why, seen_at) AS (
   -- loads them by their names. Errors are only raised.
   SELECT 5, file_path, name, 'possibly', 'registered_by_base', seen_at
   FROM (
-    SELECT c.file_path, c.name, c.file_path || ':' || c.line_start AS seen_at, u.id IS NULL AS is_unnamed,
-      SUM(u.id IS NULL) OVER (PARTITION BY h.base_symbol_id) AS unnamed,
-      COUNT(*) OVER (PARTITION BY h.base_symbol_id) AS all_below
-    FROM module m
-    CROSS JOIN type_heritage h ON h.child_file_path = m.path AND h.base_symbol_id IS NOT NULL
-      AND h.base_simple_name NOT GLOB '*Error' AND h.base_simple_name NOT GLOB '*Exception'
-    CROSS JOIN symbols c ON c.file_path = h.child_file_path AND c.name = h.child_name
-      AND c.line_start = h.child_line_start AND c.kind = 'class' AND c.scope_local_id = 0
-    LEFT JOIN used_anywhere u ON u.id = c.id
+    SELECT *,
+      SUM(is_unnamed) OVER (PARTITION BY base) AS unnamed, COUNT(*) OVER (PARTITION BY base) AS all_below
+    FROM (
+      SELECT c.file_path, c.name, c.file_path || ':' || c.line_start AS seen_at, b.id AS base,
+        NOT EXISTS (
+          SELECT 1 FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
+          WHERE b.resolved_symbol_id = c.id AND r.is_write = 0
+        ) AS is_unnamed
+      FROM (
+        SELECT h.base_symbol_id AS id
+        FROM module m CROSS JOIN type_heritage h ON h.child_file_path = m.path
+        WHERE h.base_symbol_id IS NOT NULL
+          AND h.base_simple_name NOT GLOB '*Error' AND h.base_simple_name NOT GLOB '*Exception'
+        GROUP BY 1 HAVING COUNT(*) > 4
+      ) b
+      CROSS JOIN type_heritage h ON h.base_symbol_id = b.id
+      CROSS JOIN symbols c ON c.file_path = h.child_file_path AND c.name = h.child_name
+        AND c.line_start = h.child_line_start AND c.kind = 'class' AND c.scope_local_id = 0
+    )
   )
   WHERE is_unnamed AND unnamed > 4 AND unnamed * 2 > all_below
   UNION ALL
