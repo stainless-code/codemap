@@ -7,7 +7,6 @@ export interface Project {
   pick<T>(items: readonly T[]): T;
   read(path: string): string;
   write(path: string, text: string): void;
-  move(from: string, to: string): void;
   remove(path: string): void;
   exists(path: string): boolean;
   files(): string[];

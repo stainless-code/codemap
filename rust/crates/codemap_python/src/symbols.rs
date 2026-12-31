@@ -14,6 +14,7 @@ use codemap_facts::{Base, Function, Param, Symbol};
 
 impl<'a> Walk<'a> {
     pub(crate) fn function(&mut self, function: &'a StmtFunctionDef) {
+        self.note_declared(&function.name);
         let is_method = self.innermost().kind == AroundKind::Class;
         let kind =
             if is_method { self.kind_of_method(&function.decorator_list) } else { "function" };
@@ -79,7 +80,15 @@ impl<'a> Walk<'a> {
         self.ask_for_fixtures(function, is_test);
         // A function in a default is over, so nothing is outside any more.
         let was_outside = std::mem::replace(&mut self.is_outside, false);
+        // `def test_it_loads(): import shop.pay` tests the import.
+        let only_imports = is_test
+            && function.body.iter().all(|one| {
+                matches!(one, Stmt::Import(_) | Stmt::ImportFrom(_))
+                    || matches!(one, Stmt::Expr(text) if text.value.is_string_literal_expr())
+            });
+        self.kept += u32::from(only_imports);
         self.visit_body(&function.body);
+        self.kept -= u32::from(only_imports);
         self.is_outside = was_outside;
         let around = self.pop();
         let facts = self.facts.symbols[symbol].function.as_mut().expect("it was just added");
@@ -90,6 +99,7 @@ impl<'a> Walk<'a> {
     }
 
     pub(crate) fn class(&mut self, class: &'a StmtClassDef) {
+        self.note_declared(&class.name);
         let doc = self.docstring_of(&class.body);
         let name = self.text(class.name.range());
         let arguments =
@@ -125,7 +135,12 @@ impl<'a> Walk<'a> {
             }
         });
         self.fixtures_of_class(class);
-        self.visit_body(&class.body);
+        for statement in &class.body {
+            self.visit_stmt(statement);
+            if self.places.is_some() {
+                self.here().bound_so_far.push(Bound::of(std::slice::from_ref(statement)));
+            }
+        }
         self.pop();
     }
 

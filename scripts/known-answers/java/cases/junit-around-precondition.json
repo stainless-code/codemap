@@ -1,0 +1,42 @@
+{
+  "kind": "text",
+  "question": "Which method of the platform engine is around each `Preconditions.notBlank(`?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--text",
+      "Preconditions.notBlank(",
+      "SELECT file_path, symbol_name AS name, line_start FROM hits WHERE file_path LIKE 'junit-platform-engine/src/main/%.java' AND symbol_name IS NOT NULL"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/DiscoveryIssue.java#DiscoveryIssue.builder",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/DiscoverySelectorIdentifier.java#DiscoverySelectorIdentifier.DiscoverySelectorIdentifier",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/UniqueId.java#UniqueId.parse",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/UniqueId.java#UniqueId.forEngine",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/UniqueId.java#Segment.Segment",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/ClasspathResourceSelector.java#ClasspathResourceSelector.ClasspathResourceSelector",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectUri",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectFile",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectDirectory",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectClasspathResource",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectClasspathResourceByName",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectModule",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectClass",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectMethod",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectNestedClass",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectNestedMethod",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java#DiscoverySelectors.selectUniqueId",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/reporting/ReportEntry.java#ReportEntry.add",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/config/PrefixedConfigurationParameters.java#PrefixedConfigurationParameters.PrefixedConfigurationParameters",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/AbstractTestDescriptor.java#AbstractTestDescriptor.AbstractTestDescriptor",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/ClassSource.java#ClassSource.ClassSource",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/ClasspathResourceSource.java#ClasspathResourceSource.ClasspathResourceSource",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/MethodSource.java#MethodSource.MethodSource",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/hierarchical/ExclusiveResource.java#ExclusiveResource.ExclusiveResource"
+  ],
+  "found": "the text of the files, with the methods of javac 17's parser"
+}

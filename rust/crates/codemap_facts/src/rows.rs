@@ -25,8 +25,9 @@ impl Facts<'_> {
 }
 
 fn add(rows: &mut Rows, path: Cell, facts: &Facts) {
-    rows.table(Table::ParseErrors, &facts.errors, |row, ParseError { line, column, message }| {
-        row.add(&[&path, line, column, message]);
+    rows.table(Table::ParseErrors, &facts.errors, |row, error| {
+        let ParseError { line, column, message, line_end } = error;
+        row.add(&[&path, line, column, message, line_end]);
     });
     add_symbols(rows, path, facts);
     add_imports_and_tests(rows, path, facts);

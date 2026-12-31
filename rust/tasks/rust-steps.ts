@@ -10,7 +10,9 @@ const EVERYDAY = ["Store", "new", "run", "Kind"];
 export const isRust = (path: string): boolean => path.endsWith(".rs");
 
 /** Edits that decide where paths of Rust lead, and what calls find. */
-export function rustSteps(project: Project): Record<string, () => string> {
+export function rustSteps(
+  project: Project & { move(from: string, to: string): void },
+): Record<string, () => string> {
   const { next, pick, read, write, exists } = project;
   let made = 0;
   const modules = () => project.files().filter(isRust);

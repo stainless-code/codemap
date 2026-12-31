@@ -42,6 +42,7 @@ codemap_python = { path = "crates/codemap_python" }
 codemap_query = { path = "crates/codemap_query" }
 codemap_recipes = { path = "crates/codemap_recipes" }
 codemap_search = { path = "crates/codemap_search" }
+codemap_structure = { path = "crates/codemap_structure" }
 codemap_text = { path = "crates/codemap_text" }
 codemap_types = { path = "crates/codemap_types" }
 codemap_watch = { path = "crates/codemap_watch" }
@@ -70,6 +71,8 @@ oxc = { version = "=0.155.0", features = [
 ] }
 oxc_data_structures = { version = "=0.155.0", features = ["code_buffer"] }
 oxc_estree = { version = "=0.155.0", features = ["serialize"] }
+# Reads the markup of components. It is young, and any version may change its tree.
+oxc-htmlish-parser = "=0.0.21"
 # The version that oxc-resolver 11.24.2 on npm is built from. Raise both together.
 oxc_resolver = "=11.24.2"
 percent-encoding = "2"
@@ -109,6 +112,9 @@ toml = { version = "1", default-features = false, features = [
   "parse",
   "serde",
 ] }
+# Raise a grammar alone: its tests and `judge` say what changes.
+tree-sitter = "=0.27.3"
+tree-sitter-java = "=0.23.5"
 unicode-normalization = "0.1"
 unicode-width = "0.2"
 

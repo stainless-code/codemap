@@ -234,3 +234,25 @@ fn a_name_that_becomes_a_folder_of_the_project() {
         }
     }
 }
+
+/// The import leads to the `.py`, and the name stands in the `.pyi`.
+#[test]
+fn a_stub_comes_and_goes_beside_a_module() {
+    let project = Project::empty();
+    project.write("gen.py", "globals()");
+    project.write("use.py", "from gen import made\ndef run():\n    made()\n");
+    project.run(Way::Update);
+    for has_stub in [true, false] {
+        if has_stub {
+            project.write("gen.pyi", "def made() -> int: ...");
+        } else {
+            project.remove("gen.pyi");
+        }
+        project.run(Way::Update);
+        project.assert_is_like_new(if has_stub { "with a stub" } else { "without it" });
+        let found: u32 = open(&project.new)
+            .query_row("SELECT count(callee_symbol_id) FROM calls", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(found > 0, has_stub);
+    }
+}

@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS files (
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       line INTEGER NOT NULL,
       column INTEGER NOT NULL,
-      message TEXT NOT NULL
+      message TEXT NOT NULL,
+      -- Where the part ends that can't be read, if the rest of the file is known.
+      line_end INTEGER
     ) STRICT;
     CREATE INDEX IF NOT EXISTS idx_parse_errors_file ON parse_errors(file_path);
 
@@ -909,15 +911,19 @@ built_in(path) AS (
         OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
         OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
         OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
+        OR '/' || path GLOB '*/tests/*data/*' OR '/' || path GLOB '*/test/*data/*'
     ),
     in_tests(path) AS (
       SELECT path FROM files
-      WHERE language = 'python' AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
+      WHERE language = 'python' AND language IN ('python','go','rust')
+        AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
     ),
     in_use(path) AS (
       SELECT path FROM in_tests t
       WHERE '/' || path GLOB '*/conftest.py' OR '/' || path GLOB '*/test_*.py' OR path GLOB '*_test.py'
-        OR EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
+        -- A test tool can look for other names, but data looks like tests too.
+        OR replace(path, rtrim(path, replace(path, '/', '')), '') GLOB '*test*'
+          AND EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
         OR EXISTS (
           SELECT 1 FROM dependencies d
           WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM in_tests)
@@ -943,16 +949,16 @@ built_in(path) AS (
 
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS
-    SELECT path, language FROM files WHERE language IN ('python','go','rust');
+    SELECT path, language FROM files WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift');
     -- Every question asks for them, and most projects have none.
     CREATE INDEX IF NOT EXISTS idx_files_other_language ON files(language, path)
-    WHERE language IN ('python','go','rust');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift');
 
     -- Nobody follows their imports and names yet, so what they use is unknown. The
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust') AND language NOT IN ('python','go','rust');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust');
 
     -- Methods of interfaces that Go itself and well-known packages call. A type fits them
     -- without a word, so nothing in the project may name such a method.
@@ -1052,6 +1058,11 @@ built_in(path) AS (
     -- longer than most queries.
     CREATE VIEW IF NOT EXISTS uncertain_uses AS
     SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
+
+    -- Files of Python whose unused imports may stay, as the settings of a linter say
+    -- it. Filled like `uncertain_uses`.
+    CREATE VIEW IF NOT EXISTS kept_import_files AS
+    SELECT '' AS path, '' AS said_in WHERE 0;
 
     -- The names in files such as .env.example. Empty here, for the same reason.
     CREATE VIEW IF NOT EXISTS env_file_variables AS

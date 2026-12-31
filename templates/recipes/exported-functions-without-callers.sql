@@ -56,6 +56,24 @@ taken(module, name, why, place) AS MATERIALIZED (
   WHERE f.language = 'go' AND o.owner_symbol_name IS NOT 'main'
     AND '/' || f.path NOT GLOB '*/internal/*' AND f.path NOT GLOB '*_test.go'
   UNION
+  -- An import with `# noqa` is there on purpose. And of `if windows: from .a import run`
+  -- and `else: from .b import run`, the calls lead to one.
+  SELECT i.resolved_path, p.imported_name, NULL, NULL
+  FROM files f
+  CROSS JOIN imports i ON i.file_path = f.path AND i.resolved_path IS NOT NULL
+  CROSS JOIN import_specifiers p ON p.import_id = i.id AND p.kind = 'named'
+  WHERE f.language = 'python'
+    AND (
+      EXISTS (
+        SELECT 1 FROM runtime_markers m
+        WHERE m.file_path = i.file_path AND m.kind = 'kept-import' AND m.line_start = i.line_number
+      )
+      OR EXISTS (
+        SELECT 1 FROM import_specifiers o
+        WHERE o.file_path = p.file_path AND o.local_name = p.local_name AND o.import_id <> p.import_id
+      )
+    )
+  UNION
   SELECT module, '*',
     CASE
       WHEN file_path IN (SELECT path FROM import_only_files) THEN 'not_followed'
@@ -250,6 +268,8 @@ uncalled AS MATERIALIZED (
       s.is_exported = 1
       -- In Go, a package is one unit, and others see only a name with a capital.
       OR s.file_path GLOB '*.go' AND s.scope_local_id = 0 AND s.name NOT IN ('main', 'init', '_')
+      -- `def _round()` in Python, which is only for its own file
+      OR s.name GLOB '_[^_]*' AND s.scope_local_id = 0 AND s.file_path GLOB '*.py'
     )
     -- `go test` calls these.
     AND NOT (s.file_path GLOB '*_test.go'

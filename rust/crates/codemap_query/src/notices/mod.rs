@@ -6,10 +6,12 @@ mod cut;
 mod in_components;
 mod member_calls;
 mod missing;
+mod python_packages;
 pub(crate) mod uncertain;
 mod unfollowed;
 mod unmeasured;
 mod unread;
+mod unread_parts;
 mod unsafe_list;
 mod untied;
 mod wrong_names;
@@ -125,6 +127,10 @@ impl Prepared<'_> {
         messages.extend(copied_imports::find(question, db)?);
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);
+        if let Some(judged) = self.judged().map_err(Problem::Refused)? {
+            messages.extend(python_packages::find(db, judged)?);
+        }
+        messages.extend(unread_parts::find(self)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
             messages.extend(views::why_slow(db, question.sql)?);

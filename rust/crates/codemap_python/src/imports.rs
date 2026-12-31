@@ -44,6 +44,7 @@ impl<'a> Walk<'a> {
     /// `import a.b as c, d`: two modules, so two rows.
     pub(crate) fn import(&mut self, import: &StmtImport) {
         for alias in &import.names {
+            self.note_import(None, alias);
             let source = self.text(alias.name.range());
             // `import a.b` makes the name `a` known. What it says about the module
             // `a.b` is only found by the whole name.
@@ -62,7 +63,10 @@ impl<'a> Walk<'a> {
     /// `from ..models import User as U`
     pub(crate) fn import_from(&mut self, import: &'a StmtImportFrom) {
         let source = self.source_of(import);
-        let is_module = |alias: &&'a Alias| self.modules.brings_module(source, &alias.name.id);
+        for alias in &import.names {
+            self.note_import(Some(&source), alias);
+        }
+        let is_module = |alias: &&'a Alias| self.modules.brings_module(&source, &alias.name.id);
         let (modules, names): (Vec<_>, Vec<_>) = import.names.iter().partition(is_module);
         if !names.is_empty() {
             let shown: Vec<String> = names
@@ -73,7 +77,7 @@ impl<'a> Walk<'a> {
                     (name, local) => format!("{name} as {local}"),
                 })
                 .collect();
-            self.push_import(source.into(), &shown, import.range());
+            self.push_import(source.clone(), &shown, import.range());
             for alias in names {
                 let (name, local) = self.names_of(alias);
                 let kind = if name == "*" { "namespace" } else { "named" };
@@ -88,7 +92,7 @@ impl<'a> Walk<'a> {
         }
         for alias in modules {
             let (name, local) = self.names_of(alias);
-            let module = join(source, name);
+            let module = join(&source, name);
             self.push_import(module.into(), &[format!("* as {local}")], import.range());
             self.push_name(
                 "*",
@@ -133,9 +137,8 @@ impl<'a> Walk<'a> {
         (name, alias.asname.as_ref().map_or(name, |local| self.text(local.range())))
     }
 
-    /// `..models`, with the dots. Spaces may be between them, but nobody writes
-    /// that, so such a source is the text as it is.
-    fn source_of(&self, import: &StmtImportFrom) -> &'a str {
+    /// `..models`, with the dots, also for `from .. models`.
+    fn source_of(&self, import: &StmtImportFrom) -> Cow<'a, str> {
         let text = self.text(import.range());
         let after = &text["from".len()..];
         let start = after.trim_start_matches([' ', '\t', '\\', '\r', '\n']);
@@ -146,7 +149,11 @@ impl<'a> Walk<'a> {
                 start_at + start.find("import").map_or(0, |end| start[..end].trim_ascii_end().len())
             }
         };
-        text.get(start_at..end).unwrap_or_default()
+        let written = text.get(start_at..end).unwrap_or_default();
+        if written.contains(|c: char| c.is_whitespace() || c == '\\') {
+            return written.replace(|c: char| c.is_whitespace() || c == '\\', "").into();
+        }
+        written.into()
     }
 
     fn push_import(&mut self, source: Cow<'a, str>, names: &[String], range: TextRange) {

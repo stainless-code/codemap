@@ -1,0 +1,23 @@
+{
+  "kind": "imports",
+  "question": "Which files name a type or a member that gson/src/main/java/com/google/gson/internal/LinkedTreeMap.java declares, in the same package or in another one, with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=gson/src/main/java/com/google/gson/internal/LinkedTreeMap.java,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "gson/src/main/java/com/google/gson/JsonObject.java",
+    "gson/src/test/java/com/google/gson/internal/LinkedTreeMapSuiteTest.java",
+    "gson/src/test/java/com/google/gson/internal/LinkedTreeMapTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

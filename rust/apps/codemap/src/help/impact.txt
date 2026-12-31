@@ -46,7 +46,8 @@ Output with --json:
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
                   via_base?, by_name?, not_followed?, call_lines?, calls?,
                   call?, code?}, ... ],
-    "summary": { "nodes": N, "uses_without_call"?: N, "uses"?: N, "uses_by_name"?: N,
+    "summary": { "nodes": N, "uses_without_call"?: N, "uses_as_type"?: N,
+                 "uses"?: N, "uses_by_name"?: N,
                  "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|callers_may_be_missing|
                                    not_everything_checked|exhausted" },
@@ -65,7 +66,7 @@ Output with --json:
       "taken_from_unknown_files"?: [ {name, uses, places}, ... ],
       "outside_callers"?: [ {name, by: "language|decorator|class_decorator|decorated_type|
                                        extends|implements|package|entry_file|
-                                       file_not_imported",
+                                       file_not_imported|test_tool|unused_lists",
                               who, class?, place?, more?}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
       "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
@@ -88,11 +89,12 @@ uses it, with "used_by" and the lines of the uses in "call_lines", and one with
 all of them.
 
 "used_by" is a use without a call, one row for each line: <Save />, a function
-that is passed on (list.map(save)), or a component that lazy(), dynamic() or
-loadable() loads. "line_start" is the line of the use and "code" what is written
-there. The walk doesn't follow it. "summary.uses_without_call" is the number of
-these rows, and "summary.nodes" includes them. When --limit cuts the list, callers
-come first.
+that is passed on (list.map(save)), a component that lazy(), dynamic() or
+loadable() loads, or a class as a type (shop: Shop), with "as_type": true.
+"line_start" is the line of the use and "code" what is written there. The walk
+doesn't follow it. "summary.uses_without_call" is the number of these rows,
+"summary.uses_as_type" how many of them only have it as a type, and
+"summary.nodes" includes them. When --limit cuts the list, callers come first.
 
 For a property, a getter or a setter, "used_by" is any line that uses it: a read,
 a write, a call, const { scope } = wrapper or { scope }. Without "by_name" codemap

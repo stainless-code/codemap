@@ -161,14 +161,37 @@ impl<'a> Walk<'a> {
             | "run_module" => {
                 let Some(source) = call.arguments.args.first() else { return };
                 let is_literal = source.is_string_literal_expr();
-                let source = if is_literal {
-                    self.inside_quotes(source.range())
-                } else {
-                    self.text(source.range())
+                let package = match call.arguments.find_argument_value("package", 1) {
+                    Some(Expr::StringLiteral(package)) if callee.ends_with("import_module") => {
+                        Some(self.inside_quotes(package.range()))
+                    }
+                    _ => None,
                 };
-                self.load(call.range(), source.into(), is_literal);
+                let written = self.text(source.range());
+                let source = match (is_literal, package) {
+                    (true, Some(package)) if written[1..].starts_with('.') => {
+                        format!("{package}{}", self.inside_quotes(source.range())).into()
+                    }
+                    (true, _) => self.inside_quotes(source.range()).into(),
+                    // The name comes behind the package, `f".{name}"` with its own dot.
+                    (false, Some(package)) => {
+                        let has_dot = written.trim_start_matches(['f', '"', '\'']).starts_with('.');
+                        let dot = if has_dot { "" } else { "." };
+                        format!("\"{package}{dot}\" + {written}").into()
+                    }
+                    (false, None) => written.into(),
+                };
+                self.load(call.range(), source, is_literal);
             }
             "exec" | "eval" => self.run_text(call),
+            // `cProfile.run("work()")` runs its text in the file that starts it.
+            "cProfile.run" | "profile.run" => {
+                if let Some(Expr::StringLiteral(text)) = call.arguments.args.first()
+                    && text.value.iter().count() == 1
+                {
+                    self.names_in_text(text);
+                }
+            }
             // `cast("Store", value)` names a type.
             "cast" | "typing.cast" | "t.cast" => {
                 call.arguments.args.first().into_iter().for_each(|one| self.quoted_types(one));

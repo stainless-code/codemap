@@ -16,6 +16,15 @@ const PYTHON_MANIFESTS: [&str; 6] =
 /// Whether a file has one of the names that decide where imports in Python lead.
 pub fn is_python_manifest(path: &str) -> bool {
     path.rsplit('/').next().is_some_and(|name| PYTHON_MANIFESTS.contains(&name))
+        || is_python_settings(path)
+}
+
+/// The settings of a Django project, and what a server starts. They run before the rest,
+/// so a folder that they add to `sys.path` counts for all files.
+pub fn is_python_settings(path: &str) -> bool {
+    let mut parts = path.rsplit('/');
+    matches!(parts.next(), Some("settings.py" | "wsgi.py" | "asgi.py"))
+        || has_python_ending(path) && parts.next() == Some("settings")
 }
 
 /// Whether a file has one of the names that decide where imports in Go lead.

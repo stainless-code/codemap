@@ -1,0 +1,39 @@
+{
+  "kind": "callers",
+  "question": "On which lines is something with the name `getDelegateAdapter` called?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=getDelegateAdapter"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "extras/src/main/java/com/google/gson/interceptors/InterceptorFactory.java:36",
+    "extras/src/main/java/com/google/gson/typeadapters/PostConstructAdapterFactory.java:40",
+    "extras/src/main/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactory.java:259",
+    "gson/src/main/java/com/google/gson/internal/Excluder.java:151",
+    "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java:126",
+    "gson/src/test/java/com/google/gson/GsonTest.java:404",
+    "gson/src/test/java/com/google/gson/GsonTest.java:405",
+    "gson/src/test/java/com/google/gson/GsonTest.java:408",
+    "gson/src/test/java/com/google/gson/GsonTest.java:411",
+    "gson/src/test/java/com/google/gson/GsonTest.java:413",
+    "gson/src/test/java/com/google/gson/GsonTest.java:421",
+    "gson/src/test/java/com/google/gson/functional/DelegateTypeAdapterTest.java:80",
+    "gson/src/test/java/com/google/gson/functional/JsonAdapterAnnotationOnClassesTest.java:414",
+    "gson/src/test/java/com/google/gson/functional/JsonAdapterAnnotationOnClassesTest.java:470",
+    "gson/src/test/java/com/google/gson/functional/JsonAdapterAnnotationOnClassesTest.java:656",
+    "gson/src/test/java/com/google/gson/functional/JsonAdapterAnnotationOnFieldsTest.java:536",
+    "gson/src/test/java/com/google/gson/functional/JsonAdapterAnnotationOnFieldsTest.java:572",
+    "gson/src/test/java/com/google/gson/functional/JsonAdapterAnnotationOnFieldsTest.java:620",
+    "gson/src/test/java/com/google/gson/functional/RuntimeTypeAdapterFactoryFunctionalTest.java:172"
+  ],
+  "found": "javac 17's parser for the files, their text for the lines",
+  "with_tests": true
+}

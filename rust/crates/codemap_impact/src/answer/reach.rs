@@ -61,6 +61,10 @@ impl Reach<'_> {
         sentences.join(" ")
     }
 
+    fn has_outside_callers(&self) -> bool {
+        self.not_checked.is_some_and(|open| !open.outside_callers.is_empty())
+    }
+
     fn file_of_target(&self, id: i64) -> Option<&String> {
         self.callers?.file_of_target.get(&id)
     }
@@ -174,13 +178,20 @@ impl Reach<'_> {
     ) -> Vec<String> {
         let name = self.name();
         if *may_hold_function {
+            if self.has_outside_callers() {
+                return vec![format!("`{name}` is {what}.")];
+            }
             let is_used = !uses.is_empty() || !self.direct.of(Group::Uses).is_empty();
             let missing = if is_used { "call" } else { "use" };
             return vec![format!("`{name}` is {what}, and codemap knows of no {missing} of it.")];
         }
         let files = uses.iter().map(|place| &place.file_path).collect::<FxHashSet<_>>().len();
+        let what = format!("`{name}` is {what}, so nothing calls it.");
+        if uses.is_empty() && self.has_outside_callers() {
+            return vec![what];
+        }
         vec![
-            format!("`{name}` is {what}, so nothing calls it."),
+            what,
             uses.first().map_or_else(
                 || match &unclear[..] {
                     [] => "codemap knows of no use of it.".to_owned(),
@@ -225,7 +236,7 @@ impl Reach<'_> {
         if uses.is_empty() {
             return match calls {
                 Some(calls) => vec![format!("{what}."), calls],
-                None if self.not_checked.is_some_and(|open| !open.outside_callers.is_empty()) => {
+                None if self.has_outside_callers() => {
                     vec![format!("{what}.")]
                 }
                 None => vec![format!("{what}, and codemap knows of no use of it.")],
@@ -279,7 +290,16 @@ impl Reach<'_> {
         let uses = self.direct.of(Group::Uses);
         (!uses.is_empty()).then(|| {
             let lines = count(uses.len(), "line");
-            format!("It is used without a call in {lines} of {}.", self.in_files(uses))
+            let as_type = uses.iter().filter(|row| row.is_type()).count();
+            let types = match uses.len() - as_type {
+                _ if as_type == 0 => ".".to_owned(),
+                0 => ", only as a type.".to_owned(),
+                _ => format!(
+                    ". {as_type} of these lines only {} it as a type.",
+                    by_count(as_type, "has", "have")
+                ),
+            };
+            format!("It is used without a call in {lines} of {}{types}", self.in_files(uses))
         })
     }
 

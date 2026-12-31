@@ -72,7 +72,7 @@ const DECLARATIONS: &str = "SELECT path FROM files WHERE path GLOB '*.d.*ts'";
 /// The kind of what a module in Python has, but doesn't offer.
 const INTERNAL: &str = "internal";
 
-/// The files whose types a `.d.ts` has, or a `.pyi`.
+/// The files whose types a `.d.ts` or a `.pyi` has.
 pub(crate) fn scripts_beside(path: &str) -> Vec<String> {
     let scripts: [(&str, &[&str]); 4] = [
         (".d.ts", &[".js", ".jsx"]),

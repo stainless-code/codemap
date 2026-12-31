@@ -1,0 +1,24 @@
+{
+  "kind": "implementers",
+  "question": "Which types with a name extend or implement `AbstractConcurrentInitializer` (src/main/java/org/apache/commons/lang3/concurrent/AbstractConcurrentInitializer.java) themselves, with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=AbstractConcurrentInitializer,file_path=src/main/java/org/apache/commons/lang3/concurrent/AbstractConcurrentInitializer.java,kind=class,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/concurrent/AtomicInitializer.java#AtomicInitializer",
+    "src/main/java/org/apache/commons/lang3/concurrent/AtomicSafeInitializer.java#AtomicSafeInitializer",
+    "src/main/java/org/apache/commons/lang3/concurrent/BackgroundInitializer.java#BackgroundInitializer",
+    "src/main/java/org/apache/commons/lang3/concurrent/LazyInitializer.java#LazyInitializer"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

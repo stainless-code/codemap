@@ -9,12 +9,14 @@ use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports, uses_under_conditions};
 use codemap_mentions::{
     LookedFor, Problem, ScriptName, Way, find_configs, find_looked_for, find_name_mentions,
-    find_script_names, find_word_mentions,
+    find_script_names, find_unwritten, find_word_mentions,
 };
 use codemap_modules::{PythonModules, comes_with_python};
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
 use regex::Regex;
+
+use super::published;
 
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
@@ -25,14 +27,14 @@ const FILES: &str = "
 /// Says to the next query that they are there.
 const HAS_SCRIPT_NAMES: &str = "CREATE TEMP TABLE has_script_names (is_filled)";
 const MODULES: &str = "
-    DROP TABLE IF EXISTS temp.installed_modules;
-    CREATE TEMP TABLE installed_modules (path);
     DROP TABLE IF EXISTS temp.outside_modules;
     CREATE TEMP TABLE outside_modules (source PRIMARY KEY);
     DROP TABLE IF EXISTS temp.computed_names;
     CREATE TEMP TABLE computed_names (pattern, file_path, line_start);
     DROP TABLE IF EXISTS temp.plain_decorators;
     CREATE TEMP TABLE plain_decorators (name);
+    DROP TABLE IF EXISTS temp.unwritten_names;
+    CREATE TEMP TABLE unwritten_names (path, name, PRIMARY KEY (path, name)) WITHOUT ROWID;
     DROP TABLE IF EXISTS temp.word_mentions;
     CREATE TEMP TABLE word_mentions (path, name, named_in, line_start, is_member)";
 
@@ -53,20 +55,67 @@ pub(super) fn fill(
         return Ok(());
     }
     db.execute_batch(MODULES)?;
+    db.execute_batch(published::TABLES)?;
     if let Some(modules) = codemap_index::python_modules(config) {
         add_name_mentions(db, config, &modules, files)?;
-        add_modules(db, &modules)?;
+        published::fill(db, config, &modules, files)?;
+        add_modules(db)?;
         let mut insert = db.prepare("INSERT INTO temp.word_mentions VALUES (?, ?, ?, ?, ?)")?;
-        for mention in find_word_mentions(db, config)? {
+        for mention in find_word_mentions(db, config, files)? {
             let place = (mention.named_in, mention.line);
             insert.execute((mention.path, mention.name, place.0, place.1, mention.is_member))?;
         }
+        add_unwritten_names(db, config, files)?;
     }
     let mut insert = db.prepare("INSERT INTO temp.plain_decorators VALUES (?)")?;
     for name in PLAIN_DECORATORS {
         insert.execute([name])?;
     }
     db.execute_batch(include_str!("uncertain.sql"))?;
+    Ok(())
+}
+
+/// Functions and classes in modules that code of the project imports, if no reference
+/// has the name. A class with a base can be found through it, and a file that nobody imports
+/// belongs to a tool, which knows the names it takes.
+const NEVER_REFERENCED: &str = r#"
+    SELECT s.file_path, s.name
+    FROM files f
+    CROSS JOIN symbols s ON s.file_path = f.path AND s.scope_local_id = 0
+      AND s.kind IN ('function', 'class')
+    WHERE f.language = 'python'
+      AND f.path NOT IN (SELECT path FROM temp.installed_modules)
+      AND EXISTS (
+        SELECT 1 FROM dependencies d
+        WHERE d.to_path = f.path AND d.from_path <> f.path
+          AND d.from_path NOT IN (SELECT path FROM test_files)
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM type_heritage h WHERE h.child_file_path = s.file_path AND h.child_name = s.name
+      )
+      AND NOT EXISTS (SELECT 1 FROM "references" r WHERE r.name = s.name)"#;
+
+/// Whoever loads a module by its name still has to write the name of what it takes.
+fn add_unwritten_names(
+    db: &Connection,
+    config: &Config,
+    files: Option<&[String]>,
+) -> Result<(), Problem> {
+    let is_module_named = "SELECT 1 FROM temp.name_mentions WHERE name IS NULL
+         UNION ALL SELECT 1 FROM temp.word_mentions WHERE name IS NULL";
+    if !db.prepare(is_module_named)?.exists([])? {
+        return Ok(());
+    }
+    let names: Vec<(String, String)> = db
+        .prepare(NEVER_REFERENCED)?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let unwritten =
+        find_unwritten(config, files, names.iter().map(|(_, name)| name.clone()).collect())?;
+    let mut insert = db.prepare("INSERT OR IGNORE INTO temp.unwritten_names VALUES (?, ?)")?;
+    for (path, name) in names.iter().filter(|(_, name)| unwritten.contains(name)) {
+        insert.execute([path, name])?;
+    }
     Ok(())
 }
 
@@ -169,18 +218,8 @@ pub(super) fn add_name_mentions(
     Ok(())
 }
 
-/// What code outside of the project can load, and what code in it loads by a name
-/// that it puts together.
-fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()> {
-    let mut files = db.prepare("SELECT path FROM files WHERE language = 'python'")?;
-    let mut insert = db.prepare("INSERT INTO temp.installed_modules VALUES (?)")?;
-    let files = files.query_map([], |row| row.get::<_, String>(0))?;
-    for file in files {
-        let file = file?;
-        if modules.is_installed(&file) {
-            insert.execute([file])?;
-        }
-    }
+/// What the project loads from installed packages, and by a name that it puts together.
+fn add_modules(db: &Connection) -> rusqlite::Result<()> {
     let mut sources = db.prepare(
         "SELECT DISTINCT i.source FROM files f CROSS JOIN imports i ON i.file_path = f.path
          WHERE f.language = 'python' AND i.resolved_path IS NULL AND i.source NOT GLOB '.*'",

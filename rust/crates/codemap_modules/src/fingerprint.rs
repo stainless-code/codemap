@@ -19,6 +19,9 @@ pub struct Settings<'a> {
     pub project: Project<'a>,
     pub include: &'a [String],
     pub skip_bundled_files: bool,
+    /// Files that these settings alone don't ask for: with `python`, scripts
+    /// without an ending.
+    pub languages: &'a [&'a str],
     pub boundaries: &'a [Boundary<'a>],
     pub rules: &'a [Rule<'a>],
     pub entry_files: &'a [String],
@@ -122,7 +125,7 @@ impl fmt::Display for Fingerprint {
 
 impl Settings<'_> {
     fn of_files(&self) -> Value {
-        let Self { schema_version, project, include, skip_bundled_files, .. } = self;
+        let Self { schema_version, project, include, skip_bundled_files, languages, .. } = self;
         let sorted = |names: &[String]| {
             let mut names = names.to_vec();
             names.sort_by(|a, b| json::compare(a, b));
@@ -140,11 +143,9 @@ impl Settings<'_> {
                 Tsconfig::File(path) => Some(way_to_named(project.root, path)),
             },
         ]);
-        // `include` alone doesn't ask for all of their files, such as scripts without
-        // an ending. Without one, the hash is that of the TypeScript version.
-        if !project.languages.is_empty() {
-            let names: Vec<&str> = project.languages.iter().map(|language| language.name).collect();
-            all.as_array_mut().expect("it was just made").push(json!(names));
+        // Without one, the hash is that of the TypeScript version.
+        if !languages.is_empty() {
+            all.as_array_mut().expect("it was just made").push(json!(languages));
         }
         all
     }
