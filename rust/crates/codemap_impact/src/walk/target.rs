@@ -262,7 +262,9 @@ pub(crate) fn not_defined(
     for name in names {
         if let Some(reason) = why_no_member(db, name)? {
             reasons.push(reason);
-        } else if let Some(places) = project.and_then(|config| where_written(name, config, db)) {
+        } else if let Some(places) =
+            project.and_then(|config| where_written(name, config, db, None))
+        {
             reasons.push(format!("No indexed file defines \"{name}\", but {places}"));
         } else {
             others.push(format!("\"{name}\""));

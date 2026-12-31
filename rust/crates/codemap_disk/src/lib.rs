@@ -25,6 +25,7 @@ thread_local! {
 pub struct Notes {
     paths: FxHashMap<PathBuf, Was>,
     is_doubtful: bool,
+    has_left_out: bool,
 }
 
 /// Whether something was there.
@@ -56,6 +57,7 @@ pub fn add(notes: Notes) {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
             open.is_doubtful |= notes.is_doubtful;
+            open.has_left_out |= notes.has_left_out;
             #[expect(clippy::iter_over_hash_type, reason = "the order doesn't matter")]
             for (path, was) in notes.paths {
                 open.note(path, was);
@@ -70,6 +72,16 @@ pub fn doubt() {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
             open.is_doubtful = true;
+        }
+    });
+}
+
+/// There are files that the look doesn't depend on, but maybe somebody else. See
+/// [`Remembered::has_left_out`].
+pub fn leave_out() {
+    OPEN.with_borrow_mut(|open| {
+        if let Some(open) = open {
+            open.has_left_out = true;
         }
     });
 }

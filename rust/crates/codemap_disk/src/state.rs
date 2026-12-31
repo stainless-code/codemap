@@ -123,7 +123,10 @@ impl Clock {
 
 /// Everything that a look depended on, as it was then.
 #[derive(Debug)]
-pub struct Remembered(Vec<(Box<Path>, Place)>);
+pub struct Remembered {
+    places: Vec<(Box<Path>, Place)>,
+    has_left_out: bool,
+}
 
 impl Remembered {
     /// Nothing if something changed after the clock was read, or could have. Then
@@ -133,6 +136,7 @@ impl Remembered {
             return None;
         }
         let is_old = |state: &State| clock.is_after(state);
+        let has_left_out = notes.has_left_out;
         let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
         notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         let places = notes.into_iter().map(|(path, was)| {
@@ -148,7 +152,7 @@ impl Remembered {
             };
             is_sure.then(|| (path.into_boxed_path(), place))
         });
-        places.collect::<Option<_>>().map(Self)
+        Some(Self { places: places.collect::<Option<_>>()?, has_left_out })
     }
 
     /// Looks at everything again, but reads nothing.
@@ -159,7 +163,7 @@ impl Remembered {
         let compare = || {
             while is_same.load(Ordering::Relaxed) {
                 let start = next.fetch_add(AT_ONCE, Ordering::Relaxed);
-                let Some(rest) = self.0.get(start..).filter(|rest| !rest.is_empty()) else {
+                let Some(rest) = self.places.get(start..).filter(|rest| !rest.is_empty()) else {
                     return;
                 };
                 if rest
@@ -171,7 +175,7 @@ impl Remembered {
                 }
             }
         };
-        let useful = self.0.len().div_ceil(AT_ONCE * 4);
+        let useful = self.places.len().div_ceil(AT_ONCE * 4);
         let threads = thread::available_parallelism().map_or(1, usize::from).min(8).min(useful);
         thread::scope(|scope| {
             for _ in 1..threads {
@@ -182,12 +186,17 @@ impl Remembered {
         is_same.into_inner()
     }
 
+    /// Whether there are files that can come and go without anybody noticing here.
+    pub const fn has_left_out(&self) -> bool {
+        self.has_left_out
+    }
+
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.places.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.places.is_empty()
     }
 }
 
