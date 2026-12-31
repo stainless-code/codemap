@@ -210,6 +210,17 @@ const CASES: &[Sure] = &[
         ("setup.py", "from setuptools import setup\nsetup(name='box', package_dir={'box': '.'}, classifiers=['Topic :: Utilities'])\n"),
         ("__init__.py", ""), ("text.py", "def indent(): pass\n"), ("tests/test_a.py", "import box.text\n"),
     ], uses: &[("indent", PUBLIC)] },
+    Sure { what: "tests that the settings of pytest name, and a module that a loader gets", files: &[
+        ("pyproject.toml", "[tool.pytest.ini_options]\npython_files = ['_*_.py', 'test_*.py']\ntestpaths = ['checks']\n"),
+        ("checks/_waits_.py", "from . import _runs_\nfrom _runs_ import helper\ndef test_waits(): helper()\n"),
+        ("checks/_runs_.py", "def test_runs(): pass\ndef helper(): pass\ndef lost(): pass\nseam = load('core.seam')\n"),
+        ("tools/_other_.py", "def test_nothing(): pass\n"), ("test_all.py", "import tools._other_\nimport addon.core.seam\n"),
+        ("addon/core/seam.py", "def suggest(): pass\n"), ("addon/core/use.py", "print(seam.suggest)\n"),
+        ("skills/style.py", "def apply(): pass\ndef reset(): pass\nprint('from style import apply')\n"),
+    ], uses: &[
+        ("test_runs", &["unknown called_by_test_tool"]), ("lost", UNUSED), ("test_nothing", UNUSED), ("suggest", &["possibly named_in_text"]),
+        ("apply", &["possibly named_in_text"]), ("reset", UNREAD),
+    ] },
     Sure { what: "many classes below one that no code names", files: &[
         ("shop/base.py", "class Document: pass\nclass Shape: pass\nclass ShopError(Exception): pass\n"),
         ("shop/all.py", "from .base import Document, Shape, ShopError\nclass A(Document): pass\nclass B(Document): pass\nclass C(Document): pass\nclass D(Document): pass\nclass E(Document): pass\nclass F(Shape): pass\nclass G(ShopError): pass\nclass H(ShopError): pass\nclass I(ShopError): pass\nclass J(ShopError): pass\nclass K(ShopError): pass\n_lock = None\ndef lock():\n    global _lock\n    _lock = open('a')\nlock()\ntry:\n    from typing import NoReturn\nexcept ImportError:\n    class NoReturn: pass\ndef never() -> NoReturn: pass\n"),
