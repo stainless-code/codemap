@@ -1641,6 +1641,11 @@
         },
         {
           "type": "string",
+          "const": "interface",
+          "description": "An interface of Go or of a package has the method."
+        },
+        {
+          "type": "string",
           "const": "lists",
           "description": "The lists of unused code don't call it unused."
         }

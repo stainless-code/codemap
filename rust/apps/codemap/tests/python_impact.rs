@@ -164,8 +164,9 @@ class App:
 def look(client):
     return client.router_options
 ";
-    let asked =
-        |line: u32| format!("1 line may ask for it by its name, as `getattr` does: run.py:{line}");
+    let asked = |line: u32| {
+        format!("1 line may ask for it by its name, as `getattr` or a template does: run.py:{line}")
+    };
     let [resource, click, handler, private] = [2, 3, 4, 6].map(asked);
     let names = [
         ("App.process_resource", Some(&*resource)),

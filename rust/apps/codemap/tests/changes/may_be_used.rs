@@ -93,12 +93,12 @@ fn a_member_of_python_that_something_may_use() {
         [
             "- `App.options`: only the name fits in `app/look.py:2`, `app/look.py:3`, `app/look.py:7` and 1 more",
             "- `App.kept`: the decorator `@app.keep` got it",
-            "- `App.process_resource`: a text may be its name, as for `getattr`, in `app/run.py:2`",
-            "- `App.on_click`: a text may be its name, as for `getattr`, in `app/run.py:3`",
+            "- `App.process_resource`: a text may be its name, as for `getattr` or in a template, in `app/run.py:2`",
+            "- `App.on_click`: a text may be its name, as for `getattr` or in a template, in `app/run.py:3`",
             "- `App.__len__`: Python calls it by itself",
             "- `App.__rich_repr__`: a package may ask for a name like this",
-            "- `App.__schema__`: a text may be its name, as for `getattr`, in `app/run.py:5`",
-            "- `App._on_key`: a text may be its name, as for `getattr`, in `app/run.py:4`",
+            "- `App.__schema__`: a text may be its name, as for `getattr` or in a template, in `app/run.py:5`",
+            "- `App._on_key`: a text may be its name, as for `getattr` or in a template, in `app/run.py:4`",
             "- `Log.emit`: its class extends `Handler`, which isn't in the project",
         ]
     );
@@ -144,7 +144,7 @@ fn a_function_that_a_tool_or_a_text_may_use() {
     assert_eq!(
         open,
         [
-            "- `_reload`: a text may be its name, as for `getattr`, in `tests/test_core.py:3`",
+            "- `_reload`: a text may be its name, as for `getattr` or in a template, in `tests/test_core.py:3`",
             "- `setup`: a tool may ask for it by its name, see `docs/conf.py:2`",
             "- `on_config`: nothing imports its file, so something else may load it, see `mkdocs.yml:3`",
             "- `fix`: nothing imports its file, so something else may load it",
@@ -190,6 +190,94 @@ export const hand = (thing: any) => [1].map(thing.save);
         [
             "- `Store.count`: used on an object of its class in `src/read.ts:2`",
             "- `Store.save`: only the name fits in `src/read.ts:4`",
+        ]
+    );
+}
+
+/// A template of Django or Jinja names a member without an import.
+#[test]
+fn a_member_that_only_a_template_reads() {
+    let order = "class Order:\n    x = 1\n\n    @property\n    def total(self):\n        return 1\n\n    def lines(self):\n        return 1\n\n    def lost(self):\n        return 1\n";
+    let files = [
+        PYTHON,
+        ("shop/order.py", order),
+        ("shop/views.py", "import jinja2\n\nprint(jinja2)\n"),
+        (
+            "shop/templates/order.html",
+            "{{ order.total }} order.lost\n{% for one in order.lines %}{{ one }}{% endfor %}\n",
+        ),
+    ];
+    let (unused, open) = removed(&files, &[("shop/order.py", "class Order:\n    x = 1\n")]);
+    assert_eq!(unused, "`Order.lost`.");
+    assert_eq!(
+        open,
+        [
+            "- `Order.total`: a text may be its name, as for `getattr` or in a template, in `shop/templates/order.html:1`",
+            "- `Order.lines`: a text may be its name, as for `getattr` or in a template, in `shop/templates/order.html:2`",
+        ]
+    );
+    let project = Project::new(&files);
+    let impact = |name: &str| project.codemap(&["impact", name]).out;
+    let asked = "1 line may ask for it by its name, as `getattr` or a template does: shop/templates/order.html:";
+    assert!(impact("Order.total").contains(&format!("{asked}1")), "{}", impact("Order.total"));
+    assert!(impact("Order.lines").contains(&format!("{asked}2")), "{}", impact("Order.lines"));
+    assert!(impact("Order.lost").contains("codemap knows of no place that may call it."));
+}
+
+#[test]
+fn a_method_or_a_function_of_go_that_something_may_use() {
+    let kept = "package app\n\ntype T struct{}\n";
+    let gone = "
+func (T) InPlace() {}
+
+func (T) ByName() {}
+
+func (T) InFile() string { return \"\" }
+
+func (T) InCode() string { return \"\" }
+
+func (T) Nowhere() {}
+
+func (T) String() string { return \"\" }
+
+//export add
+func add() {}
+
+func inAssembly() {}
+
+func lost() {}
+";
+    let run = "package web
+
+import \"reflect\"
+
+const page = `<p>{{.InCode}}</p>`
+
+func Run(x any) string {
+\tx.(interface{ InPlace() }).InPlace()
+\treflect.ValueOf(x).MethodByName(\"ByName\").Call(nil)
+\treturn page
+}
+";
+    let files = [
+        ("go.mod", "module ex.com/a\n\ngo 1.22\n"),
+        ("app/t.go", &*format!("{kept}{gone}")),
+        ("app/add.s", "TEXT ·x(SB), 0, $0\n\tCALL ·inAssembly(SB)\n"),
+        ("web/run.go", run),
+        ("web/page.tmpl", "<p>{{.InFile}}</p>\n"),
+    ];
+    let (unused, open) = removed(&files, &[("app/t.go", kept)]);
+    assert_eq!(unused, "`T.Nowhere`, `lost`.");
+    assert_eq!(
+        open,
+        [
+            "- `T.InPlace`: only the name fits in `web/run.go:8`",
+            "- `T.ByName`: a text names it, as in a template or `MethodByName`, in `web/run.go:9`",
+            "- `T.InFile`: a text names it, as in a template or `MethodByName`, in `web/page.tmpl:1`",
+            "- `T.InCode`: a text names it, as in a template or `MethodByName`, in `web/run.go:5`",
+            "- `T.String`: `fmt.Stringer` has a method like this",
+            "- `add`: code that isn't Go, or the linker, may call it",
+            "- `inAssembly`: code that isn't Go, or the linker, may call it, see `app/add.s:2`",
         ]
     );
 }

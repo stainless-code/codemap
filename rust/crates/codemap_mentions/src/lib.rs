@@ -36,7 +36,7 @@ pub use dotted::{NameMention, find_name_mentions};
 pub use go_builds::note_about_builds;
 pub use go_marks::{GoMark, Marked, find_go_marks};
 pub use looked_for::{LookedFor, find_looked_for};
-pub use members::find_methods_by_name;
+pub use members::{find_in_templates, find_methods_by_name};
 use names::Names;
 pub use publishing::{Publishing, find_publishing};
 pub use script_names::{ScriptName, Way, find_script_names};

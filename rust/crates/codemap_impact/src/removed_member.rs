@@ -4,7 +4,7 @@
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
-use crate::answer::python;
+use crate::answer::{go, python};
 use crate::place::Place;
 use crate::possible_calls::{Outsider, find_outside_of_class};
 use crate::properties::{Wanted, find_property_uses};
@@ -56,7 +56,7 @@ pub fn find_member_uses(
     Ok((uses, found.is_cut))
 }
 
-/// What runs a member of a class of Python although no code of the project names it.
+/// What runs a member of a class of Python, or a method of Go, although no code of the project names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunBy {
     /// `len(thing)` calls `__len__`.
@@ -67,11 +67,16 @@ pub enum RunBy {
     ClassDecorator(String),
     /// A class above, whose code isn't in the project.
     BaseClass(String),
+    /// `fmt.Stringer` has the method too, and code of Go calls it.
+    Interface(String),
 }
 
 pub fn who_runs_member(db: &Connection, ids: &[i64]) -> rusqlite::Result<Option<RunBy>> {
     if let Some(by) = python::run_by(db, ids)? {
         return Ok(Some(by));
+    }
+    if let Some((_, interface)) = go::interface_of(db, ids)? {
+        return Ok(Some(RunBy::Interface(interface)));
     }
     Ok(find_outside_of_class(db, ids)?.map(|(by, who)| match by {
         Outsider::ClassDecorator => RunBy::ClassDecorator(who),
