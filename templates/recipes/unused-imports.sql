@@ -49,10 +49,10 @@ specifiers AS (
       WHERE t.file_path = isp.file_path AND t.has_catch = 1
         AND i.line_number BETWEEN t.try_line_start AND t.try_line_end
     ))
-    -- `with pytest.raises(ImportError): import gone`
+    -- `with pytest.raises(ImportError): import gone`, `# noqa: F401`, `import a as a`
     AND NOT (f.language = 'python' AND EXISTS (
       SELECT 1 FROM runtime_markers m
-      WHERE m.file_path = f.path AND m.kind = 'tested-import' AND m.line_start = i.line_number
+      WHERE m.file_path = f.path AND m.kind = 'kept-import' AND m.line_start = i.line_number
     ))
     AND NOT EXISTS (
       SELECT 1

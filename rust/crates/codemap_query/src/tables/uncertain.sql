@@ -178,18 +178,11 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM module m CROSS JOIN files f ON f.path = m.path AND f.has_side_effects = 1
   WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = m.path)
   UNION ALL
-  -- Nothing in the project loads the module, so its names are for somebody else.
+  -- Whoever loads the module can use its names, and a package offers all of them to
+  -- those who install it.
   SELECT 5, l.path, e.name, l.used, l.why, l.seen_at
   FROM loaded l CROSS JOIN exports e ON e.file_path = l.path
   WHERE e.kind <> 'internal' AND e.name <> '*'
-    AND (l.seen_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = l.path))
-  UNION ALL
-  -- A package offers its names to those who install it, whatever it does with them
-  -- itself. A `_` says that they are its own.
-  SELECT 5, e.file_path, e.name, 'unknown', 'called_from_outside', NULL
-  FROM temp.installed_modules i
-  CROSS JOIN exports e ON e.file_path = i.path AND e.is_re_export = 0 AND e.kind <> 'internal'
-  WHERE replace('/' || i.path, '/__', '') NOT GLOB '*/_*'
   UNION ALL
   -- `Command` in each file of `commands/`: somebody loads them all and asks for it.
   SELECT 5, path, same.name, 'possibly', 'same_name_in_folder', NULL

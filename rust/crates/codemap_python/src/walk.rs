@@ -5,8 +5,8 @@ use std::borrow::Cow;
 use codemap_text::{Lines, Position};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{
-    Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda, MatchCase,
-    Pattern, Stmt, StmtIf, StmtTry, WithItem,
+    Alias, Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda,
+    MatchCase, Pattern, Stmt, StmtIf, StmtTry, WithItem,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -85,8 +85,8 @@ pub(crate) struct Walk<'a> {
     /// belong to the scope around it.
     pub(crate) is_outside: bool,
     pub(crate) is_annotation: bool,
-    /// In a `with` that waits for an error or a warning.
-    is_tested: bool,
+    /// How many `with` around it wait for an error or a warning.
+    awaited: u32,
     /// Modules that `import a.b` binds on the way, and that the code uses.
     /// Each with its import.
     pub(crate) parents: FxHashMap<&'a str, usize>,
@@ -115,7 +115,7 @@ impl<'a> Walk<'a> {
             is_type_checking: false,
             is_outside: false,
             is_annotation: false,
-            is_tested: false,
+            awaited: 0,
             parents: FxHashMap::default(),
             taken: FxHashMap::default(),
             folders: FxHashMap::default(),
@@ -225,11 +225,31 @@ impl<'a> Walk<'a> {
         self.facts.runtime_markers.push(RuntimeMarker { kind, at, end, detail, scope });
     }
 
-    /// `with pytest.raises(ImportError): import gone`: the import is what is tested.
-    fn mark_tested(&mut self, import: TextRange) {
-        if self.is_tested {
-            self.mark("tested-import", import, None);
+    /// An import that is there on purpose, whether or not the code uses its names. In
+    /// `with pytest.raises(ImportError): import gone` it is what is tested,
+    /// `import a as a` passes it on, and `# noqa: F401` says so.
+    /// <https://typing.python.org/en/latest/spec/distributing.html#import-conventions>
+    fn mark_kept(&mut self, import: TextRange, names: &[Alias]) {
+        let is_passed_on =
+            |alias: &Alias| alias.asname.as_ref().is_some_and(|local| local.id == alias.name.id);
+        if self.awaited > 0 || names.iter().any(is_passed_on) || self.is_said_to_stay(import) {
+            self.mark("kept-import", import, None);
         }
+    }
+
+    /// `# noqa` or `# noqa: F401` in one of its lines.
+    fn is_said_to_stay(&self, import: TextRange) -> bool {
+        let after = &self.source[import.end().to_usize()..];
+        let end = after.find('\n').unwrap_or(after.len());
+        let text = &self.source[import.start().to_usize()..import.end().to_usize() + end];
+        text.match_indices("noqa").any(|(at, noqa)| {
+            let codes = text[at + noqa.len()..].split('\n').next().unwrap_or_default();
+            text[..at].trim_ascii_end().ends_with('#')
+                && codes
+                    .trim_ascii_start()
+                    .strip_prefix(':')
+                    .is_none_or(|codes| codes.contains("F401"))
+        })
     }
 
     fn waits_for_an_error(&self, item: &WithItem) -> bool {
@@ -433,11 +453,11 @@ impl<'a> Visitor<'a> for Walk<'a> {
             Stmt::FunctionDef(function) => self.function(function),
             Stmt::ClassDef(class) => self.class(class),
             Stmt::Import(import) => {
-                self.mark_tested(import.range());
+                self.mark_kept(import.range(), &import.names);
                 self.import(import);
             }
             Stmt::ImportFrom(import) => {
-                self.mark_tested(import.range());
+                self.mark_kept(import.range(), &import.names);
                 self.import_from(import);
             }
             Stmt::If(statement) => self.if_statement(statement),
@@ -459,11 +479,10 @@ impl<'a> Visitor<'a> for Walk<'a> {
                 statement.cases.iter().for_each(|case| self.case(case));
             }
             Stmt::With(with) => {
-                let is_tested = with.items.iter().any(|item| self.waits_for_an_error(item));
-                let was_tested = self.is_tested;
-                self.is_tested |= is_tested;
+                let waits = with.items.iter().any(|item| self.waits_for_an_error(item));
+                self.awaited += u32::from(waits);
                 walk_stmt(self, statement);
-                self.is_tested = was_tested;
+                self.awaited -= u32::from(waits);
             }
             Stmt::Raise(raise) => {
                 self.mark_raise(raise);

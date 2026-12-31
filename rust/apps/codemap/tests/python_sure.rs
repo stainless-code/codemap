@@ -141,7 +141,7 @@ const CASES: &[Sure] = &[
         ("tests/__init__.py", ""), ("tests/helpers.py", "def helper(): pass\nhelper()\n"),
     ], uses: &[
         ("indent", &["unknown called_from_outside"]), ("fill", &["unknown called_from_outside"]), ("join", &[]),
-        ("lost", &["no no_use_found"]), ("inner", &["no only_in_own_file"]), ("helper", &["no only_in_own_file"]),
+        ("lost", &["possibly called_from_outside"]), ("inner", &["no only_in_own_file"]), ("helper", &["no only_in_own_file"]),
     ] },
     Sure { what: "a package that nobody else installs", files: &[
         ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Private :: Do Not Upload\"]\n"),
@@ -311,10 +311,15 @@ fn an_import_can_be_there_for_what_it_does() {
             "import pytest, warnings\ndef test_a(self):\n    with pytest.raises(ImportError):\n        import quiet\n    with self.assertWarns(Warning) as seen, open('a'):\n        from fx import plain\n    with warnings.catch_warnings():\n        if seen:\n            import registry\n    with open('b'):\n        import quiet as lost\n",
         ),
         ("tests/fixtures/noqa.py", "import quiet\n"),
+        (
+            "kept.py",
+            "import quiet as quiet\nfrom fx import (  # noqa: E501,F401\n    plain,\n)\nfrom registry import (\n    register,  # noqa\n)\nimport registry  # noqa: E501\n",
+        ),
     ]);
     let certain = [
         r#"app.py ["quiet"] no -"#,
         r#"conftest.py ["plain"] no -"#,
+        r#"kept.py ["registry"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
         r#"test_gone.py ["lost"] no -"#,
@@ -325,8 +330,8 @@ fn an_import_can_be_there_for_what_it_does() {
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 6);
-    assert_eq!(rows[5], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[6], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]
