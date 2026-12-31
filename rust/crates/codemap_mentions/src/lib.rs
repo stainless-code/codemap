@@ -235,6 +235,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE files (path);
+             CREATE TABLE test_files (path);
              CREATE TABLE imports (file_path, source, resolved_path);
              CREATE TABLE exports (file_path, re_export_source, re_export_resolved_path);
              INSERT INTO files VALUES ('src/pages/a.ts'), ('src/pages/b.ts');",

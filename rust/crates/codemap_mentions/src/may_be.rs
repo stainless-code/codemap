@@ -23,19 +23,8 @@ pub(crate) fn names(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
         }
         let path = written.trim_start_matches(['.', '/']);
         let name = name_of_stem(path);
-        // `"@theme/Page"` or `"./src/add"` for the `index` of a folder.
-        if names.is_sought_folder(name) && path.contains('/') && !is_in_import(text, at) {
-            let folder = written.trim_end_matches('/');
-            // The first part of an alias has another name than its folder.
-            let folder = match folder.split_once('/') {
-                Some((alias, rest)) if alias.starts_with(['@', '~', '#']) => rest,
-                _ => folder,
-            };
-            let index = format!("{folder}/index");
-            let mut paths = names.files_named(&index, named_in);
-            if paths.is_empty() {
-                paths = names.files_that_may_be(&index, named_in, false);
-            }
+        if names.is_sought_folder(name) && !names.has_titles(named_in) && !is_in_import(text, at) {
+            let paths = names.index_of(written, named_in);
             if !paths.is_empty() {
                 places.push(Place { at, paths, is_string: true });
             }

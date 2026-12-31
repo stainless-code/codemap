@@ -650,5 +650,29 @@
         "is": ["src/index.ts"]
       }
     ]
+  },
+  {
+    "name": "a title in a story or a test is no folder, and a path below all sources is none either",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"start.ts\"}",
+      "start.ts": "export const menu = [\"Core/Tree\"];\n",
+      "src/parts/Tree/Tree.stories.ts": "export default { title: \"parts/Tree\" };\n",
+      "src/parts/Menu/Menu.test.ts": "describe(\"parts/Menu\", () => {});\n",
+      "src/all.test.ts": "import { resolve } from \"node:path\";\nconst src = resolve(process.cwd(), \"src\");\ntest(\"all\", () => files.map((file) => read(resolve(src, file))));\n",
+      "src/parts/Tree/index.ts": "export const a = 1;\n",
+      "src/parts/Menu/index.ts": "export const a = 1;\n",
+      "src/mixins/index.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": [
+          "src/mixins/index.ts",
+          "src/parts/Menu/index.ts",
+          "src/parts/Tree/index.ts"
+        ]
+      }
+    ]
   }
 ]

@@ -13,7 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::{Mention, Paths};
 
 /// Naming one of these says nothing about a file in it.
-const ORDINARY: [&str; 9] =
+pub(crate) const ORDINARY: [&str; 9] =
     ["app", "apps", "examples", "lib", "node_modules", "packages", "source", "src", "test"];
 
 type Lists = FxHashMap<String, Vec<String>>;
@@ -33,6 +33,7 @@ pub(crate) struct Names {
     /// The path and `/` with its stem.
     by_name: FxHashMap<String, Vec<(String, String)>>,
     packages: FxHashSet<String>,
+    tests: FxHashSet<String>,
     /// What each file imports, if that leads somewhere.
     imports: FxHashMap<String, FxHashSet<String>>,
     /// Many files ask for the same pattern.
@@ -61,6 +62,7 @@ impl Names {
             by_stem: Lists::default(),
             by_name: FxHashMap::default(),
             packages: FxHashSet::default(),
+            tests: FxHashSet::default(),
             imports: FxHashMap::default(),
             by_glob: Mutex::default(),
             between: Mutex::default(),
@@ -71,6 +73,11 @@ impl Names {
         let mut files = db.prepare("SELECT path FROM files")?;
         for path in files.query_map([], |row| row.get::<_, String>(0))? {
             names.add(path?);
+        }
+        if !names.folders.is_empty() {
+            let mut tests = db.prepare("SELECT path FROM test_files")?;
+            names.tests =
+                tests.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         }
         let mut imports = db.prepare(
             "SELECT file_path, source FROM imports WHERE resolved_path IS NOT NULL
@@ -114,6 +121,37 @@ impl Names {
     /// Whether an `index` in a folder with this name is looked for.
     pub(crate) fn is_sought_folder(&self, name: &str) -> bool {
         !ORDINARY.contains(&name) && self.folders.contains(name)
+    }
+
+    /// Whether strings there are often titles, such as `"Core/Tree"` in Storybook and
+    /// `describe("parts/Tree")` in a test.
+    pub(crate) fn has_titles(&self, path: &str) -> bool {
+        self.tests.contains(path) || name_of(path).contains(".stories.")
+    }
+
+    /// `src/add/index.ts` for `"./src/add"`, or `theme/Page/index.ts` for
+    /// `"@theme/Page"`, if only one file fits.
+    pub(crate) fn index_of(&self, folder: &str, named_in: &str) -> Paths {
+        let folder = folder.trim_end_matches('/');
+        let mut found = if folder.starts_with('.') {
+            self.at(&join(folder_of(named_in), &format!("{folder}/index")))
+        } else {
+            // The first part of an alias has another name than its folder.
+            let end = match folder.split_once('/') {
+                Some((alias, rest)) if alias.starts_with(['@', '~', '#']) => rest,
+                Some((_, rest)) if !rest.is_empty() => folder,
+                _ => return Paths::default(),
+            };
+            let home = self.package_of(named_in);
+            let mut found = self.files_ending_with(&format!("{end}/index"));
+            found.retain(|path| self.package_of(path) == home);
+            found
+        };
+        if found.len() != 1 {
+            return Paths::default();
+        }
+        found.retain(|path| self.unlinked.contains(path) && path != named_in);
+        found.into()
     }
 
     /// The folder of the nearest manifest.

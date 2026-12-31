@@ -7,11 +7,11 @@ use codemap_js::load_patterns::{Call, Calls, VARIABLE, as_glob, is_join};
 use codemap_js::oxc::ast::ast::Expression;
 use codemap_js::{Allocator, Source};
 use codemap_modules::load_patterns::{NameTest, places, places_of};
-use codemap_modules::paths::join;
+use codemap_modules::paths::{join, name_of};
 use codemap_text::{escaped_glob, js};
 use regex::Regex;
 
-use crate::names::{Fitting, Names};
+use crate::names::{Fitting, Names, ORDINARY};
 use crate::{Place, commands};
 
 const ENDING: &str = ".{ts,tsx,js,jsx,mts,mjs,cts,cjs}";
@@ -151,7 +151,8 @@ fn below_unknown_start<'a>(calls: &Calls<'a>, call: &Call<'a>, home: &Home) -> O
     let rest = joined.strip_prefix(VARIABLE)?.strip_prefix('/')?;
     let folder = rest.split(VARIABLE).next()?;
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "/_.-".contains(c);
-    let is_folder = folder.ends_with('/') && folder.len() > 1 && folder.chars().all(is_plain);
+    let last = name_of(folder.strip_suffix('/')?);
+    let is_folder = !last.is_empty() && !ORDINARY.contains(&last) && folder.chars().all(is_plain);
     if !is_folder || rest.len() == folder.len() {
         return None;
     }
