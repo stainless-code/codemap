@@ -369,6 +369,21 @@ fn a_new_import_can_replace_one_with_a_comment() {
             "// About this file.\n\n// eslint-disable-next-line\nimport { Client } from \"./client\";\n\nconst make = () => new Client();\n\nexport const it = make();\n",
         ),
     ];
+    let into_types = [
+        (
+            "src/a.ts",
+            "export interface Made { a: 1 }\nexport const make = (): Made => ({ a: 1 });\nexport const stay = 1;\n",
+        ),
+        ("src/types.ts", "export interface Own { b: 1 }\n"),
+        (
+            "src/uses.ts",
+            "// eslint-disable-next-line\nimport { make, type Made } from \"./a\";\nimport type { Own } from \"./types\";\n\nexport const all: [Made, Own] = [make(), { b: 1 }];\n",
+        ),
+    ];
+    let done = moved(&into_types, "src/a.ts#Made,make", "src/types.ts");
+    assert!(done.read("src/uses.ts").starts_with(
+        "// eslint-disable-next-line\nimport { make } from \"./types\";\nimport type { Own, Made } from \"./types\";\n"
+    ));
     let done = moved(&files, "src/a.ts#make", "src/new.ts");
     assert_eq!(
         done.read("src/a.ts"),

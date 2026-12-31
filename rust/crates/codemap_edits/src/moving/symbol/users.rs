@@ -318,6 +318,10 @@ impl Users<'_> {
             return link.rename_module(&module, text, edits);
         }
         let left = extend(new, wanted, text, edits);
+        if is_whole && !left.is_empty() {
+            let line_end = line_end_of(text);
+            return edits.replace(link.place.clone(), style.statements(&left).join(line_end));
+        }
         link.remove(&gone, text, edits);
         if !left.is_empty() {
             insert_behind(link, &style.statements(&left), text, edits);
