@@ -58,24 +58,75 @@ names AS (
     named_in || ':' || line_start AS place,
     ROW_NUMBER() OVER (PARTITION BY path ORDER BY is_note, named_in, line_start) AS position
   FROM file_mentions
+),
+-- The folder of each package. Without a name, it stands for the whole project.
+packages(manifest, folder) AS MATERIALIZED (
+  SELECT path, substr(path, 1, length(path) - length('package.json'))
+  FROM files WHERE '/' || path GLOB '*/package.json'
+  UNION ALL
+  SELECT '', ''
+),
+-- Those with code that is in use and no config.
+started(manifest) AS MATERIALIZED (
+  SELECT h.manifest FROM packages h
+  WHERE EXISTS (
+    SELECT 1 FROM files f
+    -- The paths in a folder sort between "folder/" and "folder0".
+    WHERE f.path > h.folder AND f.path < iif(h.folder = '', '~', rtrim(h.folder, '/') || '0')
+      AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+      AND f.path NOT GLOB '*.config.*' AND f.path NOT GLOB '*.d.*ts'
+      AND (f.has_side_effects = 1 OR EXISTS (SELECT 1 FROM exports e WHERE e.file_path = f.path))
+      AND f.path NOT IN (SELECT path FROM unlinked)
+      AND (h.manifest = '' OR NOT EXISTS (
+        SELECT 1 FROM packages p
+        WHERE length(p.folder) > length(h.folder) AND substr(f.path, 1, length(p.folder)) = p.folder
+      ))
+  )
+),
+found AS MATERIALIZED (
+  SELECT u.path, k.used, k.why, k.seen_at, (
+      SELECT p.manifest FROM packages p
+      WHERE p.manifest != '' AND substr(u.path, 1, length(p.folder)) = p.folder
+      ORDER BY length(p.folder) DESC
+      LIMIT 1
+    ) AS manifest,
+    s.manifests AS started
+  FROM unlinked u
+  CROSS JOIN (SELECT json_group_array(manifest) AS manifests FROM started) s
+  LEFT JOIN known k ON k.path = u.path AND k.position = 1
+),
+-- Codemap doesn't know who starts such a package, so this says nothing about the
+-- file. If it knows no start at all, the list is still the best that there is.
+judged AS MATERIALIZED (
+  SELECT path, manifest,
+    ifnull(used, iif(is_without_start, 'possibly', 'no')) AS used,
+    ifnull(why, iif(is_without_start, 'package_without_start', 'no_use_found')) AS why,
+    iif(used IS NULL AND is_without_start, manifest, seen_at) AS seen_at
+  FROM (
+    SELECT *,
+      manifest IS NOT NULL AND path NOT GLOB '*.py'
+      AND manifest NOT IN (SELECT value FROM json_each(started))
+      AND NOT MAX(used IS 'yes') OVER (PARTITION BY manifest)
+      AND (MAX(used IS 'yes') OVER () OR started != '[]') AS is_without_start
+    FROM found
+  )
 )
 SELECT
   f.path AS file_path,
   f.line_count,
-  ifnull(k.used, 'no') AS used,
-  ifnull(k.why, 'no_use_found') AS why,
-  k.seen_at,
+  j.used,
+  j.why,
+  j.seen_at,
   (
     SELECT COUNT(*) FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
   ) AS unreached_importers,
   n.place AS named_in
-FROM unlinked u
-CROSS JOIN files f ON f.path = u.path
+FROM judged j
+CROSS JOIN files f ON f.path = j.path
 CROSS JOIN params p
-LEFT JOIN known k ON k.path = f.path AND k.position = 1
 LEFT JOIN names n ON n.path = f.path AND n.position = 1
-WHERE ifnull(k.used, 'no') != 'yes'
+WHERE j.used != 'yes'
   AND substr(f.path, 1, length(p.path_prefix)) = p.path_prefix
-  AND (p.include_uncertain = 1 OR k.path IS NULL)
-ORDER BY k.path IS NOT NULL, named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path
+  AND (p.include_uncertain = 1 OR j.used = 'no')
+ORDER BY j.used != 'no', named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path
 LIMIT (SELECT row_limit FROM params)

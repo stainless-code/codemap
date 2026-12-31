@@ -6,11 +6,12 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use serde_json::Value;
 
+use crate::deno::{ImportMap, Mapped, package_of_registry};
 use crate::json::{is_truthy, texts};
 use crate::manifest::{Found, Manifest, entry_of};
 use crate::memo::Memo;
 use crate::paths::{self, ends_with_one, folder_of, folders_up_from, is_in_folder};
-use crate::specifier::package_name;
+use crate::specifier::{is_relative, package_name};
 use crate::version_range::satisfies;
 use crate::workspaces::workspace_folders;
 
@@ -20,6 +21,8 @@ pub(crate) struct OwnPackages {
     root: PathBuf,
     manifests: Memo<String, Found>,
     workspaces: Memo<String, Rc<Members>>,
+    member_folders: Memo<String, Rc<[String]>>,
+    import_maps: Memo<String, Rc<[Rc<ImportMap>]>>,
     named: Memo<(String, String), Option<Named>>,
     real_paths: Memo<String, Option<PathBuf>>,
     uses: Memo<String, bool>,
@@ -37,6 +40,8 @@ impl OwnPackages {
             root: root.to_owned(),
             manifests: Memo::default(),
             workspaces: Memo::default(),
+            member_folders: Memo::default(),
+            import_maps: Memo::default(),
             named: Memo::default(),
             real_paths: Memo::default(),
             uses: Memo::default(),
@@ -57,13 +62,50 @@ impl OwnPackages {
         found.map(|found| found.package)
     }
 
+    /// Where the `imports` of a `deno.json` lead, if one of them speaks of the import.
+    pub(crate) fn mapped_by_deno(&self, file: &str, specifier: &str) -> Option<Mapped> {
+        if is_relative(specifier) {
+            return None;
+        }
+        let maps = self.import_maps_for(folder_of(file));
+        let target = maps.iter().find_map(|map| map.target_of(file, specifier));
+        target.or_else(|| package_of_registry(specifier).map(Mapped::Package))
+    }
+
+    /// The nearest one, and for a member of a workspace the one at the top of it.
+    pub(crate) fn import_maps_for(&self, folder: &str) -> Rc<[Rc<ImportMap>]> {
+        self.import_maps.get(folder, || {
+            let mut maps: Vec<Rc<ImportMap>> = Vec::new();
+            let mut nearest = None;
+            for folder in folders_up_from(folder).filter(|folder| is_own_code(folder)) {
+                let Some(map) = ImportMap::read(&self.root, folder) else { continue };
+                let has_member = |member: &str| {
+                    map.has_workspace && self.member_folders(folder).iter().any(|it| it == member)
+                };
+                if nearest.is_none_or(has_member) {
+                    let is_top = map.has_workspace;
+                    maps.push(Rc::new(map));
+                    if is_top {
+                        break;
+                    }
+                }
+                nearest = nearest.or(Some(folder));
+            }
+            maps.into()
+        })
+    }
+
+    /// From the top of the project.
+    fn member_folders(&self, workspace: &str) -> Rc<[String]> {
+        self.member_folders.get(workspace, || {
+            let folders = workspace_folders(&self.root.join(workspace)).into_iter();
+            folders.map(|folder| paths::join(workspace, &folder)).collect()
+        })
+    }
+
     /// Where the `imports` of the package around `folder` lead for a `#name`.
     pub(crate) fn private_import_places(&self, folder: &str, specifier: &str) -> Vec<String> {
-        let manifest = folders_up_from(folder).find_map(|folder| match self.manifest_in(folder) {
-            Found::Manifest(manifest) => Some(manifest),
-            _ => None,
-        });
-        let Some(manifest) = manifest else {
+        let Some(manifest) = self.nearest_package_json(folder) else {
             return Vec::new();
         };
         let entry = manifest.fields.get("imports").map(|imports| entry_of(imports, specifier));
@@ -72,6 +114,31 @@ impl OwnPackages {
         };
         let targets = texts(entry).into_iter();
         targets.map(|target| paths::join(&manifest.folder, &target.replace('*', star))).collect()
+    }
+
+    pub(crate) fn nearest_manifest(&self, folder: &str) -> Option<Rc<Manifest>> {
+        folders_up_from(folder).find_map(|folder| match self.manifest_in(folder) {
+            Found::Manifest(manifest) => Some(manifest),
+            _ => None,
+        })
+    }
+
+    /// `#name` is up to this one alone.
+    pub(crate) fn nearest_package_json(&self, folder: &str) -> Option<Rc<Manifest>> {
+        folders_up_from(folder).find_map(|folder| match self.manifest_in(folder) {
+            Found::Manifest(manifest) if manifest.has_package_json => Some(manifest),
+            _ => None,
+        })
+    }
+
+    /// Whether a package around the folder names this one, or is it.
+    pub(crate) fn knows(&self, folder: &str, name: &str) -> bool {
+        folders_up_from(folder).any(|folder| match self.manifest_in(folder) {
+            Found::Manifest(manifest) => {
+                manifest.name() == Some(name) || manifest.dependency(name).is_some()
+            }
+            _ => false,
+        })
     }
 
     /// Whether a package around the folder depends on one of these.
@@ -157,8 +224,8 @@ impl OwnPackages {
     fn members_of(&self, folder: &str) -> Rc<Members> {
         self.workspaces.get(folder, || {
             let mut members = Members::new();
-            for path in workspace_folders(&self.root.join(folder)) {
-                if let Found::Manifest(member) = self.manifest_in(&paths::join(folder, &path))
+            for folder in &*self.member_folders(folder) {
+                if let Found::Manifest(member) = self.manifest_in(folder)
                     && let Some(name) = member.name()
                 {
                     members.entry(name.to_owned()).or_default().push(Rc::clone(&member));
@@ -221,11 +288,15 @@ pub(crate) fn links_own_package(
     let Some(mut range) = range.and_then(Value::as_str) else {
         return false;
     };
+    // Deno takes its own package without a version for any range.
+    if range.starts_with("jsr:") && version.is_none() {
+        return true;
+    }
     // `npm:^1.0.0` of Yarn, `npm:core` and `npm:core@^1.0.0` of the others.
-    if let Some(of_registry) = range.strip_prefix("npm:") {
+    if let Some(of_registry) = range.strip_prefix("npm:").or_else(|| range.strip_prefix("jsr:")) {
         range = match of_registry.strip_prefix(name) {
             Some("") => "*",
-            Some(rest) if rest.starts_with('@') => &rest[1..],
+            Some(rest) if rest.starts_with('@') => rest[1..].split('/').next().unwrap_or_default(),
             _ => of_registry,
         };
     }

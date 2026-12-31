@@ -57,11 +57,11 @@
         "is": [
           "Inside.A no null",
           "Inside.B no null",
-          "Lost.A uncertain import_leads_nowhere",
-          "More.A uncertain in_public_package",
-          "State.A uncertain in_public_package",
-          "State.B uncertain in_public_package",
-          "Tab.One uncertain in_file_with_imports_only"
+          "Lost.A possibly import_leads_nowhere",
+          "More.A unknown in_public_package",
+          "State.A unknown in_public_package",
+          "State.B unknown in_public_package",
+          "Tab.One unknown in_file_with_imports_only"
         ]
       }
     ]

@@ -1,7 +1,7 @@
 -- Nuxt gives what these files export to all others by its name.
 INSERT OR IGNORE INTO temp.uncertain_files
 WITH apps(dir, sign) AS (
-  SELECT substr(declared_in, 1, length(declared_in) - length('package.json')), declared_in
+  SELECT rtrim(declared_in, replace(declared_in, '/', '')), declared_in
   FROM declared_packages WHERE package = 'nuxt'
   UNION ALL
   SELECT rtrim(path, replace(path, '/', '')), path
@@ -48,39 +48,3 @@ WHERE NOT EXISTS (
   SELECT 1 FROM dependencies d
   WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM temp.test_data)
 );
-
--- Where codemap doesn't know who starts a package, a file that nobody imports
--- says nothing about the file.
-INSERT OR IGNORE INTO temp.uncertain_files
-WITH packages(dir, declared_in) AS MATERIALIZED (
-  SELECT substr(path, 1, length(path) - length('package.json')), path
-  FROM files WHERE path = 'package.json' OR path GLOB '*/package.json'
-),
--- With one MAX, SQLite takes the other column from the same row.
-members(path, declared_in, depth) AS MATERIALIZED (
-  SELECT f.path, p.declared_in, MAX(length(p.dir))
-  FROM packages p
-  CROSS JOIN files f
-    ON f.path > p.dir AND f.path < iif(p.dir = '', '~', rtrim(p.dir, '/') || '0')
-  WHERE f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
-  GROUP BY f.path
-),
-starts(path) AS (
-  SELECT path FROM framework_entry_files WHERE '/' || path NOT GLOB '*/*.config.*'
-  UNION
-  SELECT path FROM test_files
-  UNION
-  SELECT file_path FROM package_entries WHERE kind = 'export'
-  UNION
-  SELECT m.path
-  FROM members m
-  CROSS JOIN dependencies d ON d.to_path = m.path
-  LEFT JOIN members o ON o.path = d.from_path
-  WHERE o.declared_in IS NOT m.declared_in
-),
-started(declared_in) AS MATERIALIZED (
-  SELECT DISTINCT m.declared_in FROM starts s CROSS JOIN members m ON m.path = s.path
-)
-SELECT path, 'possibly', 'package_without_start', declared_in
-FROM members
-WHERE declared_in NOT IN (SELECT declared_in FROM started);

@@ -62,6 +62,16 @@ WHERE from_path LIKE 'src/ui/%' AND to_path LIKE 'src/server/%'
 
 `codemap schema` prints the `CREATE` statements of your version.
 
+`calls` and `"references"` are views. Their rows are in `call_rows` and `reference_rows`, which name the file by a number, and `file_numbers` has its path. That halves the index of a large project. You can query both like tables. Only a `LEFT JOIN` that finds their rows by the path alone is slow, because SQLite then reads all of them first. Ask with `NOT EXISTS` instead. Which files call nothing?
+
+```sql
+SELECT path
+FROM files
+WHERE NOT EXISTS (SELECT 1 FROM calls WHERE calls.file_path = files.path)
+```
+
+In programs other than Codemap, such as `sqlite3`, every `LEFT JOIN` on these two views is that slow.
+
 Three tables are filled for each query that reads them, and never stored:
 
 | Table | Holds |

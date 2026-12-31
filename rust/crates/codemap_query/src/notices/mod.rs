@@ -19,6 +19,7 @@ use codemap_edits::rename_refusal;
 use codemap_impact::Problem;
 
 use crate::Prepared;
+use crate::tables::views;
 use wrong_paths::Wrong;
 
 pub use missing::why_no_base;
@@ -111,6 +112,7 @@ impl Prepared<'_> {
         messages.extend(uncertain::open_loads(question, db)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
+            messages.extend(views::why_slow(db, question.sql)?);
         }
         messages.extend_from_slice(gaps);
         Ok(notices)

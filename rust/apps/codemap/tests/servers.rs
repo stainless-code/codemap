@@ -1051,6 +1051,75 @@ fn a_changed_file_gives_the_code_of_the_right_symbol() {
 }
 
 #[test]
+fn a_move_needs_consent_and_says_the_same_as_the_command() {
+    let folder = project();
+    let root = folder.path();
+    fs::write(root.join("a.ts"), "export const a = 1;\n").unwrap();
+    fs::write(root.join("b.ts"), "import { a } from './a';\na;\n").unwrap();
+    let mut mcp = Mcp::start(root);
+    let mut ask = |id: u32, more: Value| {
+        let mut arguments = json!({ "from": "a.ts", "to": "lib/a.ts" });
+        arguments.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        mcp.ask_tool(id, "move", &arguments);
+        mcp.receive_text(id)
+    };
+    let refused = ask(1, json!({}));
+    assert!(refused.contains("codemap move: this tool writes files."), "{refused}");
+    let from_command = |args: &[&str]| -> Value {
+        let args = [&["move", "a.ts", "lib/a.ts", "--json"], args].concat();
+        serde_json::from_slice(&codemap(root, &args).output().unwrap().stdout).unwrap()
+    };
+    let without_news = |answer: &str| -> Value {
+        let mut answer: Value = serde_json::from_str(answer).unwrap();
+        answer.as_object_mut().unwrap().remove("index_freshness");
+        answer
+    };
+    let dry = from_command(&["--dry-run"]);
+    assert_eq!(without_news(&ask(2, json!({ "dry_run": true }))), dry);
+    assert!(root.join("a.ts").exists());
+    let mut expected = dry;
+    expected["mode"] = "apply".into();
+    expected["applied"] = true.into();
+    assert_eq!(without_news(&ask(3, json!({ "yes": true }))), expected);
+    assert_eq!(
+        fs::read_to_string(root.join("b.ts")).unwrap(),
+        "import { a } from './lib/a';\na;\n"
+    );
+    assert!(!root.join("a.ts").exists() && root.join("lib/a.ts").exists());
+}
+
+#[test]
+fn the_next_question_after_a_move_knows_it() {
+    for options in [&["mcp"][..], &["mcp", "--no-watch"]] {
+        let folder = project();
+        let root = folder.path();
+        fs::write(root.join("a.ts"), "export const a = 1;\n").unwrap();
+        fs::write(root.join("b.ts"), "import { a } from './a';\na;\n").unwrap();
+        fs::write(root.join(".gitignore"), ".codemap\n").unwrap();
+        git(root, &["init", "-q"]);
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "a"]);
+        fs::write(root.join("a.ts"), "export const a = 1;\nexport const c = 1;\n").unwrap();
+        let mut mcp = Mcp::start_with(root, options);
+        let mut ask = |tool: &str, arguments: Value| {
+            mcp.ask_tool(1, tool, &arguments);
+            mcp.receive_text(1)
+        };
+        let mut now = "a.ts".to_owned();
+        for new in ["lib/a.ts", "src/deep/a.ts", "a.ts"] {
+            // It compares with an index of the last commit.
+            assert!(ask("changes", json!({})).contains("`c`"));
+            let said = ask("move", json!({ "from": now, "to": new, "yes": true }));
+            assert!(said.contains(r#""applied":true"#), "{said}");
+            let rows =
+                ask("query", json!({ "sql": "SELECT file_path, resolved_path FROM imports" }));
+            assert!(rows.contains(&format!(r#""b.ts","resolved_path":"{new}""#)), "{rows}");
+            now = new.to_owned();
+        }
+    }
+}
+
+#[test]
 fn an_agent_asks_what_the_update_of_a_package_reaches() {
     let folder = project();
     for (path, text) in [

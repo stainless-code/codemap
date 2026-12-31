@@ -68,6 +68,21 @@ Seven hashes with `:` between them. The next run compares them with its own.
 
 **The version of the program isn't in it,** only `SCHEMA_VERSION`. Both versions accept each other's index as long as they share that number.
 
+## How a file names a module
+
+`resolve` says where a name leads. `name_like` is the way back: how `file` names `target`, written like an import that is there.
+
+```rust
+let example = Example { file: "src/main.ts", specifier: "@/old/a.js", target: "src/old/a.ts" };
+modules.name_like(example, "src/main.ts", "src/new/a.ts", ImportKind::Import)?; // "@/new/a.js"
+```
+
+- **The style is that of the example:** relative, by the same alias, `#name` or package; with the ending of the file, with the one that a compiler gives it (`.js` for `a.ts`), or without one; a folder for its `index`, or `index` written out, as `./a` becomes `./index` and not `.`; `../lib/b` beside `b.ts` still goes through the folder; `?raw` stays.
+- **The resolver decides.** Of all names that come into question, the first one counts that it leads to the target. So `./lib/index` comes out if a `lib.ts` stands in front of `./lib`.
+- **`Unnamed::Fixed`** if a `package.json`, a `deno.json` or a tsconfig has a line for this very name: that line has to change, not the imports. **`Unnamed::NoName`** if nothing leads there. A file never names another package by a way through the folders, except where the example does.
+
+`Modules::after_move` answers for a project as it will be after a move, see `Planned` in `codemap_disk`.
+
 ## How it works
 
 - **`resolver.rs`** asks oxc-resolver, and then what that doesn't know: `paths` for files that no tsconfig includes, `customConditions`, the source behind a build, declarations. One oxc-resolver for each set of options, as in the TypeScript version. Those without a tsconfig share what they know of the disk.
@@ -122,6 +137,7 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 - **`import type` and `export type` of a relative path prefer `helper.d.ts` to `helper.js`.** Any other import leads to the `.js`, which is what runs. The names that only the `.d.ts` has are found in `codemap_names`.
 - **`$lib` of SvelteKit and `~/`, `@/`, `~~/`, `@@/`, `#shared/` and `#server/` of Nuxt, and `@site/` of Docusaurus have their folder without an install,** see `framework_names.rs`. Only the generated `.svelte-kit/tsconfig.json` or `.nuxt/tsconfig.json` names them, so before the first build they lead nowhere in the TypeScript version.
 - **`npm:@w/core`, `npm:@w/core@^1.0.0` and Yarn's `npm:^1.0.0` can mean the package of the workspace,** as pnpm and Yarn link it. There, none of them does.
+- **`deno.json` and `deno.jsonc` count as manifests,** see `deno.rs`. `workspace` and `links` name the packages of the project, `name` and `exports` say what each offers, and `imports`, `scopes` and the file behind `importMap` say where other names lead. `jsr:@own/core@^1.0.0` is the package of the workspace if its version is in the range, as in Deno. There, 758 of 837 imports of denoland/std that lead nowhere are of its own packages. `declared_packages` and `package_entries` have rows of both, so a `deno.jsonc` is in the index by default. `links` counts for folders in the project.
 - **A build folder for one format, such as `build/modern/` or `dist/esm/`, stands for `src/`,** see `FORMAT_FOLDERS` in `own_source.rs`.
 - **`import type` from an own package leads to a declaration that somebody wrote,** if `types` names one. The source behind the build may lack these types. Every other import leads to the source.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.

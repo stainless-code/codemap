@@ -227,8 +227,8 @@ codemap query --recipe exported-functions-without-callers
 
 ```json
 { "name": "FormatPrice", "file_path": "src/components/shop/ShopButton.tsx",
- "line_start": 4, "used": "no", "why": "no_use_found", "seen_at": null,
- "coverage_pct": 0 }
+ "line_start": 4, "used": "no", "why": "imported_not_called",
+ "seen_at": "src/components/shop/index.ts:3", "coverage_pct": 0 }
 ```
 
 | Parameter | Meaning |
@@ -300,6 +300,7 @@ codemap query --recipe unused-imports --params in_file=src/bench/stale-multi-imp
 | --- | --- |
 | `in_file` | Only edits in this file, or in the files of this folder. |
 | `include_type_only` | When true, include unused `import type { … }` specifiers. Default: `false`. |
+| `include_uncertain` | Also list imports in Python that aren't used, but whose file does something when it is loaded. Default: `false`. |
 
 To write the edits: `codemap apply unused-imports --params in_file=src/bench/stale-multi-import.ts --yes --force`
 
@@ -999,6 +1000,7 @@ codemap query --recipe migrate-deprecated --params symbol=now,replacement=Date.n
 | `replacement` | Required. New name (`clock`) or path (`Date.now`). |
 | `in_file` | Only edits in this file, or in the files of this folder. |
 | `require_deprecated` | When true (default), the symbol must have @deprecated in its doc comment. |
+| `replacement_from` | The module that exports the replacement, when its callers have to import it - a file of the project or a package. |
 
 To write the edits: `codemap apply migrate-deprecated --params symbol=now,replacement=Date.now --yes --force`
 

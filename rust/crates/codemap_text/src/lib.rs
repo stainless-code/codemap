@@ -1,4 +1,5 @@
 mod cut;
+mod encoding;
 pub mod globals;
 pub mod js;
 mod lines;
@@ -6,19 +7,24 @@ mod load_pattern;
 mod locale;
 mod markers;
 mod near;
+mod python;
 mod removed;
 mod scripts;
 
 use sha2::{Digest, Sha256};
 
 pub use cut::{Cut, CutLine, cut_end, cut_line};
+pub use encoding::{text_of, to_utf8};
 pub use lines::{Lines, Position};
 pub use load_pattern::{LoadPattern, escaped_glob};
 pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, markers, suppressions};
 pub use near::{did_you_mean, near_pattern};
+pub use python::{PLAIN_DECORATORS, load_pattern_of};
 pub use removed::{removed_message, renamed_message};
-pub use scripts::{has_python_ending, is_python_manifest, runs_python};
+pub use scripts::{
+    DENO_CONFIGS, has_python_ending, is_deno_config, is_python_manifest, runs_python,
+};
 
 /// The tokens of a file as the index stores them, for finding copied code.
 #[derive(Debug)]

@@ -238,7 +238,7 @@ pub(super) fn names_in_manifest(manifest: &ManifestFile, sought: &SoughtNames) -
             from = at.unwrap_or(from);
             add_names(&mut found, sought, part, meaning, |_| at.map(|at| lines.line_at(at)));
         };
-        if field == "scripts" {
+        if matches!(field, "scripts" | "tasks") {
             let scripts = value.as_object().into_iter().flat_map(|scripts| scripts.values());
             for script in scripts.flat_map(strings_and_keys) {
                 let commands = command_places(script);

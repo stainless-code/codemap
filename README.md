@@ -33,6 +33,7 @@ This is from [excalidraw](https://github.com/excalidraw/excalidraw), shortened. 
 | [Where is code copied?](https://stainless-code.com/codemap/guides/copied-code)                            | `codemap query --recipe duplicates`                        |
 | [Which complex files change often?](https://stainless-code.com/codemap/guides/coverage-churn)             | `codemap query --recipe churn-complexity`                  |
 | [Can I rename this everywhere?](https://stainless-code.com/codemap/guides/rename)                         | `codemap rename <old> <new> --dry-run`                     |
+| [Can I move this file?](https://stainless-code.com/codemap/guides/move)                                   | `codemap move <path> <new path> --dry-run`                 |
 | [Can I change this import everywhere?](https://stainless-code.com/codemap/guides/change-code)             | `codemap apply migrate-import-source --dry-run --params …` |
 
 There are more ready-made questions in the [recipe catalog](https://stainless-code.com/codemap/recipes). If yours isn't there, ask it in [SQL](https://stainless-code.com/codemap/concepts/schema-overview): what Codemap reads goes into a SQLite file in your project, `.codemap/index.db`.

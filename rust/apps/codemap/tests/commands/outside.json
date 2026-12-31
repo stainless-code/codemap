@@ -59,7 +59,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Ffile.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2Ffile.ts\\\".",
+                "after": "codemap file: `src/file.ts` isn't in the index. The nearest folder is `src/`."
+              }
+            ]
           },
           {
             "args": ["show", "secret", "--in", "src/file.ts"],
@@ -83,7 +89,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Ffolder%2Fnested%2Fc.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2Ffolder%2Fnested%2Fc.ts\\\".",
+                "after": "codemap file: `src/folder/nested/c.ts` isn't in the index. The nearest folder is `src/`."
+              }
+            ]
           },
           {
             "args": ["show", "secret", "--in", "src/folder/nested/c.ts"],
@@ -107,7 +119,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fbroken.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2Fbroken.ts\\\".",
+                "after": "codemap file: `src/broken.ts` isn't in the index. The nearest folder is `src/`."
+              }
+            ]
           },
           {
             "args": ["show", "secret", "--in", "src/broken.ts"],
@@ -131,7 +149,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Finside.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2Finside.ts\\\".",
+                "after": "codemap file: `src/inside.ts` isn't in the index. The nearest folder is `src/`."
+              }
+            ]
           },
           {
             "args": ["show", "secret", "--in", "src/inside.ts"],
@@ -155,7 +179,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/..%2Foutside%2Fb.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/..%2Foutside%2Fb.ts\\\".",
+                "after": "codemap file: `../outside/b.ts` isn't in the index."
+              }
+            ]
           },
           {
             "args": ["show", "secret", "--in", "../outside/b.ts"],
@@ -179,7 +209,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/..%2Fapplication%2Fd.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/..%2Fapplication%2Fd.ts\\\".",
+                "after": "codemap file: `../application/d.ts` isn't in the index."
+              }
+            ]
           },
           {
             "args": ["show", "secret", "--in", "../application/d.ts"],
@@ -203,7 +239,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2F..%2F..%2Foutside%2Fb.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2F..%2F..%2Foutside%2Fb.ts\\\".",
+                "after": "codemap file: `src/../../outside/b.ts` isn't in the index."
+              }
+            ]
           },
           {
             "args": ["show", "secret", "--in", "src/../../outside/b.ts"],

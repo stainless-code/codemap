@@ -295,8 +295,8 @@ impl<'a> Run<'a> {
                 now.only(files).cut_notice(Some(&rows))
             }
             Scope::Introduced(base) => {
-                let Then { index, files } = base;
-                let then = Question { files: files.as_deref(), ..question }
+                let Then { index, files, .. } = base;
+                let then = Question { files: files.as_deref(), texts: Some(base), ..question }
                     .prepare(&index.db, &index.config)?;
                 if let Some(reason) = then.why_not_measured()? {
                     return Err(format!(

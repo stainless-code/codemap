@@ -89,7 +89,11 @@
       "parts/taken/package.json": "{\"name\": \"taken\"}",
       "parts/taken/part.ts": "export const x = 1;\n",
       "parts/taken/lost.ts": "export const x = 1;\n",
-      "parts/tested/other.test.ts": "import { x } from \"../taken/part\";\ntest(\"x\", () => x);\n"
+      "parts/tested/other.test.ts": "import { x } from \"../taken/part\";\ntest(\"x\", () => x);\n",
+      "parts/page/package.json": "{\"name\": \"page\"}",
+      "parts/page/index.html": "<script type=\"module\" src=\"/src/main.ts\"></script>\n",
+      "parts/page/src/main.ts": "document.title = \"a\";\n",
+      "parts/page/src/lost.ts": "export const x = 1;\n"
     },
     "asks": [
       {
@@ -99,6 +103,7 @@
         "is": [
           "parts/checked/src/index.ts possibly package_without_start parts/checked/package.json",
           "parts/checked/src/part.ts possibly package_without_start parts/checked/package.json",
+          "parts/page/src/lost.ts no no_use_found null",
           "parts/taken/lost.ts no no_use_found null",
           "parts/tested/lost.ts no no_use_found null"
         ]
@@ -203,6 +208,23 @@
         "recipe": "unreached-files",
         "columns": ["file_path"],
         "is": []
+      }
+    ]
+  },
+  {
+    "name": "without any known start, the list still shows what nobody imports",
+    "write": {
+      "package.json": "{\"name\": \"new\"}",
+      "a.ts": "import { b } from \"./b\";\nconsole.log(b);\n",
+      "b.ts": "export const b = 1;\n",
+      "c.ts": "export const c = 1;\n",
+      "eslint.config.js": "export default [];\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["c.ts"]
       }
     ]
   }

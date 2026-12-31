@@ -1,9 +1,11 @@
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
+use std::fmt;
 
 use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::Value;
-use codemap_edits::{FILLED_RECIPES, For, fill_rows};
+use codemap_edits::{For, fill_rows, is_filled};
 use codemap_project::Config;
 use codemap_recipes::Recipe;
 use codemap_search::text::{Bounds, Request};
@@ -38,6 +40,15 @@ pub struct Question<'a> {
     pub files: Option<&'a [String]>,
     /// A folder without a file to search is a gap, and no mistake.
     pub may_have_no_files: bool,
+    /// Set for the index of an old commit, whose folder lacks most files.
+    pub texts: Option<&'a dyn Texts>,
+}
+
+/// Where the text of files comes from that aren't on the disk.
+pub trait Texts: fmt::Debug {
+    /// Writes these files into the folder of the index. Without all of them,
+    /// an answer would lack rows.
+    fn write(&self, paths: &[&str]) -> Result<(), String>;
 }
 
 /// A question to one index, with the tables that it needs.
@@ -115,7 +126,7 @@ impl<'a> Prepared<'a> {
         let (sql, values) = question.rows_sql.unwrap_or((question.sql, question.values));
         let mut rows = match self.judged()? {
             Some(judged) => uncertain::certain_rows(question, judged),
-            None => Rows::read_at_most(db, sql, values, question.most_megabytes)
+            None => tables::views::read(db, sql, values, question.most_megabytes)
                 .map_err(|error| errors::explain(&error, db, sql, question.recipe.is_none()))?,
         };
         if let Some(files) = question.changed_files {
@@ -123,10 +134,20 @@ impl<'a> Prepared<'a> {
             rows.rows.retain(|row| is_touched(row));
         }
         let id = question.bundled_id();
-        if !FILLED_RECIPES.contains(&id) {
+        if !is_filled(id, question.values) {
             return Ok(Found::Rows(rows));
         }
-        fill_rows(db, config, id, rows.to_objects(), For::Reading)
+        let rows = rows.to_objects();
+        let reader = match question.texts {
+            Some(texts) => {
+                let paths = rows.iter().filter_map(|row| row.get("file_path")?.as_str());
+                let paths: BTreeSet<&str> = paths.collect();
+                texts.write(&Vec::from_iter(paths))?;
+                For::OldCommit
+            }
+            None => For::Reading,
+        };
+        fill_rows(db, config, id, question.values, rows, reader)
             .map(Found::Edits)
             .map_err(|problem| self.explain(problem))
     }

@@ -16,6 +16,11 @@ params:
     required: false
     default: false
     description: When true, include unused `import type { … }` specifiers.
+  - name: include_uncertain
+    type: boolean
+    required: false
+    default: false
+    description: Also list imports in Python that aren't used, but whose file does something when it is loaded.
 actions:
   - type: remove-unused-import
     auto_fixable: false
@@ -36,6 +41,8 @@ codemap apply unused-imports --params in_file=src/bench,include_type_only=true -
 ```
 
 Each row carries `source` (the module specifier), `unused_names` (a JSON array of the local names that the code doesn't use) and `link_only_names` (those among them that a `{@link}` uses) alongside the hydrated line fields. Those three identity columns name the finding: an unused import replaced by a different unused name or module is an introduced and a removed finding, while adding or renaming a used name on the line or moving the line keeps the same identity. Internal offsets and `edit_*` columns are never part of a row key.
+
+**`used`** is `no`. Only in Python it is `possibly` if the module does something when it is loaded, such as registering a handler: Python has no import without a name, so the edit can't keep the module and drop the name. `why` is then `runs_when_loaded`, and `seen_at` the module. These rows are left out unless `include_uncertain` is set, and the answer says how many there are. In TypeScript and JavaScript the edit keeps the module, see [below](#apply-scope).
 
 ## Apply scope
 

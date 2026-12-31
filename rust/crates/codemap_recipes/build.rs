@@ -1,5 +1,5 @@
-//! Writes the list of the recipes in `templates/recipes`, so that a new file is
-//! all that a new recipe needs.
+//! Writes the list of the recipes in `templates/recipes` and of those that only
+//! this version has, so that a new file is all that a new recipe needs.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -11,12 +11,16 @@ fn main() -> io::Result<()> {
     println!("cargo::rerun-if-env-changed=CARGO_MANIFEST_DIR");
     let here = env::var_os("CARGO_MANIFEST_DIR")
         .ok_or_else(|| io::Error::other("no CARGO_MANIFEST_DIR"))?;
-    let folder = Path::new(&here).join("../../../templates/recipes");
-    println!("cargo::rerun-if-changed={}", folder.display());
-    let mut files: Vec<PathBuf> =
-        folder.read_dir()?.map(|entry| Ok(entry?.path())).collect::<io::Result<_>>()?;
+    let mut files: Vec<PathBuf> = Vec::new();
+    for folder in ["../../../templates/recipes", "recipes"] {
+        let folder = Path::new(&here).join(folder);
+        println!("cargo::rerun-if-changed={}", folder.display());
+        for entry in folder.read_dir()? {
+            files.push(entry?.path());
+        }
+    }
     files.retain(|file| file.extension().is_some_and(|extension| extension == "sql"));
-    files.sort();
+    files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
     let mut list = "&[\n".to_owned();
     for sql in files {
         let id = sql.file_stem().unwrap_or_default().display();

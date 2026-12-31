@@ -1,7 +1,9 @@
 //! Puts the answer of `impact` together from the walk and from what it left open.
 
+mod enum_member;
 pub(crate) mod groups;
 pub(crate) mod notes;
+mod python;
 mod reach;
 mod text;
 mod unfollowed;
@@ -23,7 +25,9 @@ use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
 use crate::place::Place;
-use crate::possible_calls::{NotChecked, OpenCalls, PossibleCalls, find_possible_calls};
+use crate::possible_calls::{
+    NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
+};
 use crate::properties::{PropertyUses, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero};
 use crate::subtypes::find_unresolved_subtypes;
@@ -178,9 +182,14 @@ pub fn find_impact(
     project: Option<&Config>,
     question: &ImpactQuestion,
 ) -> Result<Impact, Problem> {
-    in_snapshot(db, || match unfollowed::answer(db, project, question)? {
-        Some(impact) => Ok(impact),
-        None => answer(db, project, question),
+    in_snapshot(db, || {
+        if let Some(impact) = enum_member::answer(db, project, question)? {
+            return Ok(impact);
+        }
+        match unfollowed::answer(db, project, question)? {
+            Some(impact) => Ok(impact),
+            None => answer(db, project, question),
+        }
     })
 }
 
@@ -233,6 +242,7 @@ fn answer(
         if let Some(project) = project {
             gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
         }
+        gaps.extend(python::calls_by_itself(db, &target_ids)?);
         if !rows.is_empty() {
             gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }
@@ -377,6 +387,32 @@ fn unchecked_facts(
     names.iter().flat_map(facts).collect::<IndexSet<_>>().into_iter().collect()
 }
 
+/// For a constant, a type or an enum, which has no callers.
+fn check_uses(
+    db: &Connection,
+    walk: &WalkedImpact,
+    callers: &CallerWalk,
+    gaps: Vec<String>,
+) -> rusqlite::Result<Doubts> {
+    let WalkedImpact { target, terminated_by, .. } = walk;
+    let ids: Vec<_> = callers.file_of_target.keys().copied().collect();
+    let not_checked = find_unread_imports(db, &target.name, &ids)?;
+    let unread = not_checked.as_ref().map(|found| notes::unread_uses_note(&target.name, found));
+    Ok(Doubts {
+        uses: Vec::new(),
+        of_target: Vec::new(),
+        warnings: Vec::new(),
+        notes: unread.into_iter().chain(gaps).collect(),
+        terminated_by: if not_checked.is_some() && *terminated_by == Termination::Exhausted {
+            Termination::NotEverythingChecked
+        } else {
+            *terminated_by
+        },
+        possible_calls: None,
+        not_checked,
+    })
+}
+
 fn check_callers(
     db: &Connection,
     walk: &WalkedImpact,
@@ -387,15 +423,7 @@ fn check_callers(
     let WalkedImpact { target, terminated_by, .. } = walk;
     let terminated_by = *terminated_by;
     if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
-        return Ok(Doubts {
-            uses: Vec::new(),
-            of_target: Vec::new(),
-            warnings: Vec::new(),
-            notes: gaps,
-            terminated_by,
-            possible_calls: None,
-            not_checked: None,
-        });
+        return Ok(check_uses(db, walk, callers, gaps)?);
     }
     let name = &target.name;
     let is_open = terminated_by == Termination::Exhausted;

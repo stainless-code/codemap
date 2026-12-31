@@ -9,6 +9,7 @@ use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
+use crate::deno::Mapped;
 use crate::disk_state::{CHANGED_SINCE_READ, hash, state_before, state_of};
 use crate::framework_names;
 use crate::json;
@@ -274,6 +275,12 @@ impl<'a> Finder<'a> {
         if Path::new(source).has_root() {
             return (vec![self.relative(Path::new(source))], Vec::new());
         }
+        let by_deno = self.resolver.packages().mapped_by_deno(file, source);
+        let source = match &by_deno {
+            Some(Mapped::Place(place)) => return (vec![place.clone()], Vec::new()),
+            Some(Mapped::Package(name)) => name,
+            Some(Mapped::Elsewhere) | None => source,
+        };
         let mappings = self.mappings_for(file);
         let mapped = mappings.iter().flat_map(|mapping| mapping.targets(source));
         let mut places: Vec<String> =

@@ -176,11 +176,11 @@ impl Language for Python {
     }
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
-        (file.add_to)(rows, false);
         let found = codemap_python::extract(
             file.source,
             file.path,
             rows,
+            file.add_to,
             file.wants_clone_tokens,
             &file.modules(),
         );
@@ -227,7 +227,7 @@ fn text_format(path: &str) -> &'static str {
         "toml" => "toml",
         "prisma" => "prisma",
         "txt" => "txt",
-        "json" => "json",
+        "json" | "jsonc" => "json",
         "sh" => "sh",
         _ => "text",
     }

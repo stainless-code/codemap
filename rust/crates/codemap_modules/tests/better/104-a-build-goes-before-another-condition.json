@@ -1,0 +1,10 @@
+{
+  "resolution_coverage": {"total":2,"resolved":1,"external":0,"not_indexed":1,"unresolved":0,"unresolved_ratio":0.5,"top_unresolved":[],"top_not_indexed":[{"specifier":"built","count":1}]},
+  "imports": [
+    [1,"a.ts","built","import",0,"packages/built/dist/bundle.js"],
+    [2,"a.ts","unbuilt","import",0,"packages/unbuilt/src/index.ts"]
+  ],
+  "dependencies": [
+    ["a.ts","packages/unbuilt/src/index.ts","static"]
+  ]
+}

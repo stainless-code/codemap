@@ -82,7 +82,8 @@ impl OpenFile {
         link_free: &mut LinkFree,
     ) -> Option<Self> {
         let found = link_free.metadata(root, path).filter(std::fs::Metadata::is_file)?;
-        let bytes = fs::read(root.join(path)).ok()?;
+        let mut bytes = fs::read(root.join(path)).ok()?;
+        codemap_text::to_utf8(&mut bytes);
         let time = found.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis();
         let has_indexed_time =
             i64::try_from(found.len()) == Ok(size) && i64::try_from(time) == Ok(last_modified);

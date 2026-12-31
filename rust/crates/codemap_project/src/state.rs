@@ -126,11 +126,25 @@ pub fn prepare(folder: &Path) -> Result<(), Refusal> {
         .map_err(|error| cannot_write(folder, &error))
 }
 
+/// As [`prepare`], for a server or a watcher: the project may have been deleted since
+/// it began, and then nothing is made.
+///
+/// Nobody else makes the state folder. A run that goes on for a moment would bring a
+/// deleted worktree back, as a folder with nothing but `.codemap`.
+pub fn prepare_in(root: &Path, folder: &Path) -> Result<(), Refusal> {
+    if !root.is_dir() {
+        let root = root.display();
+        return Err(Refusal(format!("codemap: the project folder {root} is gone.")));
+    }
+    prepare(folder)
+}
+
 /// Deletes what codemap has written by itself, and the folder if nothing else is in
-/// it. What somebody wrote by hand stays.
-pub fn remove_written(folder: &Path) {
+/// it. What somebody wrote by hand stays. It ends as soon as `goes_on` says no. Gives
+/// whether the folder went.
+pub fn remove_written(folder: &Path, goes_on: &dyn Fn() -> bool) -> bool {
     if is_link(folder) {
-        return;
+        return false;
     }
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -138,13 +152,13 @@ pub fn remove_written(folder: &Path) {
             Some(start) => name.starts_with(start),
             None => own.trim_end_matches('/') == name,
         });
-        if is_own {
+        if is_own && goes_on() {
             let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
             let path = entry.path();
             drop(if is_folder { fs::remove_dir_all(path) } else { fs::remove_file(path) });
         }
     }
-    drop(fs::remove_dir(folder));
+    goes_on() && fs::remove_dir(folder).is_ok()
 }
 
 /// Refuses a state folder that a repository leads somewhere else. Whoever makes
@@ -195,10 +209,14 @@ pub fn append_own(file: &Path, content: &str) -> io::Result<()> {
     OpenOptions::new().create(true).append(true).open(file)?.write_all(content.as_bytes())
 }
 
-/// Creates a folder that codemap manages, and removes a link that is there.
+/// Creates a folder that codemap manages in the state folder, and removes a link that
+/// is there.
 pub fn create_own_folder(folder: &Path) -> io::Result<()> {
     remove_link(folder)?;
-    fs::create_dir_all(folder)
+    match fs::create_dir(folder) {
+        Err(error) if error.kind() == ErrorKind::AlreadyExists && folder.is_dir() => Ok(()),
+        created => created,
+    }
 }
 
 /// Not what it leads to.

@@ -57,19 +57,19 @@ const CALLS: &str = "
 
 /// A name that creates an object member calls that member.
 const CREATED_MEMBERS: &str = "
-    UPDATE calls SET
+    UPDATE call_rows AS call SET
       callee_resolution_kind = 'same-file',
       callee_symbol_id = (
-        SELECT s.id FROM symbols s
-        WHERE s.name = calls.callee_name AND s.file_path = calls.file_path
-          AND s.name_line = calls.line_start
-          AND s.name_column_start = calls.column_start
+        SELECT s.id FROM file_numbers f JOIN symbols s ON s.file_path = f.path
+        WHERE f.id = call.file AND s.name = call.callee_name
+          AND s.name_line = call.line_start
+          AND s.name_column_start = call.column_start
           AND s.kind IN ('method', 'getter', 'setter', 'property')
       )
     WHERE provenance = 'creates'";
 
 const UPDATE: &str = "
-    UPDATE calls SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ?
+    UPDATE call_rows SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ?
     WHERE id = ?";
 
 /// An answer that differs from the one in the index.
@@ -106,7 +106,9 @@ pub(crate) fn update(
 ) -> rusqlite::Result<()> {
     let chosen = Chosen::only(files.iter().map(String::as_str));
     let is_chosen = chosen.condition("file_path");
-    db.execute(&format!("{CREATED_MEMBERS} AND {is_chosen}"), chosen.params())?;
+    let is_in_chosen =
+        format!("file IN (SELECT id FROM file_numbers WHERE {})", chosen.condition("path"));
+    db.execute(&format!("{CREATED_MEMBERS} AND {is_in_chosen}"), chosen.params())?;
     db.execute(&format!("DELETE FROM call_sources WHERE {is_chosen}"), chosen.params())?;
     let mut calls = db.prepare(&format!("{CALLS} AND file_path = ? ORDER BY id"))?;
     let unread: FxHashSet<String> = db

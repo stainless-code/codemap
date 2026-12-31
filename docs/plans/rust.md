@@ -288,6 +288,10 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`unread-enum-members` and `files-by-untested-churn` are new:** enum members that nothing reads, and files that change often with few of their lines run by tests.
 - **`impact State.Gone` names the lines that read a member of an enum,** or says that none does.
 - **`package-mismatches` reads workflows with Windows line ends.**
+- **`impact` on a constant, a type or an enum names imports that lead nowhere or stand in a file whose code isn't read,** such as `.vue`. It used to say that it knows of no use.
+- **A project of Deno has its packages.** `deno.json` and `deno.jsonc` say where imports lead: `workspace`, `links`, `exports`, `imports`, `scopes` and `importMap`. In denoland/std, no import of another package led anywhere. `Deno.test` is a test, and `a_test.ts` the name of one. `changes` and `affected` compare the packages in `imports` like those of a `package.json`.
+- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
+- **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
 
 **Updates of packages**
 
@@ -300,6 +304,13 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`$$` in an import of an own package means `$$`.**
 - **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
 - **A Vue, Svelte or Astro page may have thousands of unclosed tags.** One of 700 KB took a minute or hit the time limit, and takes 10 ms now.
+
+**New**
+
+- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct. Also a tool of the servers.
+- **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
+- **`codemap apply migrate-deprecated` takes a replacement from another module.** With `replacement_from`, each file gets the import that it needs, and loses the old one.
+- **`./View.jsx` leads to `View.tsx`,** as in TypeScript.
 
 ### What depends on the TypeScript version
 
@@ -375,7 +386,7 @@ Looked at on 31 December 2026: each open issue without #829 to #841, tried with 
 | Issue                                                                                                                                                                       | State                                                  | Proof, or what is left                                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [#828](https://github.com/stainless-code/codemap/issues/828) values of CSS variables                                                                                        | Solved                                                 | `50-values-as-written.css` has the ten values of the issue. In cal.com, Actual and typescript-eslint, all 1,588 values are what the file says. New: `content` and other properties without `--` were in the table too (189 rows there), and are gone                                                                                                       |
-| [#820](https://github.com/stainless-code/codemap/issues/820) enum members that nothing reads                                                                                | Solved                                                 | `lessons/enums.json`, `not_found.rs`. In four projects, a text search finds no use of the 34 members that `unread-enum-members` lists. `impact State.Gone` names the reading lines, but as a refusal with exit code 1                                                                                                                                      |
+| [#820](https://github.com/stainless-code/codemap/issues/820) enum members that nothing reads                                                                                | Solved                                                 | `lessons/enums.json`, `not_found.rs`. In four projects, a text search finds no use of the 34 members that `unread-enum-members` lists. `impact State.Gone` names the reading lines                                                                                                                                                                         |
 | [#816](https://github.com/stainless-code/codemap/issues/816) a replaced function in `{ run }`                                                                               | Solved                                                 | `codemap_impact/tests/replaced.rs`. cal.com, Actual, nest and typescript-eslint have 4,266 calls to a function through an object, and none loses its certainty by this                                                                                                                                                                                     |
 | [#663](https://github.com/stainless-code/codemap/issues/663) start with a config file                                                                                       | Solved                                                 | 30 starts each of `show` with 300 files on a busy Mac, the fastest: 41 ms without a config file, 50 ms with `config.json`, 47 ms with `config.ts`. The issue has 64, 75 and 100 ms                                                                                                                                                                         |
 | [#623](https://github.com/stainless-code/codemap/issues/623) changed often and badly tested                                                                                 | Solved                                                 | Recipe `files-by-untested-churn`, `churn.rs`. It leaves out what the coverage doesn't know, and says how many files that are                                                                                                                                                                                                                               |
@@ -451,6 +462,7 @@ Step 7 comes after npm and not with it, because the Action and the tap would oth
 - [ ] The [limits after stage 4](#limits-set-before-we-start) hold, and no everyday job is over its limit, measured against 0.18.1 on a quiet machine
 - [ ] The release test passes with the packages as npm has them, not with a build from the checkout: on macOS, Linux and Windows, with an upgrade from 0.18.1 and the way back
 - [ ] `bun run known-answers` has no case that got worse
+- [ ] `rust/tasks/sweep.ts` finds nothing new in the projects that codemap doesn't know, made and real ones
 - [ ] Every platform of the release has run on a real machine or an emulator. The eight of the first group have passed all tests there
 - [x] Agents that 0.18.1 has set up start the new version and get an answer
 - [ ] `defineConfig`, the types of the settings and those of the `--json` answers are in the package, and a `config.ts` from 0.18.1 passes the type check

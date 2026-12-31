@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_index::Part;
+use codemap_index::{Part, Running};
 use codemap_project::config::UserConfig;
 use codemap_project::git::Identity;
 use codemap_project::{Config, Refusal, program};
@@ -121,7 +121,8 @@ impl Helper {
             }
             if self.needs.as_ref().is_some_and(|needs| !needs.is_there()) {
                 let reason = format!("codemap: {} is gone.", work.config.root.display());
-                if state.kill().is_some() {
+                if let Some(run) = state.kill() {
+                    Running::forget(&work.config.state_dir, run);
                     state.outcome = Ok(Err(reason.clone()));
                     state.ended += 1;
                 }

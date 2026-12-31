@@ -17,6 +17,7 @@ const SHOWN = Number(process.env["SHOWN"] ?? 3);
 /** What a run records about itself, and what isn't from the files. */
 const NOT_COMPARED = new Set([
   "coverage",
+  "file_numbers",
   "meta",
   "query_baselines",
   "recipe_recency",
@@ -35,6 +36,15 @@ const LINKS_WITHOUT_KEY: Record<string, string> = {
   parent_element_id: "jsx_elements",
   receiver_symbol_id: "symbols",
 };
+
+/** Where Rust has the rows of a view, see `views.sql`. */
+const STORED: Record<string, string> = {
+  calls: "call_rows",
+  references: "reference_rows",
+};
+const SHOWN_AS = new Map(
+  Object.entries(STORED).map(([name, rows]) => [rows, name]),
+);
 
 const quote = (name: string): string => `"${name}"`;
 
@@ -55,7 +65,7 @@ class Index {
         `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
       )
       .all()
-      .map(({ name }) => name)
+      .map(({ name }) => SHOWN_AS.get(name) ?? name)
       .filter((name) => !NOT_COMPARED.has(name));
   }
 
@@ -86,10 +96,11 @@ class Index {
     const links = new Map(
       this.#db
         .query<{ from: string; table: string }>(
-          `SELECT "from", "table" FROM pragma_foreign_key_list(?) WHERE "table" <> 'files'`,
+          `SELECT "from", "table" FROM sqlite_master m, pragma_foreign_key_list(m.name)
+           WHERE m.name IN (?, ?) AND "table" NOT IN ('files', 'file_numbers')`,
         )
-        .all(table)
-        .map((link) => [link.from, link.table]),
+        .all(table, STORED[table] ?? table)
+        .map((link) => [link.from, SHOWN_AS.get(link.table) ?? link.table]),
     );
     const columns = this.#columns(table).filter(
       (name) => !leftOut.includes(name),

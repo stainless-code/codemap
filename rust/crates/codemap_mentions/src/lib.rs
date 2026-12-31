@@ -8,6 +8,7 @@ mod names;
 mod patterns;
 mod scan;
 mod strings;
+mod words;
 
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ use rustc_hash::FxHashSet;
 use comments::Comments;
 pub use dotted::{NameMention, find_name_mentions};
 use names::Names;
+pub use words::{WordMention, find_word_mentions};
 
 /// A larger file was written by a tool.
 const BIGGEST: u64 = 1_000_000;

@@ -56,6 +56,27 @@ impl Root<'_> {
         }
     }
 
+    /// The place of a new file, below the real folder of the project.
+    pub(crate) fn find_new(&self, path: &str) -> Result<String, (String, Reason)> {
+        let absolute = paths::resolve(self.named, path);
+        let refuse = |reason| Err((path.to_owned(), reason));
+        let Some(written) = paths::below(self.named, &absolute).filter(|it| !it.is_empty()) else {
+            return refuse(Reason::OutsideOfProject);
+        };
+        let folder = written.rsplit_once('/').map_or("", |(folder, _)| folder);
+        if self.leaves_by_a_link(folder) {
+            return refuse(Reason::OutsideOfProject);
+        }
+        let name = absolute.file_name().unwrap_or_default();
+        let real = paths::canonical(absolute.parent().unwrap_or(&absolute)).join(name);
+        match paths::below(self.real, &real) {
+            Some(real) if is_in_git_folder(&real) => refuse(Reason::GitMetadata),
+            Some(real) if self.is_elsewhere(&real) => refuse(Reason::OtherRepository),
+            Some(real) => Ok(real),
+            None => refuse(Reason::OutsideOfProject),
+        }
+    }
+
     /// Whether the file is in a worktree, a submodule or a clone in the project. The
     /// index has none of its files, so nobody knows what an edit there does. Without
     /// a repository around them, one index has the files of several.

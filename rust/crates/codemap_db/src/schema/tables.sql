@@ -166,9 +166,9 @@ CREATE TABLE IF NOT EXISTS files (
       line_number INTEGER NOT NULL
     ) STRICT;
 
-    CREATE TABLE IF NOT EXISTS calls (
+    CREATE TABLE IF NOT EXISTS call_rows (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      file INTEGER NOT NULL REFERENCES file_numbers(id) ON DELETE CASCADE,
       caller_name TEXT NOT NULL,
       caller_scope TEXT NOT NULL,
       callee_name TEXT NOT NULL,
@@ -248,9 +248,9 @@ CREATE TABLE IF NOT EXISTS files (
       PRIMARY KEY (file_path, local_id)
     ) STRICT, WITHOUT ROWID;
 
-    CREATE TABLE IF NOT EXISTS "references" (
+    CREATE TABLE IF NOT EXISTS reference_rows (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      file INTEGER NOT NULL REFERENCES file_numbers(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
@@ -266,7 +266,7 @@ CREATE TABLE IF NOT EXISTS files (
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS bindings (
-      reference_id INTEGER PRIMARY KEY REFERENCES "references"(id) ON DELETE CASCADE,
+      reference_id INTEGER PRIMARY KEY REFERENCES reference_rows(id) ON DELETE CASCADE,
       resolved_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
       resolution_kind TEXT NOT NULL CHECK (resolution_kind IN (
         'same-file','imported','re-exported','global','unresolved'
@@ -286,13 +286,13 @@ CREATE TABLE IF NOT EXISTS files (
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','pytest','unittest','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path','own-names')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -696,9 +696,10 @@ code_files AS MATERIALIZED (
   )
 ),
 package_folders AS MATERIALIZED (
-  SELECT substr(path, 1, length(path) - length('package.json')) AS dir
+  SELECT rtrim(path, replace(path, '/', '')) AS dir
   FROM files
-  WHERE path = 'package.json' OR path GLOB '*/package.json'
+  WHERE '/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json'
+    OR '/' || path GLOB '*/deno.jsonc'
 ),
 next_apps AS MATERIALIZED (
   SELECT DISTINCT COALESCE(
@@ -725,7 +726,7 @@ framework_roots AS MATERIALIZED (
     JOIN framework_signs s ON c.name GLOB s.config
     WHERE c.name GLOB '*[.-]config.*'
     UNION
-    SELECT s.framework, substr(d.declared_in, 1, length(d.declared_in) - length('package.json'))
+    SELECT s.framework, rtrim(d.declared_in, replace(d.declared_in, '/', ''))
     FROM framework_signs s
     JOIN declared_packages d ON d.package = s.package
     UNION
@@ -790,7 +791,7 @@ built_in(path) AS (
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
   UNION ALL
-  -- Tools look for their config where they start: beside a package.json.
+  -- Tools look for their config where they start: beside a manifest.
   SELECT path FROM code_files
   WHERE name GLOB '*.config.*'
     AND (
@@ -826,7 +827,7 @@ built_in(path) AS (
   SELECT c.path
   FROM declared_packages n
   JOIN code_files c
-    ON substr(c.dir, 1, length(n.declared_in) - length('package.json')) = substr(n.declared_in, 1, length(n.declared_in) - length('package.json'))
+    ON substr(c.dir, 1, length(rtrim(n.declared_in, replace(n.declared_in, '/', '')))) = rtrim(n.declared_in, replace(n.declared_in, '/', ''))
   WHERE n.package = 'nextra' AND c.name GLOB '_meta.*'
   UNION ALL
   -- What a person, a build, a server, pytest or Django starts in Python.
@@ -871,6 +872,9 @@ built_in(path) AS (
       OR '/' || f.path GLOB '*.test-d.*'
       OR '/' || f.path GLOB '*.spec.*'
       OR '/' || f.path GLOB '*.e2e.*'
+      OR '/' || f.path GLOB '*_test.[jt]s'
+      OR '/' || f.path GLOB '*_test.[jt]sx'
+      OR '/' || f.path GLOB '*_test.m[jt]s'
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 
     -- What they import comes from no package.json.
@@ -896,7 +900,7 @@ built_in(path) AS (
       -- Only code of the project itself can import "./button" of a private package.
       -- The one at the top may stand in a larger repository.
       SELECT file_path FROM package_entries
-      WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in = 'package.json')
+      WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in NOT GLOB '*/*')
       UNION
       SELECT path FROM import_only_files
       UNION

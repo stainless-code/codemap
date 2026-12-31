@@ -17,12 +17,13 @@ use crate::{Refusal, paths, state};
 pub use check::settings_schema;
 pub use source::{Source, find};
 
-const DEFAULT_INCLUDE: [&str; 22] = [
+const DEFAULT_INCLUDE: [&str; 23] = [
     "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
     "**/*.{vue,svelte,astro}",
     "**/*.css",
     "**/*.{md,mdx,mdc}",
     "**/*.{json,yml,yaml,toml,prisma}",
+    "**/deno.jsonc",
     "**/*.sh",
     "**/.*rc",
     "**/Dockerfile*",

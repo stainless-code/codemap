@@ -42,6 +42,7 @@ pub(super) struct Options {
     pub(super) jsx_factory: Option<Value>,
     pub(super) jsx_fragment_factory: Option<Value>,
     pub(super) react_namespace: Option<Value>,
+    pub(super) no_unused_locals: Option<Value>,
 }
 
 impl TsconfigFile {
@@ -147,6 +148,7 @@ impl Options {
             jsx_factory: option("jsxFactory"),
             jsx_fragment_factory: option("jsxFragmentFactory"),
             react_namespace: option("reactNamespace"),
+            no_unused_locals: option("noUnusedLocals"),
         }
     }
 
@@ -180,6 +182,7 @@ impl Options {
             jsx_factory: self.jsx_factory.or(base.jsx_factory),
             jsx_fragment_factory: self.jsx_fragment_factory.or(base.jsx_fragment_factory),
             react_namespace: self.react_namespace.or(base.react_namespace),
+            no_unused_locals: self.no_unused_locals.or(base.no_unused_locals),
         }
     }
 

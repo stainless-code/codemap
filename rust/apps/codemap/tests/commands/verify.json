@@ -633,11 +633,11 @@
               "--surface",
               "imports.json",
               "--cite",
-              "sig_0c9dfdfead679f6135c4d2ea3ae02d9e"
+              "sig_d0af932e6e13e5d1aa6732c1458d6b27"
             ],
             "is": {
               "code": 0,
-              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_0c9dfdfead679f6135c4d2ea3ae02d9e  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"}\n\n1 citation(s): 1 valid, 0 stale, 0 unknown.\n",
+              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_d0af932e6e13e5d1aa6732c1458d6b27  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"}\n\n1 citation(s): 1 valid, 0 stale, 0 unknown.\n",
               "err": ""
             }
           }
@@ -682,11 +682,11 @@
               "--surface",
               "imports.json",
               "--cite",
-              "sig_0c9dfdfead679f6135c4d2ea3ae02d9e"
+              "sig_d0af932e6e13e5d1aa6732c1458d6b27"
             ],
             "is": {
               "code": 1,
-              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_0c9dfdfead679f6135c4d2ea3ae02d9e  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"} - evidence changed\n\n1 citation(s): 0 valid, 1 stale, 0 unknown.\n",
+              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_d0af932e6e13e5d1aa6732c1458d6b27  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"} - evidence changed\n\n1 citation(s): 0 valid, 1 stale, 0 unknown.\n",
               "err": ""
             }
           }

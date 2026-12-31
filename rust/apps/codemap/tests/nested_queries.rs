@@ -11,7 +11,10 @@ use std::fs;
 use regex::Regex;
 
 const RECIPES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../templates/recipes");
-const SCHEMA: &str = include_str!("../../../crates/codemap_db/src/schema/tables.sql");
+const SCHEMA: &str = concat!(
+    include_str!("../../../crates/codemap_db/src/schema/tables.sql"),
+    include_str!("../../../crates/codemap_db/src/schema/views.sql")
+);
 const MOST: usize = 600;
 
 /// The parts that a query can name, each with the parts that it can name itself.
@@ -27,7 +30,7 @@ impl Counter {
     fn new() -> Self {
         Self {
             select: Regex::new(r"(?i)\bSELECT\b").unwrap(),
-            named: Regex::new(r"(?i)\b(?:FROM|JOIN)\s+\(?\s*(\w+)").unwrap(),
+            named: Regex::new(r#"(?i)\b(?:FROM|JOIN)\s+\(?\s*"?(\w+)"#).unwrap(),
             head: Regex::new(
                 r"(?i)^\s*,?\s*(\w+)\s*(?:\([^)]*\))?\s*AS\s*(?:NOT\s+)?(?:MATERIALIZED\s*)?\(",
             )
@@ -98,7 +101,7 @@ fn without_texts(sql: &str) -> String {
 fn every_bundled_recipe_stays_far_below_the_limit() {
     let counter = Counter::new();
     let schema = without_texts(SCHEMA);
-    let views = Regex::new(r"(?s)CREATE VIEW IF NOT EXISTS (\w+) AS(.*?);\n").unwrap();
+    let views = Regex::new(r#"(?s)CREATE VIEW IF NOT EXISTS "?(\w+)"? AS(.*?);\n"#).unwrap();
     let mut known = Known::new();
     // A view can name one that comes later.
     for _ in 0..3 {
