@@ -1,0 +1,22 @@
+{
+  "kind": "callers",
+  "question": "Who calls `awkTokenizer` (src/tokenizer.go), with tests and in files for any system?",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "awkTokenizer",
+      "--in",
+      "src/tokenizer.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": ["src/terminal.go#replacePlaceholder", "src/tokenizer.go#Tokenize"],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

@@ -8,6 +8,7 @@ mod ask;
 mod commit;
 mod evidence;
 mod imports;
+mod jsx;
 mod line_edits;
 mod migrate;
 mod module_names;

@@ -302,10 +302,11 @@ impl Moment {
     }
 
     /// The index, if it is as it was. Whether the files are, `places` says.
-    fn open(&self, config: &Config) -> Option<Connection> {
+    pub(crate) fn open(&self, config: &Config) -> Option<Connection> {
         // From here on, the index stays as it is for this connection.
         let db = open(&config.database).ok()?;
-        let is_same = Index::of(&db).ok()? == self.seen.index
+        let is_same = !codemap_db::is_outdated(&db).ok()?
+            && Index::of(&db).ok()? == self.seen.index
             && state::names_of_others(&config.root, &config.state_dir) == self.names_in_state_dir;
         is_same.then_some(db)
     }

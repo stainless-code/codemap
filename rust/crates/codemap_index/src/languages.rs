@@ -4,6 +4,7 @@
 use codemap_css::Stylesheet;
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
+use codemap_project::Previews;
 use codemap_text::{CloneTokens, Marker};
 
 use crate::python::PythonProject;
@@ -55,11 +56,20 @@ pub(crate) struct Extracted {
     pub(crate) markers: Option<Vec<Marker>>,
 }
 
+impl From<codemap_facts::Extracted> for Extracted {
+    fn from(found: codemap_facts::Extracted) -> Self {
+        let codemap_facts::Extracted { failure, clone_tokens, markers } = found;
+        Self { failure, clone_tokens, markers: Some(markers) }
+    }
+}
+
 struct Script;
 struct ScriptParts;
 struct Css;
 /// Only with the setting `python`.
 struct Python;
+/// Only with the setting `go`.
+struct Go;
 
 /// The first one that takes a file reads it. The others are read as text.
 const LANGUAGES: [&dyn Language; 3] = [&Script, &Css, &ScriptParts];
@@ -68,10 +78,11 @@ const LANGUAGES: [&dyn Language; 3] = [&Script, &Css, &ScriptParts];
 pub(crate) fn language_of(
     path: &str,
     first_line: &str,
-    python: bool,
+    previews: Previews,
 ) -> (Option<&'static dyn Language>, &'static str) {
-    let preview: &[&'static dyn Language] = if python { &[&Python] } else { &[] };
-    for &language in LANGUAGES.iter().chain(preview) {
+    let python = previews.python.then_some(&Python as &'static dyn Language);
+    let go = previews.go.then_some(&Go as &'static dyn Language);
+    for language in LANGUAGES.into_iter().chain(python).chain(go) {
         if let Some(name) = language.name_of(path, first_line) {
             return (Some(language), name);
         }
@@ -182,24 +193,42 @@ impl Language for Python {
     }
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
-        let found = codemap_python::extract(
-            file.source,
-            file.path,
-            rows,
-            file.add_to,
-            file.wants_clone_tokens,
-            &file.modules(),
-        );
-        Extracted {
-            failure: found.failure,
-            clone_tokens: found.clone_tokens,
-            markers: Some(found.markers),
-        }
+        let SourceFile { source, path, wants_clone_tokens, add_to, .. } = *file;
+        codemap_python::extract(source, path, rows, add_to, wants_clone_tokens, &file.modules())
+            .into()
     }
 
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
         let SourceFile { source, path, .. } = file;
         codemap_python::add_imports_and_tests(source, path, rows, place, &file.modules());
+    }
+}
+
+impl Language for Go {
+    fn name_of(&self, path: &str, _: &str) -> Option<&'static str> {
+        codemap_go::is_go(path).then_some(codemap_go::LANGUAGE)
+    }
+
+    fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
+        (file.add_to)(rows, false);
+        codemap_go::extract(
+            file.source,
+            file.path,
+            rows,
+            file.wants_clone_tokens,
+            &codemap_go::NoPackages,
+        )
+        .into()
+    }
+
+    fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
+        codemap_go::add_imports_and_tests(
+            file.source,
+            file.path,
+            rows,
+            place,
+            &codemap_go::NoPackages,
+        );
     }
 }
 

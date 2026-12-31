@@ -1,0 +1,25 @@
+{
+  "kind": "unused exports",
+  "question": "Which functions, not methods, does nobody use, in no file for any system and in no test? Those that other modules can import are left out, and generated code and tests.",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "exported-functions-without-callers",
+      "--params",
+      "row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/internal/oconf/tls.go#ReadTLSConfigFromFile",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/internal/otest/collector.go#NewHTTPCollector",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/internal/otest/collector.go#WithHTTPCollectorRespondingPlainText",
+    "exporters/otlp/otlpmetric/otlpmetrichttp/internal/oconf/options.go#NewGRPCOption",
+    "exporters/otlp/otlpmetric/otlpmetrichttp/internal/oconf/tls.go#ReadTLSConfigFromFile",
+    "exporters/otlp/otlptrace/otlptracegrpc/internal/otlptracetest/data.go#SingleReadOnlySpan"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module. Compared with staticcheck 2026.2.2 (U1000)"
+}

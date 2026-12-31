@@ -1,0 +1,24 @@
+{
+  "kind": "imports",
+  "question": "Which files import `github.com/gin-gonic/gin/internal/bytesconv`?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT file_path FROM imports WHERE source = 'github.com/gin-gonic/gin/internal/bytesconv'"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "auth.go",
+    "binding/form_mapping.go",
+    "binding/plain.go",
+    "gin.go",
+    "recovery.go",
+    "render/json.go",
+    "render/text.go",
+    "tree.go"
+  ],
+  "found": "go/ast"
+}

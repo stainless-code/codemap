@@ -36,7 +36,9 @@ use taken_out::TakenOut;
 
 pub(crate) const RECIPE: &str = "rename-preview";
 
-/// What the recipe `rename-preview` is asked for.
+/// What the recipe `rename-preview` is asked for. Names are without a `#`, as in
+/// the index.
+#[expect(clippy::struct_excessive_bools, reason = "each one is a question of its own")]
 #[derive(Clone, Debug)]
 pub(crate) struct Rename {
     pub(crate) old_name: String,
@@ -47,6 +49,9 @@ pub(crate) struct Rename {
     has_re_exports: bool,
     pub(crate) define_in: Option<String>,
     pub(crate) define_line: Option<i64>,
+    /// `codemap rename '#size' count` means a member with a `#`.
+    old_has_hash: bool,
+    new_has_hash: bool,
 }
 
 impl Rename {
@@ -58,9 +63,19 @@ impl Rename {
             _ => None,
         };
         let is_on = |index: usize| values.get(index) != Some(&Value::Integer(0));
+        let name = |index: usize| {
+            let name = text(index).unwrap_or_default();
+            match name.strip_prefix('#') {
+                Some(own) => (own.to_owned(), true),
+                None => (name, false),
+            }
+        };
+        let ((old_name, old_has_hash), (new_name, new_has_hash)) = (name(0), name(1));
         Self {
-            old_name: text(0).unwrap_or_default(),
-            new_name: text(1).unwrap_or_default(),
+            old_has_hash,
+            new_has_hash,
+            old_name,
+            new_name,
             kind: text(2),
             in_file: text(3),
             has_tests: is_on(4),
@@ -71,6 +86,11 @@ impl Rename {
                 _ => None,
             },
         }
+    }
+
+    /// The names as the rows of the recipe have them.
+    pub(crate) fn name_values(&self) -> [Value; 2] {
+        [Value::Text(self.old_name.clone()), Value::Text(self.new_name.clone())]
     }
 
     /// For the same rename in the other half of a declaration file.

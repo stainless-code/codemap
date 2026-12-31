@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `validateRange` of `Cache` (cache/cache.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Cache.validateRange",
+      "--in",
+      "cache/cache.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "cache/cache.go#Cache.validateGet",
+    "cache/cache.go#Cache.validateWatch",
+    "cache/cache_test.go#TestValidateWatchRange"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `firstInt` (sdk/trace/internal/env/env.go), with tests and in files for any system?",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "firstInt",
+      "--in",
+      "sdk/trace/internal/env/env.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "sdk/trace/internal/env/env.go#SpanAttributeCount",
+    "sdk/trace/internal/env/env.go#SpanAttributeValueLength",
+    "sdk/trace/internal/env/env_redaction_test.go#TestInvalidIntegerRedaction"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

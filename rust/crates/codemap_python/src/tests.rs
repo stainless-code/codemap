@@ -3,8 +3,8 @@
 use ruff_python_ast::{Decorator, Expr, Stmt, StmtClassDef, StmtFunctionDef};
 use ruff_text_size::Ranged;
 
-use crate::facts::Suite;
 use crate::walk::{AroundKind, FileKind, Walk};
+use codemap_facts::Suite;
 
 /// Classes of unittest, Django and its REST framework, which have no test.
 const LIBRARY_BASES: [&str; 8] = [

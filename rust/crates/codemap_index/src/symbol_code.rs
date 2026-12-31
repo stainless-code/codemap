@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use codemap_db::rows::{Read, Rows, Table};
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
-use codemap_project::paths;
+use codemap_project::{Previews, paths};
 use rustc_hash::FxHashMap;
 
 use crate::languages::{SourceFile, language_of};
@@ -226,9 +226,9 @@ impl Work for File {
 
     fn read(&self, _: usize) -> Symbols {
         let Self { path, text } = self;
-        // Without the setting, no file in Python has symbols in the index, and
+        // Without its setting, no file of a language has symbols in the index, and
         // nobody asks for them.
-        let Some(language) = language_of(path, first_line(text), true).0 else {
+        let Some(language) = language_of(path, first_line(text), Previews::ALL).0 else {
             return Symbols::default();
         };
         let mut rows = Rows::default();

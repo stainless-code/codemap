@@ -5,10 +5,10 @@ use std::borrow::Cow;
 
 use codemap_text::Position;
 use ruff_python_ast::{Alias, StmtImport, StmtImportFrom};
-use ruff_text_size::{Ranged, TextRange, TextSize};
+use ruff_text_size::{Ranged, TextRange};
 
-use crate::facts::{Import, ImportedName};
 use crate::walk::{AroundKind, Walk};
+use codemap_facts::{Import, ImportedName};
 
 /// What the project knows about the modules that a file names.
 pub trait Modules {
@@ -35,7 +35,7 @@ impl Modules for NoModules {
 /// Where a name stands in an import.
 #[derive(Clone, Copy)]
 struct Place {
-    start: TextSize,
+    start: u32,
     at: Position,
     end: u32,
 }
@@ -162,7 +162,7 @@ impl<'a> Walk<'a> {
 
     fn place(&self, range: TextRange) -> Place {
         let (at, end) = self.columns(range);
-        Place { start: range.start(), at, end }
+        Place { start: range.start().into(), at, end }
     }
 
     /// Of the name that the file uses.

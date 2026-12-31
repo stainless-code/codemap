@@ -1,0 +1,25 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `splitOnIND` of `Terminal` (src/terminal.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Terminal.splitOnIND",
+      "--in",
+      "src/terminal.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/preview.go#previewPane.run",
+    "src/terminal_test.go#TestSplitOnIND"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

@@ -274,6 +274,7 @@ unimported AS (
     AND NOT (e.name = '*' AND e.file_path IN (SELECT path FROM other_languages))
     -- Declarations of Python for code in another file.
     AND e.file_path NOT GLOB '*.pyi'
+    AND e.file_path NOT IN (SELECT path FROM structure_only_files)
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix

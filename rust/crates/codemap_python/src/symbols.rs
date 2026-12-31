@@ -8,9 +8,9 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::bound::Bound;
-use crate::facts::{self, Base, Function, Param, Symbol};
 use crate::walk::{AroundKind, Walk};
 use crate::{copied, docs};
+use codemap_facts::{Base, Function, Param, Symbol};
 
 impl<'a> Walk<'a> {
     pub(crate) fn function(&mut self, function: &'a StmtFunctionDef) {
@@ -306,7 +306,13 @@ impl<'a> Walk<'a> {
         for decorator in decorators {
             let (name, args) = self.parts_of(decorator);
             let at = self.columns(decorator.range()).0;
-            self.facts.decorators.push(facts::Decorator { symbol, target_kind, name, at, args });
+            self.facts.decorators.push(codemap_facts::Decorator {
+                symbol,
+                target_kind,
+                name,
+                at,
+                args,
+            });
         }
     }
 

@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `IsFull` of `Chunk` (src/chunklist.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Chunk.IsFull",
+      "--in",
+      "src/chunklist.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/cache.go#ChunkCache.Add",
+    "src/cache.go#ChunkCache.Lookup",
+    "src/cache.go#ChunkCache.Search",
+    "src/chunklist.go#ChunkList.Push",
+    "src/chunklist.go#ChunkList.snapshot",
+    "src/chunklist_test.go#TestChunkList"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

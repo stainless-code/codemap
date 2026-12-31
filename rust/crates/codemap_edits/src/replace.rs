@@ -37,6 +37,14 @@ pub(crate) struct NewText<'a> {
     pub(crate) after: String,
 }
 
+/// A file that isn't there yet.
+pub(crate) struct NewFile<'a> {
+    pub(crate) name: &'a str,
+    /// The real path.
+    pub(crate) path: PathBuf,
+    pub(crate) text: String,
+}
+
 /// A file that gets a new place, after all texts are replaced.
 pub(crate) struct NewPlace<'a> {
     pub(crate) name: &'a str,
@@ -50,6 +58,7 @@ pub(crate) struct NewPlace<'a> {
 #[derive(Default)]
 pub(crate) struct Changes<'a> {
     pub(crate) texts: Vec<NewText<'a>>,
+    pub(crate) files: Vec<NewFile<'a>>,
     pub(crate) places: Vec<NewPlace<'a>>,
     /// Folders that go if nothing is left in them, the deepest one first.
     pub(crate) emptied: Vec<PathBuf>,
@@ -69,13 +78,14 @@ enum Stop<'a> {
 
 /// Gives the files that changed in the meantime. Then nothing was written.
 pub(crate) fn make_all<'a>(changes: &'a Changes<'a>) -> Result<Vec<Late<'a>>, Problem> {
-    let Changes { texts, places, emptied } = changes;
+    let Changes { texts, files, places, emptied } = changes;
     // At once, because the disk takes milliseconds to confirm each file.
     let written: Vec<_> =
         texts.par_iter().map(|text| write_beside(&text.path, &text.after)).collect();
     let mut late: Vec<_> = texts.iter().filter_map(find_change).collect();
+    late.extend(files.iter().filter_map(find_taken));
     late.extend(places.iter().filter_map(|place| find_obstacle(place, None)));
-    if !late.is_empty() || (texts.is_empty() && places.is_empty()) {
+    if !late.is_empty() || (texts.is_empty() && files.is_empty() && places.is_empty()) {
         return Ok(late);
     }
     let written = texts
@@ -86,6 +96,7 @@ pub(crate) fn make_all<'a>(changes: &'a Changes<'a>) -> Result<Vec<Late<'a>>, Pr
     let folders = folders_of(changes);
     let first =
         texts.first().map(|text| text.name).or_else(|| places.first().map(|place| place.name));
+    let first = first.or_else(|| files.first().map(|file| file.name));
     empty_cache(&folders).map_err(|error| not_written(first.unwrap_or_default(), &error))?;
     let mut done = Done::default();
     if let Err((name, stop)) = done.make(changes, &written) {
@@ -115,6 +126,7 @@ pub(crate) fn make_all<'a>(changes: &'a Changes<'a>) -> Result<Vec<Late<'a>>, Pr
 #[derive(Default)]
 struct Done {
     texts: usize,
+    files: usize,
     places: usize,
     new_folders: Vec<PathBuf>,
 }
@@ -133,6 +145,13 @@ impl Done {
             rename(written, &text.path).map_err(|error| (text.name, Stop::Failed(error)))?;
             self.texts += 1;
         }
+        for file in &changes.files {
+            if let Some(late) = find_taken(file) {
+                return Err((file.name, Stop::Late(late)));
+            }
+            self.write_new(file).map_err(|error| (file.name, Stop::Failed(error)))?;
+            self.files += 1;
+        }
         let new_texts: FxHashMap<&Path, &str> =
             changes.texts.iter().map(|text| (&*text.path, &*text.after)).collect();
         for place in &changes.places {
@@ -146,14 +165,33 @@ impl Done {
         Ok(())
     }
 
+    fn write_new(&mut self, file: &NewFile) -> io::Result<()> {
+        self.make_folders(&file.path)?;
+        let folder = file.path.parent().unwrap_or(&file.path);
+        let mut builder = tempfile::Builder::new();
+        // As for any new file, the system takes some of them away.
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        let mut new = builder.prefix(START).suffix(".tmp").tempfile_in(folder)?;
+        new.write_all(file.text.as_bytes())?;
+        sync(new.as_file())?;
+        let new = new.into_temp_path();
+        rename_to_free(&new, &file.path)
+    }
+
     fn give(&mut self, place: &NewPlace) -> io::Result<()> {
-        let missing = place.to.ancestors().skip(1).take_while(|folder| !folder.exists());
+        self.make_folders(&place.to)?;
+        rename_to_free(&place.from, &place.to)
+    }
+
+    fn make_folders(&mut self, path: &Path) -> io::Result<()> {
+        let missing = path.ancestors().skip(1).take_while(|folder| !folder.exists());
         let missing: Vec<_> = missing.map(Path::to_owned).collect();
         for folder in missing.into_iter().rev() {
             fs::create_dir(&folder)?;
             self.new_folders.push(folder);
         }
-        rename_to_free(&place.from, &place.to)
+        Ok(())
     }
 
     /// Gives the files that stay changed, because they changed again or can't be
@@ -162,12 +200,22 @@ impl Done {
         let places = changes.places[..self.places].iter().rev();
         let kept = places.filter(|place| rename_to_free(&place.to, &place.from).is_err());
         let mut kept: Vec<_> = kept.map(|place| place.name).collect();
+        let is_ours =
+            |file: &NewFile| fs::read(&file.path).is_ok_and(|bytes| bytes == file.text.as_bytes());
+        let files = changes.files[..self.files].iter();
+        let stays = files.filter(|file| !is_ours(file) || fs::remove_file(&file.path).is_err());
+        kept.extend(stays.map(|file| file.name));
         for folder in self.new_folders.iter().rev() {
             drop(fs::remove_dir(folder));
         }
         kept.extend(undo(&changes.texts[..self.texts]));
         kept
     }
+}
+
+fn find_taken<'a>(file: &'a NewFile<'a>) -> Option<Late<'a>> {
+    let is_taken = fs::symlink_metadata(&file.path).is_ok();
+    is_taken.then_some(Late { name: file.name, reason: Reason::NewPlaceTaken, text: None })
 }
 
 /// Why a file can't get its new place.
@@ -335,8 +383,9 @@ fn sync_folders(_: &BTreeSet<&Path>) -> io::Result<()> {
 /// Those that are there: a new one comes later, and an empty one goes.
 fn folders_of<'a>(changes: &'a Changes) -> BTreeSet<&'a Path> {
     let texts = changes.texts.iter().map(|text| &text.path);
+    let files = changes.files.iter().map(|file| &file.path);
     let places = changes.places.iter().flat_map(|place| [&place.from, &place.to]);
-    let folders = texts.chain(places).filter_map(|path| path.parent());
+    let folders = texts.chain(files).chain(places).filter_map(|path| path.parent());
     folders.filter(|folder| folder.is_dir()).collect()
 }
 
@@ -461,6 +510,7 @@ mod tests {
                 new_place(folder.path(), "in/b", "b"),
             ],
             emptied: vec![paths::canonical(folder.path()).join("in")],
+            ..Changes::default()
         };
         assert!(make_all(&changes).unwrap().is_empty());
         assert_eq!(texts(folder.path()), pairs(&[("b", "old")]));
@@ -478,7 +528,7 @@ mod tests {
         let changes = |to: &str| Changes {
             texts: vec![new_text(folder.path(), "a")],
             places: ["a", "b"].map(|name| new_place(folder.path(), name, to)).into(),
-            emptied: Vec::new(),
+            ..Changes::default()
         };
         let taken = changes("c");
         let late = make_all(&taken).unwrap();
@@ -490,6 +540,36 @@ mod tests {
         assert_eq!((late[0].name, late[0].reason), ("b", Reason::NewPlaceTaken));
         assert_eq!(texts(folder.path()), before);
         assert!(!folder.path().join("new").exists());
+    }
+
+    #[test]
+    fn a_new_file_comes_with_its_folders_or_not_at_all() {
+        let folder = tempfile::tempdir().unwrap();
+        let real = paths::canonical(folder.path());
+        fs::write(real.join("a"), "old").unwrap();
+        let file = |name: &'static str| NewFile { name, path: real.join(name), text: "it".into() };
+        let changes = |name: &'static str, places| Changes {
+            texts: vec![new_text(folder.path(), "a")],
+            files: vec![file(name)],
+            places,
+            ..Changes::default()
+        };
+        let taken = changes("a", Vec::new());
+        assert_eq!(make_all(&taken).unwrap()[0].reason, Reason::NewPlaceTaken);
+        // The last step meets the new file, so everything goes back.
+        let late = changes("in/deep/b", vec![new_place(folder.path(), "a", "in/deep/b")]);
+        assert_eq!(make_all(&late).unwrap()[0].reason, Reason::NewPlaceTaken);
+        assert_eq!(texts(folder.path()), pairs(&[("a", "old")]));
+        assert!(!real.join("in").exists());
+
+        assert!(make_all(&changes("in/deep/b", Vec::new())).unwrap().is_empty());
+        assert_eq!(texts(&real.join("in/deep")), pairs(&[("b", "it")]));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |name: &str| real.join(name).metadata().unwrap().permissions().mode();
+            assert_eq!(mode("in/deep/b"), mode("a"), "as any other new file");
+        }
     }
 
     #[test]
