@@ -17,6 +17,7 @@ interface CycleRow {
   cycle_size: number;
   kind: string;
   file_path: string;
+  line_start: number;
   path: string;
 }
 
@@ -160,6 +161,10 @@ describe("circular-imports", () => {
       "static/b.ts": `export * from "./c"; export const b = 1;`,
       "static/c.ts": `import { a } from "./a"; import "./d"; export const c = () => a;`,
       "static/d.ts": `import { c } from "./c"; export const d = () => c;`,
+      "lines/again.ts": `import type { Way } from "./way";\nimport { way } from "./way";\nexport const again = () => way as Way;`,
+      "lines/way.ts": `import { again } from "./again";\nexport type Way = 1;\nexport const way = () => again;`,
+      "lines/late.ts": `import type { Part } from "./parts";\nexport const late = () => import("./parts") as Part;`,
+      "lines/parts.ts": `// Several lines, and the first one counts.\nexport {\n  late,\n} from "./late";\nexport type Part = any;`,
       "types/a.ts": `import type { B } from "./b"; export type A = B;`,
       "types/b.ts": `import { type A } from "./a"; export type B = A;`,
       "retype/a.ts": `export type { B } from "./b"; export type A = 1;`,
@@ -191,6 +196,18 @@ describe("circular-imports", () => {
     found = cycles();
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("names the line of the import that a way begins with", () => {
+    const lines = found
+      .filter((row) => row.file_path.startsWith("lines/"))
+      .map((row) => `${row.file_path}:${row.line_start} ${row.kind}`);
+    expect(lines.toSorted()).toEqual([
+      "lines/again.ts:2 static",
+      "lines/late.ts:2 lazy",
+      "lines/parts.ts:2 lazy",
+      "lines/way.ts:1 static",
+    ]);
+  });
 
   it("gives every file its shortest way back to itself", () => {
     expect(pathsIn(cycles(), "static")).toEqual([

@@ -85,6 +85,7 @@ impl<'a> Question<'a> {
     pub fn reads_all_files(&self) -> bool {
         sql::reads(self.sql, "file_mentions")
             || sql::reads(self.sql, "uncertain_uses")
+            || sql::reads(self.sql, "env_file_variables")
             || sql::reads(self.sql, "hits")
     }
 

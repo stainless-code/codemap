@@ -103,7 +103,8 @@ pub fn has_script_parts(path: &str) -> bool {
     PartKind::of(path).is_some()
 }
 
-/// Reads what the scripts in such a file import. Nothing for any other file.
+/// Reads what the scripts in such a file import, and which environment variables
+/// they read. Nothing for any other file.
 pub fn extract_script_parts<'a>(
     arena: &'a Allocator,
     source: &str,
@@ -134,6 +135,7 @@ pub fn extract_script_parts<'a>(
         import_specifiers: rows.import_specifiers,
         exports: rows.exports,
         dynamic_imports: rows.dynamic_imports,
+        runtime_markers: rows.runtime_markers,
     })
 }
 
