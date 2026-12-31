@@ -34,6 +34,7 @@ mod pattern;
 mod python;
 mod re_export_chains;
 mod resolver;
+mod rust;
 mod specifier;
 mod suffixes;
 mod tsconfig;
@@ -75,6 +76,7 @@ pub use python::{
 };
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
+pub use rust::{RUST, RustModules};
 pub use specifier::{is_built_in, package_name};
 pub use tsconfig::{Jsx, Tsconfig};
 pub use update::{ModuleLinks, Moves, OtherCommit, Relinked, can_type_links_change};

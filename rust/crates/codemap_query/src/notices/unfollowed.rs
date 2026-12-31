@@ -38,9 +38,20 @@ const COLUMNS: [&str; 9] = [
 const SCRIPTS_ONLY: [&str; 4] =
     ["migrate-deprecated", "migrate-import-source", "package-usage", "rename-preview"];
 
-/// They leave out files of Go, although codemap follows its names: nobody has compared
-/// these lists with another judge.
-const WITHOUT_GO: [&str; 2] = ["unimported-exports", "unreached-files"];
+/// They leave out files of a language, although codemap follows its names: nobody has
+/// compared these lists with another judge, or its compiler says it already.
+const LEFT_OUT: [(&str, &str, &str); 6] = [
+    ("unimported-exports", "go", FUNCTIONS_OF_GO),
+    ("unreached-files", "go", FUNCTIONS_OF_GO),
+    ("exported-functions-without-callers", "rust", UNUSED_IN_RUST),
+    ("unimported-exports", "rust", UNUSED_IN_RUST),
+    ("unreached-files", "rust", UNUSED_IN_RUST),
+    ("unused-imports", "rust", "`cargo check` lists every `use` that a file of Rust doesn't need."),
+];
+const FUNCTIONS_OF_GO: &str =
+    "For functions of Go that nobody calls, ask `exported-functions-without-callers`.";
+const UNUSED_IN_RUST: &str =
+    "`cargo check` lists what its own crate doesn't use. For a `pub` name, ask `codemap impact`.";
 
 /// Parameters with a file that the question is about.
 const FILES: [&str; 5] = ["target", "file_path", "define_in", "entry", "module"];
@@ -61,15 +72,16 @@ pub(super) fn find(question: &Question, db: &Connection) -> rusqlite::Result<Opt
     if SCRIPTS_ONLY.contains(&question.bundled_id()) || reads(&["package_imports"]) {
         return about_scripts(question, db);
     }
-    if WITHOUT_GO.contains(&question.bundled_id())
-        && let Some(files) = FileCounts::of_language_below(db, "go", prefix(question))?
-    {
-        return Ok(Some(Missing {
-            message: format!(
-                "This list leaves out {files}. For functions of Go that nobody calls, ask `exported-functions-without-callers`."
-            ),
-            is_blind: !has_rows(db, CODE)?,
-        }));
+    let mut left_out = Vec::new();
+    for (recipe, language, instead) in LEFT_OUT {
+        if recipe == question.bundled_id()
+            && let Some(files) = FileCounts::of_language_below(db, language, prefix(question))?
+        {
+            left_out.push(format!("This list leaves out {files}. {instead}"));
+        }
+    }
+    if !left_out.is_empty() {
+        return Ok(Some(Missing { message: left_out.join(" "), is_blind: !has_rows(db, CODE)? }));
     }
     if !reads(&TABLES) && !names(&COLUMNS) {
         return Ok(None);

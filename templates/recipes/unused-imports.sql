@@ -36,6 +36,8 @@ specifiers AS (
     )
     AND isp.file_path NOT IN (SELECT path FROM import_only_files)
     AND isp.file_path NOT IN (SELECT path FROM structure_only_files)
+    -- `cargo check` knows it, and a trait is needed by methods that don't name it.
+    AND f.language != 'rust'
     AND i.source != '__future__'
     -- pytest looks for fixtures among the names of a file, also imported ones.
     AND NOT EXISTS (

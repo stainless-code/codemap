@@ -9,6 +9,7 @@ use super::importables::{
 };
 use super::places::name_places;
 use super::{OutsideCaller, StepUse, WalkStep};
+use crate::open_importers::OpenImporters;
 use crate::place::Place;
 use crate::sql::is_false;
 use crate::sql::is_zero;
@@ -124,6 +125,15 @@ pub struct Imports {
     pub name: String,
     pub first_import: String,
     pub files: usize,
+}
+
+impl NotChecked {
+    /// For a question about who imports a file.
+    pub(crate) fn of_file(open: OpenImporters) -> Self {
+        let first_import = format!("{}:{}", open.first.file_path, open.first.line_start);
+        let imports = Imports { name: open.file, first_import, files: open.files };
+        Self { imports_to_no_file: vec![imports], ..Self::default() }
+    }
 }
 
 /// Imports that lead to the file only under a condition of a `package.json`.

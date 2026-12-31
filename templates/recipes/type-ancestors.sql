@@ -6,7 +6,7 @@ start_symbols AS (
   SELECT s.id, s.name, s.kind, s.file_path, s.line_start
   FROM params p
   CROSS JOIN symbols s
-  WHERE s.kind IN ('class', 'interface')
+  WHERE s.kind IN ('class', 'interface', 'struct', 'enum', 'union', 'trait')
     AND s.name = p.symbol_name
     AND (p.kind_filter IS NULL OR p.kind_filter = '' OR s.kind = p.kind_filter)
     AND (p.file_path IS NULL OR p.file_path = '' OR s.file_path = p.file_path)
@@ -15,7 +15,7 @@ start_symbols AS (
       FROM symbols s2
       WHERE s2.name = s.name
         AND s2.file_path = s.file_path
-        AND s2.kind IN ('class', 'interface')
+        AND s2.kind IN ('class', 'interface', 'struct', 'enum', 'union', 'trait')
         AND (p.kind_filter IS NULL OR p.kind_filter = '' OR s2.kind = p.kind_filter)
       ORDER BY CASE WHEN s2.scope_local_id = 0 THEN 0 ELSE 1 END, s2.id
       LIMIT 1
@@ -42,7 +42,7 @@ resolved_bases AS (
         FROM symbols s2
         WHERE s2.name = th.base_simple_name
           AND s2.file_path = th.base_file_path
-          AND s2.kind IN ('class', 'interface', 'type')
+          AND s2.kind IN ('class', 'interface', 'type', 'trait')
         ORDER BY CASE WHEN s2.scope_local_id = 0 THEN 0 ELSE 1 END, s2.id
         LIMIT 1
       )

@@ -254,6 +254,7 @@ impl<'a> Run<'a> {
         session.phases.enter(Phase::Calls);
         names.resolve_calls(&mut |file, source| modules.is_library(file, source))?;
         drop(names);
+        projects.link_rust(db, &modules, None)?;
         session.phases.enter(Phase::IndexCreate);
         codemap_db::create_link_indexes(db)?;
         copies::find(db, &self.config.clones, session)?;

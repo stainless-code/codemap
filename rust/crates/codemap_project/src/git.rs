@@ -407,6 +407,13 @@ pub(crate) fn list_submodules(folder: &Path) -> Vec<String> {
     paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect()
 }
 
+/// The same for a project, without asking Git where there are none.
+pub fn submodules_of(root: &Path) -> Vec<String> {
+    // Git writes this file for the first one.
+    let has_some = codemap_disk::exists(&root.join(".gitmodules"));
+    if has_some { list_submodules(root) } else { Vec::new() }
+}
+
 pub(crate) fn tracks_files_in(folder: &Path) -> bool {
     let started = command(folder)
         .args(["ls-files", "-z", "--", "."])

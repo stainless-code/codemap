@@ -20,7 +20,7 @@ use self::libraries::{Libraries, TestGlobals};
 use self::python::PythonCall;
 use self::receivers::{MemberCall, Receivers, Target};
 use crate::index::{Binding, Form, Import, Index, Kind, Modules, Need, Site, Space, Symbol};
-use crate::sql::{Chosen, Columns};
+use crate::sql::{Chosen, Columns, FOLLOWED_ELSEWHERE};
 use crate::texts::{File, Name, Texts};
 
 /// What the index says about a call.
@@ -95,8 +95,8 @@ pub(crate) fn resolve(
     db.execute("DELETE FROM call_sources", [])?;
     let mut resolver = Resolver::new(db, index, texts, is_library)?;
     let mut changes = Vec::new();
-    let unread = "SELECT path FROM structure_only_files";
-    let mut calls = db.prepare(&format!("{CALLS} AND file_path NOT IN ({unread}) ORDER BY id"))?;
+    let mut calls =
+        db.prepare(&format!("{CALLS} AND file_path NOT IN {FOLLOWED_ELSEWHERE} ORDER BY id"))?;
     let mut rows = calls.query([])?;
     while let Some(row) = rows.next()? {
         changes.extend(resolver.change(row)?);
@@ -129,12 +129,12 @@ pub(crate) fn update(
     db.execute(&format!("{CREATED_MEMBERS} AND {is_in_chosen}"), chosen.params())?;
     db.execute(&format!("DELETE FROM call_sources WHERE {is_chosen}"), chosen.params())?;
     let mut calls = db.prepare(&format!("{CALLS} AND file_path = ? ORDER BY id"))?;
-    let unread: FxHashSet<String> = db
-        .prepare("SELECT path FROM structure_only_files")?
+    let others: FxHashSet<String> = db
+        .prepare(&format!("SELECT path FROM files WHERE path IN {FOLLOWED_ELSEWHERE}"))?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let mut open: Vec<File> =
-        files.iter().filter(|path| !unread.contains(*path)).map(|path| texts.file(path)).collect();
+        files.iter().filter(|path| !others.contains(*path)).map(|path| texts.file(path)).collect();
     while !open.is_empty() {
         let (unanswered, missing) = ask(db, index, texts, open, &mut calls, is_library)?;
         index.add(db, texts, &missing)?;

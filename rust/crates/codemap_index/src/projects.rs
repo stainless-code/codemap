@@ -3,8 +3,12 @@
 
 use std::sync::Arc;
 
+use codemap_crates::Crates;
 use codemap_db::rusqlite::{self, Connection};
-use codemap_modules::{GO, GoModules, Language, Modules, PYTHON, PythonModules};
+use codemap_modules::{
+    ExportGraph, GO, GoModules, Language, Modules, PYTHON, PythonModules, RUST, RustModules,
+};
+use codemap_names::{RustBefore, link_rust};
 use codemap_project::Config;
 
 use crate::changes::Changes;
@@ -16,6 +20,7 @@ use crate::python::PythonProject;
 pub(crate) struct Projects {
     pub(crate) python: Option<Arc<PythonProject>>,
     pub(crate) go: Option<Arc<GoProject>>,
+    pub(crate) rust: Option<Arc<RustModules>>,
 }
 
 impl Projects {
@@ -33,7 +38,31 @@ impl Projects {
             let modules = Arc::new(GoModules::new(root, &manifests(&GO)));
             Arc::new(GoProject::new(root.clone(), modules))
         });
-        Self { python, go }
+        let rust =
+            config.previews.rust.then(|| Arc::new(RustModules::new(root, &manifests(&RUST))));
+        Self { python, go, rust }
+    }
+
+    /// Once the imports are resolved.
+    pub(crate) fn crates(&self) -> Option<&Crates> {
+        Some(&**self.rust.as_ref()?.crates()?)
+    }
+
+    /// Links the names of Rust in all files, or in these, once the lookup indexes are
+    /// there. The names decide which file needs which, and that decides the circles.
+    pub(crate) fn link_rust(
+        &self,
+        db: &Connection,
+        modules: &Modules,
+        files: Option<&[String]>,
+    ) -> rusqlite::Result<()> {
+        if let Some(crates) = self.crates()
+            && link_rust(db, crates, files)?
+        {
+            db.execute("DELETE FROM module_cycles", [])?;
+            modules.write_cycles(db, &ExportGraph::load(db)?)?;
+        }
+        Ok(())
     }
 
     /// So that the imports of these languages are followed, too.
@@ -44,7 +73,27 @@ impl Projects {
         if let Some(go) = &self.go {
             modules = modules.with_language(Arc::clone(&go.modules) as _);
         }
+        if let Some(rust) = &self.rust {
+            modules = modules.with_language(Arc::clone(rust) as _);
+        }
         modules
+    }
+
+    /// The same for what an edit concerns, or for all without a `before`. `relinked` have
+    /// imports that lead elsewhere now.
+    pub(crate) fn link_rust_again(
+        &self,
+        db: &Connection,
+        modules: &Modules,
+        before: Option<RustBefore>,
+        relinked: &[String],
+    ) -> rusqlite::Result<()> {
+        let is_idle = before.as_ref().is_some_and(RustBefore::is_empty) && relinked.is_empty();
+        if self.rust.is_none() || is_idle {
+            return Ok(());
+        }
+        let files = before.map(|before| before.reached(db, relinked)).transpose()?.flatten();
+        self.link_rust(db, modules, files.as_deref())
     }
 
     /// Files with the same text as before whose rows are other ones now.

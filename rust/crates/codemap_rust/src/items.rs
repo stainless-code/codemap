@@ -122,8 +122,6 @@ impl<'a> Walk<'a> {
         let class_scope = of_type.map(|_| scope);
         let symbol = self.facts.symbols.len();
         self.facts.symbols.push(Symbol {
-            value_type: None,
-            return_type: None,
             name: named.name,
             kind: named.kind,
             line_start: lines.0,
@@ -137,6 +135,8 @@ impl<'a> Walk<'a> {
             scope,
             class_scope,
             is_public: named.reach == Reach::Public,
+            return_type: None,
+            value_type: None,
             function,
         });
         let is_at_top = scope == 0;
@@ -221,8 +221,14 @@ impl<'a> Walk<'a> {
         let lines = self.lines_of(function.syntax());
         self.test(name, &attributes, lines);
         self.block(|walk| {
-            // What a function around it has is none of its business.
+            // What a function around it has is none of its business, but a method has the
+            // `T` of `impl<T>`.
             let outer = std::mem::take(&mut walk.locals);
+            let of_type = outer.iter().filter(|one| is_method && one.1 == Local::TypeParameter);
+            walk.locals.extend(of_type);
+            let own = params.as_ref().and_then(|list| list.self_param()?.ty());
+            let is_pinned = own.is_some_and(|own| walk.text_of(&own).contains("Pin<"));
+            let is_pinned = std::mem::replace(&mut walk.is_pinned, is_pinned);
             walk.push(kind, Some(name), Some(symbol), lines);
             if is_method {
                 walk.locals.push(("self", Local::Variable));
@@ -239,6 +245,7 @@ impl<'a> Walk<'a> {
             facts.cognitive = around.complexity.cognitive;
             facts.nesting = around.complexity.deepest;
             walk.locals = outer;
+            walk.is_pinned = is_pinned;
         });
     }
 
@@ -378,6 +385,13 @@ impl<'a> Walk<'a> {
             let name = typ.as_ref().and_then(|typ| walk.name_of_type(typ)).unwrap_or("*");
             walk.push("class", Some(name), None, lines);
             walk.here().of_type = Some(name);
+            // `impl crate::Store`: only the whole path says which one it is.
+            if let Some(ast::Type::PathType(typ)) = typ.as_ref().map(without_references)
+                && let Some((_, Some(path), _)) = typ.path().and_then(|path| walk.base_of(&path))
+                && let Some(scope) = walk.facts.scopes.last_mut()
+            {
+                scope.owner = Some(path);
+            }
             if let Some(ast::Type::PathType(of_trait)) = one.trait_()
                 && let Some(path) = of_trait.path()
                 && one.excl_token().is_none()
@@ -391,15 +405,9 @@ impl<'a> Walk<'a> {
 
     /// `Store` of `&mut crate::Store<'a>`
     pub(crate) fn name_of_type(&self, typ: &ast::Type) -> Option<&'a str> {
-        match typ {
-            ast::Type::PathType(one) => {
-                let name = one.path()?.segment()?.name_ref()?;
-                Some(self.name_at(name.syntax().text_range()).0)
-            }
-            ast::Type::RefType(one) => self.name_of_type(&one.ty()?),
-            ast::Type::ParenType(one) => self.name_of_type(&one.ty()?),
-            _ => None,
-        }
+        let ast::Type::PathType(one) = without_references(typ) else { return None };
+        let name = one.path()?.segment()?.name_ref()?;
+        Some(self.name_at(name.syntax().text_range()).0)
     }
 
     fn base_of(&self, path: &ast::Path) -> Option<(&'a str, Option<&'a str>, Option<&'a str>)> {
@@ -496,4 +504,14 @@ pub(crate) fn on_one_line(text: &str) -> String {
         return text.to_owned();
     }
     text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `Store` of `&mut (Store)`
+fn without_references(typ: &ast::Type) -> ast::Type {
+    let inner = match typ {
+        ast::Type::RefType(one) => one.ty(),
+        ast::Type::ParenType(one) => one.ty(),
+        _ => None,
+    };
+    inner.map_or_else(|| typ.clone(), |inner| without_references(&inner))
 }

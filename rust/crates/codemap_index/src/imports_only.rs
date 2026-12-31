@@ -7,6 +7,7 @@ use std::time::Duration;
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_db::rusqlite::Connection;
 use codemap_db::{FileStore, create_indexes, create_tables};
+use codemap_names::link_rust;
 use codemap_project::{Config, Previews};
 
 use crate::Problem;
@@ -18,11 +19,11 @@ use crate::projects::Projects;
 use crate::read::{first_line, read_text, time_limit};
 use crate::rows::add_loads;
 
-/// An index in memory of these files of the project. Files that can't be read are
-/// left out.
+/// An index in memory of these files. Files that can't be read are left out.
 ///
-/// It has nothing but the files, their imports, declarations at the top and
-/// decorators, `dependencies`, `file_loads` and `test_suites`.
+/// It has nothing but their imports, declarations at the top and decorators,
+/// `dependencies`, `file_loads` and `test_suites`. For Rust, it also has the names that
+/// `dependencies` comes from.
 pub fn read_imports(config: &Config, paths: Vec<String>) -> Result<Connection, Problem> {
     Ok(read_imports_until(config, paths, &|| false)?.expect("nothing ends it"))
 }
@@ -62,6 +63,9 @@ pub(crate) fn read_imports_until(
     drop(store);
     fingerprint::modules_with(config, &projects).resolve_imports(&db)?;
     create_indexes(&db)?;
+    if let Some(crates) = projects.crates() {
+        link_rust(&db, crates, None)?;
+    }
     db.execute_batch("COMMIT")?;
     Ok(Some(db))
 }
