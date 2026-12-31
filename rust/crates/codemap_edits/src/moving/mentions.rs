@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use codemap_glob::Globs;
@@ -166,17 +167,23 @@ impl Search<'_> {
         found.finish()
     }
 
+    /// A link that leads somewhere, and nowhere after the move.
     fn look_at_link(&self, path: &str) -> Option<Mention> {
-        let place = self.root.join(path);
-        let target = place.read_link().ok()?;
-        let real = paths::below(self.root, &dunce::canonicalize(&place).ok()?)?;
-        let is_meant = self.plan.moves(&real) || real == self.plan.from;
-        is_meant.then(|| Mention {
+        let link = self.root.join(path);
+        let target = link.read_link().ok()?;
+        let real = dunce::canonicalize(&link).ok()?;
+        let planned = Rc::new(self.plan.planned(self.root));
+        let place = self.root.join(self.plan.place_of(path));
+        if planned.look(|| codemap_disk::exists(&place)) {
+            return None;
+        }
+        let real = paths::below(self.root, &real).unwrap_or_else(|| real.display().to_string());
+        Some(Mention {
             file: path.to_owned(),
             line: 1,
             column: 0,
             text: target.to_string_lossy().into_owned(),
-            why: Why::Reason(format!("a link that leads to {real}")),
+            why: Why::Reason(format!("a link that leads to {real} today, and nowhere then")),
         })
     }
 

@@ -36,6 +36,9 @@ impl FileSystem for Door {
     }
 
     fn read_link(&self, path: &Path) -> Result<PathBuf, ResolveError> {
+        if is_planned() {
+            return codemap_disk::read_link(path).map_err(ResolveError::from);
+        }
         // It knows which links of Windows nobody can follow.
         drop(own_kind(path));
         FileSystemOs::read_link(path)

@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   statSync,
 } from "node:fs";
@@ -27,7 +28,8 @@ const PROGRAM =
   process.env.CODEMAP_PROGRAM ??
   resolve(import.meta.dirname, "../target/fast/codemap");
 const COMPARE = resolve(import.meta.dirname, "compare.ts");
-const root = join(resolve(folder), basename(project));
+mkdirSync(folder, { recursive: true });
+const root = join(realpathSync(folder), basename(project));
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
 const WITH_SCRIPTS = /\.(?:vue|svelte)$/;
 
@@ -209,6 +211,28 @@ function errorsIn(
   );
 }
 
+const mixed = new Map<ts.CompilerOptions, Map<unknown, ts.CompilerOptions>>();
+/** The same settings, with the aliases that `file` has. */
+function withPaths(
+  options: ts.CompilerOptions,
+  file: string,
+): ts.CompilerOptions {
+  const { baseUrl, configFilePath, paths, pathsBasePath } = compilerOptions(
+    join(root, file),
+  );
+  const known = mixed.get(options) ?? new Map<unknown, ts.CompilerOptions>();
+  mixed.set(options, known);
+  const both = known.get(configFilePath) ?? {
+    ...options,
+    baseUrl,
+    configFilePath,
+    paths,
+    pathsBasePath,
+  };
+  known.set(configFilePath, both);
+  return both;
+}
+
 function errorsWith(
   options: ts.CompilerOptions,
   files: readonly string[],
@@ -363,7 +387,8 @@ function lostImports(
   return [...before].flatMap(([file, imports]) => {
     const place = placeOf(file);
     const now = inAnyCase.get(place.toLowerCase());
-    if (!now) return [`${place} is gone`];
+    // What Git ignores at its new place isn't listed, but named.
+    if (!now) return named.has(`${place}:1`) ? [] : [`${place} is gone`];
     return imports.flatMap(({ line, name, target }, at) => {
       if (!target || named.has(`${place}:${line}`)) return [];
       const found = now[at];
@@ -434,7 +459,12 @@ for (let done = 0; done < Number(count); done++) {
   const after = importsNow();
   const lost = lostImports(after, placeOf, named);
   const newErrors = errorsIn(
-    new Map([...touchedNow].map(([old, options]) => [placeOf(old), options])),
+    new Map(
+      [...touchedNow].map(
+        ([old, options]) =>
+          [placeOf(old), withPaths(options, placeOf(old))] as const,
+      ),
+    ),
   );
   // One import that leads nowhere makes more errors in its file.
   const isExcused = new Set(

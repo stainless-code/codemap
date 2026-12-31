@@ -227,8 +227,9 @@ impl Names<'_> {
         }
         let folder = codemap_project::paths::resolve(self.root, folder_of(place));
         let way = way(&folder, &self.root.join(&new_target));
-        let has_dot = !path.starts_with('.') || way.starts_with("../");
-        let start = if has_dot { "" } else { "./" };
+        let way = if way.is_empty() { ".".to_owned() } else { way };
+        let is_whole = !path.starts_with('.') || way == "." || way.split('/').next() == Some("..");
+        let start = if is_whole { "" } else { "./" };
         Then::Becomes(format!("{start}{way}{end}{}", &name[path.len()..]))
     }
 

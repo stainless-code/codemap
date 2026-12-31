@@ -17,6 +17,7 @@ workspace = true
 codemap_answers.workspace = true
 codemap_css.workspace = true
 codemap_db.workspace = true
+codemap_disk.workspace = true
 codemap_glob.workspace = true
 codemap_impact.workspace = true
 codemap_js.workspace = true

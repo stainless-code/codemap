@@ -5,7 +5,6 @@
 mod compiled;
 
 use std::fs;
-use std::process::Command;
 
 use compiled::{Project, git, text, tsconfig};
 use serde_json::Value;
@@ -645,7 +644,7 @@ fn a_link_to_the_file_is_named() {
     let files = [("src/a.ts", "export const a = 1;\n"), ("src/b.ts", "export {};\n")];
     let project = Project::new(&files);
     assert!(
-        Command::new("git")
+        std::process::Command::new("git")
             .args(["init", "-q"])
             .current_dir(&project.root)
             .status()
@@ -1008,4 +1007,27 @@ fn an_import_by_an_alias_that_nobody_explains_is_named() {
     assert_eq!(time.left_alone(), ["app/a.ts:1 ~/composables/time"]);
     let lib = Project::new(&files).check_move("app/lib", "app/library");
     assert_eq!(lib.left_alone(), ["app/b.vue:2 @/lib"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_in_a_folder_go_with_it() {
+    use std::os::unix::fs::symlink;
+    let files = [
+        ("src/old/data/list.js", "export const list = 1;\n"),
+        (
+            "src/old/in/a.js",
+            "import { list } from './near.js';\nimport { far } from './far.js';\nlist + far;\n",
+        ),
+        ("src/far.js", "export const far = 1;\n"),
+    ];
+    let project = Project::new(&files);
+    git(&project, &["init", "-q"]);
+    symlink("../data/list.js", project.root.join("src/old/in/near.js")).unwrap();
+    symlink("../../far.js", project.root.join("src/old/in/far.js")).unwrap();
+    let moved = project.check_move("src/old", "lib/deep/new");
+    // The second link counts from its new folder, so it has to be made anew.
+    assert_eq!(moved.changed(), ["lib/deep/new/in/a.js: ../../../../src/far.js"]);
+    assert_eq!(moved.left_alone(), ["lib/deep/new/in/far.js:1 ../../far.js"]);
+    assert!(moved.project.read("lib/deep/new/in/a.js").contains("'./near.js'"));
 }

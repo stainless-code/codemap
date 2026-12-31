@@ -325,6 +325,7 @@ dependencies = [
  "codemap_answers",
  "codemap_css",
  "codemap_db",
+ "codemap_disk",
  "codemap_glob",
  "codemap_impact",
  "codemap_js",

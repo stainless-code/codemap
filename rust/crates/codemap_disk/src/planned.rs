@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -13,6 +13,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 thread_local! {
     static NOW: RefCell<Option<Rc<Planned>>> = const { RefCell::new(None) };
 }
+
+/// Links can lead in a circle.
+const MOST_LINKS: usize = 40;
 
 /// Files with new places. All paths are real ones: without a link on the way.
 #[derive(Debug, Default)]
@@ -71,12 +74,24 @@ impl Planned {
 
     /// The place in the state after the move, with all links followed.
     fn real(&self, path: &Path) -> io::Result<PathBuf> {
+        self.follow(path, 0)
+    }
+
+    fn follow(&self, path: &Path, links: usize) -> io::Result<PathBuf> {
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return dunce::canonicalize(path);
         };
-        let place = self.real_folder(folder)?.join(name);
-        if self.today.contains_key(&place) {
-            return Ok(place);
+        let folder = self.real_folder(folder)?;
+        let place = folder.join(name);
+        if let Some(today) = self.today.get(&place) {
+            // A link counts from its new folder.
+            return match fs::read_link(today) {
+                Ok(target) if links < MOST_LINKS => {
+                    self.follow(&without_dots(&folder.join(target)), links + 1)
+                }
+                Ok(_) => Err(missing()),
+                Err(_) => Ok(place),
+            };
         }
         let real = dunce::canonicalize(&place)?;
         if self.is_gone(&real) { Err(missing()) } else { Ok(real) }
@@ -126,6 +141,20 @@ impl Planned {
     }
 }
 
+fn without_dots(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    plain
+}
+
 fn missing() -> io::Error {
     ErrorKind::NotFound.into()
 }
@@ -165,7 +194,7 @@ mod link;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Kind, canonicalize, entries, exists, is_dir, is_file, read_to_string};
+    use crate::{Kind, canonicalize, entries, exists, is_dir, is_file, own_kind, read_to_string};
 
     fn project(files: &[&str]) -> (tempfile::TempDir, PathBuf) {
         let folder = tempfile::tempdir().unwrap();
@@ -224,6 +253,24 @@ mod tests {
             assert!(!exists(&place("Lib/A.ts")) && !exists(&place("lib/A.ts")));
             assert_eq!(names_in(&root), ["lib"]);
             assert_eq!(names_in(&place("lib")), ["a.ts"]);
+        });
+    }
+
+    #[test]
+    fn a_link_that_moves_counts_from_its_new_folder() {
+        let (_folder, root) = project(&["old/a.ts", "old/in/x", "far.ts"]);
+        let place = |path: &str| root.join(path);
+        link::link("../a.ts", &place("old/in/near.ts")).unwrap();
+        link::link("../../far.ts", &place("old/in/far.ts")).unwrap();
+        link::link("round.ts", &place("old/in/round.ts")).unwrap();
+        let names = ["a.ts", "in/x", "in/near.ts", "in/far.ts", "in/round.ts"];
+        let files = names.map(|name| (place("old").join(name), place("lib/new").join(name)));
+        let planned = Planned::new(&files, &[place("old/in"), place("old")]);
+        Rc::new(planned).look(|| {
+            let real = |name: &str| canonicalize(&place("lib/new/in").join(name)).ok();
+            assert_eq!(real("near.ts"), Some(place("lib/new/a.ts")));
+            assert_eq!((real("far.ts"), real("round.ts")), (None, None));
+            assert_eq!(own_kind(&place("lib/new/in/far.ts")).unwrap(), Kind::Link);
         });
     }
 
