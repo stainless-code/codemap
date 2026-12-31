@@ -54,7 +54,7 @@ What the names in a template mean:
 - **`:total`** stands for `:total="total"`, `ref="input"` for the variable `input`, and `v-focus` for `vFocus`, the last two only if the script has the name. `v-bind(color)` in a style is a use too.
 - **Without `<script setup>`,** `{{ total }}` is a member of the component. The index says that nobody knows which one. `<Cart />` is the import of that name, because `components: { Cart }` registers it: so do all 341 places in uptime-kuma, praeco and element-plus.
 
-**Its props are its members:** rows of `type_members` with the name of the component, from `defineProps` with a type, also with one that has a name in the same file, from an object or a list, and from `props:`. `impact Shop.total` lists the tags that set `total`, and says how many pass on an object with `v-bind="rest"`, which may hold it too, and how many places load the component with `import()`. A type from another file has its members there, so such a component has none here.
+**Its props are its members:** rows of `type_members` with the name of the component, from `defineProps` with a type, also with one that has a name in the same file, from an object or a list, and from `props:`. `impact Shop.total` lists the tags that set `total`, and says how many pass on an object with `v-bind="rest"`, which may hold it too, and how many places hand the component on, as `import("./Shop.vue")` or `return { Shop }` do. A type from another file has its members there, so such a component has none here.
 
 **Not read:** a file with broken markup, a template in Pug, a script in another file or language, and more than 256 elements in each other. `extract_script_parts` has the imports of such a file, and the answers say that its calls aren't read. Of 1,493 files in elk, koel, directus and uptime-kuma, all can be read. In code, a character reference such as `&quot;` is a syntax error in that place, which occurs once in them.
 
@@ -79,6 +79,8 @@ Measured on 31 December 2026 in koel, elk, directus and element-plus.
 - elk hardly imports anything, because Nuxt gives its names to every file. How codemap follows them is in the README of `codemap_modules`.
 
 **TSX in a Vue file** is read like a `.tsx` file: the scripts of the ten such files in element-plus gave the same 1,201 rows there. Only the rows that say who creates an object are more, because the component around it is a function.
+
+`impact` gives these tags: for 122 props of koel, it lists 223 that the judge has too, and 9 more, which are right (`aria-label`). It misses 7, all on a component that something hands on, and each of those answers says so.
 
 **Before and after.** The lists of unused exports, imports, files, functions and enum members lost no row in the four projects. 15 exported types came in that nobody uses outside their Vue file, and three imports in koel that nobody uses. A cycle in directus is gone, because one of its imports only takes a type. `affected` names the same tests for 25 files of each project.
 

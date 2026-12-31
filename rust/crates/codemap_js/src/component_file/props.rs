@@ -16,7 +16,7 @@ impl<'a> Context<'a> {
         for statement in &program.body {
             match statement {
                 Statement::ExpressionStatement(it) => {
-                    self.defined_in(program, &it.expression, component)
+                    self.defined_in(program, &it.expression, component);
                 }
                 Statement::VariableDeclaration(it) => {
                     for init in it.declarations.iter().filter_map(|one| one.init.as_ref()) {

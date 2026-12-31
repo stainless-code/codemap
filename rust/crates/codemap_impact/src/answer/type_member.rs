@@ -2,6 +2,8 @@
 //! prop of `Shop.vue`. The members of a class or an interface are symbols, these are only in
 //! `type_members`.
 
+use std::sync::LazyLock;
+
 use codemap_project::Config;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
@@ -13,12 +15,30 @@ use crate::member_name::{MemberName, find_types_with, split_member_name};
 use crate::place::Place;
 use crate::possible_calls::find_unread_imports;
 use crate::properties::{PropertyUse, PropertyUses, Wanted, find_property_uses, find_tags_with};
-use crate::sql::{has_rows, rows};
+use crate::sql::{NOT_IMPORT_OR_EXPORT, has_rows, json, rows};
 use crate::target_kind::PropertyKind;
 use crate::walk::{Directions, Target, defining_files};
 
-const LOADS_OF: &str = "SELECT DISTINCT file_path, line_start FROM dynamic_imports
-  WHERE resolved_path = ? AND source_kind = 'literal' ORDER BY 1, 2";
+/// Places that give a component to something else, which may have tags of it:
+/// `import("./Shop.vue")`, and `return { Shop }` in a file without a tag of it.
+static HANDED_ON: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        r#"SELECT d.file_path, d.line_start
+           FROM json_each(?) component CROSS JOIN symbols s ON s.id = component.value
+           CROSS JOIN dynamic_imports d ON d.resolved_path = s.file_path AND d.source_kind = 'literal'
+           UNION
+           SELECT r.file_path, r.line_start
+           FROM json_each(?1) component CROSS JOIN symbols s ON s.id = component.value
+           CROSS JOIN bindings b ON b.resolved_symbol_id = s.id
+           CROSS JOIN "references" r ON r.id = b.reference_id AND r.kind = 'value'
+             AND r.file_path != s.file_path
+           WHERE {NOT_IMPORT_OR_EXPORT} AND NOT EXISTS (
+             SELECT 1 FROM bindings o CROSS JOIN "references" t ON t.id = o.reference_id
+             WHERE o.resolved_symbol_id = s.id AND t.kind = 'jsx' AND t.file_path = r.file_path
+           )
+           ORDER BY 1, 2"#
+    )
+});
 
 /// Nothing if no `type` and no component has such a member.
 pub(super) fn answer(
@@ -62,8 +82,8 @@ pub(super) fn answer(
         let spreads = find_tags_with(db, &ids, "…spread", most)?;
         let spreads: Vec<_> = spreads.uses.into_iter().map(|one| one.place).collect();
         if let Some(file) = files.first() {
-            let loads = rows(db, LOADS_OF, [file], |row| Place::read(row, 0))?;
-            limits.push(notes::props_note(name, file, &spreads, &loads));
+            let handed_on = rows(db, &HANDED_ON, [json(&ids)], |row| Place::read(row, 0))?;
+            limits.push(notes::props_note(name, file, &spreads, &handed_on));
         }
         (find_tags_with(db, &ids, name, most)?, find_unread_imports(db, holder, &ids)?)
     } else {

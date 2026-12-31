@@ -160,11 +160,16 @@ fn a_prop_knows_the_tags_that_set_it() {
         answer.contains("Uses of `count` in FancyButton.vue itself are not listed"),
         "{answer}"
     );
-    assert!(!answer.contains("import()"), "{answer}");
+    assert!(!answer.contains("hand"), "{answer}");
     write("late.ts", "export const Late = later(() => import('./FancyButton.vue'));\n");
     let answer = codemap(root, &["impact", "FancyButton.ariaLabel"]);
-    let load = "1 place loads FancyButton.vue with `import()`, first late.ts:1,";
-    assert!(answer.contains(load), "{answer}");
+    assert!(answer.contains("1 place hands the component on, first late.ts:1,"), "{answer}");
+    write(
+        "use.ts",
+        "import Button from './FancyButton.vue';\nexport const give = () => ({ Button });\n",
+    );
+    let answer = codemap(root, &["impact", "FancyButton.ariaLabel"]);
+    assert!(answer.contains("2 places hand the component on"), "{answer}");
     assert!(answer.contains("used in 1 line of 1 file"), "{answer}");
     let answer = codemap(root, &["show", "FancyButton.kind"]);
     assert!(answer.contains("is a prop of the component in FancyButton.vue:2"), "{answer}");

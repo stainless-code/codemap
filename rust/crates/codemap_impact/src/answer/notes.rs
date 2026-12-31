@@ -226,19 +226,19 @@ pub(super) fn object_keys_note(name: &str) -> String {
 }
 
 /// What the list of tags that set a prop doesn't have: `spreads` are the tags with
-/// `v-bind="rest"`, `loads` the places with `import("./Shop.vue")`.
-pub(super) fn props_note(name: &str, file: &str, spreads: &[Place], loads: &[Place]) -> String {
+/// `v-bind="rest"`, `handed_on` places such as `import("./Shop.vue")`.
+pub(super) fn props_note(name: &str, file: &str, spreads: &[Place], handed_on: &[Place]) -> String {
     let mut notes = Vec::new();
     if let Some(first) = spreads.first() {
         let tags = count(spreads.len(), "more tag");
         let verb = by_count(spreads.len(), "passes", "pass");
         notes.push(format!("{tags} {verb} on an object that may hold `{name}`, first {first}."));
     }
-    if let Some(first) = loads.first() {
-        let places = count(loads.len(), "place");
-        let verb = by_count(loads.len(), "loads", "load");
+    if let Some(first) = handed_on.first() {
+        let places = count(handed_on.len(), "place");
+        let verb = by_count(handed_on.len(), "hands", "hand");
         notes.push(format!(
-            "{places} {verb} {file} with `import()`, first {first}, and tags of what that gives are not listed."
+            "{places} {verb} the component on, first {first}, and tags behind that are not listed."
         ));
     }
     notes.push(format!("Uses of `{name}` in {file} itself are not listed."));
