@@ -603,7 +603,8 @@ describe("a name in another file", () => {
           'load("../lib/lost.ts");\n// ../lib/lost.ts\nload("../tests/lost.ts");\n',
         ...emptyFiles(["lib/lost.ts", "tests/lost.ts"]),
       });
-    const sql = "SELECT * FROM file_mentions ORDER BY line_start";
+    const sql =
+      "SELECT path, named_in, line_start, is_note FROM file_mentions ORDER BY line_start";
     const inCapitals = sql.toUpperCase();
     const recipe = { recipe: "unreached-files" };
     const batch = { statements: ["SELECT 1 AS one", sql, inCapitals] };
