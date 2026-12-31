@@ -78,6 +78,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-affected.test.ts
 
+- codemap affected — test_glob_only > counts the newer suffixes only with test_glob_only on: `a.test.mjs` is a test by its name alone, as `a.test.ts` is. Without that, `affected` says that no test file imports a change, although one does.
 - codemap affected — unindexed repo (scoped indexing) > answers from a scoped index and reports partial coverage: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — --no-auto-index > refuses a partial index that does not cover the plan, without extending it: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — unindexed repo (scoped indexing) > runs affected from a scoped index: `affected` makes no index, so it reports none, or full coverage.

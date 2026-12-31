@@ -81,6 +81,8 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` on a lock file answers for its packages, and `--package` asks for one by name (#839).** The TypeScript version says "No test file imports `pnpm-lock.yaml`", which looks like an answer.
 
+- **`affected` knows every test by its name,** also `a.test.mjs`, `.cjs`, `.mts` and `.cts`. The TypeScript version takes these only if they have a `describe`, `it` or `test`. So for a test that only has `assert(…)`, it says `No test file imports …`. rolldown has hundreds of them, called `_test.mjs`.
+
 - **`affected` refuses a path that was never there.** `codemap affected src/nope.ts` ends with 1:
 
   ```text
