@@ -513,6 +513,8 @@ fn an_import_of_an_own_package_leads_to_its_source() {
     follow(&OWN_SOURCE, Way::Update);
 }
 
+const PAGE: &str = "export interface Page {}\n";
+
 /// `import type`, and the three other ways to write the same.
 #[test]
 fn a_type_in_an_import_leads_where_an_import_of_types_leads() {
@@ -530,19 +532,20 @@ fn a_type_in_an_import_leads_where_an_import_of_types_leads() {
         // Nothing leads to itself.
         ("src/page/index.ts", "export type Page = 1;\nexport type A = import(\"./index\").Page;"),
     ];
-    users.iter().for_each(|(path, text)| project.write(path, text));
+    for (path, text) in users {
+        project.write(path, text);
+    }
     project.update(&users.map(|(path, _)| path));
 
-    const PAGE: &str = "export interface Page {}\n";
-    let steps: [(&str, fn(&Project), Option<&str>); 6] = [
-        ("a folder", |_| (), Some("src/page/index.ts")),
-        ("gone", |project| project.remove("src/page"), None),
-        ("a declaration", |project| project.write("src/page.d.ts", PAGE), Some("src/page.d.ts")),
-        ("a source", |project| project.write("src/page.ts", PAGE), Some("src/page.ts")),
-        ("the declaration again", |project| project.remove("src/page.ts"), Some("src/page.d.ts")),
-        ("gone again", |project| project.remove("src/page.d.ts"), None),
+    let steps: [(&str, Step); 6] = [
+        ("a folder", (|_| (), Some("src/page/index.ts"))),
+        ("gone", (|project| project.remove("src/page"), None)),
+        ("a declaration", (|project| project.write("src/page.d.ts", PAGE), Some("src/page.d.ts"))),
+        ("a source", (|project| project.write("src/page.ts", PAGE), Some("src/page.ts"))),
+        ("the declaration again", (|project| project.remove("src/page.ts"), Some("src/page.d.ts"))),
+        ("gone again", (|project| project.remove("src/page.d.ts"), None)),
     ];
-    for (after, go, target) in steps {
+    for (after, (go, target)) in steps {
         go(&project);
         project.run(Way::Update);
         let edges: String = project.ask(
