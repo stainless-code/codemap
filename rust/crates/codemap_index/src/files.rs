@@ -37,7 +37,11 @@ pub(crate) fn read_files(
     let files = Arc::new(Files {
         root: config.root.clone(),
         paths: paths.to_vec(),
-        wants: Wants { clone_tokens: config.clones.enabled, python: python.cloned() },
+        wants: Wants {
+            clone_tokens: config.clones.enabled,
+            python: python.cloned(),
+            previews: config.previews,
+        },
         unwritten: codemap_disk::unwritten_here(),
     });
     let mut pool = Pool::start(files, total, threads())?;
@@ -108,11 +112,12 @@ fn content_of(
     python: Option<&Arc<PythonProject>>,
     finished: Finished<Result<Content, Unreadable>>,
 ) -> Result<Content, Unreadable> {
-    let wants = &Wants { clone_tokens: false, python: python.cloned() };
+    let wants = &Wants { clone_tokens: false, python: python.cloned(), previews: config.previews };
     match finished {
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
-            let parser = language_of(path, "", config.python).0.map_or("parser", Language::parser);
+            let parser =
+                language_of(path, "", config.previews).0.map_or("parser", Language::parser);
             read(
                 &config.root,
                 path,

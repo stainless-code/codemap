@@ -1,0 +1,45 @@
+{
+  "kind": "callers",
+  "question": "Who calls `WithEndpoint` (exporters/otlp/otlplog/otlploghttp/config.go), with tests and in files for any system?",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "WithEndpoint",
+      "--in",
+      "exporters/otlp/otlplog/otlploghttp/config.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "exporters/otlp/otlplog/otlploghttp/client_test.go#TestClient",
+      "exporters/otlp/otlplog/otlploghttp/client_test.go#TestClient.factory"
+    ],
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestClientContentType",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestClientWithHTTPCollectorRespondingPlainText",
+    [
+      "exporters/otlp/otlplog/otlploghttp/client_test.go#TestConfig",
+      "exporters/otlp/otlplog/otlploghttp/client_test.go#TestConfig.factoryFunc"
+    ],
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestEndpointPathOptions",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestExplicitGzipResponseDecoding",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestExplicitGzipResponseTooLarge",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestGetBodyCalledOnRedirect",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestGetBodyCalledOnRedirectWithGzip",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestMalformedGzipResponse",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestNewWithInvalidEndpoint",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestRequestBodySizeLimit",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestResponseBodySizeLimit",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#TestResponseBodySizeLimitAfterDecompression",
+    "exporters/otlp/otlplog/otlploghttp/client_test.go#newFactory",
+    "exporters/otlp/otlplog/otlploghttp/config_test.go#TestNewConfig"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

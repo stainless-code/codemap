@@ -167,7 +167,7 @@ fn actions_header(actions: &Value) -> Option<String> {
         .find(|value| value.len() <= ACTIONS_MAX)
 }
 
-/// Hundreds of updated packages are too much for a header.
+/// Hundreds of updated packages or changed files are too much for a header.
 fn summary_header(summary: &Value) -> String {
     let whole = header_value(&js::stringify(summary));
     if whole.len() <= SUMMARY_MAX {
@@ -176,6 +176,7 @@ fn summary_header(summary: &Value) -> String {
     let mut summary = summary.clone();
     if let Some(summary) = summary.as_object_mut() {
         summary.shift_remove("package_updates");
+        summary.shift_remove("unfollowed_files");
     }
     header_value(&js::stringify(&summary))
 }

@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `Txn` of `OpResponse` (client/v3/kv.go), with tests and in files for any system? A call through an interface isn't one of this type. 25 types of the project have a method of this name.",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "OpResponse.Txn",
+      "--in",
+      "client/v3/kv.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "client/v3/namespace/kv.go#kvPrefix.Do",
+    "client/v3/ordering/kv.go#txnOrdering.Commit",
+    "server/proxy/grpcproxy/kv.go#kvProxy.Txn",
+    "tests/integration/clientv3/lease/leasing_test.go#TestLeasingDo"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

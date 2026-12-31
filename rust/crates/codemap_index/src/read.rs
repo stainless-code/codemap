@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_disk::Unwritten;
-use codemap_project::{Config, Included};
+use codemap_project::{Config, Included, Previews};
 use codemap_text::{CloneTokens, hash, markers, suppressions};
 
 use crate::languages::{Extracted, SourceFile, add_failure, language_of};
@@ -57,6 +57,7 @@ pub(crate) struct Wants {
     pub(crate) clone_tokens: bool,
     /// With the setting `python`.
     pub(crate) python: Option<Arc<PythonProject>>,
+    pub(crate) previews: Previews,
 }
 
 impl Work for Files {
@@ -98,7 +99,7 @@ pub(crate) fn read(
 ) -> Result<Content, Unreadable> {
     let (source, found) = read_text(&root.join(path)).map_err(|error| Unreadable::from(&error))?;
     let started = Instant::now();
-    let (language, name) = language_of(path, first_line(&source), wants.python.is_some());
+    let (language, name) = language_of(path, first_line(&source), wants.previews);
     // The TypeScript version doesn't read such a file again.
     let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && name != "css";
     let content_hash = if is_given_up { String::new() } else { hash(&source) };
@@ -197,7 +198,7 @@ fn since_floor(before: Duration) -> (f64, u32) {
 /// Whether the ending says how to read a file, or its first line. Others are read
 /// as text.
 pub fn is_known_extension(path: &str, config: &Config) -> bool {
-    language_of(path, "", config.python).1 != "text" || Included::new(config).takes(path)
+    language_of(path, "", config.previews).1 != "text" || Included::new(config).takes(path)
 }
 
 pub(crate) fn first_line(source: &str) -> &str {

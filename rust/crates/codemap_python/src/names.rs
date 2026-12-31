@@ -5,13 +5,13 @@ use std::borrow::Cow;
 
 use codemap_text::Position;
 use ruff_python_ast::{Expr, ExprAttribute, ExprContext, ExprName, StringLiteral};
-use ruff_text_size::{Ranged, TextRange, TextSize};
+use ruff_text_size::{Ranged, TextRange};
 use rustc_hash::FxHashMap;
 
 use crate::bound::How;
-use crate::facts::{Export, ImportedName, Reference, Symbol};
 use crate::offers::{listed_names, offers_of};
 use crate::walk::{Around, AroundKind, Walk};
+use codemap_facts::{Export, INTERNAL, ImportedName, Reference, Symbol};
 
 /// What the search for a name finds in the function around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +161,16 @@ impl<'a> Walk<'a> {
     ) {
         let (at, end) = self.columns(range);
         let taken = self.taken.get(&range.start()).filter(|_| kind != "member").copied();
-        self.facts.references.push(Reference { name, at, end, kind, scope, is_write, taken });
+        self.facts.references.push(Reference {
+            name,
+            at,
+            end,
+            kind,
+            scope,
+            is_write,
+            is_qualifier: false,
+            taken,
+        });
     }
 
     /// The types that stand in quotes where Python takes any value, as in
@@ -225,7 +234,7 @@ impl<'a> Walk<'a> {
                 symbol.value = Some(serde_json::json!(listed.names).to_string());
             }
         }
-        let imported: FxHashMap<TextSize, &ImportedName> =
+        let imported: FxHashMap<u32, &ImportedName> =
             self.facts.names.iter().map(|name| (name.start, name)).collect();
         let mut declared: FxHashMap<&str, Vec<&Symbol>> = FxHashMap::default();
         for symbol in self.facts.symbols.iter().filter(|symbol| symbol.scope == 0) {
@@ -235,7 +244,7 @@ impl<'a> Walk<'a> {
         for offer in offers_of(body) {
             let name = offer.name;
             for start in offer.imports {
-                let Some(found) = imported.get(&start) else { continue };
+                let Some(found) = imported.get(&start.to_u32()) else { continue };
                 let import = &self.facts.imports[found.import];
                 let is_module = found.name == "*" && name != "*";
                 // `import a.b` binds `a`, not what is in it.
@@ -324,10 +333,6 @@ fn in_own_package<'a>(package: &str, source: &'a str) -> Option<&'a str> {
     let mut names = starts.map(|start| folder[start..].replace('/', "."));
     names.find_map(|name| source.strip_prefix(&*name)?.strip_prefix('.'))
 }
-
-/// The kind of an export that the module has, but doesn't offer: a name with `_`,
-/// or one that it only imports for itself.
-pub(crate) const INTERNAL: &str = "internal";
 
 /// `Literal["a"]` holds texts, not names.
 pub(crate) fn is_literal(value: &Expr) -> bool {

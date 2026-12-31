@@ -23,9 +23,9 @@ Only what is above the line gets built, with a test. Order: wrong and stated as 
 | When                          | Projects                                                    | Rows  | Wrong                    |
 | ----------------------------- | ----------------------------------------------------------- | ----- | ------------------------ |
 | 31 December 2026, `7fd82f76e` | 23, which most of the rules were made for                   | 1,319 | 25                       |
-| 31 December 2026, `7af722f8c` | 10, drawn by `findings/draw.py`, which nobody had looked at | 1,007 | 145, of them 141 in vant |
+| 31 December 2026, `7af722f8c` | 10, drawn by `findings-draw.py`, which nobody had looked at | 1,007 | 145, of them 141 in vant |
 
-Each row was checked by a search through the project and not by codemap (`findings/read_rows.py`), and an agent read what that found. The fixes for vant came after it. A new number needs the next ten of `findings/drawn-2026-12-31.txt`, and no rule may change between the draw and the reading.
+Each row was checked by a search through the project and not by codemap (`findings-read-rows.py`), and an agent read what that found. The fixes for vant came after it. A new number needs the next ten of `findings-drawn-2026-12-31.txt`, and no rule may change between the draw and the reading.
 
 ## Below the line
 

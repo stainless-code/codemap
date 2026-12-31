@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `Add` of the interface `MutableFeatureGate` (pkg/featuregate/feature_gate.go), with tests?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "MutableFeatureGate.Add",
+      "--in",
+      "pkg/featuregate/feature_gate.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "pkg/featuregate/feature_gate_test.go#TestFeatureGateFlag",
+    "pkg/featuregate/feature_gate_test.go#TestFeatureGateFlagDefaults",
+    "pkg/featuregate/feature_gate_test.go#TestFeatureGateKnownFeatures",
+    "pkg/featuregate/feature_gate_test.go#TestFeatureGateOverride",
+    "pkg/featuregate/feature_gate_test.go#TestFeatureGateOverrideDefault",
+    "pkg/featuregate/feature_gate_test.go#TestFeatureGateSetFromMap",
+    "pkg/featuregate/feature_gate_test.go#TestFeatureGateString",
+    "server/etcdserver/server_test.go#TestAddFeatureGateMetrics",
+    "server/features/etcd_features.go#NewDefaultServerFeatureGate"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}
