@@ -30,6 +30,9 @@ files fit is decided by `load_patterns` of `codemap_modules`. `affected` and
   knows what the code does with it: `is_string` is 1, and `unreached-files` calls
   the file `possibly` used. `new Worker("./a.ts")`, `fork("./a.ts")` and a config
   such as `vite.config.ts` do load. TypeScript counts every string as a load.
+- `import List from "./List"` in a page in Markdown loads the file, as Docusaurus
+  and VitePress do. In an example between ` ``` ` it doesn't. TypeScript takes
+  both for a note.
 - `base` of `import.meta.glob` counts. TypeScript leaves it out.
 - `folders["pages"]` in a pattern leads to the field `pages`, and
   `folders[pages]` to none, because nobody knows the value. TypeScript has it the

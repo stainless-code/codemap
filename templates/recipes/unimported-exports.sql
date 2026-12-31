@@ -284,6 +284,20 @@ open_loads AS MATERIALIZED (
   WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
     AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
 ),
+-- What the file with such a load then takes from any object: `loaded.serve`.
+asked_for AS MATERIALIZED (
+  SELECT r.name, MIN(l.place) AS place
+  FROM (
+    SELECT d.file_path, MIN(d.file_path || ':' || d.line_start) AS place
+    FROM dynamic_imports d
+    CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
+    WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
+      AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
+    GROUP BY d.file_path
+  ) l
+  CROSS JOIN "references" r ON r.file_path = l.file_path AND r.kind = 'member'
+  GROUP BY r.name
+),
 marked AS MATERIALIZED (
   SELECT
     u.*,
@@ -334,17 +348,17 @@ judged AS MATERIALIZED (
       WHEN uncertain IS NOT NULL THEN uncertain_why
       WHEN file_path IN (SELECT path FROM unread_files) THEN 'file_not_imported'
       WHEN unclear_reader = 'unread file' THEN 'passed_on'
-      WHEN same_names > 2 AND is_re_export = 0 AND open_load IS NOT NULL THEN 'loaded_by_computed_name'
+      WHEN (same_names > 2 AND open_load IS NOT NULL OR asked_at IS NOT NULL) AND is_re_export = 0 THEN 'loaded_by_computed_name'
       WHEN own_use THEN 'only_in_own_file'
       ELSE 'no_use_found'
     END AS why
   FROM (
-    SELECT marked.*, open_loads.place AS open_load,
+    SELECT marked.*, asked_for.place AS asked_at, open_loads.place AS open_load,
       -- `serve` in fifteen files `serve.ts` is there for something that knows the names.
       COUNT(*) OVER (
-        PARTITION BY name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
+        PARTITION BY marked.name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
       ) AS same_names
-    FROM marked CROSS JOIN open_loads
+    FROM marked CROSS JOIN open_loads LEFT JOIN asked_for ON asked_for.name = marked.name
   )
 ),
 ranked AS MATERIALIZED (
@@ -368,7 +382,7 @@ SELECT
   CASE
     WHEN r.why = r.uncertain_why THEN r.uncertain_at
     WHEN r.why = 'only_in_own_file' THEN r.file_path || ':' || r.own_use
-    WHEN r.why = 'loaded_by_computed_name' AND r.rank = 2 THEN r.open_load
+    WHEN r.why = 'loaded_by_computed_name' AND r.rank = 2 THEN ifnull(r.asked_at, r.open_load)
     WHEN r.why IN ('handed_on', 'loaded_by_computed_name', 'not_followed', 'passed_on') THEN r.unclear_place
   END AS seen_at,
   r.exported_by,

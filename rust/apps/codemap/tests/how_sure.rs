@@ -149,12 +149,19 @@ test(\"a\", () => {
         "src/edited.ts": "import \"./behind\";\n",
         "src/behind.ts": "",
         "src/dead.ts": "",
+        "docs/api.md": "import List from \"./List\";\n\n<List />\n\n```ts\nimport Old from \"./Old\";\n```\n",
+        "docs/List.jsx": "",
+        "docs/Old.jsx": "",
     }));
     let columns = ["file_path", "used", "why", "seen_at"];
-    assert_eq!(list(&root, "unreached-files", "", &columns), ["src/dead.ts no no_use_found -"]);
+    assert_eq!(
+        list(&root, "unreached-files", "", &columns),
+        ["docs/Old.jsx no no_use_found -", "src/dead.ts no no_use_found -",]
+    );
     assert_eq!(
         list(&root, "unreached-files", "include_uncertain=1", &columns),
         [
+            "docs/Old.jsx no no_use_found -",
             "src/behind.ts possibly named_in_text src/main.test.ts:4",
             "src/dead.ts no no_use_found -",
             "src/edited.ts possibly named_in_text src/main.test.ts:4",
@@ -178,6 +185,47 @@ fn the_answer_says_what_it_left_out() {
     let cut = ask(&["--params", "row_limit=2", "--json"]);
     assert_eq!(serde_json::from_str::<Vec<Value>>(&cut.out).unwrap().len(), 2);
     assert!(cut.err.contains("unimported-exports shows 2 of 8 rows."), "{}", cut.err);
+}
+
+/// `prepare` is only in one file, but the code asks for it by name.
+#[test]
+fn a_name_that_the_code_takes_from_an_open_load_is_possibly_used() {
+    let (_folder, root) = project(&json!({
+        "setup.test.ts": "\
+import { test } from \"vitest\";
+import \"./serve\";
+test(\"a\", async () => {
+  const loaded = await import(process.argv[2]);
+  loaded.prepare?.();
+});
+",
+        "serve.ts": "export function prepare() {}\nexport function idle() {}\n",
+    }));
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        assert_eq!(
+            list(&root, recipe, "include_uncertain=1", &WORDS),
+            [
+                "serve.ts idle no no_use_found -",
+                "serve.ts prepare possibly loaded_by_computed_name setup.test.ts:4",
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_module_that_a_public_package_offers_as_an_object_has_names_for_others() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"lib","exports":"./index.ts"}"#,
+        "index.ts": "export { tree } from \"./core\";\n",
+        "core/index.ts": "import * as tree from \"./tree\";\nexport { tree };\n",
+        "core/tree.ts": "export function build() {}\n",
+    }));
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let all = list(&root, recipe, "include_uncertain=1", &WORDS);
+        let build = "core/tree.ts build unknown called_from_outside -".to_owned();
+        assert!(all.contains(&build), "{recipe} {all:?}");
+        assert_eq!(list(&root, recipe, "", &WORDS), [""; 0]);
+    }
 }
 
 /// `serve` in each `serve.ts` is there for something that knows the names.

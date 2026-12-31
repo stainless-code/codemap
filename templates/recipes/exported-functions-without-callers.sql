@@ -102,7 +102,13 @@ taken_from_module(file_path, name, why, place) AS MATERIALIZED (
   UNION
   SELECT o.file_path, COALESCE(o.re_export_imported_name, o.name),
     iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
-  FROM taken t
+  FROM (
+    SELECT module, name, why, place FROM taken
+    UNION
+    SELECT c.to_file, c.to_name, t.why, t.place
+    FROM taken t
+    CROSS JOIN re_export_chains c ON c.from_file = t.module AND t.name IN (c.from_name, '*')
+  ) t
   CROSS JOIN whole_modules w ON w.file_path = t.module AND t.name IN (w.name, '*')
   CROSS JOIN exports o ON o.file_path = w.module
   WHERE t.why IS NOT NULL
@@ -114,6 +120,20 @@ open_loads AS MATERIALIZED (
   CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
   WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
     AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
+),
+-- What the file with such a load then takes from any object: `loaded.serve`.
+asked_for AS MATERIALIZED (
+  SELECT r.name, MIN(l.place) AS place
+  FROM (
+    SELECT d.file_path, MIN(d.file_path || ':' || d.line_start) AS place
+    FROM dynamic_imports d
+    CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
+    WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
+      AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
+    GROUP BY d.file_path
+  ) l
+  CROSS JOIN "references" r ON r.file_path = l.file_path AND r.kind = 'member'
+  GROUP BY r.name
 ),
 -- A call of a name that leads nowhere.
 open_calls AS MATERIALIZED (
@@ -221,16 +241,16 @@ judged AS MATERIALIZED (
       WHEN uncertain IS NOT NULL THEN uncertain_why
       WHEN open_call IS NOT NULL THEN 'called_on_unknown_object'
       WHEN outside IS NOT NULL THEN substr(outside, 2, instr(outside, ' ') - 2)
-      WHEN same_names > 2 AND open_load IS NOT NULL THEN 'loaded_by_computed_name'
+      WHEN same_names > 2 AND open_load IS NOT NULL OR asked_at IS NOT NULL THEN 'loaded_by_computed_name'
       ELSE 'no_use_found'
     END AS why
   FROM (
-    SELECT uncalled.*, open_loads.place AS open_load,
+    SELECT uncalled.*, asked_for.place AS asked_at, open_loads.place AS open_load,
       -- `serve` in fifteen files `serve.ts` is there for something that knows the names.
       COUNT(*) OVER (
-        PARTITION BY name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
+        PARTITION BY uncalled.name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
       ) AS same_names
-    FROM uncalled CROSS JOIN open_loads
+    FROM uncalled CROSS JOIN open_loads LEFT JOIN asked_for ON asked_for.name = uncalled.name
   )
 ),
 ranked AS MATERIALIZED (
@@ -253,7 +273,7 @@ SELECT
   CASE
     WHEN r.why = r.uncertain_why THEN r.uncertain_at
     WHEN r.why = 'called_on_unknown_object' THEN r.open_call
-    WHEN r.why = 'loaded_by_computed_name' AND r.rank = 1 THEN r.open_load
+    WHEN r.why = 'loaded_by_computed_name' AND r.rank = 1 THEN ifnull(r.asked_at, r.open_load)
     WHEN r.outside IS NOT NULL THEN nullif(substr(r.outside, instr(r.outside, ' ') + 1), '')
   END AS seen_at,
   r.coverage_pct
