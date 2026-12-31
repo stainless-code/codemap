@@ -1,120 +1,120 @@
 [
   {
-    "path": "src/lib/complexity-fixture.ts",
+    "file_path": "src/lib/complexity-fixture.ts",
     "line_count": 105,
     "size": 1846,
     "language": "ts"
   },
   {
-    "path": "src/api/client.ts",
+    "file_path": "src/api/client.ts",
     "line_count": 49,
     "size": 1373,
     "language": "ts"
   },
   {
-    "path": "src/consumer.ts",
+    "file_path": "src/consumer.ts",
     "line_count": 40,
     "size": 1090,
     "language": "ts"
   },
   {
-    "path": "src/bench/clone-block-a.ts",
+    "file_path": "src/bench/clone-block-a.ts",
     "line_count": 29,
     "size": 671,
     "language": "ts"
   },
   {
-    "path": "src/utils/date.ts",
+    "file_path": "src/utils/date.ts",
     "line_count": 29,
     "size": 684,
     "language": "ts"
   },
   {
-    "path": "src/lib/cache.ts",
+    "file_path": "src/lib/cache.ts",
     "line_count": 27,
     "size": 733,
     "language": "ts"
   },
   {
-    "path": "src/__tests__/smoke.test.ts",
+    "file_path": "src/__tests__/smoke.test.ts",
     "line_count": 26,
     "size": 489,
     "language": "ts"
   },
   {
-    "path": "src/bench/clone-block-b.ts",
+    "file_path": "src/bench/clone-block-b.ts",
     "line_count": 26,
     "size": 688,
     "language": "ts"
   },
   {
-    "path": "src/bench/call-attribution/usage.tsx",
+    "file_path": "src/bench/call-attribution/usage.tsx",
     "line_count": 25,
     "size": 541,
     "language": "tsx"
   },
   {
-    "path": "src/components/shop/ProductCard.tsx",
+    "file_path": "src/components/shop/ProductCard.tsx",
     "line_count": 24,
     "size": 748,
     "language": "tsx"
   },
   {
-    "path": "src/types/hierarchy.ts",
+    "file_path": "src/types/hierarchy.ts",
     "line_count": 20,
     "size": 338,
     "language": "ts"
   },
   {
-    "path": "src/components/shop/ShopButton.tsx",
+    "file_path": "src/components/shop/ShopButton.tsx",
     "line_count": 17,
     "size": 377,
     "language": "tsx"
   },
   {
-    "path": "src/utils/format.ts",
+    "file_path": "src/utils/format.ts",
     "line_count": 17,
     "size": 489,
     "language": "ts"
   },
   {
-    "path": "src/styles/button.module.css",
+    "file_path": "src/styles/button.module.css",
     "line_count": 16,
     "size": 167,
     "language": "css"
   },
   {
-    "path": "src/lib/store.ts",
+    "file_path": "src/lib/store.ts",
     "line_count": 15,
     "size": 329,
     "language": "ts"
   },
   {
-    "path": "src/bench/clone-under-threshold.ts",
+    "file_path": "src/bench/clone-under-threshold.ts",
     "line_count": 14,
     "size": 498,
     "language": "ts"
   },
   {
-    "path": "src/types/heritage-qualified.ts",
+    "file_path": "src/types/heritage-qualified.ts",
     "line_count": 14,
     "size": 249,
     "language": "ts"
   },
   {
-    "path": "src/bench/rename-complete/lib.ts",
+    "file_path": "src/bench/rename-complete/lib.ts",
     "line_count": 13,
     "size": 405,
     "language": "ts"
   },
   {
-    "path": "src/orphan.ts",
+    "file_path": "src/orphan.ts",
     "line_count": 13,
     "size": 347,
     "language": "ts"
   },
   {
-    "path": "src/bench/rename-complete/consumer.ts",
+    "file_path": "src/bench/rename-complete/consumer.ts",
     "line_count": 12,
     "size": 405,
     "language": "ts"

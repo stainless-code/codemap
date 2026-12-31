@@ -26,7 +26,7 @@ actions:
     description: "No entry file leads to this file, over imports or over a path in a script, config or string. `unreached_importers`: how many other files of this kind import it; they belong together. `named_in`: a comment, a document or another unreached file that names it. Before deleting it, ask whether somebody runs it by hand and whether something finds it by its folder; name such files in `entryFiles` of the Codemap config."
 ---
 
-Unused files, as far as the project shows: code files that no entry file reaches, with their size and what still names them.
+Files that no entry file reaches, with their size and what still names them.
 
 A file is reached when a chain of imports or names leads to it from a file that something loads without an import. The list says what was found, not what to delete.
 

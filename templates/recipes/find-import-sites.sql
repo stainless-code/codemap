@@ -2,7 +2,7 @@ WITH params(imported_name, module) AS (SELECT ?, ?)
 SELECT
   s.file_path,
   s.source,
-  s.line,
+  s.line AS line_start,
   s.column_start,
   s.column_end,
   s.imported_name,

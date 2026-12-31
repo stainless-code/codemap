@@ -194,7 +194,7 @@ describe("find-swallowed-errors", () => {
     expect(
       pick(
         recipe("find-swallowed-errors"),
-        "try_line_start",
+        "line_start",
         "catch_is_empty",
         "catch_logs_only",
       ),
@@ -260,7 +260,7 @@ describe("files-largest", () => {
     });
     codemap("--full");
 
-    expect(pick(recipe("files-largest"), "path")).toEqual([
+    expect(pick(recipe("files-largest"), "file_path")).toEqual([
       ["src/b.css"],
       ["scripts/c.sh"],
       ["src/a.ts"],

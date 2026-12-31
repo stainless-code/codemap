@@ -85,7 +85,11 @@ fn about_typescript(answer: &Answer) -> Value {
     fn clean(value: Value) -> Value {
         match value {
             Value::Array(rows) => {
-                let is_python = |row: &Value| row.to_string().contains(".py\"");
+                // `app/save.py` and `app/save.py:3`
+                let is_python = |row: &Value| {
+                    let row = row.to_string();
+                    row.contains(".py\"") || row.contains(".py:")
+                };
                 rows.into_iter().filter(|row| !is_python(row)).map(clean).collect()
             }
             Value::Object(fields) => fields

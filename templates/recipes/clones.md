@@ -45,7 +45,7 @@ actions:
     description: "The same run of tokens stands in every place of the group. Compare them."
 ---
 
-Copy-pasted token spans grouped across files, so duplicated blocks surface even when they sit inside different larger functions.
+Copied code in several places, also where only a part of a longer function was copied.
 
 Token-level clone groups from the opt-in detector (`clones: { enabled: true }` in the config, or `codemap --with-clones`). Every instance is a run of at least `clones.minTokens` code tokens — identifiers, literals, operators, statement kinds — found by a suffix array over all indexed TS/JS files. Structure markers (`/` closes, `f:*` field markers, `hole`) are matched but do not count toward the length. Spans shorter than the threshold are never stored. TS/JS only today — CSS token streams are not collected yet.
 

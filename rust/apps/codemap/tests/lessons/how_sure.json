@@ -131,7 +131,7 @@
         "params": "include_uncertain=1",
         "columns": ["file_path", "name", "used", "why"],
         "is": [
-          "named.spec.ts lost no only_in_own_file",
+          "named.spec.ts lost in_own_file only_in_own_file",
           "price.test-d.ts priced possibly called_by_test_tool",
           "price.test.ts lost no no_use_found",
           "start.ts x possibly file_not_imported"

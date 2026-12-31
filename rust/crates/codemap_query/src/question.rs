@@ -61,6 +61,8 @@ pub struct Prepared<'a> {
     /// For a list of unused things: the rows with everything that is uncertain,
     /// and without a limit.
     pub(crate) judged: OnceCell<Option<Rows>>,
+    /// How many edits there are without a limit.
+    pub(crate) edits: OnceCell<usize>,
 }
 
 impl<'a> Question<'a> {
@@ -68,7 +70,14 @@ impl<'a> Question<'a> {
     /// project that `config` describes.
     pub fn prepare(self, db: &'a Connection, config: &'a Config) -> Result<Prepared<'a>, String> {
         let gaps = tables::add_all(&self, db, config)?;
-        Ok(Prepared { question: self, db, config, gaps, judged: OnceCell::new() })
+        Ok(Prepared {
+            question: self,
+            db,
+            config,
+            gaps,
+            judged: OnceCell::new(),
+            edits: OnceCell::new(),
+        })
     }
 
     /// Whether it reads files that the index doesn't have. At an old commit,
@@ -90,6 +99,24 @@ impl<'a> Question<'a> {
             Some(Value::Text(text)) => text,
             _ => "",
         }
+    }
+
+    /// How many rows somebody wants, if not all.
+    pub(crate) fn row_limit(&self) -> Option<usize> {
+        match self.value("row_limit") {
+            Some(Value::Integer(limit)) => usize::try_from(*limit).ok(),
+            _ => None,
+        }
+    }
+
+    /// The values, with all rows.
+    pub(crate) fn without_row_limit(&self) -> Vec<Value> {
+        let params = self.recipe.map_or_default(Recipe::params);
+        let lifted = params.iter().zip(self.values).map(|(param, value)| match &*param.name {
+            "row_limit" => Value::Integer(-1),
+            _ => value.clone(),
+        });
+        lifted.collect()
     }
 
     /// The id of the recipe, or `""`.
@@ -123,6 +150,11 @@ impl<'a> Prepared<'a> {
     pub fn rows(&self) -> Result<Found, String> {
         let Self { question, db, config, .. } = self;
         sql::check(question.sql)?;
+        let id = question.bundled_id();
+        // What an edit says can depend on the others, so they are cut at the end.
+        let without_limit = is_filled(id, question.values).then(|| question.without_row_limit());
+        let question =
+            &Question { values: without_limit.as_deref().unwrap_or(question.values), ..*question };
         let (sql, values) = question.rows_sql.unwrap_or((question.sql, question.values));
         let mut rows = match self.judged()? {
             Some(judged) => uncertain::certain_rows(question, judged),
@@ -133,8 +165,7 @@ impl<'a> Prepared<'a> {
             let is_touched = touches(&rows.columns, files);
             rows.rows.retain(|row| is_touched(row));
         }
-        let id = question.bundled_id();
-        if !is_filled(id, question.values) {
+        if without_limit.is_none() {
             return Ok(Found::Rows(rows));
         }
         let rows = rows.to_objects();
@@ -147,9 +178,20 @@ impl<'a> Prepared<'a> {
             }
             None => For::Reading,
         };
-        fill_rows(db, config, id, question.values, rows, reader)
-            .map(Found::Edits)
-            .map_err(|problem| self.explain(problem))
+        let mut rows = fill_rows(db, config, id, question.values, rows, reader)
+            .map_err(|problem| self.explain(problem))?;
+        self.edits.get_or_init(|| rows.len());
+        rows.truncate(self.question.row_limit().unwrap_or(usize::MAX));
+        Ok(Found::Edits(rows))
+    }
+
+    /// How many edits there are without a limit, for a recipe that makes some.
+    pub(crate) fn count_edits(&self) -> Result<Option<usize>, String> {
+        if is_filled(self.question.bundled_id(), self.question.values) && self.edits.get().is_none()
+        {
+            self.rows()?;
+        }
+        Ok(self.edits.get().copied())
     }
 
     /// One read gives the rows, how many the limit cuts, and what is left out.

@@ -15,12 +15,16 @@ const PATHS: [&str; 8] =
     ["define_in", "entry", "file", "file_path", "in_file", "path", "path_prefix", "target"];
 const PATHS_OR_NAMES: [&str; 3] = ["entry", "module", "target"];
 const PATTERNS: [&str; 2] = ["in", "outside"];
+/// The limit that cuts nothing.
+const ALL: i64 = -1;
 /// Between the paths of `changed_files`.
 const SEPARATOR: &str = "\u{1e}";
 
+const ROW_LIMIT: &str = "row_limit";
+
 /// Whether a parameter only cuts the list.
 pub fn is_list_limit(param: &str) -> bool {
-    matches!(param, "row_limit" | "group_limit")
+    matches!(param, ROW_LIMIT | "group_limit")
 }
 
 /// `old=foo,new=bar`, on top of those of an option before it.
@@ -93,6 +97,43 @@ impl ParamKind {
 }
 
 impl Recipe {
+    /// A recipe that lists everything can be cut too, so that nobody has to know
+    /// which one can. It has to be the last value of the SQL.
+    pub(crate) fn with_row_limit(mut self) -> Self {
+        if self.params().iter().any(|param| param.name == ROW_LIMIT) {
+            return self;
+        }
+        let sql = js::trim(&self.sql);
+        self.sql = format!("{}\nLIMIT ?;\n", sql.strip_suffix(';').unwrap_or(sql));
+        self.params.get_or_insert_default().push(Param {
+            name: ROW_LIMIT.to_owned(),
+            kind: ParamKind::Number,
+            required: Some(false),
+            default: Some(ALL.into()),
+            no_limit: Some(ALL.into()),
+            changes_value: false,
+            things: None,
+            description: Some("Maximum rows to return (default -1, all)".to_owned()),
+        });
+        self
+    }
+
+    /// The same as [`Self::resolve`], for somebody who writes the edits.
+    pub fn resolve_edits(&self, given: &Values, root: Option<&Path>) -> Result<Resolved, String> {
+        let resolved = self.resolve(given, root)?;
+        let is_cut = |(param, cell): (&Param, &Cell)| {
+            let lists_all = param.name == ROW_LIMIT && param.default == param.no_limit;
+            lists_all && matches!(cell, Cell::Integer(limit) if *limit >= 0)
+        };
+        if !self.is_own && self.params().iter().zip(&resolved.0).any(is_cut) {
+            return Err(format!(
+                "codemap apply {id}: row_limit would leave out edits, and half of a change can break the code. Leave it out, or look at the first ones with `codemap query --recipe {id}`.",
+                id = self.id
+            ));
+        }
+        Ok(resolved)
+    }
+
     /// Checks what is given and adds the defaults. With `root`, paths count
     /// from there, also if they were given from the top of the repository.
     pub fn resolve(&self, given: &Values, root: Option<&Path>) -> Result<Resolved, String> {

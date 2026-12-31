@@ -58,7 +58,7 @@ struct Sure {
 const PLUG: (&str, &str) = ("plug.py", "def plug():\n    return 7\n");
 const FIXTURE: &str = "import pytest\n@pytest.fixture\ndef special():\n    return 1\n@pytest.fixture\ndef other():\n    return 1\n";
 const COMPUTED: &[&str] = &["possibly named_by_computed_name"];
-const OWN: &[&str] = &["no only_in_own_file"];
+const OWN: &[&str] = &["in_own_file only_in_own_file"];
 
 #[rustfmt::skip]
 const CASES: &[Sure] = &[
