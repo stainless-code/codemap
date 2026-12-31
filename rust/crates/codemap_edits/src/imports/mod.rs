@@ -18,8 +18,8 @@ use crate::target::Root;
 use sources::ImportSources;
 use unused::UnusedImports;
 
-/// The recipes whose rows are completed with what stands in the files.
-pub const RECIPES: [&str; 2] = ["unused-imports", "migrate-import-source"];
+/// Import statements to be changed.
+pub(crate) const RECIPES: [&str; 2] = ["unused-imports", "migrate-import-source"];
 
 /// Can't be in any file, so `apply` refuses the row.
 const IN_NO_FILE: &str = "\0codemap-stale-row";

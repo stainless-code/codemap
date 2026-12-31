@@ -54,6 +54,10 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`commit_move`** commits the files of the move and nothing else. On a disk that ignores case, Git keeps the old spelling of a name in a commit with `--only`. So a name that only changes its case is committed with everything that is staged, and refused if that is more.
 - **The edits are rows for `apply`,** and the new places are one more kind of change in `replace.rs`: first all texts are replaced at the old places, then the files get the new ones. Nothing is ever replaced there. If one step fails, everything goes back, and a folder that was made for the move is taken away again.
 
+## Exports that nobody imports
+
+`unexport/` is behind the recipe `remove-export-keyword`. It has no TypeScript version. `unimported-exports` says who imports what, so both always agree. `file.rs` then decides from the tree of each file: a type stays an export if another export needs it in its own type, also through types that aren't exported, because `tsc --declaration` has to name it. Where a type is written down, as in `function f(): number`, the code behind it doesn't count. What stays is in `skipped_uses`, each with a reason.
+
 ## Differences
 
 - **`const { fn } = require("./lib")`** and `await import("./lib")` become `{ go }` when `./lib` is certain to have the symbol. If codemap can't say, as in `{ fn } = lib` or `require("./nowhere")`, it leaves the variable alone and lists it. The TypeScript version writes `{ fn: go }`, and `go` is `undefined`. With `--define-in`, both versions only list these places.

@@ -266,6 +266,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 **New**
 
 - **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct. Also a tool of the servers.
+- **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
 - **`./View.jsx` leads to `View.tsx`,** as in TypeScript.
 
 ### What depends on the TypeScript version

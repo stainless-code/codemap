@@ -2,18 +2,13 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
+mod compiled;
+
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
+use compiled::{Project, git, text, tsconfig};
 use serde_json::Value;
-
-const STRICT: &str = r#""noEmit": true, "strict": true, "skipLibCheck": true, "types": [], "target": "esnext", "allowJs": true, "checkJs": true"#;
-
-struct Project {
-    _folder: tempfile::TempDir,
-    root: PathBuf,
-}
 
 /// What a move did, after a dry run that said the same.
 struct Moved {
@@ -21,97 +16,7 @@ struct Moved {
     answer: Value,
 }
 
-fn text(output: &Output) -> String {
-    let all = [output.stdout.as_slice(), output.stderr.as_slice()].concat();
-    String::from_utf8(all).unwrap()
-}
-
 impl Project {
-    fn new(files: &[(&str, &str)]) -> Self {
-        let folder = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(folder.path()).unwrap();
-        let project = Self { _folder: folder, root };
-        for (path, code) in files {
-            project.write(path, code);
-        }
-        project
-    }
-
-    fn write(&self, path: &str, text: &str) {
-        let path = self.root.join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    }
-
-    fn read(&self, path: &str) -> String {
-        fs::read_to_string(self.root.join(path)).unwrap()
-    }
-
-    fn has(&self, path: &str) -> bool {
-        self.root.join(path).exists()
-    }
-
-    fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_codemap"))
-            .current_dir(&self.root)
-            .env_remove("CODEMAP_ROOT")
-            .env_remove("CODEMAP_STATE_DIR")
-            .args(["--root", self.root.to_str().unwrap()])
-            .args(args)
-            .output()
-            .unwrap()
-    }
-
-    /// All files but those of codemap, with their texts.
-    fn files(&self) -> Vec<(String, Vec<u8>)> {
-        let mut files = Vec::new();
-        let mut folders = vec![self.root.clone()];
-        while let Some(folder) = folders.pop() {
-            for entry in fs::read_dir(folder).unwrap() {
-                let entry = entry.unwrap();
-                let kind = entry.file_type().unwrap();
-                let name = entry.file_name();
-                if kind.is_dir() {
-                    if name != ".codemap" && name != ".git" {
-                        folders.push(entry.path());
-                    }
-                } else if let Ok(text) = fs::read(entry.path()) {
-                    let path = entry.path();
-                    let below = path.strip_prefix(&self.root).unwrap().to_str().unwrap().to_owned();
-                    files.push((below.replace('\\', "/"), text));
-                }
-            }
-        }
-        files.sort();
-        files
-    }
-
-    /// What the compiler says, where the packages of this repository are installed.
-    fn compile(&self) -> String {
-        let tsc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/.bin/tsc");
-        if !tsc.exists() || cfg!(windows) || !self.has("tsconfig.json") {
-            return String::new();
-        }
-        text(&Command::new(tsc).current_dir(&self.root).args(["-p", "."]).output().unwrap())
-    }
-
-    fn links(&self) -> String {
-        let tables = "SELECT path, content_hash, '', '' FROM files
-            UNION ALL SELECT file_path, source, resolved_path, line_number FROM imports
-            UNION ALL SELECT file_path, re_export_source, re_export_resolved_path, name FROM exports
-            UNION ALL SELECT file_path, source_text, resolved_path, line_start FROM dynamic_imports
-            UNION ALL SELECT from_path, to_path, kind, '' FROM dependencies ORDER BY 1, 2, 3, 4";
-        let output = self.run(&["query", "--json", tables]);
-        assert!(output.status.success(), "{}", text(&output));
-        String::from_utf8(output.stdout).unwrap()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let output = self.run(args);
-        let answer = serde_json::from_slice(&output.stdout);
-        answer.unwrap_or_else(|_| panic!("{args:?}: {}", text(&output)))
-    }
-
     fn check_move(self, from: &str, to: &str) -> Moved {
         assert_eq!(self.compile(), "", "before the move");
         self.check_move_unchecked(from, to)
@@ -165,10 +70,6 @@ fn moved_with_places(files: &[(&str, &str)], from: &str, to: &str) -> Moved {
     let moved = Project::new(files).check_move(from, to);
     assert_eq!(moved.project.compile(), "", "after the move\n{}", moved.answer);
     moved
-}
-
-fn tsconfig(options: &str) -> String {
-    format!("{{ \"compilerOptions\": {{ {STRICT}, {options} }} }}\n")
 }
 
 #[test]
@@ -757,17 +658,6 @@ fn a_link_to_the_file_is_named() {
     assert_eq!(moved.left_alone(), ["link.ts:1 src/a.ts"]);
 }
 
-fn git(project: &Project, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(["-c", "user.name=a", "-c", "user.email=a@b.c", "-c", "commit.gpgsign=false"])
-        .args(args)
-        .current_dir(&project.root)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{args:?}: {}", text(&output));
-    String::from_utf8(output.stdout).unwrap()
-}
-
 fn paths(project: &Project) -> Vec<String> {
     project.files().into_iter().map(|(path, _)| path).collect()
 }
@@ -1040,4 +930,24 @@ fn python_is_not_followed() {
     assert!(said.contains(&format!("codemap move: src/a.py: {reason}.")), "{said}");
     let moved = project.check_move("src", "lib");
     assert_eq!(moved.left_alone(), ["lib/a.py:1 a.py"]);
+}
+
+#[test]
+fn a_way_to_a_folder_follows_it() {
+    let files = [
+        ("src/old/data/list.json", "[]\n"),
+        (
+            "src/old/in/a.js",
+            "new URL('../data', import.meta.url);\nnew URL('../data/', import.meta.url);\nnew URL('../../far/', import.meta.url);\n",
+        ),
+        ("src/far/b.js", "new URL('../old/data', import.meta.url);\n"),
+    ];
+    let moved = Project::new(&files).check_move("src/old", "lib/new");
+    let a = moved.project.read("lib/new/in/a.js");
+    assert_eq!(a, files[1].1.replace("../../far/", "../../../src/far/"));
+    assert_eq!(
+        moved.project.read("src/far/b.js"),
+        "new URL('../../lib/new/data', import.meta.url);\n"
+    );
+    assert_eq!(moved.left_alone(), [""; 0]);
 }

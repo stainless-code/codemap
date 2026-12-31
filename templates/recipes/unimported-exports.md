@@ -61,6 +61,11 @@ These count too:
 
 In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its export is listed here.
 
+## What to do with a row
+
+- **`used_in_file` = 1:** only the word `export` is extra. `codemap apply remove-export-keyword` takes it away, and lists with a reason what it leaves alone.
+- **`used_in_file` = 0:** nothing uses the code. Look at it, and delete it if that is right.
+
 ## Reading the results
 
 - **`used_in_file`** is 1 when the file itself uses the name outside its declaration. Then only the keyword `export` is extra, not the code.

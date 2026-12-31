@@ -187,9 +187,8 @@ impl Plan {
         if let Some(place) = self.new_places.get(path) {
             return place.clone();
         }
-        let is_whole = self.is_folder && self.emptied.contains(&self.from);
-        let below = path.strip_prefix(&*self.from).filter(|_| is_whole);
-        let below = below.filter(|rest| rest.starts_with('/') || rest.is_empty());
+        let goes = self.emptied.iter().any(|folder| folder == path);
+        let below = path.strip_prefix(&*self.from).filter(|_| goes);
         below.map_or_else(|| path.to_owned(), |rest| format!("{}{rest}", self.to))
     }
 

@@ -125,7 +125,6 @@ function namesIn(file: string): { line: number; name: string }[] {
 
 /** What TypeScript finds behind every import of the project. */
 function importsNow(): Map<string, Import[]> {
-  optionsOf.clear();
   const caches = new Map<ts.CompilerOptions, ts.ModuleResolutionCache>();
   const files = git(
     "ls-files",
@@ -164,15 +163,32 @@ function importsNow(): Map<string, Import[]> {
 }
 
 const sources = new Map<string, { changed: number; file: ts.SourceFile }>();
-let lastProgram: ts.Program | undefined;
+const lastPrograms = new Map<ts.CompilerOptions, ts.Program>();
 
-/** The errors in these files, as `line code`. */
-function errorsIn(files: readonly string[]): Map<string, string[]> {
+/**
+ * The errors in these files, as `line code text`. Before and after a move with the
+ * same settings, so that only an import can make a new one.
+ */
+function errorsIn(
+  files: ReadonlyMap<string, ts.CompilerOptions>,
+): Map<string, string[]> {
+  const groups = new Map<ts.CompilerOptions, string[]>();
+  for (const [file, options] of files) {
+    groups.set(options, [...(groups.get(options) ?? []), file]);
+  }
+  return new Map(
+    [...groups].flatMap(([options, group]) => [...errorsWith(options, group)]),
+  );
+}
+
+function errorsWith(
+  options: ts.CompilerOptions,
+  files: readonly string[],
+): Map<string, string[]> {
   const paths = files
     .filter((file) => CODE.test(file))
     .map((file) => join(root, file));
   if (paths.length === 0) return new Map();
-  const options = compilerOptions(paths[0]!);
   const host = ts.createCompilerHost(options);
   const read = host.getSourceFile.bind(host);
   host.getSourceFile = (path, ...more) => {
@@ -183,8 +199,13 @@ function errorsIn(files: readonly string[]): Map<string, string[]> {
     if (file) sources.set(path, { changed, file });
     return file;
   };
-  const program = ts.createProgram(paths, options, host, lastProgram);
-  lastProgram = program;
+  const program = ts.createProgram(
+    paths,
+    options,
+    host,
+    lastPrograms.get(options),
+  );
+  lastPrograms.set(options, program);
   return new Map(
     paths.map((path) => {
       const file = program.getSourceFile(path);
@@ -336,9 +357,13 @@ for (let done = 0; done < Number(count); done++) {
   ]
     .filter((file) => CODE.test(file))
     .slice(0, 40);
-  const oldErrors = errorsIn(
-    touched.map((file) => oldPlaces.get(file) ?? file),
+  const touchedNow = new Map(
+    touched.map((file) => {
+      const old = oldPlaces.get(file) ?? file;
+      return [old, compilerOptions(join(root, old))] as const;
+    }),
   );
+  const oldErrors = errorsIn(touchedNow);
 
   const started = performance.now();
   const answer = move(from, to);
@@ -356,7 +381,9 @@ for (let done = 0; done < Number(count); done++) {
 
   const after = importsNow();
   const lost = lostImports(after, placeOf, named);
-  const newErrors = errorsIn(touched);
+  const newErrors = errorsIn(
+    new Map([...touchedNow].map(([old, options]) => [placeOf(old), options])),
+  );
   for (const [file, errors] of newErrors) {
     const known = (oldErrors.get(oldPlaces.get(file) ?? file) ?? []).map(
       (error) => error.split(" ").slice(0, 2).join(" "),

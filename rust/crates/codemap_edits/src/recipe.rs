@@ -22,6 +22,7 @@ use crate::rename::skipped::Unseen;
 use crate::rename::{Project, RECIPE as RENAME, Rename, Renamed};
 use crate::rows::Row;
 use crate::target::Root;
+use crate::unexport::{RECIPE as UNEXPORT, Unexport, Unexported};
 use crate::{Place, Problem};
 
 /// What has to be known of a recipe.
@@ -95,6 +96,10 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
     let known = if recipe.is_bundled { recipe.id } else { "" };
     let (rows, skipped) = if known == RENAME {
         project.rename(db, recipe.sql, values, !pass.written.is_empty())?
+    } else if known == UNEXPORT {
+        let Unexported { rows, left_alone } =
+            project.unexport(db, &read_rows(db, recipe.sql, values)?)?;
+        (rows, left_alone)
     } else {
         let rows = read_rows(db, recipe.sql, values)?;
         let rows = project.fill(db, known, rows, For::Applying)?;
@@ -177,6 +182,9 @@ impl<'a> LazyProject<'a> {
         rows: Vec<Row>,
         reader: For,
     ) -> Result<Vec<Row>, Problem> {
+        if recipe == UNEXPORT {
+            return Ok(self.unexport(db, &rows)?.rows);
+        }
         if !imports::RECIPES.contains(&recipe) {
             return Ok(rows);
         }
@@ -189,6 +197,11 @@ impl<'a> LazyProject<'a> {
         let rows = fill.rows(recipe, rows);
         ask.finish()?;
         Ok(rows)
+    }
+
+    fn unexport(&self, db: &Connection, rows: &[Row]) -> Result<Unexported, Problem> {
+        let modules = || self.modules();
+        Unexport { db, root: &self.config.root, modules: &modules }.run(rows)
     }
 
     fn rename(

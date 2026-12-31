@@ -132,6 +132,11 @@ impl Modules {
         self.resolver.tsconfigs().jsx_for(&self.root.join(file))
     }
 
+    /// `noUnusedLocals` of a tsconfig: a name that nothing uses is an error.
+    pub fn refuses_unused_locals(&self, file: &str) -> bool {
+        self.resolver.tsconfigs().refuses_unused_locals(&self.root.join(file))
+    }
+
     /// Fills `resolved_path` of `imports`, `exports` and `dynamic_imports`, and
     /// the table `dependencies`.
     pub fn resolve_imports(&self, db: &Connection) -> rusqlite::Result<()> {

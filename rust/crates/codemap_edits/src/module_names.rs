@@ -6,15 +6,17 @@ use std::sync::LazyLock;
 
 use codemap_js::oxc::ast::ast::{
     Argument, CallExpression, ExportAllDeclaration, ExportFromDeclaration, Expression,
-    ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, NewExpression, StringLiteral,
-    TSExternalModuleDeclaration, TSImportEqualsDeclaration, TSImportType, TSModuleReference,
+    ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, NewExpression, Statement,
+    StringLiteral, TSExternalModuleDeclaration, TSImportEqualsDeclaration, TSImportType,
+    TSModuleReference,
 };
 use codemap_js::oxc::ast_visit::{Visit, walk};
 use codemap_js::oxc::span::{GetSpan, Span};
 use codemap_js::{Allocator, Source, string, string_text};
-use codemap_modules::ImportKind;
+use codemap_modules::{ImportKind, Modules};
 use rayon::prelude::*;
 use regex::Regex;
+use rustc_hash::FxHashSet;
 
 use crate::ask::Ask;
 use crate::sources::read_text;
@@ -61,6 +63,30 @@ pub(crate) fn find_module_names(ask: &Ask, root: &Path, module: &str) -> Vec<(St
         Some(lines.collect::<Vec<_>>())
     };
     files.into_par_iter().filter_map(lines_in).flatten().collect()
+}
+
+/// The files that another one adds to, with `declare module "./a"`.
+pub(crate) fn augmented_modules(ask: &Ask, root: &Path, modules: &Modules) -> FxHashSet<String> {
+    let files =
+        ask.texts("SELECT path FROM files WHERE language IN ('ts', 'tsx', 'mts', 'cts')", []);
+    let names_in = |file: String| {
+        let text = read_text(root, &file).filter(|text| text.contains("declare module"))?;
+        let arena = Allocator::default();
+        let source = Source::read(&arena, &file, &text)?;
+        let declared = source.program.body.iter().filter_map(|statement| match statement {
+            Statement::TSExternalModuleDeclaration(it) => {
+                Some(string(&arena, it.id.value).to_owned())
+            }
+            _ => None,
+        });
+        Some((file, declared.collect::<Vec<_>>()))
+    };
+    let found: Vec<_> = files.into_par_iter().filter_map(names_in).collect();
+    let resolve = |(file, names): &(String, Vec<String>)| {
+        let paths = names.iter().map(|name| modules.resolve(file, name, ImportKind::Import));
+        paths.flatten().collect::<Vec<_>>()
+    };
+    found.iter().flat_map(resolve).collect()
 }
 
 /// All in the code of a file, but not those in comments.

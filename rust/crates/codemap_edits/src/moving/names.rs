@@ -166,15 +166,14 @@ impl Names<'_> {
                 if path.starts_with('.') { path.to_owned() } else { format!("./{path}") };
             return self.import_after_move(file, &with_dot, ImportKind::Import);
         }
-        let new_target = self.plan.place_of(&target);
-        let is_same = |place: &str, target: &str| join(folder_of(place), path) == target;
-        if is_same(place, new_target) {
+        let end = if path.ends_with('/') { "/" } else { "" };
+        let new_target = self.plan.place_of_any(target.trim_end_matches('/'));
+        if join(folder_of(place), path) == format!("{new_target}{end}") {
             return Then::Stays;
         }
-        let folder = self.root.join(folder_of(place));
-        let way = way(&codemap_project::paths::resolve(&folder, ""), &self.root.join(new_target));
+        let folder = codemap_project::paths::resolve(self.root, folder_of(place));
+        let way = way(&folder, &self.root.join(&new_target));
         let has_dot = !path.starts_with('.') || way.starts_with("../");
-        let end = if path.ends_with('/') && !way.ends_with('/') { "/" } else { "" };
         let start = if has_dot { "" } else { "./" };
         Then::Becomes(format!("{start}{way}{end}{}", &name[path.len()..]))
     }

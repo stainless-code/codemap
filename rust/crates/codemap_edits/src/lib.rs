@@ -18,13 +18,14 @@ mod replace;
 mod rows;
 mod sources;
 mod target;
+mod unexport;
 mod until_empty;
 
 pub use answer::{Answer, ChangedFile, Conflict, Mode, Place, Reason, StoppedBy, Summary};
 pub use apply::{apply_rows, with_edits};
 pub use commit::{commit, commit_move};
 pub use evidence::evidence_hash;
-pub use imports::{For, RECIPES as FILLED_RECIPES};
+pub use imports::For;
 pub use line_edits::{Claim, Refused, claim, occurrences};
 pub use moving::{
     ChangedName, LeftAlone, MoveAnswer, MoveRequest, MoveSummary, MovedFile, move_files,
@@ -36,6 +37,9 @@ pub use rows::{Row, read_rows};
 pub use until_empty::apply_until_empty;
 
 use std::fmt;
+
+/// The recipes whose rows are completed with what stands in the files.
+pub const FILLED_RECIPES: [&str; 3] = [imports::RECIPES[0], imports::RECIPES[1], unexport::RECIPE];
 
 /// Why there is no answer.
 #[derive(Debug)]

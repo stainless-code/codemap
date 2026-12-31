@@ -263,6 +263,13 @@ impl Tsconfigs {
         }
     }
 
+    pub(crate) fn refuses_unused_locals(&self, file: &Path) -> bool {
+        let is_set = |config: &PathBuf| {
+            self.merged_of(config).options.no_unused_locals == Some(Value::Bool(true))
+        };
+        self.configs_for(file).iter().any(is_set)
+    }
+
     /// The config that includes the file, or else those beside each other.
     fn configs_for(&self, file: &Path) -> Vec<PathBuf> {
         match &self.setting {
