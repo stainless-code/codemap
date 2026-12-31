@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `CPrint` of `LightWindow` (src/tui/light.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "LightWindow.CPrint",
+      "--in",
+      "src/tui/light.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/tui/light.go#LightWindow.PaintSectionFrame",
+    "src/tui/light.go#LightWindow.drawBorder",
+    "src/tui/light.go#LightWindow.drawHLine",
+    "src/tui/light_test.go#TestLightRendererSGRDeduplication"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

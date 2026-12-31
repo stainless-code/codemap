@@ -1,0 +1,16 @@
+{
+  "kind": "imports",
+  "question": "Which files import a package with a dot, so that its names stand in the file as if they were its own?",
+  "project": "hugo",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT file_path FROM import_specifiers WHERE imported_name = '*' AND local_name = '*' AND file_path LIKE '%.go'"
+    ]
+  },
+  "unit": "files",
+  "answer": ["tpl/internal/go_templates/htmltemplate/template_test.go"],
+  "found": "go/ast",
+  "with_tests": true
+}

@@ -1,0 +1,22 @@
+{
+  "kind": "callers",
+  "question": "Who calls `Init` (src/algo/algo.go), with tests and in files for any system?",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Init",
+      "--in",
+      "src/algo/algo.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": ["src/algo/algo_test.go#init", "src/options.go#postProcessOptions"],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

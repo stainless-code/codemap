@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `Delete` of the interface `Store` (server/etcdserver/api/v2store/store.go), with tests?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Store.Delete",
+      "--in",
+      "server/etcdserver/api/v2store/store.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "server/etcdserver/api/membership/storev2_test.go#TestIsMetaStoreOnly",
+    "tests/integration/v2store/store_test.go#TestRootRdOnly",
+    "tests/integration/v2store/store_test.go#TestStoreDeleteDirectory",
+    "tests/integration/v2store/store_test.go#TestStoreDeleteDirectoryFailsIfNonRecursiveAndDir",
+    "tests/integration/v2store/store_test.go#TestStoreDeleteValue",
+    "tests/integration/v2store/store_test.go#TestStoreWatchDelete",
+    "tests/integration/v2store/store_test.go#TestStoreWatchDeleteWithHiddenKey",
+    "tests/integration/v2store/store_test.go#TestStoreWatchRecursiveDelete",
+    "tests/integration/v2store/store_test.go#TestStoreWatchRecursiveDeleteWithHiddenKey"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

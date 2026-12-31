@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "On which lines is `mustReduceResolution` called?",
+  "project": "prometheus",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=mustReduceResolution"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "model/histogram/float_histogram.go:418",
+    "model/histogram/float_histogram.go:419",
+    "model/histogram/float_histogram.go:423",
+    "model/histogram/float_histogram.go:424",
+    "model/histogram/float_histogram.go:608",
+    "model/histogram/float_histogram.go:609",
+    "model/histogram/float_histogram.go:612",
+    "model/histogram/float_histogram.go:613",
+    "model/histogram/generic_test.go:211",
+    "model/histogram/generic_test.go:220",
+    "model/histogram/generic_test.go:259",
+    "model/histogram/generic_test.go:268"
+  ],
+  "found": "go/ast",
+  "with_tests": true
+}

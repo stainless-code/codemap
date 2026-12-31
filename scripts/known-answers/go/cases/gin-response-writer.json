@@ -1,0 +1,22 @@
+{
+  "kind": "structure",
+  "question": "Which methods does the interface `ResponseWriter` in response_writer.go declare itself?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND s.parent_name = 'ResponseWriter' AND s.file_path = 'response_writer.go'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "response_writer.go#ResponseWriter.Status",
+    "response_writer.go#ResponseWriter.Size",
+    "response_writer.go#ResponseWriter.WriteString",
+    "response_writer.go#ResponseWriter.Written",
+    "response_writer.go#ResponseWriter.WriteHeaderNow",
+    "response_writer.go#ResponseWriter.Pusher"
+  ],
+  "found": "go/ast"
+}

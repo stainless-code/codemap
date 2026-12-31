@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `SetErr` of `Record` (log/record.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Record.SetErr",
+      "--in",
+      "log/record.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "log/logtest/recorder_test.go#TestRecorderLoggerEmitAndReset",
+    "log/record_test.go#TestRecordErr",
+    "sdk/log/logger_attrs_test.go#TestLoggerEmitDuplicateExceptionAttributes",
+    "sdk/log/logger_bench_test.go#BenchmarkLoggerSetErrAndEmit",
+    "sdk/log/logger_test.go#TestLoggerEmit",
+    "sdk/log/logger_test.go#TestNewRecordAddsExceptionAttrs",
+    "sdk/log/logger_test.go#TestNewRecordExceptionAttributePrecedence",
+    "sdk/log/logger_test.go#TestNewRecordNilPanicPropagates",
+    "sdk/log/logger_test.go#TestNewRecordTypedNilError"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

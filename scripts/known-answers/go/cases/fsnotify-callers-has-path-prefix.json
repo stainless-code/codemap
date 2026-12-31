@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `hasPathPrefix` (fsnotify.go), with tests and in files for any system?",
+  "project": "fsnotify",
+  "ask": {
+    "codemap": [
+      "impact",
+      "hasPathPrefix",
+      "--in",
+      "fsnotify.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "backend_inotify.go#inotify.handleEvent",
+    "backend_inotify.go#watches.removePath",
+    "backend_windows.go#readDirChangesW.readEvents"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD",
+  "with_tests": true
+}
