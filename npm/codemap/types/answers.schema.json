@@ -3415,6 +3415,10 @@
         "by_name": {
           "type": "boolean"
         },
+        "as_type": {
+          "type": "boolean",
+          "description": "A use without a call that only names a type: `shop: Shop`."
+        },
         "not_followed": {
           "type": "boolean"
         },
@@ -3508,6 +3512,12 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "uses_as_type": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "How many of these only name a type."
         }
       },
       "required": [
@@ -4194,6 +4204,10 @@
         },
         "to": {
           "type": "string"
+        },
+        "symbol": {
+          "type": "string",
+          "description": "What moves from the one file to the other. Nothing if the file itself moves."
         }
       },
       "required": [
@@ -4213,10 +4227,12 @@
           "minimum": 0
         },
         "before": {
-          "type": "string"
+          "type": "string",
+          "description": "Empty for what is new there."
         },
         "after": {
-          "type": "string"
+          "type": "string",
+          "description": "Empty for what is gone."
         }
       },
       "required": [
@@ -4260,6 +4276,11 @@
           "format": "uint",
           "minimum": 0
         },
+        "symbols_moved": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
         "files_changed": {
           "type": "integer",
           "format": "uint",
@@ -4284,6 +4305,7 @@
       },
       "required": [
         "files_moved",
+        "symbols_moved",
         "files_changed",
         "names_changed",
         "left_alone",

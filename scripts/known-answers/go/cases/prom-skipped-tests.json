@@ -1,0 +1,19 @@
+{
+  "kind": "tests",
+  "question": "Which tests in tsdb/ always skip themselves, with `t.Skip` as their first line?",
+  "project": "prometheus",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name, file_path, line_start FROM test_suites WHERE is_skipped = 1 AND file_path LIKE 'tsdb/%'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "TestSparseHistogramSpaceSavings",
+    "TestQuerier_ShouldNotPanicIfHeadChunkIsTruncatedWhileReadingQueriedChunks",
+    "TestChunkQuerier_ShouldNotPanicIfHeadChunkIsTruncatedWhileReadingQueriedChunks"
+  ],
+  "found": "go/ast"
+}

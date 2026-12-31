@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `GetOpCodes` of `sequenceMatcher` (internal/ztest/diff.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "fsnotify",
+  "ask": {
+    "codemap": [
+      "impact",
+      "sequenceMatcher.GetOpCodes",
+      "--in",
+      "internal/ztest/diff.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "internal/ztest/diff.go#sequenceMatcher.GetGroupedOpCodes",
+    "internal/ztest/diff_test.go#TestGetOptCodes",
+    "internal/ztest/diff_test.go#TestWithAsciiOnDelete",
+    "internal/ztest/diff_test.go#TestWithAsciiOneInsert"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD",
+  "with_tests": true
+}

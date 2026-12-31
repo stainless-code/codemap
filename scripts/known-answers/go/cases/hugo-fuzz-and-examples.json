@@ -1,0 +1,32 @@
+{
+  "kind": "tests",
+  "question": "Which fuzz tests and examples are there? `ExampleConfig` in hugolib/config.go is none, because its file has another ending.",
+  "project": "hugo",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name, file_path, line_start FROM test_suites WHERE (name GLOB 'Fuzz*' OR name GLOB 'Example*') AND parent_suite_id IS NULL AND file_path LIKE '%.go'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "FuzzParsePath",
+    "FuzzInputSourceMapChecker",
+    "FuzzParse",
+    "Example",
+    "Example_autoescaping",
+    "Example_escape",
+    "ExampleTemplate_Delims",
+    "ExampleTemplate_block",
+    "ExampleTemplate_glob",
+    "ExampleTemplate_parsefiles",
+    "ExampleTemplate_helpers",
+    "ExampleTemplate_share",
+    "ExampleTemplate",
+    "ExampleTemplate_func",
+    "ExampleTemplate_funcs",
+    "ExampleTemplate_if"
+  ],
+  "found": "go/ast"
+}

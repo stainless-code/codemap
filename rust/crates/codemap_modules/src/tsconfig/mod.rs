@@ -64,6 +64,8 @@ pub struct Jsx {
     pub mode: Option<String>,
     pub factory: Option<String>,
     pub fragment: Option<String>,
+    /// `jsxImportSource`
+    pub import_source: Option<String>,
     /// `reactNamespace`
     pub namespace: Option<String>,
 }
@@ -264,6 +266,7 @@ impl Tsconfigs {
             mode: text(&options.jsx),
             factory: text(&options.jsx_factory),
             fragment: text(&options.jsx_fragment_factory),
+            import_source: text(&options.jsx_import_source),
             namespace: text(&options.react_namespace),
         }
     }

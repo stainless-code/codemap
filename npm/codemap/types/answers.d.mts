@@ -962,6 +962,8 @@ interface ImpactMatch {
   line_start?: number;
   via_base?: boolean;
   by_name?: boolean;
+  /** A use without a call that only names a type: `shop: Shop`. */
+  as_type?: boolean;
   not_followed?: boolean;
   call_lines?: number[];
   /** If there is more than one. */
@@ -987,6 +989,8 @@ interface ImpactSummary {
   uses?: number;
   uses_by_name?: number;
   uses_without_call?: number;
+  /** How many of these only name a type. */
+  uses_as_type?: number;
 }
 
 /** Why the walk ended. */
@@ -1189,12 +1193,16 @@ interface MoveAnswer {
 interface MovedFile {
   from: string;
   to: string;
+  /** What moves from the one file to the other. Nothing if the file itself moves. */
+  symbol?: string;
 }
 
 interface ChangedName {
   file_path: string;
   line_start: number;
+  /** Empty for what is new there. */
   before: string;
+  /** Empty for what is gone. */
   after: string;
 }
 
@@ -1208,6 +1216,7 @@ interface LeftAlone {
 
 interface MoveSummary {
   files_moved: number;
+  symbols_moved: number;
   /** Files with a changed import, also those that moved. */
   files_changed: number;
   names_changed: number;

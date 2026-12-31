@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Who calls `defaultIDGenerator` (sdk/trace/id_generator.go), with tests and in files for any system?",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "defaultIDGenerator",
+      "--in",
+      "sdk/trace/id_generator.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "sdk/trace/id_generator_test.go#TestNewIDs",
+    "sdk/trace/id_generator_test.go#TestNewSpanID",
+    "sdk/trace/id_generator_test.go#TestNewSpanIDWithInvalidTraceID",
+    "sdk/trace/provider.go#ensureValidTracerProviderConfig",
+    "sdk/trace/sampling_test.go#TestTraceIdRatioSamplesInclusively",
+    "sdk/trace/trace_test.go#TestIDsRoundTrip",
+    "sdk/trace/trace_test.go#TestSampling"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

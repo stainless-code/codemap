@@ -1,4 +1,4 @@
-//! `codemap move`: gives a file a new place.
+//! `codemap move`: gives a file, a folder or a declaration a new place.
 
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -20,6 +20,7 @@ const MOST_PLACES: usize = 20;
 
 const HELP: &str = include_str!("move-help.txt");
 
+#[expect(clippy::struct_excessive_bools, reason = "each one is an option of its own")]
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Options {
     from: String,
@@ -27,6 +28,7 @@ struct Options {
     is_dry_run: bool,
     is_agreed: bool,
     is_json: bool,
+    keeps_export: bool,
     commit: Option<String>,
 }
 
@@ -43,6 +45,7 @@ fn read(args: &[String]) -> Result<Options, Refusal> {
             "--dry-run" => options.is_dry_run = true,
             "--yes" => options.is_agreed = true,
             "--json" => options.is_json = true,
+            "--keep-export" => options.keeps_export = true,
             "--commit" => {
                 let message = left.next().filter(|text| !text.is_empty() && !text.starts_with('-'));
                 options.commit = Some(
@@ -107,6 +110,7 @@ fn run_move(project: &Project, options: &Options) -> Result<Option<MoveAnswer>, 
         to: &options.to,
         mode: Mode::DryRun,
         commits: options.commit.is_some(),
+        keeps_export: options.keeps_export,
     };
     let open = || open_index(&config, &need);
     if !options.is_agreed {
@@ -142,6 +146,11 @@ fn describe(answer: &MoveAnswer, options: &Options) -> String {
     let is_done = answer.mode == Mode::Apply;
     let verb = if is_done { "moved" } else { "would move" };
     match &*answer.moved {
+        [first, ..] if first.symbol.is_some() => {
+            let symbols = answer.moved.iter().filter_map(|it| it.symbol.as_deref());
+            let names = symbols.collect::<Vec<_>>().join(", ");
+            _ = writeln!(text, "move: {verb} {names} from {} to {}", first.from, first.to);
+        }
         [file] => _ = writeln!(text, "move: {verb} {} to {}", file.from, file.to),
         files => {
             let (from, to, count) = (&options.from, &options.to, js::counted(files.len(), "file"));
@@ -154,7 +163,12 @@ fn describe(answer: &MoveAnswer, options: &Options) -> String {
     _ = writeln!(text, "move: {verb} {names} in {files}");
     for name in &answer.changed {
         let (path, line) = (&name.file_path, name.line_start);
-        _ = writeln!(text, "  - {path}:{line} {} -> {}", name.before, name.after);
+        let what = match (&*name.before, &*name.after) {
+            ("", after) => format!("+ {after}"),
+            (before, "") => format!("- {before}"),
+            (before, after) => format!("{before} -> {after}"),
+        };
+        _ = writeln!(text, "  - {path}:{line} {what}");
     }
     if summary.left_alone == 0 {
         text += "move: nothing is left to check by hand.\n";
@@ -202,9 +216,10 @@ mod tests {
 
     #[test]
     fn reads_two_paths_and_the_options() {
-        let options = read_line("a.ts --json b.ts --yes").unwrap();
+        let options = read_line("a.ts --json b.ts --yes --keep-export").unwrap();
         assert_eq!((&*options.from, &*options.to), ("a.ts", "b.ts"));
         assert!(options.is_json && options.is_agreed && !options.is_dry_run);
+        assert!(options.keeps_export);
     }
 
     #[test]

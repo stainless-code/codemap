@@ -3,7 +3,8 @@
 
 use std::fmt::Write;
 
-use codemap_text::{CloneTokens, Lines, count, hash};
+use codemap_facts::TokenList;
+use codemap_text::{CloneTokens, Lines, hash};
 use ruff_python_ast::token::{Token, TokenKind};
 use ruff_python_ast::visitor::source_order::{SourceOrderVisitor, TraversalSignal};
 use ruff_python_ast::{AnyNodeRef, BoolOp, CmpOp, Expr, Operator, Singleton, Stmt, UnaryOp};
@@ -21,7 +22,7 @@ pub(crate) fn tokens(
     tokens: &[Token],
     docstrings: &[TextRange],
 ) -> CloneTokens {
-    let (mut texts, mut places, mut found) = (String::from("["), String::from("["), 0);
+    let mut list = TokenList::default();
     let mut docstrings = docstrings.iter().peekable();
     for token in tokens {
         let range = token.range();
@@ -43,16 +44,10 @@ pub(crate) fn tokens(
             // With something in front, because `/` alone ends a block.
             _ => format!("t:{text}"),
         };
-        let before = if found == 0 { "" } else { "," };
         // Numbers and operators hold no quote and no backslash.
-        write!(texts, "{before}\"{text}\"").expect("a string takes everything");
-        write!(places, "{before}{}", lines.line(range.start().to_u32()))
-            .expect("a string takes everything");
-        found += 1;
+        list.add(&text, lines.line(range.start().to_u32()));
     }
-    texts.push(']');
-    places.push(']');
-    CloneTokens { count: count(found), tokens: texts, lines: places }
+    list.finish()
 }
 
 /// They may hold what nobody should find in the index, and anything else that
