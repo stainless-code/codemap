@@ -127,3 +127,21 @@ fn a_script_without_an_ending_is_a_file() {
         assert_eq!(impact.target.matched_in, ["bin/release"], "{path}");
     }
 }
+
+#[test]
+fn a_function_and_a_method_with_one_name() {
+    let both = "def load(x): pass
+class Shop:
+    def load(self): pass
+    def go(self): self.load()
+";
+    let impact = ask(&[("shop.py", both)], "load");
+    let start = "shop.py has `load` and `Shop.load`, and this covers all of them. \
+         `impact Shop.load` asks for that one alone. `load` has 1 direct caller in 1 file.";
+    assert!(impact.answer.starts_with(start), "{}", impact.answer);
+    let impact = ask(&[("shop.py", both)], "Shop.load");
+    assert!(impact.answer.starts_with("`Shop.load` has 1 direct caller"), "{}", impact.answer);
+    let class = ("shop.ts", "export class Shop { constructor() {} }\nnew Shop();\n");
+    let impact = ask(&[class], "Shop");
+    assert!(impact.answer.starts_with("`Shop` has 1 direct caller"), "{}", impact.answer);
+}

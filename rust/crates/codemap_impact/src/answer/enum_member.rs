@@ -84,6 +84,7 @@ pub(super) fn answer(
     let shown = if question.is_summary { Vec::new() } else { nearest_rows(&uses, limit) };
     let (matches, left_out) = with_code(db, project, &shown)?;
     let reach = Reach {
+        labels: &[],
         walk: &walk,
         rows: &uses,
         direct: &DirectRows::among(&uses),

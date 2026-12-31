@@ -1,6 +1,7 @@
 //! Functions that run although no code of the project calls them: the language
 //! does it, a decorator gets them, or a class whose code isn't there.
 
+use codemap_text::PLAIN_DECORATORS;
 use indexmap::IndexMap;
 use indexmap::map::Entry;
 use rusqlite::Connection;
@@ -9,6 +10,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{Importable, OpenCalls, WalkStep};
+use crate::languages::Languages;
 use crate::place::Place;
 use crate::sql::{is_zero, json, rows};
 
@@ -28,7 +30,7 @@ pub struct OutsideCaller {
     #[serde(skip_serializing_if = "is_zero")]
     pub more: usize,
     #[serde(skip)]
-    pub(super) is_property: bool,
+    pub(crate) is_property: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
@@ -47,6 +49,10 @@ pub enum Outsider {
     EntryFile,
     /// Nothing in the index imports its file, so something else may load it.
     FileNotImported,
+    /// It finds the function by its name.
+    TestTool,
+    /// The lists of unused code know a reason, which is `who`.
+    UnusedLists,
 }
 
 impl OutsideCaller {
@@ -83,6 +89,8 @@ impl OutsideCaller {
             Outsider::FileNotImported => format!(
                 "nothing that codemap reads imports `{who}`, and what else loads it may {call} `{name}`"
             ),
+            Outsider::TestTool => format!("`{who}` finds `{name}` by its name and runs it"),
+            Outsider::UnusedLists => describe_doubt(name, who, place),
             Outsider::Extends if who == "(expression)" => format!(
                 "`{class}` in {place} extends a class that codemap can't follow, which may {call} `{name}`"
             ),
@@ -93,6 +101,28 @@ impl OutsideCaller {
                 "`{class}` in {place} implements `{who}`, which isn't in the index, and whoever knows it may {call} `{name}`"
             ),
         }
+    }
+}
+
+/// The reasons that most names have, in words. The others stand for themselves, and the
+/// documentation of `unimported-exports` explains them.
+fn describe_doubt(name: &str, why: &str, place: &str) -> String {
+    let seen_at = if place.is_empty() { String::new() } else { format!(", see {place}") };
+    match why {
+        "in_public_package" => {
+            format!("others can install the package that {place} builds, and use `{name}`")
+        }
+        "called_by_test_tool" => {
+            format!("the test tool finds things like `{name}` by their name{seen_at}")
+        }
+        "named_in_text" => format!("a text names `{name}`{seen_at}"),
+        "file_not_imported" => {
+            format!("nothing imports its file, and what else loads it may use `{name}`")
+        }
+        "registered_by_base" => {
+            format!("the base class of `{name}` may keep a list of its subclasses{seen_at}")
+        }
+        why => format!("something outside of the code may use `{name}` (`{why}`){seen_at}"),
     }
 }
 
@@ -107,10 +137,91 @@ const CALLED_BY_LANGUAGE: [(&str, &str); 5] = [
 
 const FROM_OUTSIDE: &str = include_str!("outside_callers.sql");
 
+/// Classes of Python whose own code calls nothing that a class below adds, apart from
+/// methods such as `__len__`.
+fn is_plain_base(name: &str) -> bool {
+    const PLAIN: [&str; 24] = [
+        "ABC",
+        "BaseException",
+        "Enum",
+        "Exception",
+        "Flag",
+        "Generic",
+        "IntEnum",
+        "IntFlag",
+        "NamedTuple",
+        "Protocol",
+        "StrEnum",
+        "TypedDict",
+        "bytes",
+        "dict",
+        "float",
+        "frozenset",
+        "int",
+        "list",
+        "object",
+        "set",
+        "str",
+        "super",
+        "tuple",
+        "type",
+    ];
+    PLAIN.contains(&name) || name.ends_with("Error") || name.ends_with("Warning")
+}
+
+const TESTS: &str = "
+  SELECT t.framework
+  FROM json_each(?1) one
+  CROSS JOIN symbols s ON s.id = one.value
+  CROSS JOIN test_suites t ON t.file_path = s.file_path AND t.name = s.name
+    AND t.line_start BETWEEN s.line_start AND s.line_end
+  UNION
+  SELECT t.framework
+  FROM json_each(?1) one
+  CROSS JOIN symbols s ON s.id = one.value AND s.name IN (
+    'setup', 'setup_class', 'setup_method', 'teardown', 'teardown_class', 'teardown_method')
+  CROSS JOIN test_suites t ON t.file_path = s.file_path AND t.name = s.parent_name
+    AND s.line_start BETWEEN t.line_start AND t.line_end
+  LIMIT 1";
+
+/// The test tool that runs the target.
+fn find_test_tool(db: &Connection, open: &OpenCalls) -> rusqlite::Result<Option<OutsideCaller>> {
+    let Some(target) = open.steps.iter().find(|step| step.is_target) else { return Ok(None) };
+    let tools: Vec<String> = rows(db, TESTS, [json(&target.ids)], |row| row.get(0))?;
+    Ok(tools.into_iter().next().map(|tool| OutsideCaller {
+        name: target.name.clone(),
+        by: Outsider::TestTool,
+        who: tool,
+        class: None,
+        place: None,
+        more: 0,
+        is_property: false,
+    }))
+}
+
+/// `answer/python.rs` knows the decorators of a function, and what Python calls itself.
+fn counts_in_python(one: &OutsideCaller) -> bool {
+    match one.by {
+        Outsider::Extends => !is_plain_base(&one.who),
+        Outsider::ClassDecorator => {
+            !PLAIN_DECORATORS.contains(&one.who.rsplit('.').next().unwrap_or_default())
+        }
+        _ => false,
+    }
+}
+
 /// For the name of each target, whether the language calls it, and the first of the
 /// others. A decorator of the class or a class above may call any of its members, so
 /// that is only worth a word if nobody else is known.
-pub(super) fn find(db: &Connection, open: &OpenCalls) -> rusqlite::Result<Vec<OutsideCaller>> {
+pub(super) fn find(
+    db: &Connection,
+    open: &OpenCalls,
+    languages: Languages,
+) -> rusqlite::Result<Vec<OutsideCaller>> {
+    let is_script = languages != Languages::Others;
+    if !is_script && let Some(tool) = find_test_tool(db, open)? {
+        return Ok(vec![tool]);
+    }
     let is_property = !open.property.is_empty();
     let steps = if is_property { &open.property } else { &open.steps };
     let mut found = Vec::new();
@@ -120,8 +231,9 @@ pub(super) fn find(db: &Connection, open: &OpenCalls) -> rusqlite::Result<Vec<Ou
     let is_asked = |step: &&WalkStep| step.is_target && step.name != "constructor";
     for step in steps.iter().filter(is_asked) {
         let is_member = step.holder.is_some();
-        let by_language =
-            CALLED_BY_LANGUAGE.iter().find(|(name, _)| is_member && *name == step.name);
+        let by_language = CALLED_BY_LANGUAGE
+            .iter()
+            .find(|(name, _)| is_script && is_member && *name == step.name);
         found.extend(by_language.map(|(name, code)| OutsideCaller {
             name: (*name).to_owned(),
             by: Outsider::Language,
@@ -156,7 +268,8 @@ pub(super) fn find(db: &Connection, open: &OpenCalls) -> rusqlite::Result<Vec<Ou
     })?;
     let mut by_name: IndexMap<String, OutsideCaller> = IndexMap::new();
     let mut seen = FxHashSet::default();
-    for (_, one) in others.into_iter().filter(|(key, _)| seen.insert(*key)) {
+    let others = others.into_iter().filter(|(_, one)| is_script || counts_in_python(one));
+    for (_, one) in others.filter(|(key, _)| seen.insert(*key)) {
         match by_name.entry(one.name.clone()) {
             Entry::Vacant(first) => {
                 first.insert(one);

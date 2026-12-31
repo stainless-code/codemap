@@ -28,14 +28,15 @@ use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
 use crate::place::Place;
 use crate::possible_calls::{
-    NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
+    NotChecked, OpenCalls, OutsideCaller, PossibleCalls, find_possible_calls, find_unread_imports,
 };
 use crate::properties::{PropertyUses, find_property_uses};
-use crate::sql::{has_rows, is_false, is_zero};
+use crate::sql::{has_rows, is_false, is_zero, json, rows as read_rows};
 use crate::still_named::StillNamed;
 use crate::subtypes::find_unresolved_subtypes;
 use crate::target_kind::{NoFunction, PropertyKind, read_no_function};
 use crate::test_files::find_test_files;
+use crate::unused_lists::{UnusedLists, find_doubt};
 use crate::uses_as_type::{find_uses_as_type, is_member_of_type};
 use crate::walk::{
     Backend, BaseMember, CallerWalk, Direction, Directions, Edge, Kind, SkippedBackend, Target,
@@ -73,6 +74,8 @@ pub struct ImpactQuestion<'a> {
     pub is_summary: bool,
     /// What `Freshness` of the index warns of.
     pub index_warning: Option<&'a str>,
+    /// Asked about names in Python that nothing uses.
+    pub lists: Option<&'a dyn UnusedLists>,
 }
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
@@ -210,6 +213,13 @@ pub fn find_impact(
     })
 }
 
+const LABELS: &str = "
+  SELECT ifnull(s.parent_name || '.', '') || s.name AS label
+  FROM json_each(?) target CROSS JOIN symbols s ON s.id = target.value
+  WHERE s.name = ?
+  GROUP BY label
+  ORDER BY MIN(s.parent_name IS NOT NULL), MIN(s.line_start)";
+
 fn answer(
     db: &Connection,
     project: Option<&Config>,
@@ -266,6 +276,14 @@ fn answer(
     if no_function.as_ref().is_none_or(|found| found.may_hold_function) {
         add_uses_as_type(db, &target_ids, &rows, &mut uses)?;
     }
+    let is_used = !uses.is_empty()
+        || rows.iter().any(|row| row.direction == Direction::Up)
+        || no_function.as_ref().is_some_and(|found| !found.uses.is_empty());
+    if let Some(lists) = question.lists.filter(|_| !is_used && doubts.of_target.is_empty())
+        && let Some(doubt) = find_doubt(db, lists, &target_ids)?
+    {
+        doubts.add(doubt);
+    }
     let summary = summarize(&walk, &rows, &uses, property_uses.is_some(), doubts.terminated_by);
     let is_sure = is_indexed && !is_graph_broken && doubts.of_target.is_empty() && uses.is_empty();
     rows.extend(uses);
@@ -279,7 +297,10 @@ fn answer(
         || !direct.of(Group::Uses).is_empty();
     let still_named =
         if has_uses { None } else { find_still_named(db, &walk, &target_ids, &doubts)? };
+    let labels =
+        read_rows(db, LABELS, [json(&target_ids), walk.target.name.clone()], |row| row.get(0))?;
     let reach = Reach {
+        labels: &labels,
         walk: &walk,
         rows: &rows,
         direct: &direct,
@@ -413,6 +434,19 @@ struct Doubts {
     terminated_by: Termination,
     possible_calls: Option<PossibleCalls>,
     not_checked: Option<NotChecked>,
+}
+
+impl Doubts {
+    /// For a target without a known use.
+    fn add(&mut self, outside: OutsideCaller) {
+        let facts = [outside.sentence()];
+        self.notes.insert(0, notes::unchecked_note(&facts, false, "use"));
+        self.of_target.extend(facts);
+        if self.terminated_by == Termination::Exhausted {
+            self.terminated_by = Termination::NotEverythingChecked;
+        }
+        self.not_checked.get_or_insert_default().outside_callers.push(outside);
+    }
 }
 
 /// What is known when the callers are checked.

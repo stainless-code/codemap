@@ -6,6 +6,7 @@ use codemap_impact::{Directions, Impact, ImpactQuestion, Via, find_impact};
 use codemap_index::{Freshness, Need, Opened};
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths, paths};
+use codemap_query::RulesOfLists;
 use codemap_text::js;
 
 use crate::Project;
@@ -70,6 +71,7 @@ fn answer(project: &Project, request: &Request) -> Result<Impact, Refusal> {
         skip_via_base: request.skip_via_base,
         is_summary: request.is_summary,
         index_warning: warning.as_deref(),
+        lists: Some(&RulesOfLists(&config)),
     };
     find_impact(&db, Some(&config), &question).map_err(|error| Refusal(error.to_string()))
 }
