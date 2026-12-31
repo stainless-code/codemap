@@ -1729,7 +1729,14 @@
               "code": 0,
               "out": "{\"count\":0}\n",
               "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
-            }
+            },
+            "better": [
+              {
+                "before": "{\"count\":0}",
+                "after": "{\"count\":null}"
+              }
+            ],
+            "also_says": "src/%b isn't in the index, so this empty list says nothing about it. Check the path. Did you mean `src/a_b`?"
           },
           {
             "args": [
@@ -1745,7 +1752,14 @@
               "code": 0,
               "out": "{\"count\":0}\n",
               "err": "Added and removed lines are not measured in this answer (null), because that is off by default to keep a full index fast. Commit counts and dates are not affected. To measure the lines, set \"churn\": { \"lines\": true } in the Codemap config, then run `codemap`.\n"
-            }
+            },
+            "better": [
+              {
+                "before": "{\"count\":0}",
+                "after": "{\"count\":null}"
+              }
+            ],
+            "also_says": "SRC isn't in the index, so this empty list says nothing about it. Check the path. Did you mean `src`?"
           }
         ]
       }
@@ -1811,7 +1825,14 @@
               "code": 0,
               "out": "{\"count\":0}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "{\"count\":0}",
+                "after": "{\"count\":null}"
+              }
+            ],
+            "also_says": "src/%b isn't in the index, so this empty list says nothing about it. Check the path. Did you mean `src/a_b`?"
           },
           {
             "args": [
@@ -1827,7 +1848,14 @@
               "code": 0,
               "out": "{\"count\":0}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "{\"count\":0}",
+                "after": "{\"count\":null}"
+              }
+            ],
+            "also_says": "SRC isn't in the index, so this empty list says nothing about it. Check the path. Did you mean `src`?"
           }
         ]
       }
