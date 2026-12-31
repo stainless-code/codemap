@@ -228,16 +228,18 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE s.file_path = path AND s.name = same.name AND s.scope_local_id = 0
     )
   UNION ALL
-  -- `def setup(bot)` in each extension, wherever it is, and no code uses one of them:
-  -- a program asks for it by name.
+  -- `def setup(bot)` or `BOT = MailBot` in each extension, wherever it is, and no code
+  -- uses one of them: a program asks for it by name.
   SELECT 5, path, name, 'possibly', 'same_name_in_folder', NULL
   FROM (
-    SELECT s.file_path AS path, s.name,
-      COUNT(*) OVER (PARTITION BY s.signature) AS files,
-      MAX(EXISTS (SELECT 1 FROM bindings b WHERE b.resolved_symbol_id = s.id))
-        OVER (PARTITION BY s.signature) AS is_used
+    SELECT s.file_path AS path, s.name, COUNT(*) OVER same AS files,
+      MAX(EXISTS (
+        SELECT 1 FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
+        WHERE b.resolved_symbol_id = s.id AND r.is_write = 0
+      )) OVER same AS is_used
     FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
-      AND s.kind = 'function'
+      AND s.kind IN ('function', 'class', 'const', 'var')
+    WINDOW same AS (PARTITION BY s.name, iif(s.kind = 'function', s.signature, NULL))
   )
   WHERE files > 2 AND is_used = 0
   UNION ALL
@@ -272,7 +274,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
         AND h.base_qualified_name = 'migrations.Migration'
     ))
     -- `includeme` is what Pyramid asks a module for.
-    OR s.name IN ('urlpatterns', 'includeme')
+    OR s.name IN ('urlpatterns', 'includeme') OR s.name GLOB 'handler[45][0-9][0-9]'
     OR s.name GLOB '_jupyter_*' OR s.name GLOB '_load_jupyter_*'
     OR (m.place GLOB '*/templatetags/*' AND s.name = 'register')
     -- An extension of Sphinx

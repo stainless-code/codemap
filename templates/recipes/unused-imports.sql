@@ -172,7 +172,9 @@ sure AS (
   SELECT *,
     CASE
       WHEN NOT is_python THEN NULL
-      WHEN file_path IN (SELECT path FROM test_data_files) THEN 'test_data'
+      WHEN file_path IN (SELECT file_path FROM parse_errors) THEN 'syntax_error'
+      -- `{{cookiecutter.name}}/app.py` becomes a file of another project.
+      WHEN file_path GLOB '*{{*' OR file_path IN (SELECT path FROM test_data_files) THEN 'test_data'
       WHEN loads != '' THEN 'runs_when_loaded'
       -- A package may offer what its `__init__.py` imports, unless `__all__` says more.
       WHEN file_path GLOB '*__init__.py' AND NOT EXISTS (

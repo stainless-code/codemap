@@ -166,8 +166,10 @@ impl Builds {
                         .iter()
                         .any(|key| at(&table, key).and_then(Value::as_bool) == Some(false));
                 let mut names = ["project.name", "tool.poetry.name"].iter();
+                let does_build = table.contains_key("build-system");
                 let name = names.find_map(|key| at(&table, key)?.as_str().map(str::to_owned));
-                (table.contains_key("build-system"), name, !classifiers.is_empty())
+                // Without a build system, setuptools builds it if somebody asks.
+                (does_build || name.is_some(), name, does_build && !classifiers.is_empty())
             }
             // It is code, so only what stands there as a text counts.
             "setup.py" | "setup.cfg" => {

@@ -360,7 +360,10 @@ marked AS MATERIALIZED (
     EXISTS (
       SELECT 1 FROM symbols a
       WHERE a.file_path = u.file_path AND a.name = '__all__' AND a.scope_local_id = 0
-        AND json_valid(a.value) AND u.name IN (SELECT value FROM json_each(a.value))
+        -- SQLite may read this before the lines above.
+        AND u.name IN (
+          SELECT value FROM json_each(iif(a.name = '__all__' AND json_valid(a.value), a.value, '[]'))
+        )
     ) AS is_in_all,
     c.used AS uncertain,
     c.why AS uncertain_why,

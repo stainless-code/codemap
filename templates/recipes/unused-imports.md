@@ -46,7 +46,8 @@ Each row carries `source` (the module specifier), `unused_names` (a JSON array o
 
 - **`runs_when_loaded`:** the module does something when it is loaded, such as registering a handler. Python has no import without a name, so the edit can't keep the module and drop the name. `seen_at` is the module. In TypeScript and JavaScript the edit keeps it, see [below](#apply-scope).
 - **`passed_on`:** the file may only pass the name on. It is an `__init__.py` without an `__all__`, or a linter has to leave unused imports in it alone: `per-file-ignores` of Ruff or Flake8 with `F401`. `seen_at` is then the file with that setting.
-- **`test_data`:** the file is data that tests read.
+- **`test_data`:** the file is data that tests read, or a template with `{{…}}` in its path.
+- **`syntax_error`:** the file is broken, so codemap knows only a part of it.
 
 These rows are left out unless `include_uncertain` is set, and the answer says how many there are. An import that another file takes from here, or one with `# noqa`, `# pyflakes:ignore` or `# pylint: disable=unused-import`, has no row at all.
 

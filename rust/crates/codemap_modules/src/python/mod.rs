@@ -244,10 +244,13 @@ impl PythonModules {
         if let Some(source) = self.roots.sources_around(folder) {
             return self.roots.built_from(source);
         }
-        let (mut top, mut outermost) = (folder, None);
-        while !top.is_empty() && self.is_package(top) {
-            outermost = Some(name_of(top));
-            top = around(top);
+        // Below a package, a folder without an `__init__.py` can be imported too.
+        let (mut top, mut outermost, mut above) = (folder, None, folder);
+        while !above.is_empty() {
+            if self.is_package(above) {
+                (top, outermost) = (around(above), Some(name_of(above)));
+            }
+            above = around(above);
         }
         let package = self.roots.built_from(top)?;
         let has_name = |name: &str| {

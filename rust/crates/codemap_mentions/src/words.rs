@@ -42,16 +42,13 @@ pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMe
         words.into_iter().map(|word| (word, named_in.to_owned())).collect()
     })?;
     let mut first = BTreeMap::new();
-    for (Word { word, line, is_end }, named_in) in found {
+    for (Word { word, line, is_entry }, named_in) in found {
         let is_member = word.starts_with('.');
         for (path, name) in meanings.get(&word).into_iter().flatten() {
             // The name of a package in its own files is a label.
             let is_label = name.is_none()
                 && path.strip_suffix("__init__.py").is_some_and(|own| named_in.starts_with(own));
-            // `"Form"` in the file that has it is an entry of `__all__`, but not `"_form"`
-            // or `__name__ + ".Form"`.
-            let is_own_entry = *path == named_in && !is_end && !word.starts_with('_');
-            if !is_own_entry && !is_label {
+            if !is_label && !(is_entry && *path == named_in) {
                 let place = (named_in.clone(), line);
                 let known = first.entry((path, name, is_member)).or_insert_with(|| place.clone());
                 if place < *known {
@@ -83,7 +80,8 @@ fn add_names(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()> {
         if is_distinctive(name) {
             add(name.to_owned())?;
         }
-        if name.len() > 3 && !name.contains(char::is_lowercase) {
+        // `settings.PAGE_SIZE`, `tools._clean()`
+        if name.len() > 3 && (!name.contains(char::is_lowercase) || name.starts_with('_')) {
             add(format!(".{name}"))?;
         }
     }
@@ -139,8 +137,9 @@ fn is_distinctive(name: &str) -> bool {
 struct Word {
     word: String,
     line: u32,
-    /// The end of a text that begins with the name of a module: `f"{module}.Form"`.
-    is_end: bool,
+    /// It only repeats what the file declares: in its `__all__`, or in
+    /// `Item = TypeVar("Item")`.
+    is_entry: bool,
 }
 
 /// The known words, each with its first line. In quotes, a word is the whole text.
@@ -168,15 +167,27 @@ fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<Word> {
             _ => continue,
         };
         next = end;
-        if seen.contains(&(word, is_end)) || !meanings.contains_key(word) {
+        if seen.contains(word) || !meanings.contains_key(word) {
             continue;
         }
+        let is_entry = !is_end && repeats_declaration(text, sign, word);
         if !comments.get_or_insert_with(|| Comments::new(named_in, text)).has(sign) {
-            seen.insert((word, is_end));
-            found.push(Word { word: word.to_owned(), line: lines.at(sign), is_end });
+            if !is_entry {
+                seen.insert(word);
+            }
+            found.push(Word { word: word.to_owned(), line: lines.at(sign), is_entry });
         }
     }
     found
+}
+
+fn repeats_declaration(text: &str, at: usize, word: &str) -> bool {
+    let line = &text[text[..at].rfind('\n').map_or(0, |end| end + 1)..at];
+    let is_declared =
+        line.strip_prefix(word).is_some_and(|rest| rest.trim_ascii_start().starts_with([':', '=']));
+    // No list of names has a bracket inside.
+    is_declared
+        || text[..at].rfind("__all__").is_some_and(|start| !text[start..at].contains([']', ')']))
 }
 
 #[cfg(test)]
@@ -199,13 +210,13 @@ mod tests {
             .collect();
         let text = "a = 'the page_size'\n# 'ParentApp'\nb = x['page_size']\nc = \"ParentApp\"\nd = 'ParentApp'\ne = conf.SIZE + conf.SIZES + SIZE\nf = '%s.Reverse' % m\ng = f\"{m}.Outer\"\n";
         let found = words_in(text, "a.py", &meanings);
-        let word = |word: &str, line, is_end| Word { word: word.to_owned(), line, is_end };
+        let word = |word: &str, line| Word { word: word.to_owned(), line, is_entry: false };
         let expected = [
-            word("page_size", 3, false),
-            word("ParentApp", 4, false),
-            word(".SIZE", 6, false),
-            word("Reverse", 7, true),
-            word("Outer", 8, true),
+            word("page_size", 3),
+            word("ParentApp", 4),
+            word(".SIZE", 6),
+            word("Reverse", 7),
+            word("Outer", 8),
         ];
         assert_eq!(found, expected);
     }

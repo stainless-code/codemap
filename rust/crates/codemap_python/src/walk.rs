@@ -233,7 +233,7 @@ impl<'a> Walk<'a> {
     /// An import that is there on purpose, whether or not the code uses its names. In
     /// `with pytest.raises(ImportError): import gone` it is what is tested,
     /// `import a as a` passes it on, an example in a docstring needs it, and
-    /// `# noqa: F401` says so.
+    /// `# noqa: F401` says so. In the body of a class it makes a member.
     /// <https://typing.python.org/en/latest/spec/distributing.html#import-conventions>
     fn mark_kept(&mut self, import: TextRange, names: &[Alias]) {
         let is_passed_on =
@@ -243,6 +243,7 @@ impl<'a> Walk<'a> {
             self.examples.contains(local.split('.').next().unwrap_or(local))
         };
         if self.kept > 0
+            || self.innermost().kind == AroundKind::Class
             || names.iter().any(|alias| is_passed_on(alias) || is_in_example(alias))
             || self.is_said_to_stay(import)
         {

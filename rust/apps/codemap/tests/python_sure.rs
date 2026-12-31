@@ -183,12 +183,26 @@ const CASES: &[Sure] = &[
     ], uses: &[
         ("load", &["unknown loaded_by_computed_name"]), ("lost", UNUSED), ("fixed", &["unknown handed_on"]), ("lost2", &["unknown handed_on"]),
     ] },
+    Sure { what: "a package without a build system, and folders without a file of their own", files: &[
+        ("pyproject.toml", "[project]\nname = \"box\"\nclassifiers = ['Topic :: Utilities']\n"), ("release.sh", "twine upload dist/*\n"),
+        ("box/__init__.py", ""), ("box/bots/mail/run.py", "def start(): pass\n"), ("box/text.py", "def indent(): pass\n"),
+        ("tests/test_all.py", "import box.text\nfrom box.bots.mail import run\n"),
+    ], uses: &[("start", PUBLIC), ("indent", PUBLIC)] },
+    Sure { what: "a website with classifiers", files: &[
+        ("pyproject.toml", "[project]\nname = \"box\"\nclassifiers = ['Topic :: Utilities']\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("tests/test_all.py", "import box.text\n"),
+    ], uses: &[("indent", UNUSED)] },
+    Sure { what: "the same name in several plugins", files: &[
+        ("bots/a/mail.py", "class Mail: pass\nBOT = Mail\nlogger = 1\n"), ("bots/b/file.py", "class File: pass\nBOT = File\nlogger = 1\n"), ("bots/c/web.py", "class Web: pass\nBOT = Web\nlogger = 1\nprint(logger)\n"),
+        ("test_all.py", "from bots.a import mail\nfrom bots.b import file\nfrom bots.c import web\nweb._hidden()\nstart(1)._shown()\n"),
+        ("bots/d.py", "def _shown(): pass\nhandler404 = 1\n"), ("test_d.py", "import bots.d\n"),
+    ], uses: &[("BOT", &["possibly same_name_in_folder"]), ("logger", &["in_own_file only_in_own_file", "no no_use_found"]), ("_shown", &["possibly called_on_unknown_object"]), ("handler404", &["unknown called_from_outside"])] },
     Sure { what: "a text in the file that has the name", files: &[
-        ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
+        ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
         ("shop/use.py", "from .versions import answer\nanswer()\n"),
         ("tests/data/cases/odd.py", "class A: pass\ndef test_a(): pass\n"), ("tests/test_odd.py", "def test_odd(): read('odd')\n"),
     ], uses: &[
-        ("_answer", &["possibly named_in_text"]), ("SHOWN_AT", &["possibly named_in_text"]), ("_h", &[]), ("_p", &[]), ("_a", UNUSED), ("A", DATA),
+        ("_answer", &["possibly named_in_text"]), ("SHOWN_AT", &["possibly named_in_text"]), ("ByName", &["possibly named_in_text"]), ("InAll", UNUSED), ("T_co", UNUSED), ("_h", &[]), ("_p", &[]), ("_a", UNUSED), ("A", DATA),
     ] },
     Sure { what: "names that are only for their file", files: &[
         ("shop/__init__.py", ""), ("shop/cart.py", "import atexit\n_LIMIT = 1\ndef _gone(): pass\ndef _used(): pass\n_used()\n@atexit.register\ndef _kept(): pass\ndef _named(): pass\n__version__ = '1'\ndef _patched(): pass\n"),
@@ -441,6 +455,10 @@ fn an_import_can_be_there_for_what_it_does() {
         ("offers/__init__.py", "from json import dumps\n"),
         ("setup.cfg", "[flake8]\nper-file-ignores =\n    linted.py:F401\n"),
         ("linted.py", "from json import dumps\n"),
+        ("shapes_in.py", "class Map:\n    from json import dumps as shown\n"),
+        ("{{app}}/web.py", "from json import dumps\n"),
+        ("broken.py", "from json import dumps\ndef (:\n"),
+        ("tests/functional/odd.py", "from json import dumps\ndef test_a(): pass\n"),
         ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
         ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
         (
@@ -482,12 +500,13 @@ fn an_import_can_be_there_for_what_it_does() {
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
-    let left_out = r#""count":5,"why":{"passed_on":3,"runs_when_loaded":1,"test_data":1}"#;
+    let left_out =
+        r#""count":8,"why":{"passed_on":3,"test_data":3,"runs_when_loaded":1,"syntax_error":1}"#;
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 18);
-    assert_eq!(rows[16], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 21);
+    assert_eq!(rows[17], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]

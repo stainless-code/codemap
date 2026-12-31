@@ -1105,7 +1105,9 @@ built_in(path) AS (
     in_use(path) AS (
       SELECT path FROM in_tests t
       WHERE '/' || path GLOB '*/conftest.py' OR '/' || path GLOB '*/test_*.py' OR path GLOB '*_test.py'
-        OR EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
+        -- A test tool can look for other names, but data looks like tests too.
+        OR replace(path, rtrim(path, replace(path, '/', '')), '') GLOB '*test*'
+          AND EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
         OR EXISTS (
           SELECT 1 FROM dependencies d
           WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM in_tests)
