@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import contract from "../release/contract.json" with { type: "json" };
+import { ARCHIVES } from "./archives";
 import { pack } from "./pack";
 import { PACKAGE, PLATFORMS, packageName, programFile } from "./platforms";
 
@@ -65,7 +66,7 @@ describe.skipIf(process.platform === "win32")("a release", () => {
 
   test("archives have the names and members that the installers expect", () => {
     const archives = join(out, "archives");
-    const expected = contract.archives.map(({ file, members }) => ({
+    const expected = ARCHIVES.map(({ file, members }) => ({
       file: file.replace("{version}", VERSION),
       members: members.toSorted(),
     }));

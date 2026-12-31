@@ -30,6 +30,7 @@ use crate::possible_calls::{
 };
 use crate::properties::{PropertyUses, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero};
+use crate::still_named::StillNamed;
 use crate::subtypes::find_unresolved_subtypes;
 use crate::target_kind::{NoFunction, PropertyKind, read_no_function};
 use crate::test_files::find_test_files;
@@ -97,6 +98,9 @@ pub struct Impact {
     pub possible_calls: Option<PossibleCalls>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_checked: Option<NotChecked>,
+    /// Only if nothing calls or uses the target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub still_named: Option<StillNamed>,
 }
 
 /// A folder with direct callers.
@@ -200,10 +204,8 @@ fn answer(
 ) -> Result<Impact, Problem> {
     let limit = question.limit.unwrap_or(DEFAULT_SHOWN);
     let most = limit.max(WALKED_AT_LEAST);
-    let files = match question.in_path {
-        Some(path) => defining_files(db, project, question.target, path)?,
-        None => None,
-    };
+    let files_in = |path| defining_files(db, project, question.target, path);
+    let files = question.in_path.map(files_in).transpose()?.flatten();
     let options = WalkOptions {
         target: question.target,
         direction: question.direction,
@@ -221,18 +223,13 @@ fn answer(
     }
     let target_ids: Vec<_> =
         callers.iter().flat_map(|callers| callers.file_of_target.keys().copied()).collect();
-    let property_uses = if callers.is_some() && target.property_kind.is_some() && !target.is_private
-    {
-        Some(find_property_uses(db, &target_ids, most, &places_of_calls(&rows))?)
-    } else {
-        None
-    };
+    let is_open_property = target.property_kind.is_some() && !target.is_private;
+    let property_uses = (callers.is_some() && is_open_property)
+        .then(|| find_property_uses(db, &target_ids, most, &places_of_calls(&rows)))
+        .transpose()?;
     let is_graph_broken = rows.is_empty() && walk.warning.is_some();
-    let no_function = if callers.is_some() && DirectRows::among(&rows).callers() == 0 {
-        read_no_function(db, &target_ids)?
-    } else {
-        None
-    };
+    let has_no_caller = callers.is_some() && DirectRows::among(&rows).callers() == 0;
+    let no_function = if has_no_caller { read_no_function(db, &target_ids)? } else { None };
     let is_indexed = target.kind == Kind::Symbol
         || has_rows(db, "SELECT 1 FROM files WHERE path = ?", [&target.name])?;
 
@@ -261,6 +258,11 @@ fn answer(
     let shown = if question.is_summary { Vec::new() } else { nearest_rows(&rows, limit) };
     let (matches, left_out) = with_code(db, project, &shown)?;
     let direct = DirectRows::among(&rows);
+    let has_uses = no_function.as_ref().is_some_and(|found| !found.uses.is_empty())
+        || direct.callers() > 0
+        || !direct.of(Group::Uses).is_empty();
+    let still_named =
+        if has_uses { None } else { find_still_named(db, &walk, &target_ids, &doubts)? };
     let reach = Reach {
         walk: &walk,
         rows: &rows,
@@ -271,6 +273,7 @@ fn answer(
         is_sure,
         not_checked: doubts.not_checked.as_ref(),
         no_function: no_function.as_ref(),
+        still_named: still_named.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
     doubts.notes.extend(unfollowed::namesakes_note(db, &walk.target, question)?);
@@ -299,7 +302,23 @@ fn answer(
         summary,
         possible_calls: doubts.possible_calls,
         not_checked: doubts.not_checked,
+        still_named,
     })
+}
+
+/// For a target that nothing calls or uses.
+fn find_still_named(
+    db: &Connection,
+    walk: &WalkedImpact,
+    target_ids: &[i64],
+    doubts: &Doubts,
+) -> rusqlite::Result<Option<StillNamed>> {
+    if walk.direction == Directions::Down || walk.target.property_kind.is_some() {
+        return Ok(None);
+    }
+    let outside = doubts.not_checked.iter().flat_map(|open| &open.outside_callers);
+    let said: Vec<_> = outside.filter_map(|one| one.place.as_deref()).collect();
+    StillNamed::find(db, target_ids, &said)
 }
 
 /// What to do for the other rows.

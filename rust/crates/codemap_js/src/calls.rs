@@ -5,7 +5,7 @@ use oxc::span::{GetSpan, Span};
 
 use codemap_text::count;
 
-use crate::ast::{Unwrapped, dotted_name, identifier, unwrap_chain};
+use crate::ast::{Unwrapped, dotted_name, identifier, unwrap_chain, unwrap_types};
 use crate::context::{Context, columns};
 use crate::rows::{CallRow, Provenance};
 use crate::symbols::json_string;
@@ -35,8 +35,9 @@ impl<'a> Context<'a> {
             "" => "<module>",
             path => path,
         };
-        let is_optional_member =
-            call.callee.as_member_expression().is_some_and(MemberExpression::optional);
+        let is_optional_member = unwrap_types(call.callee)
+            .as_member_expression()
+            .is_some_and(MemberExpression::optional);
         let is_optional_call =
             matches!(call.callee, Expression::CallExpression(callee) if callee.optional);
         let is_on_own_class = callee.name.starts_with("this.") || callee.name.starts_with("super.");
@@ -66,7 +67,7 @@ impl<'a> Context<'a> {
     }
 
     fn callee(&self, expression: &'a Expression<'a>) -> Option<Callee<'a>> {
-        let member = match unwrap_chain(expression) {
+        let member = match unwrap_chain(unwrap_types(expression)) {
             Unwrapped::Member(member) => member,
             Unwrapped::Other(Expression::Identifier(identifier)) => {
                 return (!identifier.name.is_empty()).then(|| Callee {

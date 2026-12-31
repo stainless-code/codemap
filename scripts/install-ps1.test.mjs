@@ -119,7 +119,8 @@ function goodEntries(version, opts) {
 const winRow = contract.archives.find(
   (e) => e.goos === "windows" && e.goarch === "amd64",
 );
-const archiveNameFor = (v) => winRow.file.replace("{version}", v);
+const archiveNameFor = (v, arch = "amd64") =>
+  winRow.file.replace("{version}", v).replace("amd64", arch);
 
 let serveRoot, serverProcess, downloadBase;
 let failArmed = false;
@@ -156,14 +157,17 @@ async function refusedBase() {
   return `http://127.0.0.1:${port}/releases/download`;
 }
 function publish(version, opts = {}) {
-  const name = archiveNameFor(version);
+  const name = archiveNameFor(version, opts.arch);
   const bytes = zipBytes(opts.members ?? goodEntries(version, opts));
   const dir = join(serveRoot, "@stainless-code", `codemap@${version}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), bytes);
   const hash = opts.corrupt ? "0".repeat(64) : sha256(bytes);
   const sums = opts.missingEntry ? `${hash}  x.zip\n` : `${hash}  ${name}\n`;
-  writeFileSync(join(dir, "checksums.txt"), sums);
+  const list = join(dir, "checksums.txt");
+  const others =
+    opts.arch && existsSync(list) ? readFileSync(list, "utf8") : "";
+  writeFileSync(list, others + sums);
   return { archivePath: join(dir, name) };
 }
 beforeAll(async () => {
@@ -292,9 +296,8 @@ it("matches release/contract.json for windows/amd64", () => {
   expect(grab("TagPrefix")).toBe(contract.tagPrefix);
   expect(grab("Checksums")).toBe(contract.checksums);
   expect(grab("Members").split(" ")).toEqual(winRow.members);
-  expect(grab("ArchiveTemplate").replace("{version}", "1.2.3")).toBe(
-    archiveNameFor("1.2.3"),
-  );
+  const file = grab("ArchiveTemplate").replace("{version}", "1.2.3");
+  expect(file.replace("{arch}", "amd64")).toBe(archiveNameFor("1.2.3"));
   expect(`${grab("RepoBase")}/${contract.tagPrefix}{version}`).toBe(
     contract.urls.releaseBase,
   );
@@ -689,10 +692,29 @@ describePwsh("install.ps1", () => {
       env: { CODEMAP_VERSION: "1.2.3", PROCESSOR_ARCHITECTURE: "ARM64" },
     });
     ok(arm);
-    const lines = arm.out.split(/\r?\n/).filter((l) => l.includes("ARM64"));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("emulation");
+    expect(arm.out).toContain("no program for ARM64");
+    expect(arm.out).toContain("emulation");
     expect(shimVersion(ctx.install)).toBe("1.2.3");
+    publish("1.4.0");
+    const own = publish("1.4.0", { arch: "arm64" });
+    const native = runPinned(ctx, "1.4.0", {
+      env: { PROCESSOR_ARCHITECTURE: "AMD64", PROCESSOR_ARCHITEW6432: "ARM64" },
+    });
+    ok(native);
+    expect(native.out).toContain("windows/arm64");
+    expect(native.out).not.toContain("emulation");
+    expect(shimVersion(ctx.install)).toBe("1.4.0");
+    const local = runInstaller({
+      ctx,
+      args: ["-Archive", own.archivePath],
+      env: { PROCESSOR_ARCHITECTURE: "ARM64" },
+    });
+    ok(local);
+    if (process.arch === "x64") {
+      const wrong = runInstaller({ args: ["-Archive", own.archivePath] });
+      expect(wrong.status, wrong.out).toBe(1);
+      expect(wrong.out).toContain("is for Windows on ARM");
+    }
     const armUninstall = runInstaller({
       ctx,
       args: ["-Uninstall"],
