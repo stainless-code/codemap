@@ -67,22 +67,20 @@ fn is_alias(before: &str) -> bool {
 
 /// `migrationFolder: "db/migrations"`, `pagesDir: "pages"`
 fn options(text: &str) -> Vec<(usize, String)> {
+    /// Begins with the end of a name, because most words of a text have none of them.
     static OPTION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"\b(\w*(?:[pP]ath|[dD]ir|[dD]irs|[dD]irectory|[dD]irectories|[fF]older|[fF]olders))["']?\s*:\s*(\[[^\]]*\]|["'][^"'\n]+["'])"#,
+            r#"(?:[pP]ath|[dD]irs?|[dD]irectory|[dD]irectories|[fF]olders?)["']?\s*:\s*(\[[^\]]*\]|["'][^"'\n]+["'])"#,
         )
         .expect("a valid pattern")
     });
-    // A runner of tests takes only the tests in such a folder.
-    let is_left_out = |name: &str| {
-        let name = name.to_ascii_lowercase();
-        ["out", "dist", "build", "cache", "dest", "target", "test"]
-            .iter()
-            .any(|start| name.starts_with(start))
-    };
     let mut found = Vec::new();
-    for option in OPTION.captures_iter(text).filter(|option| !is_left_out(&option[1])) {
-        let value = option.get(2).expect("a part of each match");
+    for option in OPTION.captures_iter(text) {
+        let whole = option.get(0).expect("the whole match");
+        if is_left_out(&text[..whole.start()]) {
+            continue;
+        }
+        let value = option.get(1).expect("a part of each match");
         for (at, path) in strings(value.as_str()) {
             let is_plain = !path.contains(['*', '{', '$', ':']) && !path.starts_with('/');
             if is_plain && path.contains('/') && !ends_as_file(path) {
@@ -91,6 +89,17 @@ fn options(text: &str) -> Vec<(usize, String)> {
         }
     }
     found
+}
+
+/// Whether the name that `before` ends with is about files that a program writes, or
+/// about tests, of which a runner takes no other files.
+fn is_left_out(before: &str) -> bool {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let start = before.rfind(|c| !is_word(c)).map_or(0, |end| before.ceil_char_boundary(end + 1));
+    let name = before[start..].to_ascii_lowercase();
+    ["out", "dist", "build", "cache", "dest", "target", "test"]
+        .iter()
+        .any(|start| name.starts_with(start))
 }
 
 /// `glob(["src/runtime/**/*.ts", "!src/**/*.d.ts"])`
@@ -124,7 +133,7 @@ fn strings(text: &str) -> impl Iterator<Item = (usize, &str)> {
         Regex::new(r#""([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`"#).expect("a valid pattern")
     });
     STRING.captures_iter(text).filter_map(|found| {
-        let inner = found.get(1).or(found.get(2)).or(found.get(3))?;
+        let inner = found.iter().skip(1).flatten().next()?;
         Some((inner.start(), inner.as_str()))
     })
 }
