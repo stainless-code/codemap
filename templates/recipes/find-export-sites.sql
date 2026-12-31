@@ -19,10 +19,13 @@ sites AS (
   CROSS JOIN params p
   LEFT JOIN re_export_chains c
     ON c.from_file = e.file_path AND c.from_name = e.name
-  WHERE e.name = p.wanted
-    OR (
-      p.wanted <> 'default'
-      AND (e.re_export_imported_name = p.wanted OR c.to_name = p.wanted)
+  WHERE e.kind <> 'internal'
+    AND (
+      e.name = p.wanted
+      OR (
+        p.wanted <> 'default'
+        AND (e.re_export_imported_name = p.wanted OR c.to_name = p.wanted)
+      )
     )
   UNION ALL
   -- `export * from` has no row per name: list it under each name it passes on.

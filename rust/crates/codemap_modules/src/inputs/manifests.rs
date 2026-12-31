@@ -89,7 +89,10 @@ pub(super) fn find_manifests(
                 if name != "node_modules" && !has_part(name, project.exclude_dir_names) {
                     open.push(path);
                 }
-            } else if !kind.is_symlink() && matches!(name, MANIFEST | TSCONFIG) {
+            } else if !kind.is_symlink()
+                && (matches!(name, MANIFEST | TSCONFIG)
+                    || project.python && codemap_text::is_python_manifest(name))
+            {
                 paths.push(path);
             }
         }

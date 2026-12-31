@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use state::{Clock, Remembered};
-pub use unwritten::{Unwritten, beside, unwritten_path};
+pub use unwritten::{Unwritten, beside, unwritten_here, unwritten_path};
 
 thread_local! {
     static OPEN: RefCell<Option<Notes>> = const { RefCell::new(None) };
@@ -239,4 +239,18 @@ pub fn names(folder: &Path) -> Vec<String> {
     let on_disk: FxHashSet<String> = names.iter().cloned().collect();
     names.extend(unwritten::names(folder).into_iter().filter(|name| !on_disk.contains(name)));
     names
+}
+
+/// Each name in a folder, and whether that is a folder itself, behind a link too.
+pub fn entries(folder: &Path) -> Vec<(String, bool)> {
+    let on_disk = read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let kind = entry.file_type().ok()?;
+        Some((name, kind.is_dir() || kind.is_symlink() && is_dir(&entry.path())))
+    });
+    let mut entries: FxHashMap<String, bool> = on_disk.collect();
+    for name in unwritten::names(folder) {
+        entries.entry(name).or_insert_with_key(|name| is_dir(&folder.join(name)));
+    }
+    entries.into_iter().collect()
 }

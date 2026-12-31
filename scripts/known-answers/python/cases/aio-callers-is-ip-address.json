@@ -1,0 +1,33 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `is_ip_address` (aiohttp/helpers.py) directly?",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": [
+      "impact",
+      "is_ip_address",
+      "--in",
+      "aiohttp/helpers.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "aiohttp/connector.py#TCPConnector._resolve_host",
+    "aiohttp/cookiejar.py#CookieJar.update_cookies_from_headers",
+    "aiohttp/cookiejar.py#CookieJar._update_cookies",
+    "aiohttp/cookiejar.py#CookieJar.filter_cookies",
+    "aiohttp/cookiejar.py#CookieJar._is_domain_match",
+    "tests/test_helpers.py#test_is_ip_address",
+    "tests/test_helpers.py#test_ipv4_addresses",
+    "tests/test_helpers.py#test_ipv6_addresses",
+    "tests/test_helpers.py#test_host_addresses",
+    "tests/test_helpers.py#test_is_ip_address_invalid_type"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

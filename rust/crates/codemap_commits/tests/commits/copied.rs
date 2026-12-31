@@ -17,10 +17,7 @@ const IGNORED: (&str, &str) = (".gitignore", "node_modules/\ndist/\n.codemap/\n"
 const MARK: i64 = 1;
 
 /// Small files, each with the texts that it switches between.
-fn variants() -> BTreeMap<String, Vec<String>> {
-    let texts = include_str!("../../../codemap_index/tests/updates/workspace.json");
-    serde_json::from_str(texts).unwrap()
-}
+type Variants = BTreeMap<String, Vec<String>>;
 
 impl Project {
     fn index(&self) {
@@ -79,41 +76,99 @@ fn assert_same(found: &Rows, wanted: &Rows, after: &str) {
 }
 
 /// Each file with one of its texts. `turn` decides which.
-fn texts_at(turn: usize) -> Vec<(String, String)> {
-    let texts = variants().into_iter().enumerate();
+fn texts_at(variants: &Variants, turn: usize) -> Vec<(&str, &str)> {
+    let texts = variants.iter().enumerate();
     texts
-        .map(|(at, (path, texts))| {
-            let which = (turn * (at + 3) + turn / 2) % texts.len();
-            (path, texts[which].clone())
-        })
+        .map(|(at, (path, texts))| (&**path, &*texts[(turn * (at + 3) + turn / 2) % texts.len()]))
         .collect()
 }
 
-#[test]
-fn a_copy_has_the_rows_of_a_new_index() {
+/// Takes commits of a project whose files change all the time. It also has edits
+/// and new files that no commit has.
+fn compare_turns(variants: &str, settings: &str, beside: &[(&str, &str)], new: (&str, &str)) {
+    let variants: Variants = serde_json::from_str(variants).unwrap();
     let repository = Repository::new(&[IGNORED]);
-    let write = |files: &[(String, String)]| {
-        let files: Vec<_> = files.iter().map(|(path, text)| (path, text.as_str())).collect();
-        repository.write(&files);
-    };
-    repository.write(&[
-        ("node_modules/typescript/package.json", r#"{ "bin": { "tsc": "t.js" } }"#),
-        ("dist/out.js", ""),
-    ]);
-    let project = repository.project("", "{}");
+    repository.write(beside);
+    let project = repository.project("", settings);
     let mut commits = Vec::new();
     for turn in 0..9 {
-        write(&texts_at(turn));
-        let gone = &texts_at(turn)[turn * 2].0;
-        fs::remove_file(repository.top.join(gone)).unwrap();
+        let texts = texts_at(&variants, turn);
+        repository.write(&texts);
+        fs::remove_file(repository.top.join(texts[turn * 2].0)).unwrap();
         commits.push(repository.commit());
-        // The project has edits and new files that no commit has.
-        write(&texts_at(turn + 20)[..2 + turn]);
-        repository.write(&[("app/untracked.ts", "export { helper } from \"./late\";")]);
+        repository.write(&texts_at(&variants, turn + 20)[..2 + turn]);
+        repository.write(&[new]);
         project.index();
         let base = &commits[turn / 2];
         assert!(project.compare(base, &format!("turn {turn}")), "turn {turn} isn't a copy");
     }
+}
+
+#[test]
+fn a_copy_has_the_rows_of_a_new_index() {
+    let variants = include_str!("../../../codemap_index/tests/updates/workspace.json");
+    let beside = [
+        ("node_modules/typescript/package.json", r#"{ "bin": { "tsc": "t.js" } }"#),
+        ("dist/out.js", ""),
+    ];
+    let new = ("app/untracked.ts", "export { helper } from \"./late\";");
+    compare_turns(variants, "{}", &beside, new);
+}
+
+#[test]
+fn a_copy_in_python_has_the_rows_of_a_new_index() {
+    let variants = include_str!("../../../codemap_index/tests/updates/python.json");
+    let beside = [("dist/money.py", "def total(x): pass\n"), ("shop/dist/__init__.py", "")];
+    let new = ("shop/untracked.py", "from . import price, cart\nprice.total(1)\n");
+    compare_turns(variants, r#"{ "python": true }"#, &beside, new);
+}
+
+/// No file that names them changes, and nobody writes those for the commit.
+#[test]
+fn what_decides_about_imports_of_python_is_the_one_of_the_commit() {
+    const PYPROJECT: &str = "[tool.setuptools.packages.find]\nwhere = [\"lib\"]\n";
+    let main = "from shop import price\nfrom shop import made\nimport tools\nprice.total()\ntools.help()\nmade.go()\n";
+    let files = [
+        (".gitignore", ".codemap/\nmade.py\n/deep.py\n"),
+        ("main.py", main),
+        ("pyproject.toml", PYPROJECT),
+        ("shop/price.py", "def total(): pass\n"),
+        ("lib/tools.py", "def help(): pass\n"),
+        ("deep/hidden.py", ""),
+        ("same.py", "import deep.hidden\n"),
+    ];
+    let repository = Repository::new(&files);
+    let project = repository.project("", r#"{ "python": true }"#);
+    let mut commits = vec![repository.git(&["rev-parse", "HEAD"])];
+    let changes: [&[(&str, &str)]; 3] = [
+        &[("shop/__init__.py", "price = made = 1\n")],
+        &[("pyproject.toml", "[project]\nname = \"shop\"\n")],
+        &[("shop/__init__.py", "")],
+    ];
+    for change in changes {
+        repository.write(change);
+        commits.push(repository.commit());
+    }
+    // Git ignores both. In the project, `deep` is this file and not the folder.
+    repository.write(&[("shop/made.py", "def go(): pass\n"), ("deep.py", "")]);
+    project.index();
+    let mut leads = Vec::new();
+    for commit in &commits {
+        assert!(project.compare(commit, commit), "{commit} isn't a copy");
+        let sql = "SELECT group_concat(coalesce(resolved_path, '-'), ' ') FROM
+                   (SELECT resolved_path FROM imports ORDER BY file_path, id)";
+        let found: String =
+            project.new_base(commit).db.query_row(sql, [], |row| row.get(0)).unwrap();
+        leads.push(found);
+    }
+    let package = "shop/__init__.py";
+    let expected = [
+        "shop/price.py - lib/tools.py deep/hidden.py".to_owned(),
+        format!("{package} {package} lib/tools.py deep/hidden.py"),
+        format!("{package} {package} - deep/hidden.py"),
+        format!("shop/price.py {package} - deep/hidden.py"),
+    ];
+    assert_eq!(leads, expected);
 }
 
 #[test]

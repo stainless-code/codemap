@@ -7,6 +7,7 @@ mod manifests;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use codemap_text::is_python_manifest;
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
@@ -16,6 +17,7 @@ use crate::json;
 use crate::moved::Moved;
 use crate::packages::LOCKFILES;
 use crate::paths::{folder_of, inside, name_of, real_path, text};
+use crate::python::what_counts;
 use crate::tsconfig::{Tsconfig, Tsconfigs};
 use crate::workspaces::pnpm_patterns;
 use installed::Installs;
@@ -32,6 +34,8 @@ pub struct Project<'a> {
     pub exclude_dir_names: &'a [String],
     /// Those that also leave out files that Git tracks.
     pub exclude_tracked_dir_names: &'a [String],
+    /// Whether the manifests of Python count.
+    pub python: bool,
 }
 
 /// Read them before the files. What changes while a run reads is then seen by
@@ -50,6 +54,8 @@ pub struct ResolverInputs {
     /// What `fingerprint` is made of: each with its path, or with a name for what
     /// is no single file.
     hashes: IndexMap<String, Option<String>>,
+    /// `pyproject.toml` and the like, with the setting for Python.
+    pub python_manifests: Vec<String>,
 }
 
 impl ResolverInputs {
@@ -129,12 +135,30 @@ impl ResolverInputs {
         }
         tsconfig_files.sort_by(|a, b| json::compare(a, b));
 
+        let python_manifests: Vec<String> = paths
+            .iter()
+            .filter(|path| project.python && is_python_manifest(path))
+            .cloned()
+            .collect();
+        for path in &python_manifests {
+            let text = codemap_disk::read(&root.join(path)).unwrap_or_default();
+            let counts = what_counts(name_of(path), &String::from_utf8_lossy(&text));
+            hashes.insert(path.clone(), Some(hash(&counts)));
+        }
+
         hashes.sort_by(|a, _, b, _| json::compare(a, b));
         // `true` says that the folders could be listed.
         let fingerprint = hash(&json!([hashes.iter().collect::<Vec<_>>(), true]).to_string());
         let is_tracked = |path: &&String| has_part(path, project.exclude_dir_names);
         let tracked_manifests = paths.iter().filter(is_tracked).cloned().collect();
-        Self { fingerprint, installed: installs.hash(), tsconfig_files, tracked_manifests, hashes }
+        Self {
+            fingerprint,
+            installed: installs.hash(),
+            tsconfig_files,
+            tracked_manifests,
+            python_manifests,
+            hashes,
+        }
     }
 
     /// Whether imports lead to the same places in two folders that hold the same
@@ -171,9 +195,20 @@ pub fn tsconfigs_behind(
     Tsconfigs::new(setting.clone(), Rc::from(moved)).inputs_of(configs)
 }
 
+/// The files that say where the packages of a project in Python are.
+pub fn find_python_manifests(project: &Project) -> Vec<String> {
+    let root = real_path(project.root);
+    let mut paths = find_manifests(&root, project, &FxHashSet::default());
+    paths.retain(|path| is_python_manifest(path));
+    paths.sort_unstable();
+    paths
+}
+
 /// Whether a file counts because of its name alone, whatever a project includes.
 pub fn is_read_by_name(name: &str) -> bool {
-    [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name) || LOCKFILES.contains(&name)
+    [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name)
+        || LOCKFILES.contains(&name)
+        || is_python_manifest(name)
 }
 
 /// The versions of all packages, as an install found them.

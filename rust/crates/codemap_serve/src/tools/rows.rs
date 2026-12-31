@@ -8,8 +8,8 @@ use codemap_answers::{errors, sql};
 use codemap_project::git;
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
-    Baseline, DroppedBaseline, Question, drop_baseline, files_changed_since, list_baselines,
-    save_baseline, surface,
+    Baseline, DroppedBaseline, Notices, Question, drop_baseline, files_changed_since,
+    list_baselines, save_baseline, surface,
 };
 use codemap_recipes::{Recipe, Resolved, Values};
 use codemap_text::js;
@@ -173,7 +173,7 @@ pub(super) fn decision_surface(
     }
     .prepare(&open.db, config)
     .map_err(refuse)?;
-    let messages = question.notices().map_err(refuse)?.messages;
+    let Notices { messages, left_out, .. } = question.notices().map_err(refuse)?;
     let rows = question.rows().map_err(refuse)?.into_objects();
     let params = recipe.map_or_default(|recipe| params_as_text(recipe.params(), &values));
     let asked = Asked { recipe: recipe.map(|recipe| &*recipe.id), sql: &sql, params: &params };
@@ -183,7 +183,7 @@ pub(super) fn decision_surface(
         Server::remember_run(&call.config, &recipe.id);
     }
     let answer = Answer::json(js::stringify(&document)).with(open);
-    let notes = Notes { warning: joined(&messages), ..Notes::default() };
+    let notes = Notes { warning: joined(&messages), left_out, ..Notes::default() };
     Ok(Answer { notes, ..answer })
 }
 

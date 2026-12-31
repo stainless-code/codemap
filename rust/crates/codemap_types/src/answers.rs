@@ -89,7 +89,7 @@ pub(crate) struct Answers {
     query_save_baseline: SavedBaseline<'static>,
     /// How many rows there are.
     #[serde(rename = "query --summary")]
-    query_summary: CountAnswer,
+    query_summary: CountAnswer<'static>,
     /// The content of the file, and what the tool `decision_surface` answers.
     #[serde(rename = "query --surface <file>")]
     query_surface: DecisionSurface<'static>,
@@ -122,7 +122,7 @@ pub(crate) struct Answers {
 #[expect(dead_code, reason = "it only describes the answers")]
 enum BatchedAnswer {
     Rows(Vec<RowSchema>),
-    Count(CountAnswer),
+    Count(CountAnswer<'static>),
     Groups(GroupedAnswer<'static>),
     /// This statement failed, the others didn't.
     Error(ErrorAnswer),

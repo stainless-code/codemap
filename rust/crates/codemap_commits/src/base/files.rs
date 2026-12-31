@@ -64,7 +64,11 @@ impl<'a> BaseFiles<'a> {
         let mut empty = Vec::new();
         for ((path, file), is_picked) in own.iter().copied().zip(picked) {
             let is_read = is_picked && (all || self.start.is_none_or(|start| start.reads(path)));
-            if is_read || file.kind != FileKind::File || is_read_by_name(name_of(&file.path)) {
+            let name = name_of(&file.path);
+            // What it says about its names counts, also if the project leaves it out.
+            let is_package =
+                self.start.is_none() && ["__init__.py", "__init__.pyi"].contains(&name);
+            if is_read || file.kind != FileKind::File || is_read_by_name(name) || is_package {
                 whole.push(file);
             } else if self.start.is_none() {
                 empty.push(&*file.path);

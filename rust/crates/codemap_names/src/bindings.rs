@@ -68,8 +68,11 @@ impl Reference {
     }
 
     fn bind<'a>(&self, index: &'a Index) -> Binding<'a> {
-        let link =
-            self.link_at.and_then(|(line, column)| index.links.at(self.site.file, line, column));
+        let Site { file, name, scope, .. } = self.site;
+        if index.python.has(file) {
+            return index.resolve_python(file, name, scope.unwrap_or_default());
+        }
+        let link = self.link_at.and_then(|(line, column)| index.links.at(file, line, column));
         index.resolve(Site { link, ..self.site })
     }
 }

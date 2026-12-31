@@ -2,7 +2,7 @@
 //! knows which files differ, so nobody has to read the others.
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_disk::Unwritten;
@@ -157,8 +157,8 @@ impl Differing {
     }
 
     /// All files of the commit, for a folder that has only some of them.
-    pub(crate) fn unwritten(self: &Rc<Self>, root: &Path, from: Source) -> Option<Unwritten> {
-        let differing = Rc::clone(self);
+    pub(crate) fn unwritten(self: &Arc<Self>, root: &Path, from: Source) -> Option<Unwritten> {
+        let differing = Arc::clone(self);
         let read = move |path: &str| {
             // Nobody may edit it between the look and now.
             let hash_then = differing.indexed.get(path).filter(|_| differing.has_same(path));

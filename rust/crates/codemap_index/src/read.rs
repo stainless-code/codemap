@@ -4,15 +4,18 @@ use std::env;
 use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use codemap_db::rows::{Cell, Rows, Table};
+use codemap_disk::Unwritten;
 use codemap_project::{Config, Included};
 use codemap_text::{CloneTokens, hash, markers, suppressions};
 
 use crate::languages::{Extracted, SourceFile, add_failure, language_of};
 use crate::now;
 use crate::pool::Work;
+use crate::python::PythonProject;
 use crate::rows::{add_markers, add_suppressions};
 
 /// The longest text that JavaScript can hold.
@@ -44,13 +47,16 @@ pub(crate) struct Files {
     pub(crate) root: PathBuf,
     pub(crate) paths: Vec<String>,
     pub(crate) wants: Wants,
+    /// Those of a commit that aren't on the disk.
+    pub(crate) unwritten: Option<Arc<Unwritten>>,
 }
 
 /// What the settings ask for.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Wants {
     pub(crate) clone_tokens: bool,
-    pub(crate) python: bool,
+    /// With the setting `python`.
+    pub(crate) python: Option<Arc<PythonProject>>,
 }
 
 impl Work for Files {
@@ -64,7 +70,11 @@ impl Work for Files {
     }
 
     fn read(&self, index: usize) -> Self::Output {
-        read(&self.root, &self.paths[index], Attempt::First, self.wants)
+        let read = || read(&self.root, &self.paths[index], Attempt::First, &self.wants);
+        match &self.unwritten {
+            Some(files) => codemap_disk::beside(Arc::clone(files), read),
+            None => read(),
+        }
     }
 }
 
@@ -84,11 +94,11 @@ pub(crate) fn read(
     root: &Path,
     path: &str,
     attempt: Attempt,
-    wants: Wants,
+    wants: &Wants,
 ) -> Result<Content, Unreadable> {
     let (source, found) = read_text(&root.join(path)).map_err(|error| Unreadable::from(&error))?;
     let started = Instant::now();
-    let (language, name) = language_of(path, first_line(&source), wants.python);
+    let (language, name) = language_of(path, first_line(&source), wants.python.is_some());
     // The TypeScript version doesn't read such a file again.
     let is_given_up = matches!(attempt, Attempt::TimedOut(_)) && name != "css";
     let content_hash = if is_given_up { String::new() } else { hash(&source) };
@@ -113,7 +123,13 @@ pub(crate) fn read(
     let extracted = match (attempt, language) {
         (Attempt::First, Some(language)) => {
             let wants_clone_tokens = wants.clone_tokens;
-            let file = SourceFile { path, source: &source, wants_clone_tokens, add_to: &add_file };
+            let file = SourceFile {
+                path,
+                source: &source,
+                wants_clone_tokens,
+                python: wants.python.as_deref(),
+                add_to: &add_file,
+            };
             language.extract(&file, &mut rows)
         }
         (Attempt::First, None) => {

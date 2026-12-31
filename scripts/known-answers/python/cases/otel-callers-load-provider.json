@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `_load_provider` (opentelemetry-api/src/opentelemetry/util/_providers.py) directly? Two packages have a folder `opentelemetry/`, and neither has an __init__.py there.",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "impact",
+      "_load_provider",
+      "--in",
+      "opentelemetry-api/src/opentelemetry/util/_providers.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "opentelemetry-api/src/opentelemetry/logs/_internal/__init__.py#get_logger_provider",
+    "opentelemetry-api/src/opentelemetry/metrics/_internal/__init__.py#get_meter_provider",
+    "opentelemetry-api/src/opentelemetry/trace/__init__.py#get_tracer_provider",
+    "opentelemetry-api/tests/util/test__providers.py#Test_Providers.test__providers"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

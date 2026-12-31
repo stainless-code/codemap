@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rustc_hash::FxHashMap;
 use unicode_normalization::UnicodeNormalization;
@@ -13,7 +13,7 @@ use crate::Kind;
 
 const MODULES: &str = "node_modules";
 
-type Read = dyn Fn(&str) -> io::Result<Vec<u8>>;
+type Read = dyn Fn(&str) -> io::Result<Vec<u8>> + Send + Sync;
 
 /// All files that a folder counts as having, also those that are on the disk.
 pub struct Unwritten {
@@ -24,7 +24,7 @@ pub struct Unwritten {
     /// The names in each folder.
     names: FxHashMap<String, Vec<String>>,
     /// Where an installed package is, if it is a link into `root`.
-    packages: RefCell<FxHashMap<PathBuf, Option<PathBuf>>>,
+    packages: Mutex<FxHashMap<PathBuf, Option<PathBuf>>>,
     read: Box<Read>,
 }
 
@@ -35,15 +35,20 @@ struct There {
 }
 
 thread_local! {
-    static BESIDE: RefCell<Option<Rc<Unwritten>>> = const { RefCell::new(None) };
+    static BESIDE: RefCell<Option<Arc<Unwritten>>> = const { RefCell::new(None) };
 }
 
 /// Whoever asks this door during `look`, on this thread, finds these files too.
-pub fn beside<T>(files: Rc<Unwritten>, look: impl FnOnce() -> T) -> T {
+pub fn beside<T>(files: Arc<Unwritten>, look: impl FnOnce() -> T) -> T {
     let before = BESIDE.replace(Some(files));
     let result = look();
     BESIDE.set(before);
     result
+}
+
+/// The files of [`beside`], for another thread that helps.
+pub fn unwritten_here() -> Option<Arc<Unwritten>> {
+    BESIDE.with_borrow(Clone::clone)
 }
 
 impl Unwritten {
@@ -61,7 +66,7 @@ impl Unwritten {
             ignores_case: ignores_case(root),
             paths: FxHashMap::default(),
             names: FxHashMap::default(),
-            packages: RefCell::default(),
+            packages: Mutex::default(),
             read,
         };
         for (path, is_plain) in files {
@@ -92,7 +97,7 @@ impl Unwritten {
             Some(if cfg!(windows) { path.replace('\\', "/") } else { path.to_owned() })
         };
         let Some((package, rest)) = split_package(path) else { return inside(path) };
-        let mut packages = self.packages.borrow_mut();
+        let mut packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
         let real =
             packages.entry(package).or_insert_with_key(|package| dunce::canonicalize(package).ok());
         let path = real.as_ref()?.join(rest);
@@ -190,7 +195,7 @@ mod tests {
             ["src/written.ts", "src/Unwritten.ts", "lib/deep/a.ts"].map(|path| (path, true));
         let read = |path: &str| Ok(format!("content of {path}").into_bytes());
         let files = Unwritten::new(&root, files.into_iter(), Box::new(read)).unwrap();
-        beside(Rc::new(files), || look(&root))
+        beside(Arc::new(files), || look(&root))
     }
 
     #[test]
@@ -207,8 +212,25 @@ mod tests {
             let mut names = crate::names(&at("src"));
             names.sort_unstable();
             assert_eq!(names, ["Unwritten.ts", "written.ts"]);
+            let mut entries = crate::entries(root);
+            entries.sort_unstable();
+            let entries: Vec<_> = entries.iter().map(|(name, is)| (&**name, *is)).collect();
+            assert_eq!(entries, [("extra.ts", false), ("lib", true), ("src", true)]);
         });
         assert!(!exists(Path::new("lib/deep/a.ts")));
+    }
+
+    #[test]
+    fn another_thread_has_to_be_told() {
+        with_files(|root| {
+            let file = root.join("lib/deep/a.ts");
+            let files = unwritten_here().unwrap();
+            let (alone, told) = std::thread::scope(|scope| {
+                let look = || (exists(&file), beside(files, || exists(&file)));
+                scope.spawn(look).join().unwrap()
+            });
+            assert!(!alone && told);
+        });
     }
 
     #[test]

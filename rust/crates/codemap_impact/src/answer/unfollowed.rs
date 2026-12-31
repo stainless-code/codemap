@@ -1,6 +1,6 @@
 //! `impact` for what is in a language at level 1.
 
-use codemap_db::unfollowed::{Unfollowed, language_of};
+use codemap_db::unfollowed::{FileCounts, language_of};
 use codemap_project::Config;
 use rusqlite::Connection;
 
@@ -134,7 +134,7 @@ pub(super) fn namesakes_note(
         return Ok(None);
     }
     let others = resolve_target_among(db, question.target, Among::Unfollowed)?.matched_in;
-    let Some(files) = Unfollowed::among(db, others.iter().map(String::as_str))? else {
+    let Some(files) = FileCounts::unfollowed_among(db, others.iter().map(String::as_str))? else {
         return Ok(None);
     };
     Ok(Some(format!(

@@ -1,6 +1,7 @@
 //! Writes only what has changed since the last run.
 
 use std::fs;
+use std::sync::Arc;
 use std::time::Instant;
 
 use codemap_db::rusqlite::{self, Connection};
@@ -15,6 +16,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::changes::{Changes, find_among};
 use crate::churn;
+use crate::commit::write_down;
 use crate::coverage;
 use crate::draft::Draft;
 use crate::files::read_files;
@@ -22,6 +24,7 @@ use crate::full::{store_facts, write_new};
 use crate::inspect::{self, Snapshot, Unusable};
 use crate::part::Part;
 use crate::phases::Phase;
+use crate::python::PythonProject;
 use crate::read_ahead::ReadAhead;
 use crate::report::Stored;
 use crate::run::{Indexed, Mode, Problem, REQUESTED};
@@ -117,14 +120,24 @@ fn write(
     let Plan { snapshot, skips_churn, scope, moved } = plan;
     let other_commit = if let Scope::Commit(commit) = &scope { Some(commit) } else { None };
     let is_of_commit = other_commit.is_some();
-    let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, changes } =
+    let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, mut changes } =
         snapshot;
 
+    let python = fingerprint::python(config, &inputs.python_manifests);
+    if let Some(python) = &python {
+        let again = python.files_to_read_again(db, &changes, is_of_commit)?;
+        if is_of_commit {
+            write_down(&config.root, &again)?;
+        }
+        changes.changed.extend(again);
+        changes.changed.sort_unstable();
+    }
     let texts = copies::texts_of(db, config, changes.paths())?;
     let mut names = NameChanges::new(db);
     let Replaced { read, added, deleted, files, links } =
-        replace_files(db, config, &changes, &mut names, session)?;
-    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved);
+        replace_files(db, config, &changes, python.as_ref(), &mut names, session)?;
+    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved)
+        .with_python(python.as_ref().map(|python| Arc::clone(&python.modules)));
     modules.resolve_imports_of(db, &read)?;
     let mut import_folders = changes.import_folders;
     let moves = Moves {
@@ -146,11 +159,11 @@ fn write(
         have_files_moved: moves.have_files_moved() || !relinked.changed.is_empty(),
         ..compare_links(db, &links)?
     };
-    if has_changed {
+    if has_changed || !read.is_empty() || !relinked.changed.is_empty() {
         link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
     }
     if !read.is_empty() || !deleted.is_empty() {
-        copies::read_shared(db, config, &texts)?;
+        copies::read_shared(db, config, python.as_ref(), &texts)?;
         copies::find(db, &config.clones, session)?;
     }
 
@@ -221,6 +234,7 @@ fn replace_files(
     db: &Connection,
     config: &Config,
     changes: &Changes,
+    python: Option<&Arc<PythonProject>>,
     names: &mut NameChanges,
     session: &mut Session,
 ) -> Result<Replaced, Problem> {
@@ -238,7 +252,7 @@ fn replace_files(
     let mut read = Vec::new();
     let mut links = FxHashMap::default();
     let mut store = FileStore::new(db)?;
-    let mut files = read_files(db, config, &changes.changed, session, |path, rows| {
+    let mut files = read_files(db, config, &changes.changed, python, session, |path, rows| {
         let is_known = known.contains(path);
         let Some(rows) = rows else {
             if is_known {

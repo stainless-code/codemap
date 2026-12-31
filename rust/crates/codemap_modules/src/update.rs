@@ -11,7 +11,7 @@ use crate::paths::{folder_of, name_of};
 use crate::resolver::ImportKind;
 use crate::specifier::{is_in_node_modules, is_package, without_query};
 use crate::suffixes::for_other_platforms;
-use crate::{Modules, ResolverInputs, barrels, imports, packages, store_inputs};
+use crate::{Modules, ResolverInputs, barrels, imports, packages, python, store_inputs};
 
 /// What has happened around the files that weren't read again.
 pub struct Moves<'a> {
@@ -104,7 +104,8 @@ impl Modules {
 
     /// Resolves the imports of all other files that can lead elsewhere now.
     pub fn relink(&self, db: &Connection, moves: &Moves) -> rusqlite::Result<Relinked> {
-        if !moves.have_files_moved() && !moves.have_others_moved() && moves.other_commit.is_none() {
+        let is_same_project = moves.other_commit.is_none() && !self.may_move_search_path(moves);
+        if !moves.have_files_moved() && !moves.have_others_moved() && is_same_project {
             return Ok(Relinked::default());
         }
         let indexed: FxHashSet<String> = db
@@ -180,6 +181,12 @@ impl Modules {
         })
     }
 
+    /// A `conftest.py` can say where Python looks, for all tests below it.
+    fn may_move_search_path(&self, moves: &Moves) -> bool {
+        self.resolver.python.is_some()
+            && moves.read.iter().any(|path| name_of(path) == "conftest.py")
+    }
+
     /// The imports of unread files for which the answer may be another one.
     fn movable(
         &self,
@@ -197,6 +204,9 @@ impl Modules {
             .chain(moves.other_commit.into_iter().flat_map(|commit| &commit.moved));
         let places: FxHashSet<&str> = moved.map(|path| folder_of(path)).collect();
         let looks_at_folders = !places.is_empty() || moves.import_folders.have_changed();
+        let have_modules_moved = moves.other_commit.is_some()
+            || moves.added.iter().chain(moves.removed).any(|path| python::is_python(path))
+            || self.may_move_search_path(moves);
         let finder = Finder::new(&self.resolver);
         let can_move = |import: &Import| {
             let Import { file, source, target, .. } = import;
@@ -213,6 +223,11 @@ impl Modules {
             if moves.are_packages_installed
                 && target.as_ref().is_none_or(|target| is_in_node_modules(target))
             {
+                return true;
+            }
+            // Which file has a name in Python depends on many folders, and asking
+            // them all again is quick.
+            if have_modules_moved && self.resolver.follows_python(file) {
                 return true;
             }
             if !looks_at_folders {
@@ -325,9 +340,7 @@ impl Modules {
         if let Some(coverage) = stored {
             return Ok(coverage);
         }
-        let coverage = Coverage::of(db, &self.resolver, &self.libraries)?;
-        coverage.store(db)?;
-        Ok(coverage)
+        Coverage::count(db, &self.resolver, &self.libraries)
     }
 }
 
@@ -338,10 +351,14 @@ fn write_edges(db: &Connection, file: &str) -> rusqlite::Result<()> {
         "INSERT INTO dependencies (from_path, to_path)
          SELECT DISTINCT i.file_path, i.resolved_path
          FROM imports i JOIN files ON files.path = i.resolved_path
-         WHERE i.file_path = ?",
+         WHERE i.file_path = ? AND i.kind <> 'lazy'",
         "INSERT OR IGNORE INTO dependencies (from_path, to_path)
          SELECT DISTINCT file_path, re_export_resolved_path FROM exports
          WHERE file_path = ? AND is_re_export = 1 AND re_export_resolved_path <> file_path",
+        "INSERT OR IGNORE INTO dependencies (from_path, to_path, kind)
+         SELECT DISTINCT i.file_path, i.resolved_path, 'dynamic'
+         FROM imports i JOIN files ON files.path = i.resolved_path
+         WHERE i.file_path = ? AND i.kind = 'lazy'",
         "INSERT OR IGNORE INTO dependencies (from_path, to_path, kind)
          SELECT DISTINCT d.file_path, d.resolved_path, 'dynamic'
          FROM dynamic_imports d JOIN files ON files.path = d.resolved_path

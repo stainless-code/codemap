@@ -2,7 +2,8 @@
 //! their own. It has no history.
 
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::{fs, io};
 
 use codemap_db::delete;
 use codemap_db::rusqlite::{self, Connection};
@@ -56,7 +57,7 @@ pub fn index_commit(target: CommitToIndex, start: Option<Start>) -> Result<bool,
 /// Lets the copy follow the commit, if it is a good start.
 fn follow(target: &CommitToIndex, start: Start, session: &mut Session) -> Result<bool, Problem> {
     let Start { project, differing, before } = start;
-    let differing = differing.map(Rc::new);
+    let differing = differing.map(Arc::new);
     let follow = || {
         let db = codemap_db::open(&target.config.database)?;
         // Nobody reads it yet, and nobody misses it if the computer stops now. So
@@ -73,7 +74,7 @@ fn follow(target: &CommitToIndex, start: Start, session: &mut Session) -> Result
     let Some(differing) = &differing else { return follow() };
     let source = Source { project, commit: target.commit.to_owned() };
     match differing.unwritten(&target.config.root, source) {
-        Some(files) => codemap_disk::beside(Rc::new(files), follow),
+        Some(files) => codemap_disk::beside(Arc::new(files), follow),
         // The disk can't hold these files side by side.
         None => Ok(false),
     }
@@ -122,4 +123,18 @@ fn plan(
     };
     let other = differing.map_or_default(|differing| differing.commit.clone());
     Ok(Some(Plan::of_commit(snapshot, moved.to_vec(), other)))
+}
+
+/// Files that the index already knew, and that have to be read again after all.
+pub(crate) fn write_down(root: &Path, paths: &[String]) -> io::Result<()> {
+    for file in paths.iter().map(|path| root.join(path)) {
+        if !file.exists() {
+            let bytes = codemap_disk::read(&file)?;
+            if let Some(folder) = file.parent() {
+                fs::create_dir_all(folder)?;
+            }
+            fs::write(&file, bytes)?;
+        }
+    }
+    Ok(())
 }

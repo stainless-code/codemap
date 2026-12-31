@@ -24,6 +24,7 @@ mod parallel;
 mod part;
 mod phases;
 mod pool;
+mod python;
 mod read;
 mod read_ahead;
 mod report;
@@ -49,7 +50,7 @@ pub use bases::{
 pub use commit::{CommitToIndex, index_commit};
 pub use coverage::{Extent, IndexCoverage};
 pub use database::{check_database, replace_if_damaged};
-pub use fingerprint::{modules, settings_of, tsconfig};
+pub use fingerprint::{modules, python_modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;
 pub use imports_only::read_imports;

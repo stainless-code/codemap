@@ -12,6 +12,7 @@ use crate::languages::{Language, language_of};
 use crate::now;
 use crate::phases::Phase;
 use crate::pool::{Finished, Pool};
+use crate::python::PythonProject;
 use crate::read::{Attempt, Content, Files, Unreadable, Wants, positive_number, read};
 use crate::report::Stored;
 use crate::run::Problem;
@@ -28,6 +29,7 @@ pub(crate) fn read_files(
     db: &Connection,
     config: &Config,
     paths: &[String],
+    python: Option<&Arc<PythonProject>>,
     session: &mut Session,
     mut store: impl FnMut(&str, Option<&Rows>) -> rusqlite::Result<()>,
 ) -> Result<Stored, Problem> {
@@ -35,7 +37,8 @@ pub(crate) fn read_files(
     let files = Arc::new(Files {
         root: config.root.clone(),
         paths: paths.to_vec(),
-        wants: Wants { clone_tokens: config.clones.enabled, python: config.python },
+        wants: Wants { clone_tokens: config.clones.enabled, python: python.cloned() },
+        unwritten: codemap_disk::unwritten_here(),
     });
     let mut pool = Pool::start(files, total, threads())?;
     let mut stored = Stored::default();
@@ -49,7 +52,7 @@ pub(crate) fn read_files(
         if let Finished::Crashed(reason) = &finished {
             log_error(config, path, &format!("the parser panicked: {reason}"), session);
         }
-        let content = match content_of(config, path, finished) {
+        let content = match content_of(config, path, python, finished) {
             Ok(content) => content,
             Err(Unreadable { reason }) => {
                 stored.unreadable.extend(reason.map(|reason| (path.clone(), reason)));
@@ -102,9 +105,10 @@ pub(crate) fn threads() -> usize {
 fn content_of(
     config: &Config,
     path: &str,
+    python: Option<&Arc<PythonProject>>,
     finished: Finished<Result<Content, Unreadable>>,
 ) -> Result<Content, Unreadable> {
-    let wants = Wants { clone_tokens: false, python: config.python };
+    let wants = &Wants { clone_tokens: false, python: python.cloned() };
     match finished {
         Finished::Read(content) => content,
         Finished::Crashed(_) => {

@@ -1,0 +1,17 @@
+{
+  "kind": "tests",
+  "question": "Which test files can a change of examples/tutorial/flaskr/db.py reach? One reaches it only through conftest.py.",
+  "project": "flask",
+  "ask": {
+    "codemap": ["affected", "examples/tutorial/flaskr/db.py", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "examples/tutorial/tests/test_auth.py",
+    "examples/tutorial/tests/test_blog.py",
+    "examples/tutorial/tests/test_db.py",
+    "examples/tutorial/tests/test_factory.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep; followed step by step, with the conftest.py files that pytest loads and the __init__.py files that Python runs first"
+}

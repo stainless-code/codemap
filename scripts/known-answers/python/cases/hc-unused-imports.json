@@ -1,0 +1,24 @@
+{
+  "kind": "unused imports",
+  "question": "Which files below hc/ have an import that they never use? One that only tries whether a package is there, in a `try` with `except ImportError`, is used.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unused-imports",
+      "--params",
+      "in_file=hc/,include_type_only=true"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "hc/api/management/commands/sendreports.py",
+    "hc/api/tests/test_smtpd.py",
+    "hc/integrations/shell/transport.py",
+    "hc/logs/tests/test_sendlogs.py"
+  ],
+  "found": "pyflakes 3, each read by hand; it also names the try for `apprise`, and the `import *` of a file that isn't there"
+}
