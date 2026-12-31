@@ -2,7 +2,7 @@
 //! whole module.
 
 use codemap_db::rusqlite::types::Value;
-use codemap_db::rusqlite::{self, Connection, OptionalExtension};
+use codemap_db::rusqlite::{self, Connection};
 use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::FxHashSet;
@@ -73,13 +73,6 @@ pub(super) fn exports(question: &Question, db: &Connection) -> rusqlite::Result<
         _ => return Ok(None),
     };
     let (prefix, file) = (question.text("path_prefix"), question.text("file_path"));
-    let is_indexed =
-        || db.query_row("SELECT 1 FROM files WHERE path = ?", [file], |_| Ok(())).optional();
-    if !file.is_empty() && is_indexed()?.is_none() {
-        return Ok(Some(format!(
-            "{file} isn't in the index, so this empty list says nothing about it. Check the path. For a folder use `path_prefix`."
-        )));
-    }
     let without_tests = question.value("count_test_imports") == Some(&Value::Integer(0));
     // A project can have a recipe of this name that doesn't read the table.
     add_module_object_uses(db)?;

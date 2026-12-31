@@ -36,7 +36,7 @@ pub use affected::{
     Affected, AffectedAction, AffectedCoverage, AffectedEnd, AffectedProject, AffectedQuestion,
     AffectedSummary, AffectedTest, GoneFiles, GoneImporters, MoreImporters, ReachedFile,
     TestFilter, affected, changed_paths, find_gone_files, has_test_name, importers_of,
-    nothing_affected, walk_with_packages,
+    nothing_affected, walk_with_packages, wrong_test_reads,
 };
 pub use aliases::{aliases_without_a_file, unfollowed_aliases};
 pub use answer::{

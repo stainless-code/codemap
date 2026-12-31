@@ -120,7 +120,7 @@ impl Answer<'_> {
             ..question
         }
         .prepare(&db, config)?;
-        let Notices { messages, not_measured } = question.notices()?;
+        let Notices { messages, not_measured, .. } = question.notices()?;
         let is_measured = not_measured.is_none();
         let actions = recipe.map_or_default(|recipe| recipe.actions_for(&run.params));
         let answer = Answer { run, config, values: &values, actions, not_measured };
