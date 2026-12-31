@@ -25,16 +25,19 @@ import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
+import { COMPONENT_VARIANTS } from "./component-variants";
 
-const USAGE = `usage: bun rust/tasks/updates.ts <folder | small> <seed> <seconds> [program]
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | components> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time. KEEP=<folder> keeps the state before and after a step
+step takes little time, "components" one with Vue and Nuxt. KEEP=<folder> keeps the state before and after a step
 that went wrong. ONLY=<regex> takes only the steps with such a name.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
-const isSmall = given === "small";
+const VARIANTS: Record<string, readonly string[]> =
+  given === "components" ? COMPONENT_VARIANTS : WORKSPACE_VARIANTS;
+const isSmall = given === "small" || given === "components";
 if (!isSmall && !existsSync(given)) throw new Error(`There is no ${given}`);
 const PROGRAM = resolve(
   program ?? join(import.meta.dirname, "../target/fast/codemap"),
@@ -79,7 +82,7 @@ const git = (...args: string[]) =>
 
 if (isSmall) {
   mkdirSync(root);
-  for (const [path, [text]] of Object.entries(WORKSPACE_VARIANTS)) {
+  for (const [path, [text]] of Object.entries(VARIANTS)) {
     write(path, text!);
   }
   git("init", "-q");
@@ -94,7 +97,10 @@ if (isSmall) {
   git("commit", "-q", "-m", "first");
 }
 
-const isCode = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
+const isCode = (path: string) =>
+  given === "components"
+    ? /\.(?:ts|vue)$/.test(path)
+    : /\.[cm]?[jt]sx?$/.test(path);
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
@@ -418,9 +424,9 @@ ${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
 };
 if (isSmall) {
   STEPS["take another variant"] = () => {
-    const path = pick(Object.keys(WORKSPACE_VARIANTS));
-    const variant = next(WORKSPACE_VARIANTS[path]!.length);
-    write(path, WORKSPACE_VARIANTS[path]![variant]!);
+    const path = pick(Object.keys(VARIANTS));
+    const variant = next(VARIANTS[path]!.length);
+    write(path, VARIANTS[path]![variant]!);
     return `${path} ${variant}`;
   };
   const others = Object.keys(STEPS);
