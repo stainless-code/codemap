@@ -14,16 +14,22 @@ const PLACES: [&str; 6] = [
     "codemap_index/src/inspect.rs",
 ];
 
-/// They read the config, which a server follows by itself, write to the state
-/// folder, or start programs.
+/// They run the config, write to the state folder, or start programs.
 const OTHERS: [&str; 4] = [
-    "codemap_project/src/config",
+    "codemap_project/src/config/source.rs",
     "codemap_project/src/program.rs",
     "codemap_project/src/root.rs",
     "codemap_project/src/state.rs",
 ];
 
-const PAST_THE_DOOR: [&str; 17] = [
+const PAST_THE_DOOR: [&str; 23] = [
+    // Another thread doesn't note, unless it comes from `codemap_disk`.
+    "thread::scope",
+    "thread::spawn",
+    "thread::Builder",
+    "rayon",
+    "par_iter",
+    "scope.spawn",
     // It has a door of its own.
     "oxc_resolver::Resolver;",
     "fs::",

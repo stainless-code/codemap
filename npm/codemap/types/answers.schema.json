@@ -534,6 +534,7 @@
         "path escapes project root",
         "path is a symlink",
         "path targets Git metadata",
+        "path belongs to another worktree or repository",
         "file content changed since rows were computed",
         "file is not valid UTF-8",
         "invalid if_hash",
