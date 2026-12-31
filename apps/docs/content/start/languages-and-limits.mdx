@@ -5,21 +5,31 @@ sidebar:
   label: Languages and limits
 search:
   boost: 2
-  keywords: ["languages", "python", "vue", "svelte", "scss", "deno", "limits", "supported"]
+  keywords:
+    [
+      "languages",
+      "python",
+      "vue",
+      "svelte",
+      "scss",
+      "deno",
+      "limits",
+      "supported",
+    ]
 ---
 
 **Today:** TypeScript, JavaScript and CSS in full, the imports of Vue, Svelte, Astro and MDX files, and a text search in every text file that Git doesn't ignore.
 
 ## File type by file type
 
-| Files | What Codemap knows |
-| --- | --- |
-| TypeScript and JavaScript: `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` | Functions, classes, types, React components, tests, imports, exports, and who calls what |
-| `.css` | Variables, classes, keyframes and `@import` |
-| `.vue` `.svelte` `.astro` `.mdx` | What the file imports. Not the template, and not what its scripts define |
-| `.md` `.mdc` `.json` `deno.jsonc` `.yaml` `.yml` `.sh` | The number of lines, and notes such as `TODO` |
-| `.toml` `.prisma`, `Dockerfile`, `Makefile`, and files such as `.babelrc` | The number of lines, and which packages from your `package.json` they name |
-| Everything else, for example Python, Go, Java or SCSS | Nothing in the index. [`codemap search`](/guides/search) still finds a text in these files |
+| Files                                                                            | What Codemap knows                                                                         |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| TypeScript and JavaScript: `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` | Functions, classes, types, React components, tests, imports, exports, and who calls what   |
+| `.css`                                                                           | Variables, classes, keyframes and `@import`                                                |
+| `.vue` `.svelte` `.astro` `.mdx`                                                 | What the file imports. Not the template, and not what its scripts define                   |
+| `.md` `.mdc` `.json` `deno.jsonc` `.yaml` `.yml` `.sh`                           | The number of lines, and notes such as `TODO`                                              |
+| `.toml` `.prisma`, `Dockerfile`, `Makefile`, and files such as `.babelrc`        | The number of lines, and which packages from your `package.json` they name                 |
+| Everything else, for example Python, Go, Java or SCSS                            | Nothing in the index. [`codemap search`](/guides/search) still finds a text in these files |
 
 The text search reads your files as they are now, also new ones that you haven't added to Git. It leaves out files that Git ignores, binary files and files over 20 MB. In a folder without Git it doesn't read `.gitignore`, and leaves out only folders such as `node_modules` and `dist`.
 
@@ -47,7 +57,7 @@ $ codemap impact History.undo --direction up --depth 1
 
 **Every use of a property.** `codemap impact InstanceWrapper.subtype` lists the lines that use the name `subtype`. Only where the code names the class or interface of the object does Codemap know that a line is about this property. Even `this.subtype` inside the class counts as a guess.
 
-It doesn't list the lines that build an object with `subtype: …`, nor the uses of a private `#name`. The answer names the search for both. It doesn't know the members of a `type`, and it reads no uses in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+It doesn't list the lines that build an object with `subtype: …`, nor the uses of a private `#name`. The answer names the search for both. It reads no uses in `.vue`, `.svelte`, `.astro` and `.mdx` files.
 
 **A call through a name that only the running program knows.** Codemap reads `api["save"]()` like `api.save()`. With `api[key]()`, it names the line for every function of `api`, as a place to look at. When it knows neither the key nor what `api` is, it can't warn you.
 

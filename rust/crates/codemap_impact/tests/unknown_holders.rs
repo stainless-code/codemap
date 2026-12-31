@@ -227,6 +227,21 @@ fn a_caller_further_up_may_call_the_function_itself_as_well() {
     );
 }
 
+/// An agent reads the first sentence, so a place that it doesn't name is lost.
+#[test]
+fn each_line_of_a_function_that_may_call_it_is_named() {
+    let own = "export class Bell { ring() {} }";
+    let other = "import type { Bell } from './a';\nexport function many(a: any, b: any) {\n  a.ring();\n  b.ring(); a.ring();\n  return a.b.ring();\n}\nexport const one = (c: any) => c.ring();";
+    let answer =
+        ask(&[("package.json", "{}"), ("a.ts", own), ("b.ts", other)], "Bell.ring", "a.ts");
+    for expected in [
+        "4 more places may call it, codemap can't tell: `a.ring` in b.ts:3 (also lines 4, 5), `c.ring` in b.ts:7. Look at them.",
+        "b.ts:3 many: a.ring() may call Bell.ring (also lines 4, 5)\n",
+    ] {
+        assert!(answer.contains(expected), "{expected}\n\n{answer}");
+    }
+}
+
 #[test]
 fn a_module_that_is_exported_as_a_name_can_be_followed() {
     let other = "import { all } from './barrel';\nexport function entry() { all.save(); }";
