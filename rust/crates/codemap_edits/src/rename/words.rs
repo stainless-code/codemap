@@ -52,7 +52,7 @@ pub(crate) fn find_word<'a>(
         let tree = sources.tree(sites[0].file)?;
         let text = with_edits(&tree, sites)?;
         let arena = Allocator::default();
-        let edited = Source::read(&arena, sites[0].file, &text)?;
+        let edited = Source::read_with_components(&arena, sites[0].file, &text)?;
         Some(edited.has_errors || shape(&edited) != shape(&tree))
     };
     let mut sites = sites.to_vec();

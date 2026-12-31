@@ -155,7 +155,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -312,7 +312,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -379,7 +379,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -484,7 +484,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -583,7 +583,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -684,7 +684,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -754,7 +754,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -969,7 +969,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -1231,7 +1231,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -1476,7 +1476,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -1557,7 +1557,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -1626,7 +1626,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -1724,7 +1724,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -1888,7 +1888,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2003,7 +2003,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2103,7 +2103,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2174,7 +2174,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2266,7 +2266,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2371,7 +2371,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2451,7 +2451,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2562,7 +2562,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -2676,7 +2676,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -3614,7 +3614,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -5207,7 +5207,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -5255,7 +5255,245 @@
         }
       ],
       "answers": []
-    }
+    },
+    "better": [
+      {
+        "before": {
+          "table": "bindings",
+          "row": "[1,1,\"same-file\",0]"
+        },
+        "after": {
+          "table": "bindings",
+          "row": "[1,3,\"imported\",0]"
+        }
+      },
+      {
+        "before": {
+          "table": "dynamic_imports",
+          "row": "[1,\"src/App.vue\",9,26,\"literal\",\"./Card.svelte\",\"src/Card.svelte\",0,0,null,null]"
+        },
+        "after": {
+          "table": "dynamic_imports",
+          "row": "[1,\"src/App.vue\",9,26,\"literal\",\"./Card.svelte\",\"src/Card.svelte\",0,2,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "exports",
+          "row": "[1,\"src/Card.svelte\",\"go\",\"re-export\",0,\"./go\",\"src/go.ts\",\"go\",1,1,34,36,1,34,1,1,0]"
+        },
+        "after": {
+          "table": "exports",
+          "row": "[1,\"src/App.vue\",\"default\",\"value\",1,null,null,\"App\",1,11,0,0,null,null,0,null,0]"
+        }
+      },
+      {
+        "before": {
+          "table": "exports",
+          "row": "[2,\"src/Card.vue\",\"go\",\"re-export\",0,\"./go\",\"src/go.ts\",\"go\",2,2,9,11,2,9,1,2,0]"
+        },
+        "after": {
+          "table": "exports",
+          "row": "[2,\"src/Card.svelte\",\"go\",\"re-export\",0,\"./go\",\"src/go.ts\",\"go\",1,1,34,36,1,34,1,1,0]"
+        }
+      },
+      {
+        "before": {
+          "table": "exports",
+          "row": "[3,\"src/go.ts\",\"go\",\"value\",0,null,null,null,1,1,13,15,1,13,0,null,0]"
+        },
+        "after": {
+          "table": "exports",
+          "row": "[3,\"src/Card.vue\",\"go\",\"re-export\",0,\"./go\",\"src/go.ts\",\"go\",2,2,9,11,2,9,1,2,0]"
+        }
+      },
+      {
+        "before": {
+          "table": "imports",
+          "row": "[4,\"src/Card.vue\",\"\",\"import\",null,\"[\\\"broken\\\"]\",0,3,4]"
+        },
+        "after": {
+          "table": "imports",
+          "row": "[4,\"src/Card.vue\",\"\",\"import\",null,\"[\\\"broken\\\"]\",0,3,5]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[1,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[1,\"src/App.vue\",\"Card\",7,7,11,\"value\",0,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[1,\"src/go.ts\",\"go\",\"function\",1,1,\"go()\",1,0,null,null,null,null,null,1.0,0,1,13,15,0,1,0,0,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[1,\"src/App.vue\",\"App\",\"component\",1,11,\"component App\",1,1,null,null,null,null,null,null,null,1,0,0,0,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[2,4,\"imported\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[3,2,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[4,3,\"imported\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[5,4,\"imported\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[6,4,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "components",
+          "row": "[1,\"src/App.vue\",\"App\",null,\"[]\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "components",
+          "row": "[2,\"src/Card.vue\",\"Card\",null,\"[]\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "exports",
+          "row": "[4,\"src/Card.vue\",\"default\",\"value\",1,null,null,\"Card\",1,4,0,0,null,null,0,null,0]"
+        }
+      },
+      {
+        "after": {
+          "table": "exports",
+          "row": "[5,\"src/go.ts\",\"go\",\"value\",0,null,null,null,1,1,13,15,1,13,0,null,0]"
+        }
+      },
+      {
+        "after": {
+          "table": "file_metrics",
+          "row": "[\"src/App.vue\",12,10,1,1,0,0,0,1,0,0,0,1]"
+        }
+      },
+      {
+        "after": {
+          "table": "file_metrics",
+          "row": "[\"src/Card.vue\",5,4,1,0,0,0,0,0,0,0,0,2]"
+        }
+      },
+      {
+        "after": {
+          "table": "jsx_attributes",
+          "row": "[1,1,\"@click\",1,17,22,\"expression\",\"go\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "jsx_elements",
+          "row": "[1,\"src/App.vue\",\"Card\",1,1,11,15,1,0,null,null,0,0]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[2,\"src/App.vue\",\"go\",8,9,11,\"value\",0,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[3,\"src/App.vue\",\"Lazy\",9,6,10,\"value\",1,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[4,\"src/App.vue\",\"Card\",1,11,15,\"jsx\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[5,\"src/App.vue\",\"go\",1,24,26,\"value\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[6,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/App.vue\",0,\"module\",null,1,11,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/App.vue\",1,\"function\",0,1,11,\"App\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/App.vue\",2,\"arrow\",1,9,9,\"Lazy\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/Card.vue\",0,\"module\",null,1,4,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/Card.vue\",1,\"function\",0,1,4,\"Card\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[2,\"src/App.vue\",\"Lazy\",\"function\",9,9,\"Lazy()\",0,0,null,null,null,\"App\",null,1.0,0,9,6,10,1,1,0,0,null,0,0,null,null,\"[{\\\"import\\\":\\\"./Card.svelte\\\"},\\\"promise\\\"]\",null]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[3,\"src/Card.vue\",\"Card\",\"component\",1,4,\"component Card\",1,1,null,null,null,null,null,null,null,1,0,0,0,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[4,\"src/go.ts\",\"go\",\"function\",1,1,\"go()\",1,0,null,null,null,null,null,1.0,0,1,13,15,0,1,0,0,null,0,0,null,null,null,null]"
+        }
+      }
+    ]
   },
   {
     "name": "decorators",
@@ -5501,7 +5739,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -6054,7 +6292,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -6585,7 +6823,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -6829,7 +7067,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -7227,7 +7465,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -7814,7 +8052,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -8464,7 +8702,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -9283,7 +9521,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -9687,6 +9925,256 @@
     "better": [
       {
         "before": {
+          "table": "calls",
+          "row": "[10,\"src/same.js\",\"a\",\"a\",\"orders.filter\",3,5,11,1,1,0,0,0,null,null,\"ast\",13,null,0,1,null,null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[10,\"src/c.vue\",\"c\",\"c\",\"orders.filter\",4,5,11,1,1,0,0,0,null,null,\"ast\",13,null,0,1,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[8,\"src/same.js\",\"a\",\"a\",\"map().filter\",5,5,11,1,1,0,0,0,null,null,\"ast\",13,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[]]\",null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[11,\"src/same.js\",\"a\",\"a\",\"map().filter\",5,5,11,1,1,0,0,0,null,null,\"ast\",20,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[]]\",null]"
+        }
+      },
+      {
+        "before": {
+          "table": "calls",
+          "row": "[9,\"src/same.js\",\"a\",\"a\",\"filter().map\",4,5,8,1,1,0,0,0,null,null,\"ast\",13,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[]]\",null]"
+        },
+        "after": {
+          "table": "calls",
+          "row": "[12,\"src/same.js\",\"a\",\"a\",\"filter().map\",4,5,8,1,1,0,0,0,null,null,\"ast\",20,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[]]\",null]"
+        }
+      },
+      {
+        "before": {
+          "table": "exports",
+          "row": "[3,\"src/same.js\",\"a\",\"value\",0,null,null,null,1,7,16,17,1,16,0,null,0]"
+        },
+        "after": {
+          "table": "exports",
+          "row": "[3,\"src/c.vue\",\"c\",\"value\",0,null,null,null,2,8,16,17,2,16,0,null,0]"
+        }
+      },
+      {
+        "before": {
+          "table": "function_params",
+          "row": "[3,\"src/same.js\",\"a\",\"function\",0,\"orders\",null,null,0,0,1,18,24]"
+        },
+        "after": {
+          "table": "function_params",
+          "row": "[3,\"src/c.vue\",\"c\",\"function\",0,\"orders\",null,null,0,0,2,18,24]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[42,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[42,\"src/c.vue\",\"orders\",2,18,24,\"value\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[43,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[43,\"src/c.vue\",\"rows\",3,8,12,\"value\",1,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[44,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[44,\"src/c.vue\",\"filter\",6,5,11,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[45,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[45,\"src/c.vue\",\"map\",5,5,8,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[46,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[46,\"src/c.vue\",\"filter\",4,5,11,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[47,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[47,\"src/c.vue\",\"orders\",3,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[48,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[48,\"src/c.vue\",\"order\",4,13,18,\"value\",2,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[49,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[49,\"src/c.vue\",\"status\",4,29,35,\"member\",2,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[50,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[50,\"src/c.vue\",\"order\",4,23,28,\"value\",2,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[51,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[51,\"src/c.vue\",\"order\",5,10,15,\"value\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[52,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[52,\"src/c.vue\",\"id\",5,33,35,\"member\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[53,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[53,\"src/c.vue\",\"order\",5,27,32,\"value\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[54,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[54,\"src/c.vue\",\"length\",5,56,62,\"member\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[55,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[55,\"src/c.vue\",\"lines\",5,50,55,\"member\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[56,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[56,\"src/c.vue\",\"order\",5,44,49,\"value\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[57,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[57,\"src/c.vue\",\"row\",6,13,16,\"value\",4,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[58,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[58,\"src/c.vue\",\"total\",6,25,30,\"member\",4,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[59,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[59,\"src/c.vue\",\"row\",6,21,24,\"value\",4,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[60,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[60,\"src/c.vue\",\"length\",7,14,20,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "references",
+          "row": "[61,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+        },
+        "after": {
+          "table": "references",
+          "row": "[61,\"src/c.vue\",\"rows\",7,9,13,\"value\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "before": {
           "table": "symbols",
           "row": "[1,\"src/a.ts\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"5576eb2e3d6ab7df07d3fb28b40a67aaa8e6e667977235fbd4f4a6bb8ab37d55\",null,null,null]"
         },
@@ -9702,7 +10190,57 @@
         },
         "after": {
           "table": "symbols",
-          "row": "[13,\"src/same.js\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"fefb99e11138a6d73bc143059d67f1d15c266498f037412f555b46b63b3ba452\",null,null,null]"
+          "row": "[13,\"src/c.vue\",\"c\",\"function\",2,8,\"c(orders)\",1,0,null,null,null,null,null,1.0,0,2,16,17,0,7,1,0,null,0,0,\"fefb99e11138a6d73bc143059d67f1d15c266498f037412f555b46b63b3ba452\",null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[14,\"src/same.js\",\"orders\",\"param\",1,1,\"orders\",0,0,null,null,null,\"a\",null,null,null,1,18,24,1,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[14,\"src/c.vue\",\"orders\",\"param\",2,2,\"orders\",0,0,null,null,null,\"c\",null,null,null,2,18,24,1,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[15,\"src/same.js\",\"rows\",\"const\",2,5,\"const rows\",0,0,null,null,null,\"a\",null,null,null,2,8,12,1,null,null,null,null,0,0,null,null,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[],\\\".filter\\\",[]]\",null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[15,\"src/c.vue\",\"rows\",\"const\",3,6,\"const rows\",0,0,null,null,null,\"c\",null,null,null,3,8,12,1,null,null,null,null,0,0,null,null,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[],\\\".filter\\\",[]]\",null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[16,\"src/same.js\",\"order\",\"param\",3,3,\"order\",0,0,null,null,null,null,null,null,null,3,13,18,2,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[16,\"src/c.vue\",\"order\",\"param\",4,4,\"order\",0,0,null,null,null,null,null,null,null,4,13,18,2,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[17,\"src/same.js\",\"order\",\"param\",4,4,\"order\",0,0,null,null,null,null,null,null,null,4,10,15,3,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[17,\"src/c.vue\",\"order\",\"param\",5,5,\"order\",0,0,null,null,null,null,null,null,null,5,10,15,3,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "before": {
+          "table": "symbols",
+          "row": "[18,\"src/same.js\",\"row\",\"param\",5,5,\"row\",0,0,null,null,null,null,null,null,null,5,13,16,4,null,null,null,null,0,0,null,null,null,null]"
+        },
+        "after": {
+          "table": "symbols",
+          "row": "[18,\"src/c.vue\",\"row\",\"param\",6,6,\"row\",0,0,null,null,null,null,null,null,null,6,13,16,4,null,null,null,null,0,0,null,null,null,null]"
         }
       },
       {
@@ -9710,6 +10248,318 @@
           "table": "symbols",
           "row": "[7,\"src/b.tsx\",\"b\",\"function\",1,8,\"b(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,8,1,0,null,0,0,\"c24702120afc302f0bf960490e275fd198c3aa485b9d2748eff9eddc3ecbd809\",null,null,null]"
         },
+        "after": {
+          "table": "symbols",
+          "row": "[19,\"src/c.vue\",\"c\",\"component\",1,9,\"component c\",1,1,null,null,null,null,null,null,null,1,0,0,0,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[62,21,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[63,22,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[67,21,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[68,23,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[70,23,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[71,24,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[73,24,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[76,24,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[77,25,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[79,25,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "bindings",
+          "row": "[81,22,\"same-file\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "calls",
+          "row": "[13,\"src/same.js\",\"a\",\"a\",\"orders.filter\",3,5,11,1,1,0,0,0,null,null,\"ast\",20,null,0,1,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "calls",
+          "row": "[8,\"src/c.vue\",\"c\",\"c\",\"map().filter\",6,5,11,1,1,0,0,0,null,null,\"ast\",13,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[]]\",null]"
+        }
+      },
+      {
+        "after": {
+          "table": "calls",
+          "row": "[9,\"src/c.vue\",\"c\",\"c\",\"filter().map\",5,5,8,1,1,0,0,0,null,null,\"ast\",13,null,0,1,\"[\\\"orders\\\",\\\".filter\\\",[]]\",null]"
+        }
+      },
+      {
+        "after": {
+          "table": "components",
+          "row": "[1,\"src/c.vue\",\"c\",null,\"[]\",0]"
+        }
+      },
+      {
+        "after": {
+          "table": "exports",
+          "row": "[4,\"src/c.vue\",\"default\",\"value\",1,null,null,\"c\",1,9,0,0,null,null,0,null,0]"
+        }
+      },
+      {
+        "after": {
+          "table": "exports",
+          "row": "[5,\"src/same.js\",\"a\",\"value\",0,null,null,null,1,7,16,17,1,16,0,null,0]"
+        }
+      },
+      {
+        "after": {
+          "table": "file_metrics",
+          "row": "[\"src/c.vue\",10,9,1,0,0,1,0,1,0,0,0,2]"
+        }
+      },
+      {
+        "after": {
+          "table": "function_params",
+          "row": "[4,\"src/same.js\",\"a\",\"function\",0,\"orders\",null,null,0,0,1,18,24]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[62,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[63,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[64,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[65,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[66,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[67,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[68,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[69,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[70,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[71,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[72,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[73,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[74,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[75,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[76,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[77,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[78,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[79,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[80,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "references",
+          "row": "[81,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/c.vue\",0,\"module\",null,1,9,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/c.vue\",1,\"function\",0,2,8,\"c\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/c.vue\",2,\"arrow\",1,4,4,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/c.vue\",3,\"arrow\",1,5,5,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/c.vue\",4,\"arrow\",1,6,6,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "scopes",
+          "row": "[\"src/c.vue\",5,\"function\",0,1,9,\"c\"]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[20,\"src/same.js\",\"a\",\"function\",1,7,\"a(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,7,1,0,null,0,0,\"fefb99e11138a6d73bc143059d67f1d15c266498f037412f555b46b63b3ba452\",null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[21,\"src/same.js\",\"orders\",\"param\",1,1,\"orders\",0,0,null,null,null,\"a\",null,null,null,1,18,24,1,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[22,\"src/same.js\",\"rows\",\"const\",2,5,\"const rows\",0,0,null,null,null,\"a\",null,null,null,2,8,12,1,null,null,null,null,0,0,null,null,\"[\\\"orders\\\",\\\".filter\\\",[],\\\".map\\\",[],\\\".filter\\\",[]]\",null]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[23,\"src/same.js\",\"order\",\"param\",3,3,\"order\",0,0,null,null,null,null,null,null,null,3,13,18,2,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[24,\"src/same.js\",\"order\",\"param\",4,4,\"order\",0,0,null,null,null,null,null,null,null,4,10,15,3,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "symbols",
+          "row": "[25,\"src/same.js\",\"row\",\"param\",5,5,\"row\",0,0,null,null,null,null,null,null,null,5,13,16,4,null,null,null,null,0,0,null,null,null,null]"
+        }
+      },
+      {
         "after": {
           "table": "symbols",
           "row": "[7,\"src/b.tsx\",\"b\",\"function\",1,8,\"b(orders)\",1,0,null,null,null,null,null,1.0,0,1,16,17,0,8,1,0,null,0,0,\"cad200a02dbdf14488b4d74d93077ff8a19fffc28382def835311f9149973517\",null,null,null]"
@@ -9836,7 +10686,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -9958,7 +10808,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -10177,7 +11027,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",
@@ -11069,7 +11919,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"65\"]"
         },
         {
           "table": "meta",

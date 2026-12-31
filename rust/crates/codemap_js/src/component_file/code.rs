@@ -41,6 +41,14 @@ impl<'a> Pieces<'a> {
         self.note(|pieces| pieces.function("(", span, ")=>0"))
     }
 
+    /// `T extends Item`, as those of a function.
+    pub(super) fn type_parameters(
+        &mut self,
+        span: Span,
+    ) -> Option<&'a ArrowFunctionExpression<'a>> {
+        self.note(|pieces| pieces.function("<", span, ">()=>0"))
+    }
+
     /// `save`, `() => save(1)` or `save(1); close()`
     pub(super) fn handler(&mut self, span: Span) -> Option<&'a Expression<'a>> {
         let whole = self.read("", span, "").ok();

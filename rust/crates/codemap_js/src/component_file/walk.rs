@@ -34,6 +34,10 @@ impl<'a> Walk<'a> {
         self.components.note_jsx();
         self.imports.enter_function(false);
         self.behavior.enter_function();
+        if let Some(generics) = file.generics.and_then(|it| it.type_parameters.as_deref()) {
+            self.cx.push_type_params(Some(generics), Some(file.name));
+            self.visit_ts_type_parameter_declaration(generics);
+        }
         for statement in program.body.iter().filter(is_inside) {
             self.visit_statement(statement);
         }

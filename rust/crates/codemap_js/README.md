@@ -1,11 +1,12 @@
 # codemap_js
 
-What TypeScript and JavaScript files declare, use, call, import and export, and what the scripts in Vue, Svelte, Astro and MDX files import. It ports `parser.ts`, `parse-script.ts`, `script-parts.ts` and `src/extractors/`, all but the tokens for copied code.
+What TypeScript, JavaScript and Vue files declare, use, call, import and export, and what the scripts in Svelte, Astro and MDX files import. It ports `parser.ts`, `parse-script.ts`, `script-parts.ts` and `src/extractors/`, all but the tokens for copied code.
 
 ```rust
 let arena = Allocator::new();
 let rows = codemap_js::extract(&arena, &source, "src/shop.ts");
-let rows = codemap_js::extract_script_parts(&arena, &source, "src/Shop.vue"); // None for other files
+let rows = codemap_js::extract_component_file(&arena, &source, "src/Shop.vue"); // None if it can't be read whole
+let rows = codemap_js::extract_script_parts(&arena, &source, "src/Shop.svelte"); // None for other files
 ```
 
 `path` is the one in the index: its ending says how to read the file, and it shows whether the file is a test.
@@ -36,9 +37,24 @@ It never ends the process: the stack is made large enough before a file is read.
 | `load_patterns.rs`                                      | `import.meta.glob` and `require.context`                   |
 | `body_hash.rs`                                          | the hash of a function: oxc writes ESTree, but in our text |
 | `parse.rs`, `depth.rs`                                  | parsing like the npm package, and the stack for it         |
+| `component_file/`                                       | Vue files, with their templates                            |
 | `script_parts/`, `imports_walk.rs`                      | the scripts in other files                                 |
 
 Raise `oxc` only together with `oxc-parser` in `package.json`.
+
+### A Vue file
+
+`oxc-htmlish-parser` reads the markup and says where each piece of code stands. oxc reads the pieces, and each one is moved to its place in the file. So a rename can change it there.
+
+**The component is a function with the name of its file,** as one of React is: a symbol of the kind `component`, which is the default export. The code of `<script setup>` or of `export default { … }` is its body, and so is the template. That needs no second way for anything: `{{ format(total) }}` is a call of `format` by `Shop`, `<Cart />` is a use of the component, and `v-for="item in items"` has the scope of `items.map((item) => …)`. A component has no `body_line_count`, because it isn't a long function.
+
+What the names in a template mean:
+
+- **`<my-shop>`** is `MyShop`, `myShop` or `my-shop`, the first that the script has. A name that browsers know, such as `<label>`, is never a component.
+- **`:total`** stands for `:total="total"`, `ref="input"` for the variable `input`, and `v-focus` for `vFocus`, the last two only if the script has the name. `v-bind(color)` in a style is a use too.
+- **Without `<script setup>`,** `{{ total }}` is a member of the component. The index says that nobody knows which one.
+
+**Not read:** a file with broken markup, a template in Pug, a script in another file or language, and more than 256 elements in each other. `extract_script_parts` has the imports of such a file, and the answers say that its calls aren't read. Of 1,493 files in elk, koel, directus and uptime-kuma, all can be read. In code, a character reference such as `&quot;` is a syntax error in that place, which occurs once in them.
 
 ## Checks
 
@@ -89,6 +105,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A signature says `declare`** for a variable, a class or an enum, as it does for a namespace: `declare const VERSION`. There, it looks like one that the file defines. `unreached-files` leaves out files that only declare something.
 - **A pattern that loads files is in the index:** `import.meta.glob("./pages/*.ts")` and `require.context("./pages", true, /\.ts$/)` are rows of `dynamic_imports` with the `source_kind` `pattern`. `source_text` holds a `LoadPattern` of `codemap_text` as JSON: the patterns from the folder of the file, with constants filled in, and `"open": true` if a part is only known when the code runs. There, nothing is stored.
 - **A value is not the type of the same name.** With `import type { Contact } from "./types"` and `export default function Contact() {}` in one file, the function is the export. There, the file passes on the type, and the component seems unused.
+- **Vue files have rows for everything in them,** also for their templates, see above. There, they have only their imports.
 - **What a default value may replace is known.** `const { save = noop } = require("./api")` gives `save` the way `["require", [], ".save", "or"]`: it comes from there, or is something else. The same goes for `...rest` and `{ [key]: save }`. There, `value_type` is empty, and `save` of `./api` seems unused.
 - **A call with a type around the name is a call:** `(save as Save)()`, `(<any>save)()`, `new (Shop as any)()`. There, `calls` has no row for it, and `save` is a value that is passed on.
 - **What a tagged template gives is a result,** like that of a call: ``const Box = styled(Row)`…` `` has `["styled",[],[]]` as its `value_type`. There, it has none, as if `Box` were an object that the file writes down.

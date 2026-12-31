@@ -70,7 +70,7 @@ export default function parts() {}
         "src/old.ts": "export function save() {}\n",
         "src/other.ts": "export function save() {}\nsave();\n",
         "src/pages/a.ts": "export function start() {}\n",
-        "src/App.vue": "<script setup>\nimport * as helpers from \"./helpers\";\n</script>\n<template>{{ helpers.show() }}</template>\n",
+        "src/App.vue": "<script setup>\nimport * as helpers from \"./helpers\";\n</script>\n<template lang=\"pug\">{{ helpers.show() }}</template>\n",
         "src/helpers.ts": "export function show() {}\n",
         "src/packages/gone/moved.ts": "export function lost() {}\n",
         "migrations/one.ts": "export { down } from \"./steps\";\nexport function up() {}\n",

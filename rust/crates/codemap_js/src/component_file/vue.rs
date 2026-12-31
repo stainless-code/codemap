@@ -43,6 +43,7 @@ pub(crate) fn read<'a>(
     let mut setup = None;
     let mut template = None;
     let mut styles = Vec::new();
+    let mut generics = None;
     for (id, node) in root.children(NodeId::DOCUMENT) {
         let NodeKind::Element(element) = &node.kind else { continue };
         if element.kind != ElementKind::RootBlock {
@@ -58,6 +59,9 @@ pub(crate) fn read<'a>(
                 let code = content(element, node.span);
                 if attribute("setup").is_some() {
                     setup = Some(code);
+                    let generic =
+                        element.attributes.iter().find(|one| one.name.slice(source) == "generic");
+                    generics = generic.and_then(|one| Some(place(one.value?.span)));
                 }
                 scripts.push(code);
             }
@@ -87,11 +91,12 @@ pub(crate) fn read<'a>(
     if let Some(template) = template {
         reader.children(template, &mut parts, 0).ok()?;
     }
+    let generics = generics.and_then(|generics| reader.pieces.type_parameters(generics));
     for style in styles {
         parts.extend(reader.pieces.bound_in(style).into_iter().map(Part::Code));
     }
     script.errors.append(&mut reader.pieces.errors);
-    Some(ComponentFile { name: name_of(path), script, setup, template: parts })
+    Some(ComponentFile { name: name_of(path), script, setup, generics, template: parts })
 }
 
 /// The value, or an empty text for an attribute without one.

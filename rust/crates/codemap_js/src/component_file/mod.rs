@@ -26,6 +26,9 @@ pub(crate) struct ComponentFile<'a> {
     /// The script whose code runs for each use. Its names are those of the
     /// template too.
     pub setup: Option<Span>,
+    /// `T extends Item` in `<script setup generic="T extends Item">`, as those
+    /// of a function.
+    pub generics: Option<&'a ArrowFunctionExpression<'a>>,
     pub template: Vec<Part<'a>>,
 }
 

@@ -124,6 +124,16 @@ fn the_options_api_has_its_own_names() {
 }
 
 #[test]
+fn a_component_can_have_type_parameters() {
+    let source = "<script setup lang=\"ts\" generic=\"T extends Item, U = T\">\nimport type { Item } from './item'\ndefineProps<{ items: T[] }>()\n</script>\n";
+    assert_eq!(uses(source, "Item"), ["2:14", "1:44"]);
+    read("src/Shop.vue", source, |rows| {
+        let names: Vec<_> = rows.symbols.iter().map(|one| (one.name, one.kind.as_str())).collect();
+        assert_eq!(names, [("Shop", "component"), ("T", "type-param"), ("U", "type-param")]);
+    });
+}
+
+#[test]
 fn a_style_uses_names_too() {
     let source = "<script setup>\nconst color = 'red'\nconst size = f(1)\n</script>\n<style scoped>\na { color: v-bind(color); width: v-bind('size.at(2)') }\n</style>\n";
     assert_eq!(uses(source, "color")[1..], ["6:18"]);

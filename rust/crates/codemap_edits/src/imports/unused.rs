@@ -82,7 +82,7 @@ impl<'a> UnusedImports<'a> {
         let mut for_jsx = FxHashSet::default();
         if jsx.is_some() || text.contains("{@link") || (is_javascript && text.contains("/**")) {
             let arena = Allocator::default();
-            let source = Source::read(&arena, path, &text);
+            let source = Source::read_with_components(&arena, path, &text);
             let comments = source.iter().flat_map(|source| &source.program.comments);
             let blocks: Vec<_> = comments.filter(|comment| comment.is_block()).collect();
             for comment in blocks.iter().filter(|comment| comment.is_jsdoc()) {
@@ -174,8 +174,11 @@ impl<'a> UnusedImports<'a> {
             .filter_map(|row| row.get("line_start").and_then(whole_number))
             .collect();
         let arena = Allocator::default();
-        let source =
-            if emptied.is_empty() { None } else { Source::read(&arena, &self.path, &self.text) };
+        let source = if emptied.is_empty() {
+            None
+        } else {
+            Source::read_with_components(&arena, &self.path, &self.text)
+        };
         let Some(source) = source else { return };
         let line = |span: Span| u64::from(source.lines.line(span.start));
         let statements = source.program.body.iter().filter(|it| is_module_statement(it));
@@ -211,7 +214,7 @@ impl<'a> UnusedImports<'a> {
     /// `import "./init";` for `import { unused } from "./init";`
     fn only_load(&self, first: u64, last: u64) -> Option<Vec<Change<'_>>> {
         let arena = Allocator::default();
-        let source = Source::read(&arena, &self.path, &self.text)?;
+        let source = Source::read_with_components(&arena, &self.path, &self.text)?;
         let statement = find_statement(&source, first, last)?;
         let kept = &self.text[statement.source.span.start as usize..statement.span.end as usize];
         let (first, last) = (u32::try_from(first).ok()?, u32::try_from(last).ok()?);
@@ -229,7 +232,7 @@ impl<'a> UnusedImports<'a> {
 
     fn cut_line(&self, line: u64, names: &[Name], removed: &[&str]) -> Option<Change<'_>> {
         let arena = Allocator::default();
-        let source = Source::read(&arena, &self.path, &self.text)?;
+        let source = Source::read_with_components(&arena, &self.path, &self.text)?;
         find_statement(&source, line, line)?;
         let line = u32::try_from(line).ok()?;
         let before = line_of(&self.text, line)?;
@@ -254,7 +257,7 @@ impl<'a> UnusedImports<'a> {
     /// One change for each line. Nothing if the result has a syntax error.
     fn cut_statement(&self, first: u64, last: u64, removed: &[&str]) -> Option<Vec<Change<'_>>> {
         let arena = Allocator::default();
-        let source = Source::read(&arena, &self.path, &self.text)?;
+        let source = Source::read_with_components(&arena, &self.path, &self.text)?;
         let statement = find_statement(&source, first, last)?;
         let specifiers = statement.specifiers.as_ref()?;
         let (first, last) = (u32::try_from(first).ok()?, u32::try_from(last).ok()?);
@@ -295,7 +298,8 @@ impl<'a> UnusedImports<'a> {
         let is_readable = {
             let after = with_lines(&self.text, &changes);
             let arena = Allocator::default();
-            Source::read(&arena, &self.path, &after).is_some_and(|after| !after.has_errors)
+            Source::read_with_components(&arena, &self.path, &after)
+                .is_some_and(|after| !after.has_errors)
         };
         (is_readable && !cuts.is_empty()).then_some(changes)
     }

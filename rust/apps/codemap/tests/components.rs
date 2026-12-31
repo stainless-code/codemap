@@ -104,7 +104,7 @@ fn a_rename_reaches_the_template() {
     let rename = |old: &str, new: &str| codemap(root, &["rename", old, new, "--yes"]);
     let shop = || fs::read_to_string(root.join("Shop.vue")).unwrap();
 
-    assert!(rename("format", "shown").contains("applied 3 rows"));
+    codemap(root, &["rename", "format", "shown", "--define-in", "prices.ts", "--yes"]);
     // The one of the loop is another one.
     assert_eq!(shop(), SHOP.replace(", format }", ", shown }").replace("{{ format(", "{{ shown("));
 
@@ -118,6 +118,21 @@ fn a_rename_reaches_the_template() {
 
     rename("vFocus", "vAutoFocus");
     assert_eq!(shop(), after.replace("vFocus", "vAutoFocus").replace("v-focus", "v-auto-focus"));
+}
+
+#[test]
+fn an_import_that_only_the_template_uses_is_used() {
+    let folder = shop();
+    let root = folder.path();
+    let text = SHOP.replace("import { total, format }", "import { total, format, unused }");
+    fs::write(root.join("Shop.vue"), format!("<!-- äö🛒 -->\n{text}")).unwrap();
+    let answer = codemap(root, &["query", "--recipe", "unused-imports"]);
+    assert!(answer.contains("unused") && !answer.contains("FancyButton"), "{answer}");
+    codemap(root, &["apply", "unused-imports", "--yes", "--force"]);
+    assert_eq!(
+        fs::read_to_string(root.join("Shop.vue")).unwrap(),
+        format!("<!-- äö🛒 -->\n{SHOP}")
+    );
 }
 
 /// Its name is that of its file.

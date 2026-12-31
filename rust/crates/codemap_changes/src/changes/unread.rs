@@ -139,6 +139,10 @@ impl<'a> Unread<'a> {
             .collect();
         files.sort_unstable_by(|a, b| js::compare(a, b));
         let mut paths: IndexSet<String> = files.into_iter().collect();
+        // The index has every use in them.
+        let read = self.read_paths("SELECT file_path FROM symbols WHERE kind = 'component'")?;
+        let read: FxHashSet<String> = read.into_iter().collect();
+        paths.retain(|path| !read.contains(path));
         paths.extend(self.read_paths("SELECT DISTINCT file_path FROM parse_errors")?);
         let with_known_imports = self.read_paths(
             "SELECT path FROM import_only_files
