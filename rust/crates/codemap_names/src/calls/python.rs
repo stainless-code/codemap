@@ -44,7 +44,7 @@ impl<'a> Receivers<'a> {
     }
 }
 
-impl<'a> Resolver<'a> {
+impl Resolver<'_> {
     pub(super) fn python(&mut self, call: &PythonCall) -> rusqlite::Result<Answer> {
         let &PythonCall { file, scope, callee, own_class } = call;
         self.receivers.members.reads.start(file);

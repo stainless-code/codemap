@@ -40,6 +40,7 @@ pub(super) struct Target {
 
 /// What a name stands for. Each language finds that in its own way, and from there on
 /// the walk is the same.
+#[derive(Clone, Copy)]
 pub(super) enum Meaning<'a> {
     Symbol(&'a Symbol),
     Module(File),

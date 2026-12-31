@@ -99,7 +99,7 @@ impl<'a> Walk<'a> {
         let Some((first, last)) = body.first().zip(body.last()) else { return Vec::new() };
         let code = self.text(first.range().cover(last.range()));
         let asked = code.match_indices("isinstance(").map(|(at, start)| {
-            let rest = code[at + start.len()..].trim_start();
+            let rest = code[at + start.len()..].trim_ascii_start();
             &rest[..rest.find(|c| !is_part_of_name(c) && c != '.').unwrap_or(rest.len())]
         });
         asked.collect()
@@ -128,7 +128,7 @@ impl<'a> Walk<'a> {
 
     /// `self.repo = repo`, if all methods agree. A type in the body of the class goes
     /// first, and linking finds it.
-    pub(crate) fn typed_members(&mut self, class: &'a StmtClassDef) -> Vec<(&'a str, Typed)> {
+    pub(crate) fn typed_members(&self, class: &'a StmtClassDef) -> Vec<(&'a str, Typed)> {
         let mut found = Vec::new();
         for method in class.body.iter().filter_map(Stmt::as_function_def_stmt) {
             let checked = self.checked_in(&method.body);
@@ -241,7 +241,7 @@ impl<'a> Walk<'a> {
 }
 
 /// All that is said about one name, in the order of the first places.
-fn by_name<'a, T>(found: Vec<(&'a str, T)>) -> Vec<(&'a str, Vec<T>)> {
+fn by_name<T>(found: Vec<(&str, T)>) -> Vec<(&str, Vec<T>)> {
     let mut names: Vec<(&str, Vec<T>)> = Vec::new();
     for (name, one) in found {
         match names.iter_mut().find(|(known, _)| *known == name) {
