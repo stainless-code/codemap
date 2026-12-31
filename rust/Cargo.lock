@@ -364,6 +364,7 @@ name = "codemap_impact"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
+ "codemap_disk",
  "codemap_index",
  "codemap_lockfiles",
  "codemap_modules",

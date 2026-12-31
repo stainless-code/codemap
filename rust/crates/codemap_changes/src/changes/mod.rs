@@ -10,6 +10,7 @@ mod files;
 mod lost_uses;
 mod markdown;
 mod nearest_test;
+mod open_aliases;
 mod packages;
 mod positions;
 mod settings;

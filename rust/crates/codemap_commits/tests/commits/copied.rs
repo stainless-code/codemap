@@ -9,6 +9,7 @@ use codemap_commits::BaseIndex;
 use codemap_index::{run_files, run_update};
 
 use crate::base::Project;
+use crate::link::link;
 use crate::repository::{CODE, Repository};
 use crate::rows::{self, Rows};
 
@@ -191,6 +192,36 @@ fn a_package_that_the_project_leaves_out_still_names_its_modules() {
     let project = repository.project("", settings);
     project.index();
     assert!(project.compare(&commit, "a package that is left out"));
+}
+
+/// pnpm links a package at the top into the folders that ask for it. Their
+/// imports lead to the files of the commit, not to those of today.
+#[test]
+fn a_package_can_be_the_top_of_the_repository() {
+    let files = [
+        IGNORED,
+        ("package.json", r#"{ "name": "lib", "exports": { "./*": "./src/*.ts" } }"#),
+        ("src/a.ts", "export const a = 1;"),
+        ("src/gone.ts", "export const gone = 1;"),
+        ("use/package.json", r#"{ "name": "use", "dependencies": { "lib": "workspace:*" } }"#),
+        (
+            "use/main.ts",
+            "import { a } from \"lib/a\";\nimport { gone } from \"lib/gone\";\na + gone;",
+        ),
+        ("same.ts", "1;"),
+    ];
+    let repository = Repository::new(&files);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    fs::remove_file(repository.top.join("src/gone.ts")).unwrap();
+    fs::create_dir_all(repository.top.join("use/node_modules")).unwrap();
+    link("../..", &repository.top.join("use/node_modules/lib")).unwrap();
+    let project = repository.project("", "{}");
+    project.index();
+    assert!(project.compare(&commit, "a package at the top"));
+    let sql = "SELECT group_concat(resolved_path, ' ') FROM
+               (SELECT resolved_path FROM imports WHERE file_path = 'use/main.ts' ORDER BY id)";
+    let leads: String = project.new_base(&commit).db.query_row(sql, [], |row| row.get(0)).unwrap();
+    assert_eq!(leads, "src/a.ts src/gone.ts");
 }
 
 #[test]

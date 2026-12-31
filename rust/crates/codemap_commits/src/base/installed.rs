@@ -159,7 +159,7 @@ fn link_all(
     for (Package { name, .. }, place) in places {
         let target = match place {
             Place::InRepository(path) => {
-                let same = folder.join(path);
+                let same = if path.is_empty() { folder.to_owned() } else { folder.join(path) };
                 if same.exists() { Some(same) } else { own.folder_of(name) }
             }
             Place::Elsewhere(path) => Some(path),
@@ -177,7 +177,8 @@ fn link_all(
 
 /// Where an installed package is.
 enum Place {
-    /// Below the top of the repository, as a package of it.
+    /// Below the top of the repository, as a package of it. `""` is the top itself,
+    /// as in `examples/node_modules/lib`.
     InRepository(String),
     Elsewhere(PathBuf),
     /// A link that leads to nothing.
@@ -191,9 +192,7 @@ impl Place {
             if package.target.is_empty() { Some(path) } else { dunce::canonicalize(path).ok() };
         let Some(real) = real else { return Self::Nowhere };
         match paths::below(top, &real) {
-            Some(path) if !path.is_empty() && !path.split('/').any(|part| part == MODULES) => {
-                Self::InRepository(path)
-            }
+            Some(path) if !path.split('/').any(|part| part == MODULES) => Self::InRepository(path),
             _ => Self::Elsewhere(real),
         }
     }

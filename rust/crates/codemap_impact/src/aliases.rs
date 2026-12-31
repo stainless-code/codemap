@@ -143,6 +143,16 @@ pub fn aliases_that_may_lead_to(
     Ok(unresolved)
 }
 
+/// Which of these files such an import can mean, by the end of their paths.
+pub fn files_behind_alias<'a>(specifier: &str, files: &[&'a str]) -> Vec<&'a str> {
+    let path = path_behind_alias(specifier);
+    let is_meant = |file: &&&str| {
+        let named = imported_path(file);
+        named.strip_suffix(path).is_some_and(|start| start.is_empty() || start.ends_with('/'))
+    };
+    files.iter().filter(is_meant).copied().collect()
+}
+
 fn unresolved_names(db: &Connection) -> rusqlite::Result<Vec<NamedImport>> {
     let mut unresolved = rows(db, UNRESOLVED, [], |row| {
         let (file, specifier, is_type_only) = (row.get(0)?, row.get(1)?, row.get(2)?);
