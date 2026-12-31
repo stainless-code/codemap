@@ -21,6 +21,8 @@ pub struct Location<'a> {
     pub state_dir: &'a Path,
     /// The option `--config`.
     pub config_file: Option<&'a Path>,
+    /// Whether the config of a commit may run, if it is a program.
+    pub may_run: bool,
 }
 
 /// The settings of a project as they were in a commit.
@@ -42,6 +44,9 @@ struct Copy {
     /// Those that lead out of it, or to nothing.
     dead_links: Vec<String>,
 }
+
+const NOT_RUN: &str =
+    "It is a program, and it doesn't run for a call that doesn't name this worktree with `root`.";
 
 const OWN_PACKAGE: &str = "@stainless-code/codemap";
 
@@ -68,7 +73,7 @@ impl OldSettings {
         settings.copy = Some(Copy::make(&settings.top, commit, "")?);
         let copy = settings.copy.as_ref().expect("made right above");
         let root = copy.top().join(crate::project_folder(location.root));
-        let user = settings.read_from(copy, &root, file.as_deref(), warn);
+        let user = settings.read_from(copy, &root, file.as_deref(), location.may_run, warn);
         settings.user = user.map_err(|error| copy.explain(error))?;
         Ok(settings)
     }
@@ -120,6 +125,7 @@ impl OldSettings {
         copy: &Copy,
         root: &Path,
         config_file: Option<&str>,
+        may_run: bool,
         warn: &mut dyn FnMut(&str),
     ) -> Result<UserConfig, Refusal> {
         let top = copy.top();
@@ -135,6 +141,9 @@ impl OldSettings {
         let text = fs::read(&file).map_err(|error| Refusal(error.to_string()))?;
         if let Some(user) = UserConfig::from_text(source, &String::from_utf8_lossy(&text), warn)? {
             return Ok(user);
+        }
+        if !may_run {
+            return Err(Refusal(NOT_RUN.to_owned()));
         }
         offer_own_package(copy.scratch.path())
             .map_err(|error| Refusal(format!("The config can't be run: {error}")))?;

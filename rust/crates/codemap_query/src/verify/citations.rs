@@ -1,5 +1,8 @@
+use std::iter;
+
 use indexmap::IndexMap;
 use indexmap::map::IntoIter;
+use rustc_hash::FxHashMap;
 
 const START: &str = "sig_";
 const HEX: usize = 32;
@@ -46,28 +49,108 @@ pub fn is_signal_id(text: &str) -> bool {
     })
 }
 
-fn find_in(text: &str) -> impl Iterator<Item = &str> {
-    let is_in_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let words = text.split(move |c| !is_in_word(c)).filter(|word| word.len() > START.len());
-    words.filter_map(|word| {
-        let found = &word[start_of_id(word)?..];
-        // In Markdown, `_` around a text makes it italic, but not in code.
-        let end = word.as_ptr() as usize - text.as_ptr() as usize + word.len();
-        let is_code = text[end..].starts_with('`');
-        let found = if is_code { found } else { found.trim_end_matches('_') };
-        (is_signal_id(found) || looks_like_id(&found[START.len()..])).then_some(found)
+fn find_in(text: &str) -> Vec<&str> {
+    paragraphs(text).flat_map(in_paragraph).collect()
+}
+
+/// In Markdown, `_` around a text makes it italic, but not across an empty line.
+fn paragraphs(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
+    iter::from_fn(move || {
+        let all = rest?;
+        let mut empty_from = None;
+        for (at, c) in all.char_indices() {
+            let is_end = c == '\r' || c == '\n' && !all[..at].ends_with('\r');
+            match empty_from {
+                Some(from) if is_end => {
+                    rest = Some(&all[at..]);
+                    return Some(&all[..from]);
+                }
+                _ if is_end => empty_from = Some(at),
+                _ if !c.is_whitespace() => empty_from = None,
+                _ => {}
+            }
+        }
+        rest = None;
+        Some(all)
     })
+}
+
+fn in_paragraph(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut open = 0;
+    let mut ticks = Ticks::of(text);
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let (part, after) = match first {
+            '\\' => rest.split_at(1 + rest[1..].chars().next().map_or(0, char::len_utf8)),
+            '`' => {
+                let count = rest.len() - rest.trim_start_matches('`').len();
+                let end = ticks.end_of_code(text.len() - rest.len(), count);
+                let (code, _) = rest.split_at(end.unwrap_or(0));
+                found.extend(code.split(|c| !is_in_word(c)).filter_map(id_in));
+                rest.split_at(end.unwrap_or(count))
+            }
+            _ => {
+                let start = rest.len() - rest.trim_start_matches(is_in_word).len();
+                rest.split_at(if start == 0 { first.len_utf8() } else { start })
+            }
+        };
+        if first != '`' && first != '\\' && is_in_word(first) {
+            let is_before_text = after.starts_with(|c: char| !c.is_whitespace());
+            let is_line = part.bytes().all(|byte| byte == b'_');
+            if !is_line || is_before_text {
+                open += part.len() - part.trim_start_matches('_').len();
+            }
+            let at_end = part.len() - part.trim_end_matches('_').len();
+            let closing = if is_line && is_before_text { 0 } else { at_end.min(open) };
+            open -= closing;
+            found.extend(id_in(&part[..part.len() - closing]));
+        }
+        rest = after;
+    }
+    found
+}
+
+fn is_in_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// Where backticks are, by how many stand together. The first comes last.
+struct Ticks(FxHashMap<usize, Vec<usize>>);
+
+impl Ticks {
+    fn of(text: &str) -> Self {
+        let mut places: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
+        let mut end = text.len();
+        while let Some(last) = text[..end].rfind('`') {
+            end = text[..last].trim_end_matches('`').len();
+            places.entry(last + 1 - end).or_default().push(end);
+        }
+        Self(places)
+    }
+
+    /// Code goes on to as many backticks as it starts with.
+    fn end_of_code(&mut self, start: usize, count: usize) -> Option<usize> {
+        let places = self.0.get_mut(&count)?;
+        while places.pop_if(|place| *place <= start).is_some() {}
+        places.last().map(|end| end + count - start)
+    }
+}
+
+fn id_in(word: &str) -> Option<&str> {
+    let found = &word[start_of_id(word)?..];
+    (is_signal_id(found) || looks_like_id(&found[START.len()..])).then_some(found)
 }
 
 /// Not in the middle of a name, such as `my_sig_…`.
 fn start_of_id(word: &str) -> Option<usize> {
     const SHORTEST: usize = 8;
-    let bytes = word.as_bytes();
-    let is_letter = |at: usize| bytes[at].is_ascii_alphanumeric();
     let last = word.len().checked_sub(START.len() + SHORTEST)?;
+    let mut is_after_name = false;
     (0..=last).find(|&at| {
-        let is_part_of_name =
-            at > 0 && (is_letter(at - 1) || at > 1 && bytes[at - 1] == b'_' && is_letter(at - 2));
+        let is_part_of_name = is_after_name;
+        is_after_name |= word.as_bytes()[at] != b'_';
         !is_part_of_name && word[at..at + START.len()].eq_ignore_ascii_case(START)
     })
 }
@@ -80,10 +163,12 @@ fn looks_like_id(rest: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::*;
 
     fn found(text: &str) -> Vec<&str> {
-        find_in(text).collect()
+        find_in(text)
     }
 
     fn id(digit: &str, times: usize) -> String {
@@ -99,6 +184,47 @@ mod tests {
             (format!("`{short}_`"), vec![&*format!("{short}_")]),
         ] {
             assert_eq!(found(&text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_underscore_too_many_is_part_of_the_id() {
+        let id = id("a", 32);
+        let wrong = format!("{id}_");
+        for text in [
+            format!("Found {id}_ here"),
+            format!("`x` {id}_"),
+            format!("snake_case and {id}_"),
+            format!("_a_ and {id}_"),
+            format!("_a\n\n{id}_"),
+            format!("_a\r\r{id}_"),
+            format!("_a\r\n \r\n{id}_"),
+            format!("\\_a {id}_"),
+            format!("_note \\``x {id}_` end"),
+            format!("_a `{id}_` b_"),
+            format!("_a ``{id}_ ` `` b_"),
+        ] {
+            assert_eq!(found(&text), [&wrong], "{text}");
+        }
+        for text in [
+            format!("_a\n{id}_"),
+            format!("_a\r\n{id}_"),
+            format!("__a `b` {id}__"),
+            format!("_a ` {id}_"),
+            format!("___{id}___"),
+        ] {
+            assert_eq!(found(&text), [&id], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_long_text_takes_no_longer_for_each_letter() {
+        let ticks: String = (1..600).map(|count| "`".repeat(count) + " ").collect();
+        for part in ["_", "`", "``` ` ", "_a ", "sig_", "a_", "\r", " \n", "\\`", &ticks] {
+            let text = part.repeat(400_000 / part.len());
+            let started = Instant::now();
+            find_in(&text);
+            assert!(started.elapsed() < Duration::from_secs(2), "{:?}", &part[..part.len().min(6)]);
         }
     }
 
@@ -121,7 +247,7 @@ mod tests {
 
     #[test]
     fn leaves_names_alone() {
-        let text = "sig_made_up sig_handler sig_ my_sig_00000000 asig_00000000 sig_secp256k1 \
+        let text = "sig_made_up sig_handler sig_ my_sig_00000000 my__sig_00000000 asig_00000000 sig_secp256k1 \
                     sig_ed25519 sig_decode_base64_and_feed_cache_data SIG_BLOCK sig_dead";
         assert_eq!(found(text), [""; 0]);
     }

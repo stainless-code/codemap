@@ -8,7 +8,7 @@ use codemap_db::rusqlite::{self, Connection, Transaction, TransactionBehavior};
 use codemap_db::set_meta;
 use codemap_project::paths;
 
-use crate::elsewhere::{Index, Start, plain, without};
+use crate::elsewhere::{Index, Start, is_relative, join, plain, without};
 use crate::report::{FileReport, Function, Report, Statement};
 use crate::sources::Source;
 use crate::{Counts, Format, Prefix, Skipped, Summary};
@@ -28,8 +28,9 @@ pub(crate) fn store(
     strip_prefix: Option<&str>,
 ) -> rusqlite::Result<Summary> {
     let db = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let matched = Matched::of(&Index::read(&db, root)?, root, report, strip_prefix);
-    let Matched { files, unmatched, outside, stripped_prefix, possible_prefixes } = matched;
+    let matched = Matched::of(&Index::read(&db, root)?, root, report, source, strip_prefix);
+    let Matched { files, unmatched, outside, counted_from, stripped_prefix, possible_prefixes } =
+        matched;
     let mut symbols = 0;
     for (path, reports) in &files {
         db.prepare_cached("DELETE FROM coverage WHERE file_path = ?")?.execute([path])?;
@@ -74,6 +75,7 @@ pub(crate) fn store(
         },
         changed_files: files.keys().filter(has_changed).cloned().collect(),
         pruned_orphans,
+        counted_from,
         stripped_prefix,
         possible_prefixes,
         format,
@@ -92,18 +94,37 @@ struct Matched<'a> {
     unmatched: BTreeSet<&'a str>,
     /// Some of those that are unmatched.
     outside: BTreeSet<&'a str>,
+    counted_from: String,
     stripped_prefix: Option<String>,
     possible_prefixes: Vec<Prefix>,
 }
 
 impl<'a> Matched<'a> {
-    fn of(index: &Index, root: &Path, report: &'a Report, strip_prefix: Option<&str>) -> Self {
+    fn of(
+        index: &Index,
+        root: &Path,
+        report: &'a Report,
+        source: &Source,
+        strip_prefix: Option<&str>,
+    ) -> Self {
         let refused: BTreeSet<&str> = report.refused.iter().map(String::as_str).collect();
         let mut matched = Self { unmatched: refused.clone(), outside: refused, ..Self::default() };
+        let reports = report.files.iter().filter(|file| !file.statements.is_empty());
+        let mut reports: Vec<(&FileReport, Cow<str>)> =
+            reports.map(|file| (file, plain(&file.path))).collect();
+        if strip_prefix.is_none() {
+            let written: Vec<&str> = reports.iter().map(|(_, written)| &**written).collect();
+            let folder = index.folder_of_report(root, source.path(), &written);
+            for (_, written) in reports.iter_mut().filter(|(_, written)| is_relative(written)) {
+                if let Some(path) = join(&folder, written).filter(|_| !folder.is_empty()) {
+                    *written = path.into();
+                }
+            }
+            matched.counted_from = folder;
+        }
         let mut elsewhere: Vec<(&FileReport, Cow<str>)> = Vec::new();
         let mut is_here = false;
-        for file in report.files.iter().filter(|file| !file.statements.is_empty()) {
-            let written = plain(&file.path);
+        for (file, written) in reports {
             if strip_prefix.is_some_and(|prefix| without(&written, prefix).is_some()) {
                 elsewhere.push((file, written));
                 continue;

@@ -71,6 +71,7 @@ The index has an answer for these questions:
 | "Who imports this file, and which names?"                    | `--recipe importers-of-file --params target=<file>`                                                                                                                    |
 | "Where else is the code of this file?"                       | `--recipe copies-of-file --params target=<file>` (needs `codemap --with-clones` once)                                                                                  |
 | "Which files are unused?"                                    | `--recipe unreached-files` (code files that no entry file, test or package leads to; `named_in` = who still names it)                                                  |
+| "Which enum members does nothing read?"                      | `--recipe unread-enum-members` (`impact State.Open` says where one is read)                                                                                            |
 | "Which exports has nobody imported?"                         | `--recipe unimported-exports`                                                                                                                                          |
 | "Which deprecated things are still used, and where?"         | `--recipe deprecated-symbols` (`--params places=true` for every use)                                                                                                   |
 | "Which files does a change reach most from?"                 | `--recipe fan-in --params without_barrels=true` (importers per file, with measured `coverage_pct`)                                                                     |
@@ -78,6 +79,7 @@ The index has an answer for these questions:
 | "What's cognitively complex (nesting-heavy)?"                | `--recipe functions-by-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                              |
 | "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; read a body with `codemap show <name> --source`)                                                                |
 | "What files churn often AND are complex?"                    | `--recipe churn-complexity` (or `--params by_symbol=true`; without Git: `churn.file` in the config; alias `most-imported` → `fan-in`)                                  |
+| "Which files change often and are badly tested?"             | `--recipe files-by-untested-churn` (needs `ingest-coverage`)                                                                                                           |
 
 ## Quick reference queries
 

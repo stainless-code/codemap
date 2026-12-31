@@ -473,6 +473,31 @@ fn a_folder_of_the_repository_finds_its_part() {
 }
 
 #[test]
+fn a_report_of_a_package_names_files_from_its_folder() {
+    let indexed = ["src/a.ts", "src/b.ts", "packages/x/src/a.ts", "packages/y/c.ts"];
+    let mut project = with_report("app", &indexed, &[]);
+    let record = |file: &str| format!("SF:{file}\nDA:1,1\nend_of_record\n");
+    let report = [record("src/a.ts"), record("../y/c.ts"), record("src/gone.ts")].concat();
+    project.write("app/packages/x/coverage/lcov.info", &report);
+    let summary = project.ingest("packages/x/coverage").unwrap();
+    assert_eq!(summary.counted_from, "packages/x");
+    assert_eq!((summary.ingested.files, summary.skipped.unmatched_files), (2, 1));
+    let files: Vec<String> = project
+        .db
+        .prepare("SELECT file_path FROM coverage ORDER BY 1")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(files, ["packages/x/src/a.ts", "packages/y/c.ts"]);
+
+    project.write("app/packages/x/coverage/lcov.info", &record("packages/x/src/a.ts"));
+    let summary = project.ingest("packages/x/coverage").unwrap();
+    assert_eq!((&*summary.counted_from, summary.ingested.files), ("", 1));
+}
+
+#[test]
 fn asks_which_folder_it_is_when_two_fit() {
     let indexed = ["src/a.ts", "packages/x/src/a.ts"];
     let mut project = with_report("app", &indexed, &["/ci/packages/x/src/a.ts"]);

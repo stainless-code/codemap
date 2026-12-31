@@ -64,7 +64,7 @@ Most arguments are the options of the command with the same name, written with `
 | Tool | Gives you | Arguments |
 | --- | --- | --- |
 | `changes` | What a branch changed, and who uses that | `base`, `limit`, `format` |
-| `affected` | The tests to run | `paths`, `changed_since`, `test_glob`, `max_depth`, `test_glob_only` |
+| `affected` | The tests to run | `paths`, `packages`, `changed_since`, `test_glob`, `max_depth`, `test_glob_only` |
 | `gate` | Whether the [gates](#gate-evaluation) are within their limits | `base`, `format` |
 | `decision_surface` | Rows with ids that a review [can cite](#citing-findings) | `recipe`, `sql`, `params`, `changed_since` |
 | `verify` | Whether cited rows are still true | `surface` (required), `cite`, `text` |

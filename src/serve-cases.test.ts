@@ -19,6 +19,17 @@ const ARGUMENTS = join(CRATE, "tests/arguments.json");
 const STRIP_PREFIX =
   ", `strip_prefix` (optional: for a report of a checkout elsewhere, such as CI, the folder that its paths start with; codemap finds it when only one fits, else the answer lists `possible_prefixes`).";
 
+const PACKAGES = [
+  [
+    "changed_since",
+    "packages (names of packages from outside of the project, such as one to update: the tests that reach an import of it, or of a package that needs it), changed_since",
+  ],
+  [
+    "or a package.json could not be read, else `exhausted`.",
+    "or a package.json could not be read, or when nobody knows what an updated package reaches, else `exhausted`. A changed lock file or package.json counts as an update of its packages: `package_updates` in the summary.",
+  ],
+] as const;
+
 const SCHEMAS = {
   query: handlers.queryArgsSchema,
   query_batch: handlers.queryBatchArgsSchema,
@@ -88,7 +99,26 @@ interface Tool {
   inputSchema: { properties: Record<string, unknown> };
 }
 
-function withStripPrefix(tool: Tool): Tool {
+function withPackages(tool: Tool): Tool {
+  const { paths, ...others } = tool.inputSchema.properties;
+  const properties = {
+    paths,
+    packages: { type: "array", items: { type: "string" } },
+    ...others,
+  };
+  let description = tool.description;
+  for (const [before, now] of PACKAGES) {
+    description = description.replace(before, now);
+  }
+  return {
+    ...tool,
+    description,
+    inputSchema: { ...tool.inputSchema, properties },
+  };
+}
+
+function withWhatOnlyRustHas(tool: Tool): Tool {
+  if (tool.name === "affected") return withPackages(tool);
   if (tool.name !== "ingest_coverage") return tool;
   const { description, inputSchema } = tool;
   const properties = {
@@ -105,7 +135,10 @@ function withStripPrefix(tool: Tool): Tool {
 const isRecipe = ({ uri }: { uri: string }) =>
   uri.startsWith("codemap://recipes/");
 const RESULT = [
-  [TOOLS, { tools: (tools as { tools: Tool[] }).tools.map(withStripPrefix) }],
+  [
+    TOOLS,
+    { tools: (tools as { tools: Tool[] }).tools.map(withWhatOnlyRustHas) },
+  ],
   [
     RESOURCES,
     {

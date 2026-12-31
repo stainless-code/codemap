@@ -68,14 +68,15 @@ Here that names four blocks, all of them in `MobileToolbar.tsx`. For the files w
 
 ## Keep new copies out
 
-This gate fails a pull request that copies a function. Old copies don't count. Put it into `.codemap/config.json`:
+This gate fails a pull request that copies a block of code. Old copies don't count. Put it into `.codemap/config.json`, together with the setting that finds copied blocks:
 
 ```json
 {
+  "clones": { "enabled": true },
   "gates": [
     {
-      "name": "New copied functions",
-      "recipe": "duplicates",
+      "name": "New copied code",
+      "recipe": "clones",
       "scope": "introduced",
       "max": 0,
       "level": "error"
@@ -84,4 +85,12 @@ This gate fails a pull request that copies a function. Old copies don't count. P
 }
 ```
 
-For copied blocks, take `clones` as the `recipe`, with the setting above. [Fail a pull request](/guides/gates) says how to run it.
+A new copy fails it, and so does a third copy of something that was there twice. Renaming or moving a file, removing a copy and moving lines don't. The pull request that adds the gate passes too.
+
+There is one false alarm: when you fix or shorten one of two old copies, what is still the same before and after that place counts as new.
+
+It misses a copy that somebody changed at once in many places, and one with fewer than 40 words and signs (`clones.minTokens`).
+
+`duplicates` works as the `recipe` too, without the setting. But it compares only the structure, so two short functions that have nothing to do with each other can fail the gate. Start with `"level": "warning"` and look at what it finds.
+
+[Fail a pull request](/guides/gates) says how to run it.

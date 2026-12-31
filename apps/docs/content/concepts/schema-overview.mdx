@@ -469,7 +469,7 @@ Columns: `id`, `file_path`, `name`, `value`, `scope`, `line_number`
 
 | Column | Meaning |
 | --- | --- |
-| `scope` | `:root`, `@theme` or the selector |
+| `scope` | `@theme`, or `:root` for every other place |
 
 ### css_classes
 
@@ -555,6 +555,24 @@ Columns: `path`
 ### import_only_files
 
 A view: files of which Codemap reads only the imports.
+
+Columns: `path`
+
+### other_language_files
+
+A view: files in Python, Go and Rust, with their language.
+
+Columns: `path`, `language`
+
+### uncertain_uses
+
+Python code that nothing uses, but that a decorator or a framework may still call, with the reason. Codemap fills it when a question reads it.
+
+Columns: `file_path`, `name`, `used`, `why`, `seen_at`
+
+### structure_only_files
+
+A view: files of which Codemap reads the functions and classes, but doesn't follow the imports. Today these are Go and Rust.
 
 Columns: `path`
 

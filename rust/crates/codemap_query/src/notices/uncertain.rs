@@ -28,7 +28,7 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 14] = [
+const REASONS: [(&str, &str); 17] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that something outside of the code calls or may call"),
     (
@@ -36,10 +36,13 @@ const REASONS: [(&str, &str); 14] = [
         "that a call names which leads nowhere, or an object of which nobody knows the class",
     ),
     ("does_something_itself", "that nobody imports, and that do something when they run"),
+    ("enum_used_as_whole", "of enums that code uses as a whole, such as `Object.values(State)`"),
     ("file_not_imported", "in files that nobody imports, which `unreached-files` may list"),
     ("handed_on", "whose whole module the code hands on"),
     ("has_decorator", "that a decorator gets and may keep"),
     ("import_leads_nowhere", "that an import asks for whose file isn't there"),
+    ("in_file_with_imports_only", "of enums in files of which codemap reads only the imports"),
+    ("in_public_package", "that a public package offers to others"),
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
     ("member", "that are members, whose uses codemap doesn't follow"),
     ("named_in_text", "that a string or a config names"),

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use codemap_project::state::{CONFIGS, OwnFiles};
+use codemap_project::state::{CONFIGS, WrittenFiles};
 use codemap_project::{Config, git, paths};
 use rustc_hash::FxHashSet;
 
@@ -19,7 +19,7 @@ pub(crate) struct Places {
     above: Vec<PathBuf>,
     /// Only the config in it matters. Every question reads the recipes anew.
     state_dir: PathBuf,
-    own: OwnFiles,
+    own: WrittenFiles,
     /// The names of folders of which nothing counts, not even what Git tracks.
     excluded: Vec<String>,
     ignored: Mutex<Ignored>,
@@ -47,7 +47,7 @@ impl Places {
             git_dir: git::folder_of_repository(&root).map(|folder| paths::canonical(&folder)),
             above,
             state_dir: config.state_dir.clone(),
-            own: OwnFiles::new(&root, &config.state_dir),
+            own: WrittenFiles::of(&root, &config.state_dir),
             excluded: config.exclude_tracked_dir_names.clone(),
             ignored: Mutex::default(),
             root,

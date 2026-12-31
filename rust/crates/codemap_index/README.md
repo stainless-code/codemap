@@ -33,6 +33,8 @@ What belongs to it:
 - **The index itself:** its `meta` rows, how many files it has, and when the last one was read.
 - **The settings,** and the names in the state folder that codemap didn't write.
 
+If nobody can say what an answer depends on, nothing is remembered, and each question asks Git as before: with a repository that only `GIT_DIR` names, or if a variable such as `GIT_CONFIG_GLOBAL` has a relative path. A program that writes into `index.db` itself isn't noticed.
+
 It lives only in the memory of the server. Several questions compare side by side, and none waits for another.
 
 The question that has an index updated remembers nothing, so the next one looks. After a run in the background the server looks by itself, if somebody has asked in the last ten minutes. So a second after an edit, a question only compares times.

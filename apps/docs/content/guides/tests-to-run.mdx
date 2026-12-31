@@ -44,6 +44,16 @@ Keep the `&&`. When Codemap fails, for example because there is no branch `main`
 
 You can also ask for files instead of a branch: `codemap affected src/cache.ts`.
 
+## For an update of a package
+
+A changed lock file counts too: Codemap lists the tests that import one of the packages that are different now. Before you update, ask by name:
+
+```bash
+codemap affected --package react
+```
+
+For a build tool or a plugin that a config names, Codemap says that it can't know the tests. Then [run all of them](/reference/cli#updates-of-packages).
+
 ## In CI
 
 Run the short list only when it is complete, and all tests otherwise:

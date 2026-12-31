@@ -64,11 +64,21 @@ struct Memory {
 
 impl Memory {
     fn sample(&self) {
-        if let Some(usage) = memory_stats::memory_stats() {
+        if let Some(bytes) = memory_in_use() {
             let phase = self.phase.load(Ordering::Relaxed);
-            self.peaks[phase].fetch_max(usage.physical_mem as u64, Ordering::Relaxed);
+            self.peaks[phase].fetch_max(bytes, Ordering::Relaxed);
         }
     }
+}
+
+#[cfg(not(target_os = "freebsd"))]
+fn memory_in_use() -> Option<u64> {
+    memory_stats::memory_stats().map(|usage| usage.physical_mem as u64)
+}
+
+#[cfg(target_os = "freebsd")]
+fn memory_in_use() -> Option<u64> {
+    None
 }
 
 impl Phases {

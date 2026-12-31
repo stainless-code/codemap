@@ -69,6 +69,16 @@ This lists code files that no entry file leads to: not over imports, and not ove
 
 Codemap can't know about a script that people start by hand, or about a folder that a program reads. Name such files or their folder in [`entryFiles`](/reference/config#files-that-something-loads-without-an-import), or write `// codemap-ignore-file unreached-files` into the file.
 
+## Members of an enum
+
+```bash
+codemap query --recipe unread-enum-members
+```
+
+This lists `State.Gone` when no code reads it by name. If code uses the whole enum, as in `Object.values(State)`, its members aren't listed, and a message says how many there are. The number or the text of a member can also come from a database or an API, which Codemap can't see. So look at `value` first.
+
+`codemap impact State.Open` names the lines that read one member.
+
 ## Other leftovers
 
 ```bash

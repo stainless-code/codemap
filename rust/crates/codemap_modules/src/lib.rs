@@ -51,7 +51,7 @@ pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
 pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
 pub use inputs::{
-    Project, ResolverInputs, find_python_manifests, is_read_by_name, tsconfigs_behind,
+    Project, ResolverInputs, find_python_manifests, is_lockfile, is_read_by_name, tsconfigs_behind,
 };
 pub use moved::Moved;
 pub use own_package::OwnPackage;
@@ -61,7 +61,7 @@ pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use specifier::{is_built_in, package_name};
 pub use tsconfig::{Jsx, Tsconfig};
-pub use update::{ModuleLinks, Moves, Relinked, can_type_links_change};
+pub use update::{ModuleLinks, Moves, OtherCommit, Relinked, can_type_links_change};
 pub use workspaces::workspace_folders;
 
 /// The modules of one project, for one run: it remembers what it read from the
@@ -170,7 +170,6 @@ impl Modules {
         inputs: &ResolverInputs,
         listed_at: i64,
     ) -> rusqlite::Result<Coverage> {
-        let coverage = Coverage::count(db, &self.resolver, &self.libraries)?;
         let files = db
             .prepare("SELECT path FROM files ORDER BY rowid")?
             .query_map([], |row| row.get(0))?
@@ -178,6 +177,17 @@ impl Modules {
         let mut folders = ImportFolders::default();
         folders.follow(db, &self.resolver, &files, &[], listed_at)?;
         folders.store(db)?;
+        self.write_meta_of_commit(db, inputs)
+    }
+
+    /// The same without `import_folders`, which only an update reads. The index
+    /// of a commit never gets one.
+    pub fn write_meta_of_commit(
+        &self,
+        db: &Connection,
+        inputs: &ResolverInputs,
+    ) -> rusqlite::Result<Coverage> {
+        let coverage = Coverage::count(db, &self.resolver, &self.libraries)?;
         store_inputs(db, inputs)?;
         Ok(coverage)
     }

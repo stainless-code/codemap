@@ -84,3 +84,9 @@ fn a_call_stays_certain_without_a_write_to_that_property() {
         assert_certain(&[("a.ts", &format!("{object}{use_of_object}{call}"))]);
     }
 }
+
+#[test]
+fn a_call_beside_the_object_is_no_call_through_it() {
+    let code = "function run() { return {}; }\nexport function go() {\n  const all = {};\n  Object.assign(all, run());\n  return all;\n}";
+    assert_certain(&[("a.ts", code)]);
+}
