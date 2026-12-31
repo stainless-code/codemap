@@ -1273,7 +1273,7 @@
         },
         {
           "code": 1,
-          "out": "{\"error\":\"no such table: file. Did you mean `files`, `file_churn`, `file_metrics`? Use `codemap schema` to list tables.\"}\n",
+          "out": "{\"error\":\"no such table: file. Did you mean `files`, `file_churn`, `file_loads`? Use `codemap schema` to list tables.\"}\n",
           "err": ""
         },
         {
@@ -4953,6 +4953,18 @@
           "table": "type_heritage",
           "row": "[2,\"packages/core/src/shapes.ts\",\"Base\",\"class\",5,0,2,\"implements\",\"Shape\",null,\"packages/core/src/shapes.ts\",23,\"same-file\",null]"
         }
+      },
+      {
+        "after": {
+          "table": "file_loads",
+          "row": "[1,\"packages/core/package.json\",\"condition\",\"@w/core/extra\",\"./dist/extra.d.ts\",\"types\",null]"
+        }
+      },
+      {
+        "after": {
+          "table": "file_loads",
+          "row": "[2,\"packages/core/package.json\",\"condition\",\"@w/core/extra\",\"./dist/extra.js\",\"default\",null]"
+        }
       }
     ]
   },
@@ -8008,6 +8020,12 @@
         "after": {
           "table": "symbols",
           "row": "[6,\"types.d.ts\",\"Window\",\"interface\",2,2,\"global interface Window\",0,0,null,null,null,null,null,null,null,2,27,33,0,null,null,null,null,0,0,null,2,null,null]"
+        }
+      },
+      {
+        "after": {
+          "table": "file_loads",
+          "row": "[1,\"cli.js\",\"word\",null,\"./new.mts\",null,2]"
         }
       }
     ]

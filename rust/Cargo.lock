@@ -367,6 +367,7 @@ dependencies = [
  "codemap_db",
  "codemap_disk",
  "codemap_index",
+ "codemap_loads",
  "codemap_lockfiles",
  "codemap_modules",
  "codemap_names",
@@ -395,6 +396,7 @@ dependencies = [
  "codemap_db",
  "codemap_disk",
  "codemap_js",
+ "codemap_loads",
  "codemap_modules",
  "codemap_names",
  "codemap_project",
@@ -430,6 +432,15 @@ dependencies = [
  "serde_json",
  "sha2",
  "stacker",
+]
+
+[[package]]
+name = "codemap_loads"
+version = "0.0.0"
+dependencies = [
+ "regex",
+ "rustc-hash",
+ "serde_json",
 ]
 
 [[package]]

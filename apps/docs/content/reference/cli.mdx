@@ -518,7 +518,7 @@ Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes
 | Option | Meaning |
 | --- | --- |
 | `--recipe <id>`, `-r` | A recipe instead of SQL |
-| `--params <name>=<value>` | Its parameters, separated by commas or repeated |
+| `--params <name>=<value>` | Its parameters, separated by commas or repeated. A value with a comma in it, such as the path `src/{a,b}.ts`, only works over [MCP](/reference/mcp) and HTTP |
 | `--json` | The rows as a JSON array |
 | `--format <format>` | Another [output format](/reference/formats). `--badge-style` belongs to `badge` |
 | `--ci` | SARIF, and exit code 1 when there is a row, or when the data for the question is missing |

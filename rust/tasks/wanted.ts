@@ -934,6 +934,10 @@ export const WANTED: readonly Wanted[] = [
     added: { dynamic_imports: ({ source_kind }) => source_kind === "pattern" },
   },
   {
+    name: "What a file loads without an import is in the index",
+    added: { file_loads: () => true },
+  },
+  {
     name: "A package of a private workspace that nobody can install counts as private",
     columns: {
       "package_entries.is_private": (before, after, { file_path }) =>

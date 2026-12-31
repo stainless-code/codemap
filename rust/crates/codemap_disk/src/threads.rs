@@ -3,6 +3,7 @@
 //! threads below a look, a server would keep an old answer, so `tests/door.rs`
 //! refuses them.
 
+use std::cmp;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -63,6 +64,17 @@ fn map_on<T: Sync, R: Send>(most: usize, items: &[T], look: impl Fn(&T) -> R + S
     }
     pieces.sort_unstable_by_key(|&(start, _)| start);
     pieces.into_iter().flat_map(|(_, results)| results).collect()
+}
+
+/// Each thread sorts a part. The sort at the end finds these parts, and only merges.
+pub(crate) fn sort<T: Send>(items: &mut [T], order: impl Fn(&T, &T) -> cmp::Ordering + Sync) {
+    let part = items.len().div_ceil(MOST_FOR_TIMES).max(WORTH_A_THREAD);
+    thread::scope(|scope| {
+        for part in items.chunks_mut(part) {
+            scope.spawn(|| part.sort_unstable_by(&order));
+        }
+    });
+    items.sort_by(order);
 }
 
 /// Two looks at once, `first` on a thread of its own.
@@ -161,6 +173,17 @@ mod tests {
             planned.look(|| super::both(is_moved, || super::map(&[(); 100], |()| is_moved())));
         assert_eq!(found, (true, vec![true; 100]));
         assert!(exists(&old));
+    }
+
+    #[test]
+    fn many_items_are_sorted() {
+        for count in [0, 1, 2000, 10_000] {
+            let mut items: Vec<u64> = (0..count).map(|item| item * 7919 % 10_007).collect();
+            let mut sorted = items.clone();
+            sorted.sort_unstable();
+            super::sort(&mut items, u64::cmp);
+            assert_eq!(items, sorted);
+        }
     }
 
     #[test]

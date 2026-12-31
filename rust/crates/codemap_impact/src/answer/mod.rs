@@ -51,7 +51,7 @@ const DEFAULT_SHOWN: usize = 50;
 const WALKED_AT_LEAST: usize = 500;
 /// So few direct callers need no overview by folder.
 const FEW_ROWS: usize = 10;
-const LINES_NAMED: usize = 5;
+pub(crate) const LINES_NAMED: usize = 5;
 
 /// What to ask. All but the target can stay as it is.
 #[derive(Clone, Copy, Debug, Default)]
@@ -251,9 +251,9 @@ fn answer(
             gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }
         let found = Checked { no_function: &no_function, property_uses: &property_uses, gaps };
-        check_callers(db, project, &walk, &rows, callers, found)?
+        check_callers(db, &walk, &rows, callers, found)?
     } else {
-        check_importers(db, project, &walk, is_indexed, gaps)?
+        check_importers(db, &walk, is_indexed, gaps)?
     };
 
     let uses = std::mem::take(&mut doubts.uses);
@@ -426,14 +426,13 @@ fn unchecked_facts(
 /// For a constant, a type or an enum, which has no callers.
 fn check_uses(
     db: &Connection,
-    project: Option<&Config>,
     walk: &WalkedImpact,
     callers: &CallerWalk,
     gaps: Vec<String>,
 ) -> rusqlite::Result<Doubts> {
     let WalkedImpact { target, terminated_by, .. } = walk;
     let ids: Vec<_> = callers.file_of_target.keys().copied().collect();
-    let not_checked = find_unread_imports(db, project, &target.name, &ids)?;
+    let not_checked = find_unread_imports(db, &target.name, &ids)?;
     let unread = not_checked.as_ref().map(|found| notes::unread_uses_note(&target.name, found));
     Ok(Doubts {
         uses: Vec::new(),
@@ -452,7 +451,6 @@ fn check_uses(
 
 fn check_callers(
     db: &Connection,
-    project: Option<&Config>,
     walk: &WalkedImpact,
     rows: &[WalkedNode],
     callers: &mut CallerWalk,
@@ -461,14 +459,14 @@ fn check_callers(
     let WalkedImpact { target, terminated_by, .. } = walk;
     let terminated_by = *terminated_by;
     if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
-        return Ok(check_uses(db, project, walk, callers, gaps)?);
+        return Ok(check_uses(db, walk, callers, gaps)?);
     }
     let name = &target.name;
     let is_open = terminated_by == Termination::Exhausted;
     let own_classes = callers.open.classes_of_target();
     callers.open.has_certain_caller |=
         property_uses.as_ref().is_some_and(|found| !found.uses.is_empty());
-    let found = find_possible_calls(db, project, &mut callers.open, !is_open)?;
+    let found = find_possible_calls(db, &mut callers.open, !is_open)?;
     let may_miss_one = found.possible_calls.is_some() || rows.iter().any(|row| row.not_followed);
     let direct = found.possible_calls.as_ref().map_or(0, |calls| calls.direct);
 
@@ -583,7 +581,6 @@ fn unfollowed_callers_note(
 
 fn check_importers(
     db: &Connection,
-    project: Option<&Config>,
     walk: &WalkedImpact,
     is_indexed: bool,
     gaps: Vec<String>,
@@ -608,10 +605,8 @@ fn check_importers(
         if offered_by_nuxt(db, &[file])?.is_some() {
             notes.push(notes::OFFERED_BY_NUXT.to_owned());
         }
-        if let Some(project) = project {
-            let imports = conditional_imports_of(db, &project.root, std::slice::from_ref(file))?;
-            notes.extend(notes::conditional_importers_note(&imports));
-        }
+        let imports = conditional_imports_of(db, std::slice::from_ref(file))?;
+        notes.extend(notes::conditional_importers_note(&imports));
     }
     Ok(Doubts {
         uses: Vec::new(),

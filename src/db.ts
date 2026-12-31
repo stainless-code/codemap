@@ -574,6 +574,20 @@ export function createTables(db: CodemapDatabase) {
       type_taken TEXT
     ) STRICT;
 
+    -- What a file loads without an import, as its own text says it. Which file a
+    -- target means is asked anew each time. Only the version in Rust fills it.
+    CREATE TABLE IF NOT EXISTS file_loads (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN (
+        'path','program-path','word','mock','setup','alias','condition','unknown'
+      )),
+      name TEXT,
+      target TEXT NOT NULL,
+      condition TEXT,
+      line_start INTEGER
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS jsx_elements (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -1314,6 +1328,9 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_dynamic_imports_resolved ON dynamic_imports(resolved_path, file_path)
       WHERE resolved_path IS NOT NULL;
 
+    CREATE INDEX IF NOT EXISTS idx_file_loads_file ON file_loads(file_path);
+    CREATE INDEX IF NOT EXISTS idx_file_loads_kind ON file_loads(kind);
+
     CREATE INDEX IF NOT EXISTS idx_jsx_elements_name ON jsx_elements(component_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_jsx_elements_file ON jsx_elements(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_jsx_attrs_name ON jsx_attributes(name);
@@ -1406,6 +1423,7 @@ function dropIndexTables(db: CodemapDatabase) {
     DROP TABLE IF EXISTS jsx_elements;
     DROP TABLE IF EXISTS module_cycles;
     DROP TABLE IF EXISTS dynamic_imports;
+    DROP TABLE IF EXISTS file_loads;
     DROP TABLE IF EXISTS re_export_chains;
     DROP TABLE IF EXISTS function_params;
     DROP TABLE IF EXISTS runtime_markers;
