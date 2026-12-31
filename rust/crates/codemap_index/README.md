@@ -22,6 +22,21 @@ freshness.iter().flat_map(Freshness::notes).for_each(note);
 - **`churn: false`** if the answer reads neither `file_churn` nor `meta`. A new commit then needs no run.
 - **`no_update`** is `--no-auto-index`. With `"autoIndex": false` in the config, `freshness` says how far the index is behind. `query` sets `no_update` there too, as today, and compares only the commits.
 
+### A question to a server
+
+A look starts Git four times and compares the times of all files: 300 ms and more than a second of the processor with 38,000 files. A server remembers what its last look depended on (`Memory`), if that look found nothing to do. The next question only compares times, see [`codemap_disk`](../codemap_disk/README.md). If everything is the same, the look would find the same, so it is left out. If anything differs, the look runs as always. Nobody tries to be clever with only the changed file.
+
+What belongs to it:
+
+- **What goes through the door of `codemap_disk`:** the files of the index, every folder in which a new file would count, manifests, tsconfigs and what they extend, lockfiles, `node_modules`, and the folders that imports lead to.
+- **What Git goes by:** its index, its settings with all that they include, every ignore file, and the branch that `HEAD` names, loose, packed or in a `reftable`. So the commit is known without asking.
+- **The index itself:** its `meta` rows, how many files it has, and when the last one was read.
+- **The settings,** and the names in the state folder that codemap didn't write.
+
+It lives only in the memory of the server. Several questions compare side by side, and none waits for another.
+
+The question that has an index updated remembers nothing, so the next one looks. After a run in the background the server looks by itself, if somebody has asked in the last ten minutes. So a second after an edit, a question only compares times.
+
 ### An answer that only needs some files
 
 ```rust
@@ -47,7 +62,7 @@ It becomes a whole run if the settings have changed, or if a file of the index s
 
 After each one, the index has the same rows as a new one. Only the numbers of the rows can differ. That is what `tests/updates` and `tasks/updates.ts` check.
 
-1. **`inspect.rs` looks at the project:** what Git knows, the times of the files, the fingerprint. This takes most of the time: 100 of 150 ms for one edit in cal.com, with 7,700 files. It decides whether an update is possible. `changes.rs` reads the files that may differ and compares their hashes.
+1. **`inspect.rs` looks at the project:** what Git knows, the times of the files, the fingerprint. This takes most of the time: 350 of 380 ms for a question in n8n, with 38,000 files. `git status` alone takes 320 of them, because it opens all 8,200 folders to find new files, one after the other. Everything that doesn't need its answer runs beside it. It doesn't get faster in parts: macOS hardly opens folders in parallel. Nor with `core.untrackedCache`: Git doesn't use that if somebody asks for ignored files, and a `package.json` among them counts. It decides whether an update is possible. `changes.rs` reads the files that may differ and compares their hashes.
 2. **`update.rs` replaces the rows of the changed files.** A symbol that others see as before keeps its number, so nothing that leads to it has to be written again.
 3. **It resolves imports again** only where the answer can be another one: `codemap_modules::Moves`.
 4. **It links names again** in the files that the change reaches, see `codemap_names`.
@@ -71,7 +86,7 @@ Median of six switches of a branch and back, on a Mac Studio that had other work
 | 150, index in memory     | 3.9 s       | 3.5 s   | 8.6 s          | 5.4 s   |
 
 - **It stops at once if the file is in memory.** A hundred samples tell: each takes 1 µs from memory, and 115 µs from the disk of that Mac. Without this look, the large reads got in the way of the small ones: 0.5 s with 20 files.
-- **It needs twice the size of the file as free memory,** and counts the limit of a container.
+- **It needs twice the size of the file as free memory,** and counts the limit of a container. A limit that only systemd sets isn't seen, so there it reads ahead although the memory is too small. That does no harm: with this check switched off, in a container with less memory than the index (300 MB for 354 MB), updates took 2.2 s instead of 2.5 s, and nothing was killed. The system gives up the pages of the file first.
 - **It never closes the file.** On Unix, a program that closes a file loses all locks that it has on it, also those of SQLite, and another program could remove the log of an update that is going on. `the_locks_of_the_update_stay` holds that.
 
 `open_current` looks without a lock first. That look still counts once it has the lock, but only if it got it at once and nobody has written since.

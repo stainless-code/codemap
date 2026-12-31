@@ -310,8 +310,15 @@ impl StructSerializer for Fields<'_, '_> {
     fn end(mut self) {
         let Some(shape) = self.shape else { return };
         let text = self.token(&shape);
-        let (first_line, last_line) = self.lines;
+        let (mut first_line, last_line) = self.lines;
         let Walk { tokens, own_tokens, values, .. } = &mut *self.walk;
+        // The decorators of `@Injectable() export class A {}` are in the class,
+        // but before it.
+        let own = &own_tokens[self.first_own..];
+        let first_part = (self.start..).zip(own).take_while(|(at, own)| at == *own).count();
+        if let Some(part) = tokens.get(self.start + first_part) {
+            first_line = first_line.min(part.line);
+        }
         for own in own_tokens.drain(self.first_own..) {
             tokens[own].line = first_line;
         }

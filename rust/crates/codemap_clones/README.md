@@ -13,10 +13,30 @@ Finds copied code: runs of at least `clones.minTokens` tokens that a project has
 2. A suffix array puts equal runs of that rest next to each other. A repeat can't be longer in either direction without losing one of its places.
 3. The longest repeats come first. One that a longer repeat covers at each of its places is dropped.
 
+## Imports
+
+Files with the same imports look copied, but nobody can put those lines into one place. So each file is cut into its lists of imports and the rest (`imports.rs`), and both are searched on their own. A copy never runs from one into the other, and a rest that is too short is none. Groups of imports have `is_imports`, and the recipes leave them out.
+
+Imports are `import`, `export … from` and `import x = require()` at the top level, and also variables whose values all come from `require`, such as `require("debug")("app")`. `await import()` in a variable is code.
+
+Measured with 40 tokens on 31 December 2026:
+
+| Project           | Before | Now   | Lists of imports | Gone | Shorter |
+| ----------------- | ------ | ----- | ---------------- | ---- | ------- |
+| vite              | 243    | 207   | 15               | 35   | 12      |
+| excalidraw        | 927    | 921   | 5                | 5    | 4       |
+| nest              | 1,126  | 1,067 | 19               | 46   | 93      |
+| typescript-eslint | 884    | 869   | 6                | 9    | 12      |
+| cal.com           | 3,537  | 3,428 | 74               | 93   | 56      |
+
+Of the 188 that are gone, 99 were only imports. The other 89 were imports with up to 39 more tokens, so the copied code alone was below the limit. A full index takes no longer.
+
+## Limits
+
 More than 100 places are boilerplate and are left out, as in the TypeScript version.
 
 Most of the time goes into reading the tokens. In vscode they take 1.1 of 7 GB, because each one is a text in a JSON list. A shorter format would help more than a faster search, once the TypeScript version doesn't have to read it any more.
 
 ## Differences
 
-On six projects the three tables are the same byte for byte, with the same ids. One difference is by design: of two files with the same text, one may have an ending that doesn't fit, for example JSX in `a.ts` and `b.tsx`. They share their tokens. In the TypeScript version, the last one that was read decides whether there are any, so an update can give other copies than a new index. Here the one with more tokens decides.
+Before imports were left out, the three tables were the same byte for byte on six projects, with the same ids. Another difference is by design: of two files with the same text, one may have an ending that doesn't fit, for example JSX in `a.ts` and `b.tsx`. They share their tokens. In the TypeScript version, the last one that was read decides whether there are any, so an update can give other copies than a new index. Here the one with more tokens decides.

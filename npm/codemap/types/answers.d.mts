@@ -1053,6 +1053,16 @@ interface IngestCoverageAnswer {
   changed_files?: string[];
   /** Rows of files that aren't in the index any more. */
   pruned_orphans: number;
+  /**
+   * The folder that was dropped from the start of the paths, because the
+   * report comes from a checkout elsewhere.
+   */
+  stripped_prefix?: string;
+  /**
+   * Folders that somebody can pass as the prefix to strip, when it isn't clear
+   * which one is right.
+   */
+  possible_prefixes?: CoveragePrefix[];
   format: CoverageFormat;
 }
 
@@ -1067,6 +1077,13 @@ interface SkippedCoverage {
   outside_root: number;
   /** Files whose places are those of compiled code, without a source map. */
   compiled_files?: number;
+}
+
+/** A folder that isn't here, at the start of the paths in a report. */
+interface CoveragePrefix {
+  prefix: string;
+  /** How many files of the report are in the index without it. */
+  files: number;
 }
 
 type CoverageFormat = "istanbul" | "lcov" | "v8";
