@@ -19,7 +19,8 @@ pub(crate) fn uses(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
             found.push(Place { at, paths, is_string: true });
         }
     };
-    for (at, folder) in own_folders(text).into_iter().chain(options(text)) {
+    let folders = own_paths(text).into_iter().filter(|(_, path)| !ends_as_file(path));
+    for (at, folder) in folders.chain(options(text)) {
         add(at, names.files_in_folder(&folder, named_in));
     }
     for (at, pattern) in patterns(text) {
@@ -30,9 +31,9 @@ pub(crate) fn uses(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
     found
 }
 
-/// `join(__dirname, "..", "schema/migrations")`, seen from the file. A single name
-/// such as `"plugins"` is one, too.
-fn own_folders(text: &str) -> Vec<(usize, String)> {
+/// `join(__dirname, "..", "schema/migrations")`, seen from the folder of the file: a
+/// folder or a file. A single name such as `"plugins"` is one, too.
+pub(crate) fn own_paths(text: &str) -> Vec<(usize, String)> {
     static JOINED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r#"\b(?:join|resolve)\(\s*(?:__dirname|import\.meta\.dirname)((?:\s*,\s*(?:"[^"\n]*"|'[^'\n]*'))+)\s*,?\s*\)|\bnew URL\(\s*["']([^"'\n]*)["']\s*,\s*import\.meta\.url"#,
@@ -52,7 +53,7 @@ fn own_folders(text: &str) -> Vec<(usize, String)> {
         };
         (at, if path.starts_with('.') { path } else { format!("./{path}") })
     });
-    found.filter(|(at, path)| !ends_as_file(path) && !is_alias(&text[..*at])).collect()
+    found.filter(|(at, _)| !is_alias(&text[..*at])).collect()
 }
 
 /// `"@lib": new URL("./lib", import.meta.url)` only gives imports another name, and
@@ -151,22 +152,22 @@ mod tests {
     }
 
     #[test]
-    fn code_names_a_folder_beside_itself() {
+    fn code_names_a_path_beside_itself() {
         for (text, path) in [
             ("join(import.meta.dirname, '..', 'schema/migrations')", "../schema/migrations"),
             ("path.join(__dirname, \"../theme\")", "../theme"),
             ("fileURLToPath(new URL('./runtime/', import.meta.url))", "./runtime/"),
+            ("path.join(import.meta.dirname, 'lib', 'helpers.js')", "./lib/helpers.js"),
         ] {
-            assert_eq!(paths(own_folders(text)), [path], "{text}");
+            assert_eq!(paths(own_paths(text)), [path], "{text}");
         }
         for text in [
             "join(__dirname, name)",
-            "join(__dirname, 'a.ts')",
             "join(root, 'a')",
             "'@a': join(__dirname, 'a')",
             "{ find: 'a', replacement: resolve(__dirname, 'a') }",
         ] {
-            assert!(own_folders(text).is_empty(), "{text}");
+            assert!(own_paths(text).is_empty(), "{text}");
         }
     }
 

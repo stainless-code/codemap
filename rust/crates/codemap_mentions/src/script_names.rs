@@ -6,12 +6,14 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use codemap_modules::paths::{folder_of, join};
 use codemap_project::Config;
 use regex::Regex;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comments::Comments;
+use crate::folders::own_paths;
 use crate::names::{is_script, stem_of};
 use crate::words::is_distinctive;
 use crate::{LineCounter, Problem, read_texts};
@@ -34,7 +36,7 @@ pub enum Way {
     Text,
     /// `` `create${kind}Component` ``
     Template,
-    /// `resolve(folder, "runtime/server")`
+    /// `resolve(folder, "runtime/server")` and `join(__dirname, "server.js")`
     Path,
 }
 
@@ -48,7 +50,8 @@ struct Export {
 struct Exports {
     all: Vec<Export>,
     by_name: FxHashMap<String, Vec<usize>>,
-    /// A test has many names in quotes, such as in the message that it expects.
+    /// A test has many names in quotes, such as in the message that it expects. Only a
+    /// path that starts at its own folder says for sure which file it means.
     tests: FxHashSet<String>,
     /// The files, by the last part of their paths, without extensions.
     files: FxHashMap<String, Vec<String>>,
@@ -91,7 +94,7 @@ pub fn find_script_names(
     let found = read_texts(config, given, |text, named_in| {
         let places = if is_documentation(named_in) {
             exports.imported_in(text, |_| true)
-        } else if is_script(named_in) && !exports.tests.contains(named_in) {
+        } else if is_script(named_in) {
             exports.named_in(text, named_in)
         } else {
             Vec::new()
@@ -178,14 +181,42 @@ impl Exports {
             folder.truncate(folder.rfind('/').map_or(0, |slash| slash + 1));
         }
         packages.sort_by_key(|(folder, _)| std::cmp::Reverse(folder.len()));
+        // The config of a test tool, as in `tests/vitest.config.ts`, says what it loads.
         let tests = db
-            .prepare("SELECT path FROM test_files")?
+            .prepare("SELECT path FROM test_files WHERE path NOT GLOB '*.config.*'")?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(Self { all, by_name, tests, files, packages })
     }
 
     fn named_in(&self, text: &str, named_in: &str) -> Vec<(usize, Thing<'_>)> {
+        let mut found = self.beside(text, named_in);
+        if !self.tests.contains(named_in) {
+            found.extend(self.guessed_in(text, named_in));
+        }
+        if !found.is_empty() {
+            let mut comments = Comments::new(named_in, text);
+            found.sort_unstable();
+            found.retain(|(at, _)| !comments.has(*at));
+        }
+        found
+    }
+
+    /// The files of `join(__dirname, "lib", "server.js")`, which can be the build of a
+    /// `lib/server.ts`.
+    fn beside(&self, text: &str, named_in: &str) -> Vec<(usize, Thing<'_>)> {
+        let mut found = Vec::new();
+        for (at, written) in own_paths(text) {
+            let written = join(folder_of(named_in), &written);
+            let same = self.files.get(last_part(module_of(&written))).into_iter().flatten();
+            let same = same.filter(|path| stem_of(path) == stem_of(&written));
+            found.extend(same.map(|path| (at, Thing { way: Way::Path, path, name: None })));
+        }
+        found
+    }
+
+    /// Texts that most likely mean an export or a file.
+    fn guessed_in(&self, text: &str, named_in: &str) -> Vec<(usize, Thing<'_>)> {
         let mut found = Vec::new();
         for (at, word) in quoted_words(text) {
             if is_distinctive(word) {
@@ -214,11 +245,6 @@ impl Exports {
                 let made = self.all.iter().filter(fits);
                 found.extend(made.map(|export| (at, export.named(Way::Template))));
             }
-        }
-        if !found.is_empty() {
-            let mut comments = Comments::new(named_in, text);
-            found.sort_unstable();
-            found.retain(|(at, _)| !comments.has(*at));
         }
         found
     }

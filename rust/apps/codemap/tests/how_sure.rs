@@ -480,6 +480,25 @@ fn an_entry_that_is_a_build_offers_what_its_source_has() {
     }
 }
 
+/// Both say that others get it: one publishes its folder, one the folder of its build.
+#[test]
+fn a_private_package_with_a_config_for_publishing_offers_its_entries() {
+    let package = |more: &str| {
+        format!(r#"{{"name":"client","private":true,"exports":{{"./old":"./src/old.ts"}}{more}}}"#)
+    };
+    let used = |more: &str| {
+        let (_folder, root) = project(&json!({
+            "package.json": package(more),
+            "src/old.ts": "export const query = 1;\n",
+            "a.test.ts": "import { test } from \"vitest\";\nimport \"./src/old\";\ntest(\"a\", () => {});\n",
+        }));
+        list(&root, "unimported-exports", "include_uncertain=1", &["name", "used", "why"])
+    };
+    assert_eq!(used(""), ["query no no_use_found"]);
+    let published = r#","publishConfig":{"access":"public"}"#;
+    assert_eq!(used(published), ["query unknown called_from_outside"]);
+}
+
 /// Another tool builds them, and only its own config says from what.
 #[test]
 fn a_package_that_names_no_entry_leaves_a_doubt() {
@@ -503,6 +522,46 @@ fn a_package_that_names_no_entry_leaves_a_doubt() {
             "modules/store/src/a.ts A possibly passed_on",
             "modules/store/src/a.ts B no no_use_found",
             "modules/store/src/index.ts A possibly called_from_outside",
+        ]
+    );
+}
+
+/// The folder of the file is known, so there is nothing to guess, not even in a test. In
+/// other strings of a test, a path can be anything, but its tool loads what a config names.
+#[test]
+fn a_path_from_its_own_folder_means_one_file() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "spec/heap.spec.ts": "\
+import { test } from \"vitest\";
+import \"../src/all\";
+const helpers = path.join(import.meta.dirname, 'lib', 'helpers.js');
+// join(__dirname, \"lib/noted.js\")
+const other = resolve(root, \"lib/other\");
+test(\"a\", () => run(helpers, new URL(\"./worker.ts\", import.meta.url)));
+",
+        "spec/lib/helpers.js": "export function record() {}\nexport default function start() {}\n",
+        "spec/lib/noted.js": "export function note() {}\n",
+        "spec/lib/other.js": "export function other() {}\n",
+        "spec/worker.ts": "export function work() {}\n",
+        "src/lib/helpers.js": "export function far() {}\n",
+        "src/all.ts": "import \"./lib/helpers\";\nimport \"../spec/lib/noted\";\nimport \"../spec/lib/other\";\n",
+        "tests/vitest.config.ts": "export default { test: { globalSetup: [\"./utils/setup.ts\"] } };\n",
+        "tests/utils/setup.ts": "export default function setup() {}\n",
+    }));
+    let rows = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    let of_config = |row: &String| row.starts_with("tests/vitest");
+    let rows: Vec<String> = rows.into_iter().filter(|row| !of_config(row)).collect();
+    assert_eq!(
+        rows,
+        [
+            "spec/lib/helpers.js default possibly loaded_by_computed_name spec/heap.spec.ts:3",
+            "spec/lib/helpers.js record possibly loaded_by_computed_name spec/heap.spec.ts:3",
+            "spec/lib/noted.js note no no_use_found -",
+            "spec/lib/other.js other no no_use_found -",
+            "spec/worker.ts work possibly loaded_by_computed_name spec/heap.spec.ts:6",
+            "src/lib/helpers.js far no no_use_found -",
+            "tests/utils/setup.ts default possibly loaded_by_computed_name tests/vitest.config.ts:1",
         ]
     );
 }
