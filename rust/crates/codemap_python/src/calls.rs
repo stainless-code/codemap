@@ -5,8 +5,10 @@ use std::borrow::Cow;
 
 use codemap_text::js;
 use ruff_python_ast::visitor::Visitor;
-use ruff_python_ast::{Decorator, Expr, ExprAwait, ExprCall, ExprSubscript, StmtRaise};
-use ruff_text_size::Ranged;
+use ruff_python_ast::{
+    Decorator, Expr, ExprAwait, ExprCall, ExprStringLiteral, ExprSubscript, StmtRaise,
+};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::facts::{Await, Call, DynamicImport};
 use crate::names::Search;
@@ -40,6 +42,24 @@ impl<'a> Walk<'a> {
     }
 
     fn push_call(&mut self, called: &'a Expr, args: Option<usize>) {
+        if let Some(name) = self.own_name(called) {
+            let (at, end) = self.columns(name);
+            let around = self.innermost();
+            self.facts.calls.push(Call {
+                caller: around.symbol,
+                caller_name: around.symbol.map_or("<module>", |_| around.name),
+                caller_path: self.path(),
+                callee: self.text(name).to_owned(),
+                own_class: None,
+                at,
+                end,
+                args,
+                is_method: false,
+                scope: Some(0),
+                is_fixture: false,
+            });
+            return;
+        }
         let Some(callee) = self.name_of(called) else { return };
         let named = match called {
             Expr::Attribute(attribute) => attribute.attr.range(),
@@ -132,7 +152,11 @@ impl<'a> Walk<'a> {
                     self.mark("process-env", call.range(), Some(name));
                 }
             }
-            "importlib.import_module" | "import_module" | "__import__" => {
+            "importlib.import_module"
+            | "import_module"
+            | "__import__"
+            | "runpy.run_module"
+            | "run_module" => {
                 let Some(source) = call.arguments.args.first() else { return };
                 let is_literal = source.is_string_literal_expr();
                 let source = if is_literal {
@@ -140,18 +164,25 @@ impl<'a> Walk<'a> {
                 } else {
                     self.text(source.range())
                 };
-                let around = self.innermost();
-                let import = DynamicImport {
-                    at: self.columns(call.range()).0,
-                    source,
-                    is_literal,
-                    in_async: around.is_async,
-                    scope: around.scope,
-                };
-                self.facts.dynamic_imports.push(import);
+                self.load(call.range(), source.into(), is_literal);
             }
-            _ => {}
+            "exec" | "eval" => self.run_text(call),
+            // `cast("Store", value)` names a type.
+            "cast" | "typing.cast" | "t.cast" => {
+                if let Some(Expr::StringLiteral(typ)) = call.arguments.args.first() {
+                    typ.value.iter().for_each(|part| self.quoted_annotation(part));
+                }
+            }
+            _ => self.load_by_place(call),
         }
+    }
+
+    pub(crate) fn load(&mut self, at: TextRange, source: Cow<'a, str>, is_literal: bool) {
+        let at = self.columns(at).0;
+        let around = self.innermost();
+        let (in_async, scope) = (around.is_async, around.scope);
+        let import = DynamicImport { at, source, is_literal, in_async, scope };
+        self.facts.dynamic_imports.push(import);
     }
 
     fn reads_environment(&self, callee: &str) -> bool {
@@ -193,8 +224,16 @@ impl<'a> Walk<'a> {
         self.mark_with("throw", raise.range(), raised);
     }
 
+    /// The place of what stands in the quotes, if it is a plain text.
+    pub(crate) fn place_in_quotes(&self, literal: &ExprStringLiteral) -> TextRange {
+        let written = self.text(literal.range());
+        let text = self.inside_quotes(literal.range());
+        let start = written.find(text).unwrap_or_default();
+        TextRange::at(literal.start() + TextSize::of(&written[..start]), TextSize::of(text))
+    }
+
     /// Names of variables and modules have nothing in them that needs a `\`.
-    pub(crate) fn inside_quotes(&self, literal: ruff_text_size::TextRange) -> &'a str {
+    pub(crate) fn inside_quotes(&self, literal: TextRange) -> &'a str {
         let text = self.text(literal);
         text.trim_start_matches(|c: char| c.is_ascii_alphabetic()).trim_matches(['"', '\''])
     }

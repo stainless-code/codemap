@@ -23,11 +23,32 @@ impl<'a> Walk<'a> {
         self.mark_with("sys-path", call.range(), place.map(Into::into));
     }
 
+    /// `spec_from_file_location("plug", HERE / "plug.py")` loads a file by its place.
+    pub(crate) fn load_by_place(&mut self, call: &'a ExprCall) {
+        let callee = self.text(call.func.range());
+        let argument = |names: &[&str], at| {
+            let mut found = names.iter().map(|name| call.arguments.find_argument_value(name, at));
+            found.find_map(|found| found)
+        };
+        let path = match callee.rsplit('.').next().unwrap_or(callee) {
+            "spec_from_file_location" => argument(&["location"], 1),
+            "SourceFileLoader" => argument(&["path"], 1),
+            "load_source" => argument(&["pathname"], 1),
+            "run_path" => argument(&["path_name"], 0),
+            _ => return,
+        };
+        let Some(path) = path else { return };
+        let place = self.place_in_project(path).map(|place| format!("/{}", place.join("/")));
+        let is_literal = place.is_some();
+        let source = place.map_or_else(|| self.text(path.range()).into(), Into::into);
+        self.load(call.range(), source, is_literal);
+    }
+
     /// `HERE = os.path.dirname(__file__)`, for whoever uses `HERE` later.
     pub(crate) fn remember_folder(&mut self, statement: &'a Stmt) {
         if let Stmt::Assign(assign) = statement
             && let [Expr::Name(name)] = &*assign.targets
-            && self.innermost().kind == AroundKind::Module
+            && self.innermost().kind != AroundKind::Class
             && !assign.value.is_string_literal_expr()
             && let Some(place) = self.place_in_project(&assign.value)
         {

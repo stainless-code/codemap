@@ -1,5 +1,19 @@
-WITH params(in_file, include_type_only) AS (
-  SELECT ?, ?
+WITH params(in_file, include_type_only, include_uncertain) AS (
+  SELECT ?, ?, ?
+),
+own_fixtures AS MATERIALIZED (
+  SELECT s.file_path, s.name
+  FROM files f
+  CROSS JOIN decorators d ON d.file_path = f.path
+    AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
+  CROSS JOIN symbols s ON s.id = d.target_symbol_id
+  WHERE f.language = 'python'
+),
+fixtures AS MATERIALIZED (
+  SELECT file_path, name FROM own_fixtures
+  UNION
+  SELECT r.from_file, r.from_name
+  FROM own_fixtures x CROSS JOIN re_export_chains r ON r.to_file = x.file_path AND r.to_name = x.name
 ),
 specifiers AS (
   SELECT
@@ -21,6 +35,14 @@ specifiers AS (
     )
     AND isp.file_path NOT IN (SELECT path FROM import_only_files)
     AND i.source != '__future__'
+    -- pytest looks for fixtures among the names of a file, also imported ones.
+    AND NOT EXISTS (
+      SELECT 1 FROM fixtures x WHERE x.file_path = i.resolved_path AND x.name = isp.imported_name
+    )
+    -- `globals()[name]` may ask for any of them.
+    AND NOT (f.language = 'python' AND EXISTS (
+      SELECT 1 FROM runtime_markers m WHERE m.file_path = f.path AND m.kind = 'own-names'
+    ))
     -- `try: import fast` only asks whether it is there.
     AND NOT (f.language = 'python' AND EXISTS (
       SELECT 1 FROM try_catch t
@@ -36,7 +58,7 @@ specifiers AS (
     )
     AND (COALESCE(p.in_file, '') = '' OR instr(isp.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 ),
-marked AS (
+marked AS MATERIALIZED (
   SELECT
     s.*,
     CASE
@@ -77,7 +99,7 @@ unused AS (
   )
   GROUP BY import_id
 ),
-grouped AS (
+grouped AS MATERIALIZED (
   SELECT
     file_path,
     statement_line,
@@ -86,6 +108,7 @@ grouped AS (
     MAX(source) AS source,
     COUNT(*) AS sib_count,
     SUM(is_unused) AS unused_count,
+    MAX(is_unused = 0) AS is_still_loaded,
     json_group_array(
       json_object(
         'name', local_name,
@@ -97,6 +120,20 @@ grouped AS (
     ) AS edit_payload
   FROM ordered
   GROUP BY import_id
+),
+-- Without the last import of a module in Python, its own code doesn't run any more.
+judged AS (
+  SELECT g.*, (
+    SELECT l.path FROM imports i CROSS JOIN files l ON l.path = i.resolved_path
+    WHERE i.id = g.import_id AND l.language = 'python' AND l.has_side_effects = 1
+      AND g.is_still_loaded = 0
+      AND NOT EXISTS (
+        SELECT 1 FROM imports other JOIN grouped o ON o.import_id = other.id
+        WHERE other.file_path = i.file_path AND other.resolved_path = i.resolved_path
+          AND o.is_still_loaded = 1
+      )
+  ) AS runs
+  FROM grouped g
 )
 SELECT
   g.file_path,
@@ -112,8 +149,13 @@ SELECT
   END AS edit_kind,
   g.edit_payload,
   CASE WHEN g.unused_count = g.sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
-  0 AS chain_depth
-FROM grouped g
+  0 AS chain_depth,
+  iif(g.runs IS NULL, 'no', 'possibly') AS used,
+  iif(g.runs IS NULL, 'no_use_found', 'runs_when_loaded') AS why,
+  g.runs AS seen_at
+FROM judged g
 JOIN unused u ON u.import_id = g.import_id
+CROSS JOIN params p
 WHERE g.unused_count > 0
+  AND (p.include_uncertain = 1 OR g.runs IS NULL)
 ORDER BY g.file_path, g.statement_line;

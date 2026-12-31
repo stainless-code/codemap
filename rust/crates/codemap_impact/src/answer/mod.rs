@@ -2,6 +2,7 @@
 
 pub(crate) mod groups;
 pub(crate) mod notes;
+mod python;
 mod reach;
 mod text;
 mod unfollowed;
@@ -233,6 +234,7 @@ fn answer(
         if let Some(project) = project {
             gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
         }
+        gaps.extend(python::calls_by_itself(db, &target_ids)?);
         if !rows.is_empty() {
             gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }

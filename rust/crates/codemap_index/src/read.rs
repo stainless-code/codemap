@@ -156,9 +156,7 @@ pub(crate) fn read_text(path: &Path) -> io::Result<(String, Metadata)> {
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    let text = String::from_utf8(bytes)
-        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
-    Ok((text, found))
+    Ok((codemap_text::text_of(bytes), found))
 }
 
 /// As `Math.floor(stat.mtimeMs)`, with the rounding of its fractions.

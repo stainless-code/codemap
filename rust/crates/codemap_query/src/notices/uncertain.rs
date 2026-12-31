@@ -28,17 +28,23 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 10] = [
+const REASONS: [(&str, &str); 16] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that something outside of the code calls or may call"),
     ("called_on_unknown_object", "that an object may have of which nobody knows the class"),
+    ("does_something_itself", "that nobody imports, and that do something when they run"),
     ("has_decorator", "that a decorator gets and may keep"),
     ("import_leads_nowhere", "that an import asks for whose file isn't there"),
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
     ("member", "that are members, whose uses codemap doesn't follow"),
+    ("named_by_computed_name", "that code may ask for by a computed name"),
     ("named_in_text", "that a string or a config names"),
     ("not_followed", "in a language whose names codemap doesn't follow"),
     ("passed_on", "that a file passes on to nobody"),
+    ("registered_by_base", "that their base class may register"),
+    ("runs_when_loaded", "whose code runs when it's loaded"),
+    ("same_name_in_folder", "that most files of a folder have, so code may ask each for it"),
+    ("syntax_error", "in a file with a syntax error"),
 ];
 
 impl LeftOut {
@@ -85,7 +91,7 @@ pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Resu
 
 pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result<Option<LeftOut>> {
     let is_off = question.value(SWITCH) == Some(&Value::Integer(0));
-    if !is_off || !has_rows(db, "SELECT 1 FROM uncertain_uses")? {
+    if !is_off || !has_rows(db, "SELECT 1 FROM other_language_files")? {
         return Ok(None);
     }
     let params = question.recipe.map_or(&[][..], |recipe| recipe.params());

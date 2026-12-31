@@ -1063,7 +1063,7 @@
             "args": ["query", "--json", "-r", "unused-imports"],
             "is": {
               "code": 0,
-              "out": "[{\"file_path\":\"src/ui.tsx\",\"line_start\":1,\"line_end\":1,\"source\":\"./store\",\"unused_names\":\"[\\\"put\\\"]\",\"link_only_names\":\"[]\",\"location_kind\":\"import_specifier\",\"chain_depth\":0,\"before_pattern\":\"import { save, put } from \\\"./store\\\";\",\"after_pattern\":\"import { save } from \\\"./store\\\";\"}]\n",
+              "out": "[{\"file_path\":\"src/ui.tsx\",\"line_start\":1,\"line_end\":1,\"source\":\"./store\",\"unused_names\":\"[\\\"put\\\"]\",\"link_only_names\":\"[]\",\"location_kind\":\"import_specifier\",\"chain_depth\":0,\"used\":\"no\",\"why\":\"no_use_found\",\"seen_at\":null,\"before_pattern\":\"import { save, put } from \\\"./store\\\";\",\"after_pattern\":\"import { save } from \\\"./store\\\";\"}]\n",
               "err": "@codemap/actions [{\"type\":\"remove-unused-import\",\"auto_fixable\":false,\"description\":\"Remove the unused names of an import statement, or all of it when none are used.\",\"command\":\"codemap apply unused-imports --params include_type_only=0 --dry-run --force\"}]\n"
             }
           },

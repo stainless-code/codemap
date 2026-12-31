@@ -1,7 +1,6 @@
 //! Tables that exist only while a query reads them, because filling them takes
 //! longer than most queries.
 
-mod computed;
 mod hits;
 mod uncertain;
 

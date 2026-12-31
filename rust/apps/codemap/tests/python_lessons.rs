@@ -205,7 +205,7 @@ const LESSONS: &[Lesson] = &[
     ], asks: &[(CALLS, &["run s.step -> ?"])] },
     Lesson { number: 33, files: &[
         ("tool.py", "print(1)\n"),
-        ("lost.py", "print(1)\n"),
+        ("lost.py", "def lost(): pass\n"),
         ("tests/test_a.py", "import subprocess, sys\ndef test_run(): subprocess.run([sys.executable, 'tool.py'], check=True)\n"),
     ], asks: &[("query --recipe unreached-files", &["lost.py no no_use_found"])] },
     // Not in the list of others, but in OpenTelemetry: a module that a tool wrote.
@@ -214,7 +214,7 @@ const LESSONS: &[Lesson] = &[
         ("app/common_pb2.pyi", "class Value:\n    def get(self): ...\ndef lost(): ...\n"),
         ("a.py", "from app.common_pb2 import Value\nValue()\n"),
     ], asks: &[
-        (CALLS, &["<module> Value -> app/common_pb2.pyi Value", "<module> globals -> ?"]),
+        (CALLS, &["<module> Value -> app/common_pb2.pyi Value"] ),
         ("query --recipe unimported-exports", &[]),
     ] },
     Lesson { number: 39, files: &[

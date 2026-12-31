@@ -40,6 +40,20 @@ pub(super) struct CallerStep {
     is_target: bool,
 }
 
+impl CallerStep {
+    /// In Python, `Store()` calls `Store.__init__`.
+    fn add_made_classes(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let makes = |one: &&Rc<Definition>| matches!(&*one.name, "__init__" | "__new__");
+        for member in self.members.iter().filter(makes) {
+            let Some(class) = &member.parent_name else { continue };
+            let sql = "SELECT id FROM symbols WHERE file_path = ? AND name = ? AND kind = 'class'";
+            let classes: Vec<i64> = rows(db, sql, [&member.file_path, class], |row| row.get(0))?;
+            self.ids.extend(classes);
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct CallerSearch<'db> {
     db: &'db Connection,
     pub(super) targets: Vec<Rc<Definition>>,
@@ -111,6 +125,7 @@ impl<'db> CallerSearch<'db> {
         } else {
             target_step.anywhere.insert(name.clone());
         }
+        target_step.add_made_classes(db)?;
         Ok(Self {
             db,
             is_defined: walk.namesakes.iter().any(|one| is_own(&one)),
@@ -172,6 +187,7 @@ impl<'db> CallerSearch<'db> {
                 step.anywhere.insert(name.clone());
             }
         }
+        step.add_made_classes(db)?;
         Ok(step)
     }
 

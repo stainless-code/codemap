@@ -74,10 +74,15 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 | ---------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `no`       | `no_use_found`             | Nothing uses it                                                                                                                                       |
 | `no`       | `only_in_own_file`         | Other files don't use it, so `export` can go, the code can't                                                                                          |
-| `possibly` | `named_in_text`            | A string or a config names it, such as `"app.tasks.clean"`                                                                                            |
+| `possibly` | `named_in_text`            | A string, a config or the documentation names it, such as `"app.tasks.clean"`                                                                         |
 | `possibly` | `import_leads_nowhere`     | An import asks for this name, and its file isn't there                                                                                                |
-| `possibly` | `called_on_unknown_object` | A call of this name on an object of which nobody knows the class                                                                                      |
+| `possibly` | `called_on_unknown_object` | A use of this name on an object of which nobody knows the class, such as `store.save()` or `settings.PAGE_SIZE`                                       |
 | `possibly` | `passed_on`                | A file passes it on, and nobody takes it from there                                                                                                   |
+| `possibly` | `named_by_computed_name`   | Its file asks for its own names by one that it puts together, such as `globals()[name]` or `eval(text)`, or a test does it for fixtures               |
+| `possibly` | `registered_by_base`       | Its base class may keep a list of its subclasses, such as a Django model, or one with a metaclass or `__init_subclass__`                              |
+| `possibly` | `same_name_in_folder`      | Most files of the folder have one of that name, such as `Command`, so code may load them all and ask each for it                                      |
+| `possibly` | `does_something_itself`    | Only for files: nobody imports it, and it does something when it runs, so it may be a script                                                          |
+| `unknown`  | `syntax_error`             | Its file is broken, so codemap knows only a part of it                                                                                                |
 | `unknown`  | `has_decorator`            | A decorator gets it and may keep it, such as `@app.route`                                                                                             |
 | `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code. `possibly` if it lies in a module or folder whose name begins with `_` |
 | `unknown`  | `called_by_test_tool`      | The test tool finds it by its name                                                                                                                    |
