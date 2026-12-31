@@ -10,6 +10,7 @@ use codemap_js::oxc::semantic::{
 };
 use codemap_js::oxc::span::{GetSpan, Span};
 use codemap_text::js;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A name that the code uses, and that isn't declared inside of a function or a
 /// block around it.
@@ -126,11 +127,7 @@ impl<'s, 'a> Code<'s, 'a> {
         all
     }
 
-    /// Whether a node of this kind is somewhere in `place`.
-    pub(super) fn has(&self, place: Span, is_it: impl Fn(&AstKind<'a>) -> bool) -> bool {
-        self.find_node(place, is_it).is_some()
-    }
-
+    /// The first node of this kind in `place`.
     pub(super) fn find_node(
         &self,
         place: Span,
@@ -148,11 +145,18 @@ impl<'s, 'a> Code<'s, 'a> {
         kinds.filter(|kind| place.contains_inclusive(kind.span())).find(is_it)
     }
 
-    pub(super) fn jsx_in(&self, place: Span) -> JsxIn {
-        JsxIn {
-            has_any: self.first_jsx(place).is_some(),
-            has_fragment: self.has(place, |kind| matches!(kind, AstKind::JSXFragment(_))),
+    pub(super) fn jsx_in(&self, takes_part: impl Fn(usize) -> bool) -> JsxIn {
+        let mut all = JsxIn::default();
+        for node in self.semantic.nodes().iter() {
+            let is_fragment = matches!(node.kind(), AstKind::JSXFragment(_));
+            if (is_fragment || matches!(node.kind(), AstKind::JSXElement(_)))
+                && statement_at(&self.statements, node.kind().span().start).is_some_and(&takes_part)
+            {
+                all.has_any = true;
+                all.has_fragment |= is_fragment;
+            }
         }
+        all
     }
 
     pub(super) fn first_jsx(&self, place: Span) -> Option<Span> {
@@ -256,7 +260,7 @@ impl<'s, 'a> Code<'s, 'a> {
     }
 
     fn values(&self) -> impl Iterator<Item = &Use<'a>> {
-        self.uses.iter().filter(|it| !it.is_type && !it.is_export)
+        self.uses.iter().filter(|it| is_value(it))
     }
 
     fn with_calls<'u>(&'u self, mut needed: Vec<&'u Use<'a>>) -> Vec<&'u Use<'a>> {
@@ -270,9 +274,9 @@ impl<'s, 'a> Code<'s, 'a> {
             if std::mem::replace(&mut called[statement], true) {
                 continue;
             }
-            let inner =
-                self.values().filter(|it| it.statement == statement && !it.is_while_loading);
-            let inner: Vec<&Use> = inner.collect();
+            let start = self.uses.partition_point(|it| it.statement < statement);
+            let own = self.uses[start..].iter().take_while(|it| it.statement == statement);
+            let inner: Vec<&Use> = own.filter(|it| is_value(it) && !it.is_while_loading).collect();
             open.extend(inner.iter().flat_map(behind));
             needed.extend(inner);
         }
@@ -285,10 +289,36 @@ impl<'s, 'a> Code<'s, 'a> {
         if symbols.is_empty() {
             return None;
         }
-        let is_it = |it: &&Use| it.symbol.is_some_and(|own| symbols.contains(&own));
-        (0..self.statements.len())
-            .find(|at| self.needed_while_loading(|own| own == *at).iter().any(is_it))
+        let mut declared: FxHashMap<usize, Vec<SymbolId>> = FxHashMap::default();
+        let scoping = self.semantic.scoping();
+        for symbol in scoping.iter_bindings_in(scoping.root_scope_id()) {
+            for at in self.statements_of(symbol) {
+                declared.entry(at).or_default().push(symbol);
+            }
+        }
+        let mut callers: FxHashMap<SymbolId, Vec<usize>> = FxHashMap::default();
+        for it in self.values().filter(|it| !it.is_while_loading) {
+            if let Some(symbol) = it.symbol {
+                callers.entry(symbol).or_default().push(it.statement);
+            }
+        }
+        // Whoever uses one of these may read one of `symbols`.
+        let mut ways: FxHashSet<SymbolId> = symbols.iter().copied().collect();
+        let mut open = symbols.to_vec();
+        while let Some(symbol) = open.pop() {
+            for at in callers.remove(&symbol).unwrap_or_default() {
+                let new = declared.remove(&at).unwrap_or_default();
+                open.extend(new.into_iter().filter(|own| ways.insert(*own)));
+            }
+        }
+        let mut loading = self.values().filter(|it| it.is_while_loading);
+        let first = loading.find(|it| it.symbol.is_some_and(|own| ways.contains(&own)));
+        first.map(|it| it.statement)
     }
+}
+
+const fn is_value(it: &Use) -> bool {
+    !it.is_type && !it.is_export
 }
 
 fn statement_at(statements: &[Span], at: u32) -> Option<usize> {

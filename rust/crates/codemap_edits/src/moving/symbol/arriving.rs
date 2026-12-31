@@ -742,20 +742,11 @@ impl JsxNeeds {
     pub(super) fn of(names: &Names, leaving: &Leaving) -> Self {
         let code = leaving.code;
         let calls = Calls::of(&code.comments_at_top(), &names.modules.jsx_for(code.path));
-        let within = |goes: bool| {
-            let places = (0..code.statements.len()).filter(|at| leaving.goes(*at) == goes);
-            places.map(|at| code.jsx_in(code.statements[at])).fold(JsxIn::default(), |all, it| {
-                JsxIn {
-                    has_any: all.has_any || it.has_any,
-                    has_fragment: all.has_fragment || it.has_fragment,
-                }
-            })
-        };
         Self {
             names: (calls.way != jsx::Way::Automatic)
                 .then(|| calls.first_names().map(str::to_owned)),
-            in_moved_code: within(true),
-            in_rest: within(false),
+            in_moved_code: code.jsx_in(|at| leaving.goes(at)),
+            in_rest: code.jsx_in(|at| !leaving.goes(at)),
         }
     }
 
