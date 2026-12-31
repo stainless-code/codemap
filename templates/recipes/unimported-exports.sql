@@ -3,6 +3,10 @@
 WITH RECURSIVE params(path_prefix, row_limit, include_known_uses, count_test_imports, file_path, include_uncertain) AS (
   SELECT ?, ?, ?, ?, ?, ?
 ),
+-- What they import comes from no package.json.
+other_languages AS MATERIALIZED (
+  SELECT path FROM files WHERE language IN ('python', 'go', 'rust')
+),
 ignored_files AS MATERIALIZED (
   SELECT t.path FROM params p CROSS JOIN test_files t WHERE p.count_test_imports = 0
 ),
@@ -90,7 +94,7 @@ reads(path, name, reader, place) AS (
   UNION
   -- `package.module.name` in Python, where something else has loaded the module.
   SELECT f.path, '*', 'whole object', u.file_path || ':' || u.line_start
-  FROM other_language_files p
+  FROM other_languages p
   CROSS JOIN module_object_uses u ON u.module = p.path AND u.name <> '*'
   CROSS JOIN files f ON f.path IN (
     substr(p.path, 1, length(p.path) - 11) || u.name || '.py',
@@ -102,7 +106,7 @@ reads(path, name, reader, place) AS (
   UNION
   -- A test of pytest gets a fixture by the name of a parameter.
   SELECT s.file_path, s.name, 'import', NULL
-  FROM other_language_files f
+  FROM other_languages f
   CROSS JOIN calls c ON c.file_path = f.path AND c.provenance = 'fixture'
   CROSS JOIN symbols s ON s.id = c.callee_symbol_id
   WHERE f.path NOT IN (SELECT path FROM ignored_files)
@@ -147,7 +151,7 @@ reads(path, name, reader, place) AS (
   UNION
   -- In Python, whoever starts a file reads none of its names.
   SELECT path, '*', 'entry file', NULL FROM entry_files
-  WHERE path NOT IN (SELECT path FROM other_language_files)
+  WHERE path NOT IN (SELECT path FROM other_languages)
   UNION
   SELECT x.source_path, x.source_name, r.reader, r.place
   FROM reads r
@@ -206,7 +210,7 @@ unimported AS (
    AND s.line_number = 0
   WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader = 'import')
     AND e.kind <> 'internal'
-    AND NOT (e.name = '*' AND e.file_path IN (SELECT path FROM other_language_files))
+    AND NOT (e.name = '*' AND e.file_path IN (SELECT path FROM other_languages))
     -- Declarations of Python for code in another file.
     AND e.file_path NOT GLOB '*.pyi'
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
@@ -265,7 +269,7 @@ marked AS (
         )
     ) AS own_use,
     o.exported_by,
-    u.file_path IN (SELECT path FROM other_language_files) AS is_other_language,
+    u.file_path IN (SELECT path FROM other_languages) AS is_other_language,
     h.reader AS unclear_reader,
     h.place AS unclear_place,
     c.used AS uncertain,

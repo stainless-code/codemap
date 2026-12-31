@@ -36,7 +36,7 @@ taken(module, name, why, place) AS MATERIALIZED (
   SELECT path, '*', 'called_from_outside', NULL
   FROM framework_entry_files
   -- In Python, whoever starts a file reads none of its names.
-  WHERE path NOT IN (SELECT path FROM other_language_files)
+  WHERE path NOT IN (SELECT path FROM files WHERE language IN ('python', 'go', 'rust'))
 ),
 taken_from_module(file_path, name, why, place) AS MATERIALIZED (
   SELECT e.file_path, COALESCE(e.re_export_imported_name, e.name), t.why, t.place

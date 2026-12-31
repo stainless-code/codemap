@@ -1019,7 +1019,7 @@ built_in(path) AS (
 
     -- Nobody follows their imports and names yet, so what they use is unknown.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
-    SELECT path FROM other_language_files WHERE language <> 'python';
+    SELECT path FROM files WHERE language IN ('go','rust');
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});

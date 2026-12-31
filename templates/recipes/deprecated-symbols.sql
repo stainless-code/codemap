@@ -3,15 +3,16 @@ params(places) AS (SELECT COALESCE(?, 0)),
 -- In Python, the decorator `@deprecated("…")`, and `.. deprecated::` in a text.
 marked(symbol_id, decorator_id) AS MATERIALIZED (
   SELECT d.target_symbol_id, MIN(d.id)
-  FROM other_language_files f
+  FROM files f
   CROSS JOIN decorators d ON d.file_path = f.path
-  WHERE d.name = 'deprecated' OR d.name GLOB '*.deprecated'
+  WHERE f.language IN ('python','go','rust')
+    AND (d.name = 'deprecated' OR d.name GLOB '*.deprecated')
   GROUP BY d.target_symbol_id
   UNION
   SELECT s.id, NULL
-  FROM other_language_files f
+  FROM files f
   CROSS JOIN symbols s ON s.file_path = f.path
-  WHERE s.doc_comment LIKE '%.. deprecated::%'
+  WHERE f.language IN ('python','go','rust') AND s.doc_comment LIKE '%.. deprecated::%'
 ),
 -- A tag counts when it starts a word, as the TypeScript compiler reads it, so
 -- "Old. @deprecated" does and a backticked mention does not.
