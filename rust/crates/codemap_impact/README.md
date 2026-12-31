@@ -35,7 +35,7 @@ A test can need a file that it doesn't import. Each kind has its place, and all 
 | `conditions` | whoever runs with another condition of `imports` or `exports`, or with an alias of the test runner |
 | `named`      | code that has the name of a package as a text, such as `loadPackage("mqtt")`                       |
 
-They choose too many tests rather than too few, and what they can't read leaves the answer open. `setups`, `by_path` and `named` read texts and no syntax tree, and only of files that can matter: the index knows who uses names such as `Worker`.
+They choose too many tests rather than too few, and what they can't read leaves the answer open. `setups`, `by_path` and `conditions` ask the table `file_loads`, which `codemap_loads` fills from the text of each file. Only what the config of a test runner imports is read for the question, and with `--package` the texts in which `named` looks.
 
 A changed lock file or `package.json` stands for the packages that differ (`updates.rs`): whoever imports one of them comes first on the way to the tests. `codemap_lockfiles` compares, the tables `package_imports` and `declared_packages` say who imports. What nobody can know, such as what a plugin of a config reaches, is a warning, and the answer stays open (`"unresolved"`).
 

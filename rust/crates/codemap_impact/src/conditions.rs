@@ -2,23 +2,16 @@
 //! `import` and `require`. The index follows one of them, and what an import
 //! takes is used in the others as well.
 
-use std::path::Path;
-
-use codemap_modules::paths::{folder_of, join, name_of};
+use codemap_modules::paths::{folder_of, join};
 use codemap_project::paths::is_below;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
-use serde_json::Value;
 
 use crate::affected::KnownFiles;
 use crate::lost_imports::AskedFor;
 use crate::place::Place;
 use crate::sql::{json, rows};
-
-const MANIFEST: &str = "package.json";
-const DEFAULT: &str = "default";
-const TYPES: &str = "types";
 
 /// A name for several files.
 pub(crate) struct Choice {
@@ -60,12 +53,9 @@ const IMPORTS: &str = "
 
 /// Everything that is used under another condition, sorted, with the first place
 /// for each name.
-pub fn uses_under_conditions(db: &Connection, root: &Path) -> rusqlite::Result<Vec<AskedFor>> {
+pub fn uses_under_conditions(db: &Connection) -> rusqlite::Result<Vec<AskedFor>> {
     let paths: Vec<String> = rows(db, "SELECT path FROM files", [], |row| row.get(0))?;
-    let manifests: Vec<&String> = paths.iter().filter(|path| name_of(path) == MANIFEST).collect();
-    let choices = codemap_disk::map(&manifests, |path| choices_of(root, path));
-    let choices: Vec<Choice> = choices.into_iter().flatten().collect();
-    let imports = imports_of(db, &choices, &KnownFiles::new(&paths))?;
+    let imports = imports_of(db, &choices(db, |_| true)?, &KnownFiles::new(&paths))?;
     let mut found = IndexMap::new();
     let mut looked_at = FxHashSet::default();
     for ConditionalImport { path, name, place, .. } in imports {
@@ -87,7 +77,6 @@ pub fn uses_under_conditions(db: &Connection, root: &Path) -> rusqlite::Result<V
 /// The imports that lead to one of these files under a condition.
 pub(crate) fn conditional_imports_of(
     db: &Connection,
-    root: &Path,
     files: &[String],
 ) -> rusqlite::Result<Vec<ConditionalImport>> {
     // A `package.json` names no file outside of its folder.
@@ -98,8 +87,8 @@ pub(crate) fn conditional_imports_of(
             folder = folder_of(folder);
         }
     }
-    let choices = folders.iter().flat_map(|folder| choices_of(root, &join(folder, MANIFEST)));
-    imports_of(db, &choices.collect::<Vec<_>>(), &KnownFiles::new(files))
+    let is_above = |manifest: &str| folders.contains(folder_of(manifest));
+    imports_of(db, &choices(db, is_above)?, &KnownFiles::new(files))
 }
 
 fn imports_of(
@@ -183,98 +172,30 @@ impl Choice {
     }
 }
 
-/// The names in a `package.json` that stand for more than one file.
-pub(crate) fn choices_of(root: &Path, manifest: &str) -> Vec<Choice> {
-    let text = codemap_disk::read(&root.join(manifest)).unwrap_or_default();
-    let text = String::from_utf8_lossy(&text);
-    if !text.contains("\"imports\"") && !text.contains("\"exports\"") {
-        return Vec::new();
-    }
-    let Ok(fields) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
-    let folder = folder_of(manifest);
-    let package = fields["name"].as_str();
-    let mut choices = Vec::new();
-    let mut add = |name: String, value: &Value| {
-        let mut targets = IndexMap::new();
-        add_targets(value, folder, None, &mut targets);
-        if targets.len() > 1 {
-            let folder = if folder == "." { "" } else { folder };
-            choices.push(Choice { folder: folder.to_owned(), name, targets });
+/// The names that stand for more than one file, in each `package.json` that
+/// `is_wanted`.
+pub(crate) fn choices(
+    db: &Connection,
+    is_wanted: impl Fn(&str) -> bool,
+) -> rusqlite::Result<Vec<Choice>> {
+    let mut found = db.prepare_cached(
+        "SELECT file_path, name, target, condition FROM file_loads
+         WHERE kind = 'condition' ORDER BY id",
+    )?;
+    let mut found = found.query([])?;
+    let mut named: IndexMap<(String, String), IndexMap<String, String>> = IndexMap::new();
+    while let Some(row) = found.next()? {
+        let manifest = row.get_ref(0)?.as_str()?;
+        if is_wanted(manifest) {
+            let target = join(folder_of(manifest), row.get_ref(2)?.as_str()?);
+            let name = (manifest.to_owned(), row.get(1)?);
+            named.entry(name).or_default().insert(target, row.get(3)?);
         }
+    }
+    let choice = |((manifest, name), targets): ((String, String), _)| {
+        let folder = folder_of(&manifest);
+        let folder = if folder == "." { "" } else { folder };
+        Choice { folder: folder.to_owned(), name, targets }
     };
-    for (name, value) in fields["imports"].as_object().into_iter().flatten() {
-        add(name.clone(), value);
-    }
-    if let Some(package) = package {
-        match &fields["exports"] {
-            Value::Object(exports) if exports.keys().any(|key| key.starts_with('.')) => {
-                for (path, value) in exports {
-                    add(format!("{package}{}", path.trim_start_matches('.')), value);
-                }
-            }
-            all => add(package.to_owned(), all),
-        }
-    }
-    choices
-}
-
-/// `condition` is the outermost one, which says the most: `browser` in
-/// `{"browser": {"import": …}}`.
-fn add_targets(
-    value: &Value,
-    folder: &str,
-    condition: Option<&str>,
-    targets: &mut IndexMap<String, String>,
-) {
-    match value {
-        Value::String(path) if path.starts_with("./") => {
-            let condition = condition.unwrap_or(DEFAULT);
-            let known = targets.entry(join(folder, path)).or_insert_with(|| condition.to_owned());
-            // The types of a file say less than who runs it.
-            if known == TYPES {
-                condition.clone_into(known);
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                add_targets(value, folder, condition, targets);
-            }
-        }
-        Value::Object(conditions) => {
-            for (name, value) in conditions {
-                let name = Some(&**name).filter(|name| *name != DEFAULT);
-                add_targets(value, folder, condition.or(name), targets);
-            }
-        }
-        _ => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_has_the_condition_that_says_the_most() {
-        let entry = serde_json::json!({
-            "types": "./client.js",
-            "worker": { "import": "./worker.mjs", "default": "./worker.cjs" },
-            "browser": "./client.js",
-            "default": ["./server.js", "./other.js"],
-            "never": null,
-        });
-        let mut targets = IndexMap::new();
-        add_targets(&entry, "app", None, &mut targets);
-        let targets: Vec<_> = targets.iter().map(|(path, name)| format!("{path} {name}")).collect();
-        assert_eq!(
-            targets,
-            [
-                "app/client.js browser",
-                "app/worker.mjs worker",
-                "app/worker.cjs worker",
-                "app/server.js default",
-                "app/other.js default",
-            ]
-        );
-    }
+    Ok(named.into_iter().map(choice).collect())
 }

@@ -5,14 +5,13 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::thread;
 
+use codemap_loads::{is_code, strings_in};
 use codemap_modules::package_name;
 use regex::Regex;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::by_path::{CODE, before};
 use crate::sql::rows;
-use crate::strings::strings_in;
 
 const THREADS: usize = 8;
 
@@ -53,10 +52,9 @@ pub(super) fn find(
     }
     let any: Vec<String> = packages.iter().map(|name| regex::escape(name)).collect();
     let Ok(any) = Regex::new(&any.join("|")) else { return Ok(named) };
-    let files: Vec<String> =
-        rows(db, &format!("SELECT path FROM files WHERE {CODE} ORDER BY path"), [], |row| {
-            row.get(0)
-        })?;
+    let mut files: Vec<String> =
+        rows(db, "SELECT path FROM files ORDER BY path", [], |row| row.get(0))?;
+    files.retain(|path| is_code(path));
     let look = |path: &String| {
         let text = codemap_disk::read(&root.join(path)).unwrap_or_default();
         let text = String::from_utf8_lossy(&text);
@@ -96,7 +94,7 @@ fn places_in(source: &str, packages: &FxHashSet<String>) -> Vec<Place> {
         .map(|found| Place {
             package: package_name(found.text).to_owned(),
             line: source[..found.start].matches('\n').count() + 1,
-            is_loaded: LOADS.is_match(before(source, &found)),
+            is_loaded: LOADS.is_match(found.before(source)),
         })
         .collect()
 }

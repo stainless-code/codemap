@@ -25,6 +25,25 @@ pub(crate) fn add_suppressions(rows: &mut Rows, path: Cell, suppressions: &[Supp
     });
 }
 
+/// Comes after the imports, because they tell whether a file starts programs.
+pub(crate) fn add_loads(rows: &mut Rows, path: &str, source: &str) {
+    let imports = rows.read(Table::Imports, ["source"]);
+    let starts_programs =
+        imports.filter_map(|[source]| source.text()).any(codemap_loads::starts_programs)
+            || rows
+                .read(Table::DynamicImports, ["source_kind"])
+                .any(|[kind]| kind.text() == Some("expression"));
+    let loads = codemap_loads::loads_of(path, source, starts_programs);
+    if loads.is_empty() {
+        return;
+    }
+    let place = rows.text(path);
+    rows.table(Table::FileLoads, &loads, |row, load| {
+        let kind = Cell::Fixed(load.kind.as_str());
+        row.add(&[&place, &kind, &load.name, &load.target, &load.condition, &load.line]);
+    });
+}
+
 pub(crate) fn add_stylesheet(rows: &mut Rows, path: Cell, sheet: &Stylesheet) {
     rows.table(Table::CssVariables, &sheet.variables, |row, variable| {
         row.add(&[&path, &variable.name, &variable.value, &variable.scope, &variable.line_number]);
