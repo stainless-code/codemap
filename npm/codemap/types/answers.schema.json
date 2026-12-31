@@ -907,12 +907,20 @@
           "items": {
             "$ref": "#/$defs/Place"
           }
+        },
+        "unless_inherited_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A class outside of the project that its own class inherits from. The calls lead\nthere if it has a method of that name."
         }
       },
       "required": [
         "name",
         "file_path",
-        "places"
+        "places",
+        "unless_inherited_from"
       ]
     },
     "Place": {
