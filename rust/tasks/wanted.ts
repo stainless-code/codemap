@@ -849,10 +849,9 @@ export const WANTED: readonly Wanted[] = [
   {
     name: "A type in `import()` counts like `import type`",
     added: { dependencies: isTypeLink },
-    // It was only there as `import()`, which is dynamic.
-    columns: {
-      "dependencies.kind": (before, after, row) =>
-        before === "dynamic" && after === "static" && isTypeLink(row),
+    // With an `import()` of the same file, it was only there as that.
+    gone: {
+      dependencies: (row) => row["kind"] === "dynamic" && isTypeLink(row),
     },
   },
   {
