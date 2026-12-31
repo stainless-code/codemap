@@ -103,6 +103,8 @@ interface AffectedTest {
    * or the config of the test runner, a `conftest.py`, or an `__init__.py`.
    */
   loaded_through?: string;
+  /** Nothing of the change is left when the test runs. */
+  only_types?: boolean;
 }
 
 interface AffectedAnswer {
@@ -121,6 +123,8 @@ interface AffectedAction {
 interface AffectedSummary {
   tests: number;
   max_depth_reached: number;
+  /** How many tests need the change only for its types. */
+  only_types?: number;
   terminated_by: AffectedEnd;
   coverage: AffectedCoverage;
   /**

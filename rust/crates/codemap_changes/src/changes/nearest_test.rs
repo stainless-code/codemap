@@ -193,7 +193,7 @@ impl<'a> NearestTests<'a> {
             })
         };
         let start = [path.to_owned()];
-        let more = MoreImporters { gone: None, loads: self.loads()? };
+        let more = MoreImporters { gone: None, loads: self.loads()?, without: None };
         let reached = walk_with_packages(self.db, packages, &start, MAX_IMPORTS, more, is_test)?;
         let mut nearest: Option<NearestTest> = None;
         for (file_path, reached) in reached {

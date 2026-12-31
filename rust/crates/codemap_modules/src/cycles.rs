@@ -3,10 +3,10 @@
 
 use codemap_text::count;
 use rusqlite::{Connection, params};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use crate::export_graph::ExportGraph;
-use crate::loading_links::{Link, loading_links};
+use crate::loading_links::{Link, lazy_links, loading_links};
 
 /// The strongest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -156,19 +156,11 @@ impl Graph {
             .filter(|(_, edge)| edge.strength == Strength::Static)
             .map(|(from, edge)| link(from, edge))
             .collect();
-        let loading = loading_links(db, exports, &links, keeps_type_imports)?;
+        let loading = loading_links(db, exports, &links, true, keeps_type_imports)?;
         if loading.len() == links.len() {
             return Ok(());
         }
-        let lazy = db
-            .prepare(
-                "SELECT DISTINCT file_path, resolved_path FROM dynamic_imports
-                 WHERE source_kind <> 'type' AND resolved_path IS NOT NULL
-                 UNION SELECT file_path, resolved_path FROM imports
-                 WHERE kind = 'lazy' AND is_type_only = 0 AND resolved_path IS NOT NULL",
-            )?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<FxHashSet<Link>>>()?;
+        let lazy = lazy_links(db)?;
         let files = &self.files;
         for (from, edges) in self.edges.iter_mut().enumerate() {
             for edge in edges.iter_mut().filter(|edge| edge.strength == Strength::Static) {

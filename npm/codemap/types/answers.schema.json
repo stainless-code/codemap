@@ -231,6 +231,10 @@
         "loaded_through": {
           "type": "string",
           "description": "What is loaded for the test without an import that leads to it: a setup file\nor the config of the test runner, a `conftest.py`, or an `__init__.py`."
+        },
+        "only_types": {
+          "type": "boolean",
+          "description": "Nothing of the change is left when the test runs."
         }
       },
       "required": [
@@ -294,6 +298,12 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "only_types": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "How many tests need the change only for its types."
         },
         "terminated_by": {
           "$ref": "#/$defs/AffectedEnd"

@@ -47,6 +47,7 @@ use codemap_db::set_meta;
 pub use codemap_disk::Planned;
 use codemap_text::js;
 use rusqlite::Connection;
+use rustc_hash::FxHashSet;
 
 pub use coverage::{BY_LANGUAGE, Coverage, ResolutionCoverage, most_frequent};
 pub use deno::compared_fields;
@@ -59,7 +60,7 @@ pub use imports::folders_on_search_path;
 pub use inputs::{
     Project, ResolverInputs, find_python_manifests, is_lockfile, is_read_by_name, tsconfigs_behind,
 };
-pub use loading_links::Brought;
+pub use loading_links::{Brought, Link};
 pub use moved::Moved;
 pub use naming::{Example, Unnamed, split_ending, written_endings};
 pub use own_package::OwnPackage;
@@ -224,6 +225,27 @@ impl Modules {
 
     pub fn write_cycles(&self, db: &Connection, exports: &ExportGraph) -> rusqlite::Result<()> {
         cycles::write_cycles(db, exports, |file| self.resolver.keeps_type_imports(file))
+    }
+
+    /// Those of `links` that only bring types: nothing of them is left when the
+    /// program runs.
+    pub fn type_links(
+        &self,
+        db: &Connection,
+        links: &FxHashSet<Link>,
+    ) -> rusqlite::Result<FxHashSet<Link>> {
+        let exports = ExportGraph::load(db)?;
+        // `emitDecoratorMetadata` writes a type of an argument into the program, and
+        // a tool that sees one file at a time can't know that it is only a type.
+        let decorated = loading_links::decorated_files(db)?;
+        let keeps = |file: &str| decorated.contains(file) || self.resolver.keeps_type_imports(file);
+        let left = [
+            loading_links::loading_links(db, &exports, links, false, keeps)?,
+            loading_links::lazy_links(db)?,
+            loading_links::passed_on_links(db)?,
+        ];
+        let is_left = |link: &&Link| left.iter().any(|left| left.contains(*link));
+        Ok(links.iter().filter(|link| !is_left(link)).cloned().collect())
     }
 
     /// Fills `resolution_coverage`, `import_folders`, `tsconfig_files` and

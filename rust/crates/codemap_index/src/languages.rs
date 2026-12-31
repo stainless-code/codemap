@@ -8,7 +8,9 @@ use codemap_project::Previews;
 use codemap_text::{CloneTokens, Marker};
 
 use crate::python::PythonProject;
-use crate::rows::{add_script, add_script_parts, add_stylesheet, add_test_suites};
+use crate::rows::{
+    add_decorators, add_script, add_script_parts, add_stylesheet, add_symbols, add_test_suites,
+};
 
 pub(crate) trait Language: Sync {
     /// What `files.language` says about such a file. Nothing for a file of
@@ -122,9 +124,27 @@ impl Language for Script {
 
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
         let arena = Allocator::new();
-        let FileRows { imports, exports, dynamic_imports, test_suites, .. } =
-            codemap_js::extract(&arena, file.source, file.path);
-        let parts = ScriptRows { imports, exports, dynamic_imports, ..Default::default() };
+        let FileRows {
+            imports,
+            import_specifiers,
+            exports,
+            dynamic_imports,
+            test_suites,
+            mut symbols,
+            decorators,
+            ..
+        } = codemap_js::extract(&arena, file.source, file.path);
+        let parts = ScriptRows {
+            imports,
+            import_specifiers,
+            exports,
+            dynamic_imports,
+            ..Default::default()
+        };
+        // They tell which imports only bring types.
+        symbols.retain(|symbol| symbol.scope_local_id.unwrap_or(0) == 0);
+        add_symbols(rows, place, &symbols);
+        add_decorators(rows, place, &decorators, &symbols);
         add_script_parts(rows, place, &parts);
         add_test_suites(rows, place, &test_suites);
     }

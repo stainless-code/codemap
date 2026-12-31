@@ -18,9 +18,11 @@ use crate::python::PythonProject;
 use crate::read::{first_line, read_text, time_limit};
 use crate::rows::add_loads;
 
-/// An index in memory of these files of the project, with nothing but the files,
-/// their imports, `dependencies`, `file_loads` and `test_suites`. Files that can't be read are
+/// An index in memory of these files of the project. Files that can't be read are
 /// left out.
+///
+/// It has nothing but the files, their imports, declarations at the top and
+/// decorators, `dependencies`, `file_loads` and `test_suites`.
 pub fn read_imports(config: &Config, paths: Vec<String>) -> Result<Connection, Problem> {
     Ok(read_imports_until(config, paths, &|| false)?.expect("nothing ends it"))
 }

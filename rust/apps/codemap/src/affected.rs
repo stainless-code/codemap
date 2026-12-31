@@ -30,6 +30,7 @@ struct Request {
     max_depth: Option<u32>,
     output: Output,
     no_auto_index: bool,
+    with_types: bool,
 }
 
 /// Where the changed files come from.
@@ -94,7 +95,11 @@ fn show(found: &Affected, request: &Request) {
             fallback.map_or_else(String::new, |import| format!("\twhole package: {import}"));
         let loaded = test.loaded_through.as_ref();
         let loaded = loaded.map_or_else(String::new, |file| format!("\tthrough {file}"));
-        print(format!("{}\t(depth {}){fallback}{loaded}", test.test_path, test.impact_depth));
+        let types = if test.only_types { "\tonly types" } else { "" };
+        print(format!(
+            "{}\t(depth {}){fallback}{loaded}{types}",
+            test.test_path, test.impact_depth
+        ));
     }
 }
 
@@ -162,6 +167,7 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         filter,
         since,
         max_depth,
+        with_types: request.with_types,
     };
     affected(&db, &project, &question).map_err(|error| Refusal(error.to_string()))
 }
@@ -190,6 +196,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
             "--stdin" => from_stdin = true,
             "--json" => is_json = true,
             "--with-summary" => with_summary = true,
+            "--with-types" => request.with_types = true,
             "--no-auto-index" => request.no_auto_index = true,
             "--test-glob-only" => request.test_glob_only = true,
             "--changed-since" => {
