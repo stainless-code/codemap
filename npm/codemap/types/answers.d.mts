@@ -228,6 +228,8 @@ interface ChangesAnswer {
   changed_settings: string[] | null;
   package_names: PackageNames[];
   removed_exports_in_use: RemovedExport[];
+  /** Only in Python. */
+  still_called?: StillCalled[];
   import_cycles: ImportCycle[];
   grown_cycles: GrownCycle[];
   declared_packages: ChangedPackage[];
@@ -275,6 +277,18 @@ interface RemovedExport {
   files_outside_change: string[];
 }
 
+interface StillCalled {
+  name: string;
+  file_path: string;
+  places: Place[];
+}
+
+/** A line of a file, written `src/save.ts:3`. */
+interface Place {
+  file_path: string;
+  line_start: number;
+}
+
 interface ImportCycle {
   kind: string;
   files: number;
@@ -306,12 +320,6 @@ interface PackageFileChange {
   /** Such as `dependencies`. Empty if it isn't there. */
   kinds_before: string[];
   kinds_now: string[];
-}
-
-/** A line of a file, written `src/save.ts:3`. */
-interface Place {
-  file_path: string;
-  line_start: number;
 }
 
 interface MentionPlace {
