@@ -628,7 +628,7 @@ fn words_in_examples(source: &str) -> FxHashSet<&str> {
     let mut words = FxHashSet::default();
     if source.contains(">>> ") {
         let lines = source.split('\n').map(str::trim_ascii_start);
-        let code = lines.filter_map(|line| line.strip_prefix(">>> ").or(line.strip_prefix("... ")));
+        let code = lines.filter_map(|line| line.strip_prefix(">>> ").or_else(|| line.strip_prefix("... ")));
         for line in code {
             words.extend(line.split(|c: char| !(c.is_alphanumeric() || c == '_')));
         }

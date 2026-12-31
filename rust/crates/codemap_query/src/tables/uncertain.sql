@@ -346,6 +346,10 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN (
     SELECT file_path, name FROM exports WHERE kind <> 'internal' UNION ALL SELECT path, '*' FROM module
   ) e ON e.file_path = m.path
+  WHERE NOT EXISTS (
+    SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
+    WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
+  )
   GROUP BY e.file_path, e.name
   UNION ALL
   -- An `__init__.py` offers it, and nobody in the project takes it from there.

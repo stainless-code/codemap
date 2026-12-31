@@ -60,16 +60,19 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 
 `unimported-exports`, `exported-functions-without-callers` and `unreached-files` say `no`, `possibly` or `unknown`, with the reason and the place. The words are in [`unimported-exports.md`](../../../templates/recipes/unimported-exports.md#how-sure-a-row-is). By default only `no` is listed, and the answer says what was left out. [`uncertain.sql`](../codemap_query/src/tables/uncertain.sql) has the rules, among them:
 
+- **Its own file uses it:** then the name is only counted, because in Python every name at the top of a module can be imported, and that alone says nothing. With one exception: if it is in `__all__`, that entry can go, and `why` says `only_in_all`.
 - **A decorator** may keep what it gets, except those that are known to give it back, such as `@cache`.
 - **A string** names a module or something in it only with its whole dotted name: `"app.tasks.clean"`. A bare word counts behind a module in the same call, `get_class("checkout.forms", "Address")`, and there the end of the module's name is enough. Alone, it counts if it can hardly mean something else, such as `"ParentApp"` or `"page_size"`, but not `"remove"`, and for a module outside of a package that nobody imports: `extensions = ["mydocs"]`. Whoever loads a module by its name reads its settings too, also those that it takes with `import *`. `settings.PAGE_SIZE` may mean any `PAGE_SIZE`.
-- **From outside:** `[project.scripts]` and other entry points, a script that the build runs, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `application` in a `wsgi.py`, the settings of Sphinx.
+- **From outside:** `[project.scripts]` and other entry points, a script that the build runs, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `application` in a `wsgi.py`, the settings of Sphinx, `setup(app)` of an extension that `extensions` names, with the packages around it, and the benchmarks in the `benchmark_dir` of an `asv.conf.json`.
 - **A library:** if a `pyproject.toml` has a `[build-system]`, others can install the package and use every name in it, so all of them are `unknown`. With a `_` in the path they are `possibly`: the name says that others shouldn't use it, and some do. Not its tests. If it is an application that nobody installs, `classifiers = ["Private :: Do Not Upload"]` says so, and its unused names are listed.
 - **By its base:** a class whose base has a metaclass or `__init_subclass__`, a model of Django or SQLAlchemy, and every class below them. Also a class below one of an installed package, unless its own file uses it: nobody looks into that package.
 - **By most files of a folder:** `Command` in each file of `commands/`.
 - **By pytest and unittest:** `pytestmark` and the like, classes that inherit their tests, everything called `test…` or `Test…` in a file of tests, each fixture that no test takes, because a plugin can ask for it by its name, and what a `conftest.py` takes with `import *`.
 - **In a file that nobody imports:** what the file itself doesn't use either. A script, a config, a plugin or data of a test is loaded by its name.
+- **Data of a test:** files in folders such as `fixtures/`, and those among the tests that no test reaches by imports. Nothing in them is `no`, in any of the four lists.
+- **An import that is there on purpose:** in `with pytest.raises(…)` and the like, with `# noqa`, or as `import a as a`. It isn't listed as unused.
 - **A broken file:** nothing in it is `no`.
-- **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file. It changes no row, but the answer says how many such places there are, and names the first one.
+- **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file. If that is in code that isn't a test, no unreached file is `no` anymore. The other lists stay as they are, but the answer says how many such places there are, and names the first one.
 
 ## What works
 
