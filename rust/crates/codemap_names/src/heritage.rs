@@ -14,7 +14,7 @@ const HERITAGE: &str = "
            child_kind = 'class' AND relation = 'extends', base_simple_name, base_qualified_name,
            base_file_path, base_symbol_id, resolution_kind
     FROM type_heritage WHERE base_qualified_name IS NOT '(expression)'
-      AND child_file_path NOT IN (SELECT path FROM structure_only_files)
+      AND child_file_path NOT IN (SELECT path FROM other_language_files WHERE language NOT IN ('python', 'go'))
       -- In Go, nobody writes this down: see `implementers.rs`.
       AND (relation = 'extends' OR child_kind = 'class')";
 

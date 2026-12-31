@@ -5,6 +5,7 @@ use rusqlite::Connection;
 
 use crate::go::what_counts;
 use crate::python::{is_python, layout_as_text};
+use crate::rust::RUST;
 
 /// Where an import leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +107,9 @@ pub struct Language {
     /// because more than the name of a module decides it. Nobody changes it later:
     /// such a file has to be read again if it is another one.
     pub resolves_while_reading: bool,
+    /// Whether whoever links the names writes all edges into `dependencies`: a name can
+    /// lead to another file than the import that brings it.
+    pub has_edges_from_names: bool,
 }
 
 pub static PYTHON: Language = Language {
@@ -114,6 +118,7 @@ pub static PYTHON: Language = Language {
     is_manifest: codemap_text::is_python_manifest,
     what_counts: layout_as_text,
     resolves_while_reading: false,
+    has_edges_from_names: false,
 };
 
 pub static GO: Language = Language {
@@ -123,10 +128,11 @@ pub static GO: Language = Language {
     what_counts: |_, text| what_counts(text),
     // The names that a file uses decide which files of a package it needs.
     resolves_while_reading: true,
+    has_edges_from_names: false,
 };
 
 /// All of them, whatever a project asks for.
-pub(crate) static LANGUAGES: [&Language; 2] = [&PYTHON, &GO];
+pub(crate) static LANGUAGES: [&Language; 3] = [&PYTHON, &GO, &RUST];
 
 impl PartialEq for Language {
     fn eq(&self, other: &Self) -> bool {

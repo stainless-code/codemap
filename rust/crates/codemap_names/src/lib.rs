@@ -6,12 +6,14 @@ mod heritage;
 mod implementers;
 mod index;
 mod reach;
+mod rust;
 mod sql;
 mod surface;
 mod texts;
 
 pub use calls::KNOWN_KEY;
 use rusqlite::Connection;
+pub use rust::{RustBefore, link_rust};
 
 use crate::index::Index;
 pub use crate::reach::{Changes, Reach};
