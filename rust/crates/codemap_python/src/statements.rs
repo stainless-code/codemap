@@ -40,9 +40,13 @@ fn read(source: &str) -> Option<Vec<ImportStatement>> {
     if !parsed.errors().is_empty() {
         return None;
     }
+    Some(all_imports(source, parsed.suite()))
+}
+
+pub(crate) fn all_imports(source: &str, body: &[Stmt]) -> Vec<ImportStatement> {
     let mut found = Found { source, statements: Vec::new() };
-    found.visit_body(parsed.suite());
-    Some(found.statements)
+    found.visit_body(body);
+    found.statements
 }
 
 struct Found<'s> {

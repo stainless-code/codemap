@@ -160,6 +160,24 @@ fn an_annotation_uses_names_also_in_quotes() {
     assert_eq!(used, expected);
 }
 
+#[test]
+fn a_type_in_quotes_counts_in_the_value_of_a_variable() {
+    for (source, expected) in [
+        (
+            "A = Union['B', Dict[str, 'C'], t.Callable[['D'], None]]\n",
+            "B C Callable D Dict Union str t",
+        ),
+        ("A: TypeAlias = \"Box[B, List[C]]\"\n", "B Box C List TypeAlias"),
+        ("A: TypeAlias = Box['B', List['C']]\n", "B Box C List TypeAlias"),
+        ("a = b['c'], Literal['d'], os.environ['HOME']\n", "Literal b environ os"),
+    ] {
+        let mut used = rows(source, Table::References, ["name"]);
+        used.retain(|name| name != "A" && name != "a");
+        used.sort_unstable();
+        assert_eq!(used.join(" "), expected, "{source}");
+    }
+}
+
 /// The app has the modules `pkg.util` and `pkg.deep.er`.
 struct App;
 
