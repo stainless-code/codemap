@@ -4,6 +4,7 @@
 mod commands;
 mod comments;
 mod dotted;
+mod includes;
 mod names;
 mod patterns;
 mod scan;
