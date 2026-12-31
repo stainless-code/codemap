@@ -19,6 +19,7 @@ mod lost_imports;
 mod member_name;
 mod module_objects;
 mod object_functions;
+mod open_importers;
 mod place;
 mod possible_calls;
 mod properties;
@@ -61,6 +62,7 @@ pub use module_objects::{
     ModuleObjectUse, ModuleObjectUses, NamedUse, Use, add_module_object_uses,
     all_module_object_uses, find_module_object_uses,
 };
+pub use open_importers::OpenImporters;
 pub use place::Place;
 pub use possible_calls::{NotChecked, OutsideCaller, PossibleCallPlace, PossibleCalls};
 pub use snippets::{Snippet, SymbolMatch, find_symbols};
