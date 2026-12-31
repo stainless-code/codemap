@@ -1,7 +1,7 @@
 //! Paths as `node:path` treats them. A path in the index is relative to the
 //! project and has `/` on every platform; a path on the disk is a `PathBuf`.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
 /// Unlike the disk, it knows no links: `a/link/..` is `a`.
 pub(crate) fn resolve(base: &Path, target: impl AsRef<Path>) -> PathBuf {
@@ -61,6 +61,11 @@ pub(crate) fn way_to_named(root: &Path, file: &Path) -> String {
 
 pub(crate) fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+/// On Windows, a path that was put together can have both kinds of slashes.
+pub(crate) fn with_slashes(path: &str) -> String {
+    if MAIN_SEPARATOR == '/' { path.to_owned() } else { path.replace(MAIN_SEPARATOR, "/") }
 }
 
 /// Keeps a `/` at the end, as Node does.
