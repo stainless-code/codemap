@@ -491,6 +491,12 @@ impl<'a> Visitor<'a> for Walk<'a> {
             Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::TypeAlias(_) => {
                 self.declare(statement);
                 walk_stmt(self, statement);
+                if let Stmt::AnnAssign(assign) = statement
+                    && let Some(value) = &assign.value
+                    && self.text(assign.annotation.range()).ends_with("TypeAlias")
+                {
+                    self.quoted_types(value);
+                }
             }
             _ => walk_stmt(self, statement),
         }

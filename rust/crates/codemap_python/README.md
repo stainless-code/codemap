@@ -66,8 +66,8 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 - **A library:** if a `pyproject.toml` has a `[build-system]`, others can install the package and use every name in it, so all of them are `unknown`. With a `_` in the path they are `possibly`: the name says that others shouldn't use it, and some do. Not its tests. If it is an application that nobody installs, `classifiers = ["Private :: Do Not Upload"]` says so, and its unused names are listed.
 - **By its base:** a class whose base has a metaclass or `__init_subclass__`, a model of Django or SQLAlchemy, and every class below them. Also a class below one of an installed package, unless its own file uses it: nobody looks into that package.
 - **By most files of a folder:** `Command` in each file of `commands/`.
-- **By pytest and unittest:** `pytestmark` and the like, classes that inherit their tests, everything called `test…` or `Test…` in a file of tests, a fixture that goes on with one of a plugin, and what a `conftest.py` takes with `import *`.
-- **In a file that nobody imports:** what the file itself doesn't use either. Data of a test, a config or a plugin is loaded by its name. A script does its work itself, so there only names like `PAGE_SIZE` count.
+- **By pytest and unittest:** `pytestmark` and the like, classes that inherit their tests, everything called `test…` or `Test…` in a file of tests, each fixture that no test takes, because a plugin can ask for it by its name, and what a `conftest.py` takes with `import *`.
+- **In a file that nobody imports:** what the file itself doesn't use either. A script, a config, a plugin or data of a test is loaded by its name.
 - **A broken file:** nothing in it is `no`.
 - **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file. It changes no row, but the answer says how many such places there are, and names the first one.
 

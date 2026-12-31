@@ -381,7 +381,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
         of("path_prefix=conftest.py"),
         [
             "clean unknown called_by_test_tool -",
-            "nobody no no_use_found -",
+            "nobody possibly called_by_test_tool -",
             "pytest_configure unknown called_by_test_tool -",
         ]
     );
@@ -537,8 +537,9 @@ fn a_fixture_that_a_test_takes_is_used() {
              @pytest.mark.usefixtures('quiet')\ndef test_b(): pass\n",
         ),
     ]);
-    let list = unused(&root, "unimported-exports", "path_prefix=tests/conftest.py");
-    assert_eq!(list, ["nobody no no_use_found -"]);
+    let list =
+        unused(&root, "unimported-exports", "path_prefix=tests/conftest.py,include_uncertain=1");
+    assert_eq!(list, ["nobody possibly called_by_test_tool -"]);
 }
 
 #[test]

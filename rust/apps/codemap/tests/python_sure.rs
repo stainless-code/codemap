@@ -84,7 +84,7 @@ const CASES: &[Sure] = &[
     Sure { what: "fixtures by name", files: &[
         ("conftest.py", FIXTURE),
         ("test_a.py", "def test_a(request):\n    assert request.getfixturevalue('special') == 1\n"),
-    ], uses: &[("special", &[]), ("other", &["no no_use_found"])] },
+    ], uses: &[("special", &[]), ("other", &["possibly called_by_test_tool"])] },
     Sure { what: "a mark for a whole file", files: &[
         ("conftest.py", FIXTURE),
         ("test_a.py", "import pytest\npytestmark = [pytest.mark.usefixtures('special')]\ndef test_a(): pass\n"),
@@ -96,12 +96,12 @@ const CASES: &[Sure] = &[
     ], uses: &[("special", COMPUTED), ("other", COMPUTED)] },
     Sure { what: "the own names by a text", files: &[
         ("a.py", "import sys\ndef one(): pass\ndef two(): pass\ndef three(): pass\ndef four(): pass\ndef lost(): pass\nglobals()['one']()\nlocals()['two']()\nprint(globals().get('three'))\ndef run():\n    return getattr(sys.modules[__name__], 'four')()\nrun()\n"),
-    ], uses: &[("one", OWN), ("two", OWN), ("three", OWN), ("four", OWN), ("lost", &["no no_use_found"])] },
+    ], uses: &[("one", OWN), ("two", OWN), ("three", OWN), ("four", OWN), ("lost", UNREAD)] },
     Sure { what: "the own names by a computed one", files: &[
         ("a.py", "def one(): pass\ndef run(name):\n    return globals()[name]()\n"),
         ("b.py", "def two(): pass\n"),
         ("c.py", "def three(): pass\nfor name in ['x']:\n    globals()[name] = 1\n\ndef shown():\n    here = 1\n    return '{here}'.format(**locals())\nshown()\n"),
-    ], uses: &[("one", COMPUTED), ("two", UNREAD), ("three", &["no no_use_found"])] },
+    ], uses: &[("one", COMPUTED), ("two", UNREAD), ("three", UNREAD)] },
     Sure { what: "code in a text", files: &[
         ("a.py", "from b import one, two, three, lost\nexec('one()')\nprint(eval('two() + 1'))\nexec('''\nif three.x:\n    three()\n''')\n"),
         ("b.py", "def one(): pass\ndef two(): return 1\ndef three(): pass\ndef lost(): pass\n"),
@@ -152,7 +152,7 @@ const CASES: &[Sure] = &[
         ("shop/__init__.py", ""), ("shop/cms_apps.py", "class ParentApp: pass\nclass ChildApp: pass\ndef remove(): pass\n"),
         ("shop/use.py", "from .cms_apps import *\nadd(apphook='ParentApp', how='remove', what='shop')  # 'ChildApp'\n"),
     ], uses: &[
-        ("setup", &["possibly named_in_text"]), ("docs/_ext/mydocs.py", &["possibly named_in_text"]),
+        ("setup", &["unknown called_from_outside"]), ("docs/_ext/mydocs.py", &["possibly named_in_text"]),
         ("ParentApp", &["possibly named_in_text"]), ("ChildApp", &["no no_use_found"]), ("remove", &["no no_use_found"]),
     ] },
     Sure { what: "what a conftest takes with a star", files: &[
@@ -190,18 +190,18 @@ const CASES: &[Sure] = &[
         ("shop/app.py", "from .nodes import *\nEXTENSIONS = ['shop.nodes']\nprint(EXTENSIONS)\n"),
         ("site/base.py", "USE_TZ = True\n"), ("site/dev.py", "from .base import *\nDEBUG = True\n"),
         ("tests/data/deco.py", "from shop.app import mark\n@mark\ndef one(): pass\ndef two(): pass\n"),
-        ("tests/conftest.py", "import pytest\n@pytest.fixture\ndef nobody(): pass\n@pytest.fixture\ndef browser(browser): pass\n"),
+        ("tests/conftest.py", "import pytest\n@pytest.fixture\ndef browser(): pass\n"),
         ("run.py", "def dead(): pass\nprint(1)\n"), ("blog.py", "import sys\nsys.path.append('.')\nTHEME = 'x'\n"),
     ], uses: &[
-        ("html_theme", &["unknown called_from_outside"]), ("setup", &["possibly named_in_text"]), ("lost", &["no no_use_found"]),
+        ("html_theme", &["unknown called_from_outside"]), ("setup", &["unknown called_from_outside"]), ("lost", &["no no_use_found"]),
         ("USE_TZ", &["possibly passed_on"]), ("DEBUG", UNREAD), ("two", DATA),
-        ("browser", &["unknown called_by_test_tool"]), ("nobody", &["no no_use_found"]), ("dead", &["no no_use_found"]), ("THEME", UNREAD),
+        ("browser", &["possibly called_by_test_tool"]), ("dead", UNREAD), ("THEME", UNREAD),
     ] },
     Sure { what: "an extension of Sphinx in a package", files: &[
         ("docs/conf.py", "extensions = ['docs.ext.codes']\n"), ("docs/__init__.py", ""), ("docs/ext/__init__.py", ""),
-        ("docs/ext/codes.py", "def setup(app): pass\n"),
+        ("docs/ext/codes.py", "def setup(app): pass\n"), ("examples/shown.py", "def shown(): pass\n"),
     ], uses: &[
-        ("setup", &["possibly named_in_text"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
+        ("setup", &["unknown called_from_outside"]), ("shown", UNREAD), ("examples/shown.py", &["possibly called_from_outside"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
     ] },
     Sure { what: "benchmarks that asv finds", files: &[
         ("asv.conf.json", "{\n  // where\n  \"benchmark_dir\": \"./perf/asv\",\n  \"version\": 1\n}\n"),
@@ -209,7 +209,7 @@ const CASES: &[Sure] = &[
         ("lib/asv.conf.jsonc", "{}\n"), ("lib/benchmarks/mem.py", "def mem_all(): pass\n"),
     ], uses: &[
         ("Suite", &["unknown called_from_outside"]), ("track_size", &["unknown called_from_outside"]), ("perf/asv/speed.py", &[]),
-        ("mem_all", &["unknown called_from_outside"]), ("lost", &["no no_use_found"]),
+        ("mem_all", &["unknown called_from_outside"]), ("lost", UNREAD),
     ] },
     Sure { what: "files that tests read as data", files: &[
         ("tests/fixtures/noqa/noqa.py", "import os\nSIZE = 1\nprint(SIZE)\ndef lost(): pass\n"), ("tests/data/a.py", "def data(): pass\nprint(1)\n"),
@@ -312,6 +312,10 @@ fn an_import_can_be_there_for_what_it_does() {
         ),
         ("tests/fixtures/noqa.py", "import quiet\n"),
         (
+            "types_only.py",
+            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\n",
+        ),
+        (
             "kept.py",
             "import quiet as quiet\nfrom fx import (  # noqa: E501,F401\n    plain,\n)\nfrom registry import (\n    register,  # noqa\n)\nimport registry  # noqa: E501\n",
         ),
@@ -323,6 +327,7 @@ fn an_import_can_be_there_for_what_it_does() {
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
         r#"test_gone.py ["lost"] no -"#,
+        r#"types_only.py ["Dict"] no -"#,
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
@@ -330,7 +335,7 @@ fn an_import_can_be_there_for_what_it_does() {
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 7);
+    assert_eq!(rows.len(), 8);
     assert_eq!(rows[6], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 

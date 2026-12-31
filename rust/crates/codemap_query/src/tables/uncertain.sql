@@ -147,31 +147,26 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND c.line_start = h.child_line_start AND c.kind = 'class' AND c.scope_local_id = 0
   WHERE NOT EXISTS (SELECT 1 FROM used_at_home u WHERE u.id = c.id)
   UNION ALL
-  -- Data of a test, a config, a plugin: whoever loads the file by its name can read all
-  -- that it has. A script does its work itself, and so does a test.
+  -- A script, a config, a plugin, data of a test: whoever loads the file by its name can
+  -- read all that it has.
   SELECT 7, e.file_path, e.name, 'possibly', 'file_not_imported', NULL
   FROM module m
   CROSS JOIN exports e ON e.file_path = m.path AND e.is_re_export = 0 AND e.kind <> 'internal'
-  -- What a script leaves unused is unused. But `PAGE_SIZE` is a setting, and in a folder
-  -- of tests a decorator is data too.
-  CROSS JOIN files f ON f.path = m.path AND (
-    f.has_side_effects = 0 OR e.name = upper(e.name) OR m.place GLOB '*/tests/*' OR m.place GLOB '*/test/*'
-  )
   WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = m.path)
-    -- `tool = "app.cli:main"` says what it takes.
+    -- `tool = "app.cli:main"` says what it takes, and tests are read by pytest.
     AND m.path NOT IN (
       SELECT path FROM temp.name_mentions WHERE is_note = 0 AND name IS NOT NULL AND name <> '*'
     )
-    -- pytest reads it, and uses of its fixtures are known.
     AND m.place NOT GLOB '*/conftest.py'
     AND m.path NOT IN (SELECT s.file_path FROM tested t CROSS JOIN symbols s ON s.id = t.id)
-    AND NOT EXISTS (
-      SELECT 1 FROM runtime_markers r WHERE r.file_path = m.path AND r.kind = 'main'
-    )
     AND NOT EXISTS (
       SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
       WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
     )
+  UNION ALL
+  -- People load an example themselves.
+  SELECT 7, path, '*', 'possibly', 'called_from_outside', NULL
+  FROM module WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*'
   UNION ALL
   -- A script that nobody imports, and that does something when it runs.
   SELECT 6, m.path, '*', 'possibly', 'does_something_itself', NULL
@@ -237,6 +232,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
     ))
     OR s.name = 'urlpatterns'
     OR (m.place GLOB '*/templatetags/*' AND s.name = 'register')
+    -- An extension of Sphinx
+    OR (s.name = 'setup' AND s.signature GLOB '*setup(app*')
     OR (m.place GLOB '*/[aw]sgi.py' AND s.name = 'application')
     OR m.place GLOB '*/gunicorn.conf.py'
     -- The settings of Sphinx.
@@ -275,13 +272,11 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND replace(d.args_text, ' ', '') NOT GLOB '*autouse=False*'
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
   UNION ALL
-  -- `def browser(browser)`: it goes on with the fixture of that name that a plugin has,
-  -- and takes its place there.
-  SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
+  -- A plugin can ask for a fixture by its name, and then this one takes its place.
+  SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', NULL
   FROM module m
   CROSS JOIN decorators d ON d.file_path = m.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
-  WHERE substr(s.signature, instr(s.signature, '(')) GLOB '*[(, ]' || s.name || '[,:)]*'
   UNION ALL
   -- These give back what they get, and keep nothing.
   SELECT 2, s.file_path, s.name, 'unknown', 'has_decorator', d.file_path || ':' || d.line
