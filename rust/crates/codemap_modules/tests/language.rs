@@ -1,6 +1,6 @@
-//! What a language can ask of the interface, shown with one that doesn't exist: a
-//! module is a folder, and each name of it has a file, as in Go. A line in a file
-//! says in which folder all modules are.
+//! What a language can ask of the interface, shown with two that don't exist. In
+//! one, a line in a file says in which folder all modules are. The other resolves
+//! its imports where it reads them.
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
@@ -20,28 +20,30 @@ static SHELF: Language = Language {
     has: |path| path.ends_with(".shelf"),
     is_manifest: |_| false,
     what_counts: |_, _| String::new(),
-    goes_by_names: true,
+    resolves_while_reading: false,
+};
+
+static BOX: Language = Language {
+    name: "box",
+    has: |path| path.ends_with(".box"),
+    resolves_while_reading: true,
+    ..SHELF
 };
 
 struct Shelves {
+    language: &'static Language,
     root: PathBuf,
     top: Mutex<String>,
 }
 
 impl LanguageModules for Shelves {
     fn language(&self) -> &'static Language {
-        &SHELF
+        self.language
     }
 
-    fn find(&self, _: &str, module: &str, names: &[String]) -> Target {
-        let folder = format!("{}/{module}", self.top.lock().unwrap());
-        let files = names.iter().map(|name| format!("{folder}/{name}.shelf"));
-        let mut there = files.filter(|file| self.root.join(file).is_file());
-        match there.next() {
-            Some(file) => Target::File(file),
-            None if names.is_empty() && self.root.join(folder).is_dir() => Target::Folder,
-            None => Target::Missing,
-        }
+    fn find(&self, _: &str, module: &str) -> Target {
+        let file = format!("{}/{module}.shelf", self.top.lock().unwrap());
+        if self.root.join(&file).is_file() { Target::File(file) } else { Target::Missing }
     }
 
     fn could_be_in(&self, _: &str, _: &str, _: &str) -> bool {
@@ -88,33 +90,24 @@ impl Project {
             db: Connection::open_in_memory().unwrap(),
         };
         codemap_db::create_tables(&project.db).unwrap();
-        let shop = ["shop/open.shelf", "shop/key.shelf"];
-        let places = ["old", "new"].iter().flat_map(|top| shop.map(|file| format!("{top}/{file}")));
-        for path in places.chain(["all.shelf", "use.shelf", "says.shelf"].map(str::to_owned)) {
-            let file = project.folder.path().join(&path);
+        let paths =
+            ["old/shop.shelf", "new/shop.shelf", "all.shelf", "use.shelf", "says.shelf", "use.box"];
+        for path in paths {
+            let file = project.folder.path().join(path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, "").unwrap();
             project
                 .db
-                .execute("INSERT INTO files VALUES (?, '', 0, 0, 'shelf', 0, 0, 0, 0)", [&path])
+                .execute("INSERT INTO files VALUES (?, '', 0, 0, 'shelf', 0, 0, 0, 0)", [path])
                 .unwrap();
         }
-        for name in ["open", "key"] {
+        for file in ["use.shelf", "use.box"] {
             project
                 .db
                 .execute(
-                    "INSERT INTO imports (file_path, source, specifiers, line_number)
-                     VALUES ('use.shelf', 'shop', '[]', 1)",
-                    [],
-                )
-                .unwrap();
-            project
-                .db
-                .execute(
-                    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start,
-                       column_end, imported_name, local_name, kind)
-                     VALUES ('use.shelf', last_insert_rowid(), 'shop', 1, 0, 0, ?1, ?1, 'named')",
-                    [name],
+                    "INSERT INTO imports (file_path, source, resolved_path, specifiers, line_number)
+                     VALUES (?1, 'shop', iif(?1 = 'use.box', 'old/shop.shelf', NULL), '[]', 1)",
+                    [file],
                 )
                 .unwrap();
         }
@@ -124,8 +117,11 @@ impl Project {
     /// Each run has its own, as in codemap.
     fn modules(&self) -> Modules {
         let root = self.folder.path().to_owned();
-        let shelves = Shelves { root: root.clone(), top: Mutex::default() };
-        Modules::new(&root, Tsconfig::None).with_language(Arc::new(shelves))
+        let modules = Modules::new(&root, Tsconfig::None);
+        [&SHELF, &BOX].into_iter().fold(modules, |modules, language| {
+            let shelves = Shelves { language, root: root.clone(), top: Mutex::default() };
+            modules.with_language(Arc::new(shelves))
+        })
     }
 
     /// After an edit of `says.shelf` alone.
@@ -152,7 +148,7 @@ impl Project {
     }
 
     fn targets(&self) -> Vec<String> {
-        self.rows("SELECT resolved_path FROM imports ORDER BY id")
+        self.rows("SELECT file_path || ' ' || resolved_path FROM imports ORDER BY id")
     }
 
     fn edges_of_use(&self) -> Vec<String> {
@@ -161,17 +157,15 @@ impl Project {
 }
 
 #[test]
-fn a_language_goes_by_names_and_by_what_the_sources_say() {
+fn what_the_sources_say_moves_imports_of_other_files() {
     let project = Project::new();
     let modules = project.modules();
     modules.resolve_imports(&project.db).unwrap();
-    let inputs = ResolverInputs::default();
-    let coverage = modules.write_meta(&project.db, &inputs, 0).unwrap();
-    assert_eq!(project.targets(), ["old/shop/open.shelf", "old/shop/key.shelf"]);
+    let coverage = modules.write_meta(&project.db, &ResolverInputs::default(), 0).unwrap();
+    assert_eq!(project.targets(), ["use.shelf old/shop.shelf", "use.box old/shop.shelf"]);
     assert_eq!(coverage.resolved, 2);
     assert!(!modules.is_library("use.shelf", "shop"));
-    let edges = ["all.shelf", "old/shop/key.shelf", "old/shop/open.shelf"];
-    assert_eq!(project.edges_of_use(), edges);
+    assert_eq!(project.edges_of_use(), ["all.shelf", "old/shop.shelf"]);
 
     // Nothing that counts for others.
     assert!(project.update().is_empty());
@@ -180,9 +174,9 @@ fn a_language_goes_by_names_and_by_what_the_sources_say() {
                   detail) VALUES ('says.shelf', 'sys-path', 1, 0, 0, 'new')";
     project.db.execute(says, []).unwrap();
     assert_eq!(project.update(), ["use.shelf"]);
-    assert_eq!(project.targets(), ["new/shop/open.shelf", "new/shop/key.shelf"]);
-    let edges = ["all.shelf", "new/shop/key.shelf", "new/shop/open.shelf"];
-    assert_eq!(project.edges_of_use(), edges);
+    // Where a language resolves its imports itself, nobody else does.
+    assert_eq!(project.targets(), ["use.shelf new/shop.shelf", "use.box old/shop.shelf"]);
+    assert_eq!(project.edges_of_use(), ["all.shelf", "new/shop.shelf"]);
 }
 
 /// A project without another language pays nothing, and its index is as before.

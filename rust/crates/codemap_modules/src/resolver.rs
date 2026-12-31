@@ -187,27 +187,14 @@ impl Resolver {
         languages.find(|modules| (modules.language().has)(file))
     }
 
-    /// Of a module as a whole. Nothing for JavaScript.
+    /// Nothing for JavaScript.
     pub(crate) fn target_in_language(&self, file: &str, module: &str) -> Option<Target> {
-        Some(self.language_of(file)?.find(file, module, &[]))
+        Some(self.language_of(file)?.find(file, module))
     }
 
-    /// The same for a row that is there already. `import` is its number in
-    /// `imports`, if it is one of those.
-    pub(crate) fn resolve_row(
-        &self,
-        db: &Connection,
-        import: Option<i64>,
-        [file, specifier]: [&str; 2],
-        kind: ImportKind,
-    ) -> rusqlite::Result<Option<String>> {
-        if let Some(modules) = self.language_of(file)
-            && modules.language().goes_by_names
-            && let Some(import) = import
-        {
-            return Ok(modules.find(file, specifier, &names_of(db, import)?).into_file());
-        }
-        Ok(self.resolve(file, specifier, kind))
+    /// Whether the imports of a file aren't resolved here, but where it was read.
+    pub(crate) fn is_resolved_already(&self, file: &str) -> bool {
+        self.language_of(file).is_some_and(|modules| modules.language().resolves_while_reading)
     }
 
     /// Before the first import is resolved. Gives what the sources of each language
@@ -525,12 +512,6 @@ impl Resolver {
             _ => path,
         }
     }
-}
-
-/// What an import takes from its module.
-fn names_of(db: &Connection, import: i64) -> rusqlite::Result<Vec<String>> {
-    let sql = "SELECT imported_name FROM import_specifiers WHERE import_id = ? ORDER BY id";
-    db.prepare_cached(sql)?.query_map([import], |row| row.get(0))?.collect()
 }
 
 fn names_tsconfig(error: &ResolveError) -> bool {

@@ -9,15 +9,15 @@
 mod roots;
 mod standard_library;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use codemap_disk::{Kind, is_dir};
 use rusqlite::Connection;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::disk_state::hash;
-use crate::language::{Language, LanguageModules, PYTHON, Target};
+use crate::language::{Earlier, Language, LanguageModules, PYTHON, Target};
 use crate::memo::SharedMemo;
 use crate::paths::name_of;
 use roots::Roots;
@@ -33,11 +33,39 @@ pub fn comes_with_python(module: &str) -> bool {
 /// so each run needs a new one. Several threads can ask it.
 pub struct PythonModules {
     root: PathBuf,
-    roots: Roots,
+    roots: Arc<Roots>,
     folders: SharedMemo<String, Arc<Names>>,
     starts: SharedMemo<String, Arc<[Start]>>,
     /// Folders that a file adds to `sys.path`.
     added: RwLock<FxHashMap<String, Vec<String>>>,
+    /// Set if the project is asked how it was.
+    past: Option<Past>,
+}
+
+/// How the folders differ from the disk.
+#[derive(Default)]
+struct Past {
+    /// Files that weren't there, and folders that may not have been.
+    came: FxHashSet<String>,
+    /// By folder.
+    gone: FxHashMap<String, Names>,
+}
+
+impl Past {
+    fn of(earlier: &Earlier) -> Self {
+        let mut past = Self::default();
+        for path in earlier.came {
+            past.came.insert((*path).to_owned());
+            past.came.extend(folders_around(path).map(str::to_owned));
+        }
+        for path in earlier.gone {
+            for (nth, place) in std::iter::once(*path).chain(folders_around(path)).enumerate() {
+                let names = past.gone.entry(around(place).to_owned()).or_default();
+                names.insert(name_of(place).to_owned(), nth > 0);
+            }
+        }
+        past
+    }
 }
 
 /// A folder where Python begins to look.
@@ -87,11 +115,12 @@ impl PythonModules {
     pub fn new(root: &Path, manifests: &[String]) -> Self {
         let root = crate::paths::real_path(root);
         Self {
-            roots: Roots::read(&root, manifests),
+            roots: Arc::new(Roots::read(&root, manifests)),
             root,
             folders: SharedMemo::default(),
             starts: SharedMemo::default(),
             added: RwLock::default(),
+            past: None,
         }
     }
 
@@ -330,7 +359,18 @@ impl PythonModules {
                 let is_folder = kind == Kind::Folder || is_link && is_dir(&place.join(&name));
                 (name, is_folder)
             });
-            Arc::new(entries.collect())
+            let mut names: Names = entries.collect();
+            if let Some(past) = &self.past {
+                names.retain(|name, is_folder| {
+                    let path = below(folder, name);
+                    // A folder was there if it had anything else.
+                    !past.came.contains(&path) || *is_folder && !self.names_in(&path).is_empty()
+                });
+                if let Some(gone) = past.gone.get(folder) {
+                    names.extend(gone.iter().map(|(name, is_folder)| (name.clone(), *is_folder)));
+                }
+            }
+            Arc::new(names)
         })
     }
 
@@ -380,7 +420,7 @@ impl LanguageModules for PythonModules {
         &PYTHON
     }
 
-    fn find(&self, file: &str, module: &str, _: &[String]) -> Target {
+    fn find(&self, file: &str, module: &str) -> Target {
         self.find(file, module)
     }
 
@@ -392,17 +432,40 @@ impl LanguageModules for PythonModules {
         self.folders_of(file, module)
     }
 
-    /// Only a `conftest.py` counts for others than itself: for the tests below it.
     fn learn(&self, db: &Connection) -> rusqlite::Result<String> {
         let added = folders_on_search_path(db)?;
-        let mut for_others: Vec<_> =
-            added.iter().filter(|(file, _)| name_of(file) == "conftest.py").collect();
-        for_others.sort_unstable();
-        let text =
-            if for_others.is_empty() { String::new() } else { hash(&format!("{for_others:?}")) };
+        let for_others: BTreeMap<&String, &Vec<String>> =
+            added.iter().filter(|(file, _)| counts_for_others(file)).collect();
+        let text = if for_others.is_empty() {
+            String::new()
+        } else {
+            serde_json::json!(for_others).to_string()
+        };
         self.add_folders(added);
         Ok(text)
     }
+
+    fn before(&self, earlier: &Earlier) -> Option<Box<dyn LanguageModules>> {
+        let mut added = self.added.read().unwrap_or_else(PoisonError::into_inner).clone();
+        added.retain(|file, _| !counts_for_others(file));
+        let said: FxHashMap<String, Vec<String>> =
+            serde_json::from_str(earlier.said).unwrap_or_default();
+        added.extend(said);
+        Some(Box::new(Self {
+            root: self.root.clone(),
+            roots: Arc::clone(&self.roots),
+            folders: SharedMemo::default(),
+            starts: SharedMemo::default(),
+            added: RwLock::new(added),
+            past: Some(Past::of(earlier)),
+        }))
+    }
+}
+
+/// Whether the file runs before others, so that they look where it says: the tests
+/// below it.
+fn counts_for_others(file: &str) -> bool {
+    name_of(file) == "conftest.py"
 }
 
 /// What files in Python add to `sys.path`.
@@ -434,6 +497,11 @@ pub(crate) fn is_python(path: &str) -> bool {
 /// The folder around a file or a folder, `""` for the root.
 fn around(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// The nearest first, without the root.
+fn folders_around(path: &str) -> impl Iterator<Item = &str> {
+    path.rmatch_indices('/').map(|(at, _)| &path[..at])
 }
 
 fn below(folder: &str, name: &str) -> String {

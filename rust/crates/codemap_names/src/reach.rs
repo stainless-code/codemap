@@ -74,7 +74,7 @@ impl<'db> Changes<'db> {
         let changes: Vec<FileChange> =
             self.replaced.iter().map(|one| one.compare(db)).collect::<Result<_, _>>()?;
         let mut seen_by_all: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
-        // Who asks a `.js` for a type gets it from the `.d.ts`.
+        // Who asks a `.js` for a type gets it from the `.d.ts`. So it is in Python.
         let changed = changes.iter().map(|change| &change.path).chain(&self.come_or_gone);
         seen_by_all.extend(changed.flat_map(|path| scripts_beside(path)));
         let mut seen_by_name: FxHashMap<&str, &Paths> = FxHashMap::default();

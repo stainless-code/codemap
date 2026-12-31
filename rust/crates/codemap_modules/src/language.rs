@@ -2,6 +2,7 @@
 //! where an import leads goes through this, and no language knows of another.
 
 use rusqlite::Connection;
+use rustc_hash::FxHashSet;
 
 use crate::python::{is_python, layout_as_text};
 
@@ -31,10 +32,8 @@ impl Target {
 pub trait LanguageModules: Send + Sync {
     fn language(&self) -> &'static Language;
 
-    /// Where `module` leads in this file, as the file names it. `names` are what
-    /// it takes from there, with [`Language::goes_by_names`]. They are empty if
-    /// somebody asks about the module as a whole.
-    fn find(&self, file: &str, module: &str, names: &[String]) -> Target;
+    /// Where `module` leads in this file, as the file names it.
+    fn find(&self, file: &str, module: &str) -> Target;
 
     /// Whether the file `path` would be the module if it were there.
     fn could_be_in(&self, file: &str, module: &str, path: &str) -> bool;
@@ -52,14 +51,35 @@ pub trait LanguageModules: Send + Sync {
         Ok(String::new())
     }
 
+    /// The modules as they were. An import can lead to no file as before, but for
+    /// another reason: a name was a package, and is a folder of the project now.
+    ///
+    /// None, if that can't happen without a change in a manifest.
+    fn before(&self, earlier: &Earlier) -> Option<Box<dyn LanguageModules>> {
+        let _ = earlier;
+        None
+    }
+
     /// Writes edges that no import stands for into `dependencies`, such as those
-    /// between the files of one package in Go. All others are there already.
+    /// between the files of one package in Go. Those of imports are there already,
+    /// but not with [`Language::resolves_while_reading`].
     ///
     /// `files` were read or linked again, or are gone. None: all are new.
     fn write_edges(&self, db: &Connection, files: Option<&[String]>) -> rusqlite::Result<()> {
         let _ = (db, files);
         Ok(())
     }
+}
+
+/// How a project was before an update.
+#[derive(Clone, Copy, Debug)]
+pub struct Earlier<'a> {
+    /// Files that weren't there.
+    pub came: &'a FxHashSet<&'a str>,
+    /// Files that were there.
+    pub gone: &'a FxHashSet<&'a str>,
+    /// What [`LanguageModules::learn`] gave then.
+    pub said: &'a str,
 }
 
 /// What is known of a language before anybody reads a project.
@@ -75,9 +95,10 @@ pub struct Language {
     /// The part of a manifest that decides where imports lead, as a text to
     /// compare. Gets the name of the file and its text.
     pub what_counts: fn(name: &str, text: &str) -> String,
-    /// Whether the names of an import decide which file it leads to, because a
-    /// module can have several.
-    pub goes_by_names: bool,
+    /// Whether `imports.resolved_path` is written with the other rows of a file,
+    /// because more than the name of a module decides it. Nobody changes it later:
+    /// such a file has to be read again if it is another one.
+    pub resolves_while_reading: bool,
 }
 
 pub static PYTHON: Language = Language {
@@ -85,7 +106,7 @@ pub static PYTHON: Language = Language {
     has: is_python,
     is_manifest: codemap_text::is_python_manifest,
     what_counts: layout_as_text,
-    goes_by_names: false,
+    resolves_while_reading: false,
 };
 
 /// All of them, whatever a project asks for.

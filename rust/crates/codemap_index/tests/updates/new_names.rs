@@ -194,3 +194,32 @@ fn a_new_name_of_a_barrel_that_calls_it_through_another_file() {
     let api = "import * as all from \"./use\";\nexport const api = all;";
     come_and_go(&[("use.ts", barrel), ("api.ts", api)], ["lib.ts", LIB, WITH_MORE]);
 }
+
+/// `protoc` writes such pairs. What a stub has isn't in the module itself.
+#[test]
+fn a_new_name_in_the_stub_beside_a_module() {
+    let module = ("lib.py", "def __getattr__(name):\n    pass\n");
+    let user = ("use.py", "from lib import run\nrun()\n");
+    let [without, with] = ["def other(): ...\n", "def run(): ...\n"];
+    come_and_go(&[module, user], ["lib.pyi", without, with]);
+}
+
+/// `widgets` is installed from the view of a package, and a folder of the project
+/// once `shop` is none. The import leads to no file in both cases.
+#[test]
+fn a_package_that_becomes_a_folder_of_the_project() {
+    let project = Project::empty();
+    project.write("shop/widgets/__init__.py", "");
+    project.write("shop/run.py", "import widgets.parts\nwidgets.parts.Box()\n");
+    let ask = "SELECT callee_resolution_kind FROM calls";
+    for (is_package, kind) in [(true, "library"), (false, "unresolved"), (true, "library")] {
+        if is_package {
+            project.write("shop/__init__.py", "");
+        } else {
+            project.remove("shop/__init__.py");
+        }
+        project.run(Way::Update);
+        project.assert_is_like_new(&format!("a package: {is_package}"));
+        assert_eq!(project.ask::<String>(ask), kind);
+    }
+}

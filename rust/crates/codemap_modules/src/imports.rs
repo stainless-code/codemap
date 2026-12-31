@@ -70,6 +70,7 @@ pub(crate) fn resolve_imports(
         .collect::<rusqlite::Result<_>>()?;
     resolver.learn(db)?;
     let mut imports = read_imports(db, files)?;
+    imports.retain(|import| !resolver.is_resolved_already(&import.file));
     // oxc-resolver remembers a tsconfig in the form in which it first met it, so
     // the order is part of the result.
     imports.sort_by_cached_key(|import| {
@@ -89,9 +90,7 @@ pub(crate) fn resolve_imports(
         if with_platforms.last() != Some(&file) && resolver.has_platforms(&file) {
             with_platforms.push(file.clone());
         }
-        let is_import = matches!(source, Source::Import | Source::LazyImport);
-        let row = is_import.then_some(id);
-        let Some(target) = resolver.resolve_row(db, row, [&file, &specifier], kind)? else {
+        let Some(target) = resolver.resolve(&file, &specifier, kind) else {
             continue;
         };
         let is_indexed = places.contains_key(&target);
