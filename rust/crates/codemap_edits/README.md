@@ -97,6 +97,8 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 ```bash
 cargo test -p codemap_edits     # tests/apply.json, the same as src/apply-cases.test.ts
 bun tasks/renames.ts <project> <own folder> <seed> <count>   # random renames with both versions
+bun tasks/renames-checked.ts <project> <own folder> <seed> <count>   # the same there and back, with `tsc` as the judge
+bun tasks/moves.ts <project> <own folder> <seed> <count>     # random moves in the same way
 just outside src/cli/cmd-apply.test.ts src/cli/cmd-rename.test.ts src/cli/cmd-rename-report.test.ts
 ```
 
