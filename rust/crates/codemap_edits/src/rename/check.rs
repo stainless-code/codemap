@@ -9,6 +9,7 @@ use rusqlite::params;
 use super::collisions::Collisions;
 use super::exports::Exports;
 use super::modules::Lookup;
+use super::private_member::declared_at;
 use super::words::find_word;
 use super::{Rename, Site};
 use crate::ask::Ask;
@@ -89,6 +90,10 @@ pub(crate) struct Target {
 impl Target {
     pub(crate) fn place(&self) -> String {
         format!("{}:{}", self.file, self.line)
+    }
+
+    pub(super) fn parent(&self) -> Option<&str> {
+        self.parent.as_deref()
     }
 
     fn is_member(&self) -> bool {
@@ -178,6 +183,18 @@ impl<'a> Check<'a, '_> {
             ));
         }
         Ok(exports)
+    }
+
+    /// The definitions if all of them can be one member of a class.
+    pub(super) fn members(&self) -> Option<Vec<Target>> {
+        check_new_name(self.rename).ok()?;
+        let Rename { kind, define_line, .. } = self.rename;
+        let targets = self.find_targets(kind.as_deref(), *define_line);
+        let file = &targets.first()?.file;
+        let is_one = targets.iter().all(|target| target.file == *file)
+            && (targets.iter().all(Target::is_member)
+                || targets.len() == 1 && self.around(&targets[0]).is_property);
+        is_one.then_some(targets)
     }
 
     fn refuse_unfollowed(&self) -> Result<(), String> {
@@ -341,7 +358,7 @@ impl<'a> Check<'a, '_> {
                 ));
             }
             let around = self.around(target);
-            if around.is_property {
+            if around.is_property && !self.is_private(target) {
                 return Err(format!(
                     "{place} is a constructor parameter that is also a class property. codemap can't find every use of a class member, so it does not rename it."
                 ));
@@ -353,6 +370,11 @@ impl<'a> Check<'a, '_> {
             }
         }
         Ok(())
+    }
+
+    fn is_private(&self, target: &Target) -> bool {
+        let tree = self.sources.tree(&target.file);
+        tree.is_some_and(|tree| declared_at(&tree, &[(target.line, target.column)]).is_some())
     }
 
     /// All declarations of an interface have to use the same names.

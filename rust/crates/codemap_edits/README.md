@@ -41,6 +41,7 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`rename/collisions.rs`** refuses a new name that already means something at one of the places.
 - **`rename/skipped.rs`** and **`uses.rs`** list places that may mean the symbol and that no row changes, such as `(await import("./lib")).fn()`. They follow module objects through the tree of the file.
 - **`rename/taken_out.rs`** decides about `const { fn } = require("./lib")`, where a variable has the name only because it comes out of its module.
+- **`rename/private_member.rs`** renames `#name`, and `private` members in TypeScript, which only their class can use. Certain are `this.name`, `this["name"]`, `const { name } = this` and `Class.name` for a static one, where `this` is the class or an object of it. `other.name` in the file and `.name` or `"name"` in files that import it are listed. A member with a decorator is refused, because the decorator can use the name, for example for a column of a database. The TypeScript version refuses all members.
 - **`rename/words.rs`** refuses a new name that is a word of the language at one of the places, such as `async` in `for (async of list)`. For these 26 names it parses each changed file again before anything is written.
 
 ## Move
