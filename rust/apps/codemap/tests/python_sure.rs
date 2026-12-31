@@ -348,6 +348,7 @@ fn an_import_can_be_there_for_what_it_does() {
         ),
         ("kept3.py", "# ruff: noqa: F401\nimport registry\n"),
         ("kept4.py", "# pylint: disable=W0611\nimport registry\n"),
+        ("kept6.py", "import registry    # pyflakes:ignore\n"),
         ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
         (
             "generic.py",
