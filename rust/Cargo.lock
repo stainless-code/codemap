@@ -326,9 +326,14 @@ dependencies = [
  "codemap_answers",
  "codemap_css",
  "codemap_db",
+ "codemap_disk",
+ "codemap_glob",
+ "codemap_impact",
  "codemap_js",
  "codemap_modules",
  "codemap_project",
+ "codemap_recipes",
+ "codemap_search",
  "codemap_text",
  "dunce",
  "indexmap",
@@ -357,6 +362,7 @@ name = "codemap_impact"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
+ "codemap_disk",
  "codemap_index",
  "codemap_lockfiles",
  "codemap_modules",
@@ -410,6 +416,7 @@ name = "codemap_js"
 version = "0.0.0"
 dependencies = [
  "codemap_text",
+ "indexmap",
  "memchr",
  "oxc",
  "oxc_data_structures",

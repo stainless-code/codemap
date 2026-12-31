@@ -3,8 +3,8 @@ use std::sync::LazyLock;
 use indexmap::IndexMap;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::Serialize;
 
+use super::unknown_holders::{UseOfObject, find_parts_passed_on};
 use super::{StepCall, StepUse, UseWithoutCall, WalkStep};
 use crate::module_objects::{ModuleObjectSearch, NamedUse};
 use crate::place::Place;
@@ -54,7 +54,7 @@ pub(super) fn find_uses<'a>(
             unclear.push(StepUse { step: *step, place: found.place });
         }
     }
-    unclear.extend(find_objects_passed_on(db, objects, &all.uses)?);
+    unclear.extend(find_objects_passed_on(db, steps, objects, &all.uses)?);
     let uses: Vec<_> = all
         .uses
         .into_iter()
@@ -111,15 +111,10 @@ static OBJECTS_PASSED_ON: LazyLock<String> = LazyLock::new(|| {
     format!(include_str!("objects_passed_on.sql"), not_import_or_export = NOT_IMPORT_OR_EXPORT)
 });
 
-#[derive(Serialize)]
-struct UseOfObject {
-    symbol_id: i64,
-    id: i64,
-}
-
 /// `register(api)`: whoever gets the object can call the function in it.
 fn find_objects_passed_on(
     db: &Connection,
+    steps: &[WalkStep],
     steps_of_object: &IndexMap<i64, Vec<usize>>,
     through_modules: &[NamedUse],
 ) -> rusqlite::Result<Vec<StepUse>> {
@@ -143,5 +138,6 @@ fn find_objects_passed_on(
         let steps = steps_of_object[&object].iter();
         found.extend(steps.map(|step| StepUse { step: *step, place: place.clone() }));
     }
+    found.extend(find_parts_passed_on(db, steps, steps_of_object, &uses)?);
     Ok(found)
 }

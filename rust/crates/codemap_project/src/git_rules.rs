@@ -4,7 +4,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use codemap_disk::{doubt, exists, metadata, read_to_string};
+use codemap_disk::{doubt, exists, is_null_on_windows, read_to_string, stays_still};
 
 use crate::git;
 
@@ -34,7 +34,7 @@ pub fn look_at_files_of_git(folder: &Path) {
     }
     for file in usual_settings() {
         // It counts from the folder that Git starts in, and not from ours.
-        if file.is_relative() {
+        if file.is_relative() && !is_null_on_windows(&file) {
             doubt();
         }
         look_for(&file);
@@ -42,10 +42,11 @@ pub fn look_at_files_of_git(folder: &Path) {
 }
 
 /// Git reads it while we don't look, and it could come and go in that time. That
-/// changes the folder.
+/// changes the folder. Later, only the file counts: in a home folder, names come and
+/// go all day.
 fn look_for(file: &Path) {
-    if !exists(file) {
-        file.ancestors().skip(1).find(|folder| metadata(folder).is_ok());
+    if !is_null_on_windows(file) && !exists(file) {
+        file.ancestors().skip(1).find(|folder| stays_still(folder));
     }
 }
 
@@ -114,6 +115,9 @@ pub fn look_at_settings_of_git(folder: &Path) {
             continue;
         }
         let beside = origin.as_deref().and_then(Path::parent).unwrap_or(folder);
+        if is_null_on_windows(Path::new(value)) {
+            continue;
+        }
         match (value.strip_prefix("~/"), &home) {
             (Some(rest), Some(home)) => look_for(&home.join(rest)),
             // Of another person, or in the folder of Git itself.
@@ -147,13 +151,19 @@ mod tests {
                 meanwhile();
                 look_for(&file);
             });
-            Remembered::of(notes, clock).is_some()
+            Remembered::of(notes, clock)
         };
-        assert!(look(&|| {}));
-        assert!(!look(&|| {
+        let remembered = look(&|| {}).unwrap();
+        fs::write(folder.path().join("there/other"), "").unwrap();
+        assert!(remembered.is_same(), "another file in the folder");
+        let is_unsure = look(&|| {
             fs::create_dir(file.parent().unwrap()).unwrap();
             fs::write(&file, "*\n").unwrap();
             fs::remove_dir_all(file.parent().unwrap()).unwrap();
-        }));
+        });
+        assert!(is_unsure.is_none());
+        fs::create_dir(file.parent().unwrap()).unwrap();
+        fs::write(&file, "").unwrap();
+        assert!(!remembered.is_same(), "it is there now");
     }
 }

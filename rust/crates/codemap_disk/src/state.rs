@@ -3,6 +3,8 @@
 use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
@@ -25,10 +27,27 @@ struct State {
 
 const NANOSECONDS: i128 = 1_000_000_000;
 
+/// The number of the null device.
+#[cfg(unix)]
+static NULL: LazyLock<Option<u64>> = LazyLock::new(|| {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let found = fs::metadata("/dev/null").ok()?;
+    found.file_type().is_char_device().then(|| found.rdev())
+});
+
 impl State {
     #[cfg(unix)]
     fn of(found: &Metadata) -> Self {
-        use std::os::unix::fs::MetadataExt;
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let kind = found.file_type();
+        if kind.is_char_device() || kind.is_block_device() {
+            let is_null = kind.is_char_device() && *NULL == Some(found.rdev());
+            // The null device is always empty, and its times change whenever any program
+            // writes to it. What comes out of another one, no time tells.
+            let time = if is_null { 0 } else { i128::MAX };
+            let file = (found.dev(), found.rdev());
+            return Self { file, size: 0, modified: time, changed: time, is_folder: false };
+        }
         let time = |seconds: i64, rest: i64| i128::from(seconds) * NANOSECONDS + i128::from(rest);
         Self {
             file: (found.dev(), found.ino()),
@@ -123,7 +142,10 @@ impl Clock {
 
 /// Everything that a look depended on, as it was then.
 #[derive(Debug)]
-pub struct Remembered(Vec<(Box<Path>, Place)>);
+pub struct Remembered {
+    places: Vec<(Box<Path>, Place)>,
+    has_left_out: bool,
+}
 
 impl Remembered {
     /// Nothing if something changed after the clock was read, or could have. Then
@@ -133,6 +155,15 @@ impl Remembered {
             return None;
         }
         let is_old = |state: &State| clock.is_after(state);
+        let is_still = |folder: &PathBuf| {
+            let place = Place::now(folder, true);
+            place.own.is_some_and(|own| clock.is_after(&own))
+                && place.target.is_none_or(|target| clock.is_after(&target))
+        };
+        if !notes.still.iter().all(is_still) {
+            return None;
+        }
+        let has_left_out = notes.has_left_out;
         let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
         notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         let places = notes.into_iter().map(|(path, was)| {
@@ -148,7 +179,7 @@ impl Remembered {
             };
             is_sure.then(|| (path.into_boxed_path(), place))
         });
-        places.collect::<Option<_>>().map(Self)
+        Some(Self { places: places.collect::<Option<_>>()?, has_left_out })
     }
 
     /// Looks at everything again, but reads nothing.
@@ -159,7 +190,7 @@ impl Remembered {
         let compare = || {
             while is_same.load(Ordering::Relaxed) {
                 let start = next.fetch_add(AT_ONCE, Ordering::Relaxed);
-                let Some(rest) = self.0.get(start..).filter(|rest| !rest.is_empty()) else {
+                let Some(rest) = self.places.get(start..).filter(|rest| !rest.is_empty()) else {
                     return;
                 };
                 if rest
@@ -171,7 +202,7 @@ impl Remembered {
                 }
             }
         };
-        let useful = self.0.len().div_ceil(AT_ONCE * 4);
+        let useful = self.places.len().div_ceil(AT_ONCE * 4);
         let threads = thread::available_parallelism().map_or(1, usize::from).min(8).min(useful);
         thread::scope(|scope| {
             for _ in 1..threads {
@@ -182,12 +213,17 @@ impl Remembered {
         is_same.into_inner()
     }
 
+    /// Whether there are files that can come and go without anybody noticing here.
+    pub const fn has_left_out(&self) -> bool {
+        self.has_left_out
+    }
+
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.places.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.places.is_empty()
     }
 }
 
@@ -369,6 +405,36 @@ mod tests {
             exists(&project.at("in/x"))
         });
         assert!(Remembered::of(notes, clock).is_none(), "it went during the look");
+    }
+
+    #[test]
+    fn nothing_is_ever_in_the_null_device() {
+        let project = Project::new();
+        let link = project.at("in/empty");
+        std::os::unix::fs::symlink("/dev/null", &link).unwrap();
+        let look = |path: &Path| {
+            thread::sleep(Duration::from_millis(50));
+            fs::write("/dev/null", "1").unwrap();
+            let clock = Clock::read(&project.at("own/clock")).unwrap();
+            let (_, notes) = noting(|| read(path));
+            Remembered::of(notes, clock)
+        };
+        let [device, behind_link] =
+            [Path::new("/dev/null"), link.as_path()].map(|path| look(path).unwrap());
+        fs::write("/dev/null", "2").unwrap();
+        assert!(device.is_same() && behind_link.is_same());
+        fs::remove_file(&link).unwrap();
+        project.write("in/empty", "");
+        assert!(!behind_link.is_same(), "it is a file now");
+    }
+
+    #[test]
+    fn another_device_is_never_sure() {
+        let project = Project::new();
+        thread::sleep(Duration::from_millis(50));
+        let clock = Clock::read(&project.at("own/clock")).unwrap();
+        let (_, notes) = noting(|| exists(Path::new("/dev/zero")));
+        assert!(Remembered::of(notes, clock).is_none());
     }
 
     #[test]

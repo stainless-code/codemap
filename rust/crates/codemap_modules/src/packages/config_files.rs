@@ -1,5 +1,7 @@
 //! Which files can name a package without an import, by their path alone.
 
+use codemap_text::DENO_CONFIGS;
+
 use crate::paths::{ends_with_one, folder_of, name_of};
 
 const NO_CONFIG_ENDS: [&str; 8] =
@@ -24,6 +26,7 @@ pub(super) fn is_config_file(path: &str, is_indexed: impl FnOnce(&str) -> bool) 
     }
     let folder = folder_of(path);
     folder == "."
+        || DENO_CONFIGS.contains(&name)
         || is_script(path)
         || is_config_name(name)
         || folder.split('/').any(|part| part.starts_with('.'))

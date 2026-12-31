@@ -1,6 +1,6 @@
 # codemap_edits
 
-`apply` and `rename`: the only part of codemap that writes into files of other people. Port of `apply-*.ts`, `rename-*.ts`, `edit-rows.ts`, `migrate-check.ts`, `stale-import-rows.ts` and `line-edits.ts`.
+`apply`, `rename` and `move`: the only part of codemap that writes into files of other people. Port of `apply-*.ts`, `rename-*.ts`, `edit-rows.ts`, `migrate-check.ts`, `stale-import-rows.ts` and `line-edits.ts`.
 
 ```rust
 let request = Request { config, recipe, values: &values, mode: Mode::Apply, consent, is_forced, commits };
@@ -8,6 +8,7 @@ let answer = apply_recipe(&index.db, &request)?;               // rows of a reci
 let answer = apply_rows(Some(&index.db), root, &read_rows(json)?, mode)?; // rows that someone brings
 let answer = apply_until_empty(&request, 10, &mut |changed| /* an index that knows them */)?;
 commit(root, message, &answer)?;                               // `--commit`
+let moved = move_files(&index.db, &MoveRequest { config, from, to, mode, commits })?; // `codemap move`
 ```
 
 `fill_rows` and `rename_refusal` are for whoever only shows the rows of these recipes, and only if the recipe came with codemap.
@@ -42,12 +43,32 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`rename/taken_out.rs`** decides about `const { fn } = require("./lib")`, where a variable has the name only because it comes out of its module.
 - **`rename/words.rs`** refuses a new name that is a word of the language at one of the places, such as `async` in `for (async of list)`. For these 26 names it parses each changed file again before anything is written.
 
+## Move
+
+`move_files` gives a file a new place and corrects the imports. It has no TypeScript version. All paths in `MoveAnswer` are those after the move, in a dry run too, so both say the same.
+
+- **`moving/plan.rs`** decides which file goes where, and refuses. With a folder, every file that Git doesn't ignore goes, also one that isn't in the index. If the folder is there already, the files join those in it, unless one of them has no free place. A folder without a file left is deleted, and so are those in it that were empty before. If only its case changes, on a disk that ignores case, the folder gets its new name as a whole. Codemap doesn't edit Python, so it lists each import there that is wrong after the move.
+- **`moving/names.rs`** asks two resolvers about each name of a module: one for the project as it is, one for the project after the move (`Modules::after_move`). A name that leads to the same file as before stays, every other one gets a new text from `name_like`, or is listed with a reason. So a name also changes if the moved file would stand in front of its target: `./lib` becomes `./lib/index` when `lib.ts` comes. A name in the wrong case, which only some disks follow, gets the right one if its file moves.
+- **`moving/read.rs`** and **`module_names.rs`** find the names in a file. The files are those that import a moved one, the moved ones themselves, and those with a text such as `vi.mock(` that may name one.
+- **`moving/mentions.rs`** names what isn't corrected, in every text file that Git doesn't ignore: a path to the file from the folder of the text, from its package or from the project; `dist/a.js` for `src/a.ts` in a config; a pattern or a folder in a config that has the file today and not after the move; a text that an alias leads to the file; an import that is put together at run time and starts with the way to it; and in the moved file itself, ways to files beside it and `__dirname`. A word alone, such as `a`, is no path. Lockfiles and changelogs are left out.
+- **`commit_move`** commits the files of the move and nothing else. On a disk that ignores case, Git keeps the old spelling of a name in a commit with `--only`. So a name that only changes its case is committed with everything that is staged, and refused if that is more.
+- **The edits are rows for `apply`,** and the new places are one more kind of change in `replace.rs`: first all texts are replaced at the old places, then the files get the new ones. Nothing is ever replaced there. If one step fails, everything goes back, and a folder that was made for the move is taken away again.
+
+## Exports that nobody imports
+
+`unexport/` is behind the recipe `remove-export-keyword`. It has no TypeScript version. `unimported-exports` says who imports what, so both always agree. `file.rs` then decides from the tree of each file: a type stays an export if another export needs it in its own type, also through types that aren't exported, because `tsc --declaration` has to name it. Where a type is written down, as in `function f(): number`, the code behind it doesn't count. What stays is in `skipped_uses`, each with a reason.
+
+## A replacement from another module
+
+`replacement/` is behind `replacement_from` of `migrate-deprecated`. The recipe finds the uses as for a path such as `Date.now`. Its rows begin with a zero byte then, which no file has: whoever doesn't add the imports, like the TypeScript version, writes nothing. `mod.rs` decides about each file, `imports.rs` finds the way for the new name into the imports, and the name of the module comes from `name_like`, with the old import as the example. `tsc` runs on every test, with `noUnusedLocals` and `verbatimModuleSyntax`.
+
 ## Differences
 
 - **A file of another repository in the project** isn't changed: one in a submodule, a clone or a worktree. The index has none of their files, so nobody would know what the edit does there. The reason is `path belongs to another worktree or repository`. The TypeScript version writes it. If there is no repository around them, they are parts of one project, and edits work.
 - **`const { fn } = require("./lib")`** and `await import("./lib")` become `{ go }` when `./lib` is certain to have the symbol. If codemap can't say, as in `{ fn } = lib` or `require("./nowhere")`, it leaves the variable alone and lists it. The TypeScript version writes `{ fn: go }`, and `go` is `undefined`. With `--define-in`, both versions only list these places.
 - **`export { fn as fn }`** becomes `export { go as go }`. The TypeScript version writes `export { go as fn }` and `go` into the files that import it.
 - **`import lib = require("./lib")`** counts as a module object: `lib.fn()`, `const { fn } = lib` and `import inner = lib.fn` are listed. The TypeScript version says nothing.
+- **`typeof import("./lib")["fn"]`** is listed, and so are `Pick<typeof lib, "fn">` and the like. The TypeScript version says nothing.
 - **A file that can't be read** is listed with the reason: `b.ts:1 (could not be read: permission denied)`, in JSON as `reason`. The TypeScript version only warns while it indexes.
 - **`migrate-deprecated` with `Date.now`** leaves a file alone that has a `Date` of its own, and lists its uses. An imported `clock` in `clock.now` is fine if the file of the deprecated symbol imports the same one. The TypeScript version writes `Date.now()` of the wrong `Date`.
 - **`migrate-deprecated` with the name of a type for a value**, or of a value for a type, changes nothing and lists the uses. The TypeScript version writes code that doesn't compile.
@@ -76,6 +97,8 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 ```bash
 cargo test -p codemap_edits     # tests/apply.json, the same as src/apply-cases.test.ts
 bun tasks/renames.ts <project> <own folder> <seed> <count>   # random renames with both versions
+bun tasks/renames-checked.ts <project> <own folder> <seed> <count>   # the same there and back, with `tsc` as the judge
+bun tasks/moves.ts <project> <own folder> <seed> <count>     # random moves in the same way
 just outside src/cli/cmd-apply.test.ts src/cli/cmd-rename.test.ts src/cli/cmd-rename-report.test.ts
 ```
 

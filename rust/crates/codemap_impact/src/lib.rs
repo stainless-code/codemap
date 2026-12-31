@@ -12,6 +12,7 @@ mod glob;
 mod languages;
 mod left_out;
 mod line_code;
+mod lost_imports;
 mod member_name;
 mod module_objects;
 mod object_functions;
@@ -39,19 +40,20 @@ pub use affected::{
     ReachedFile, TestFilter, affected, changed_paths, concerns_packages, find_gone_files,
     has_test_name, importers_of, nothing_affected, walk_with_packages, wrong_test_reads,
 };
-pub use aliases::{aliases_without_a_file, unfollowed_aliases};
+pub use aliases::{aliases_that_may_lead_to, aliases_without_a_file, unfollowed_aliases};
 pub use answer::{
     Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
 };
 pub use class_members::{ClassMembers, Member, Replaced};
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
 pub use left_out::left_out_note;
+pub use lost_imports::{AskedFor, lost_imports};
 pub use module_objects::{
-    ModuleObjectUse, ModuleObjectUses, NamedUse, Use, all_module_object_uses,
-    find_module_object_uses,
+    ModuleObjectUse, ModuleObjectUses, NamedUse, Use, add_module_object_uses,
+    all_module_object_uses, find_module_object_uses,
 };
 pub use place::Place;
-pub use possible_calls::{NotChecked, PossibleCallPlace, PossibleCalls};
+pub use possible_calls::{NotChecked, OutsideCaller, PossibleCallPlace, PossibleCalls};
 pub use snippets::{Snippet, SymbolMatch, find_symbols};
 pub use sql::{CALLS_ON_UNKNOWN_CLASS, ENTRY_NAME, NAMESPACES, NOT_IMPORT_OR_EXPORT, OFFERS};
 pub use target_kind::PropertyKind;

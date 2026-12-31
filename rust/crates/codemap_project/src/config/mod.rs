@@ -17,12 +17,15 @@ use crate::{Refusal, paths, state};
 pub use check::settings_schema;
 pub use source::{Source, find};
 
-const DEFAULT_INCLUDE: [&str; 22] = [
+/// The TypeScript version doesn't have this one.
+const DENO_JSONC: &str = "**/deno.jsonc";
+const DEFAULT_INCLUDE: [&str; 23] = [
     "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
     "**/*.{vue,svelte,astro}",
     "**/*.css",
     "**/*.{md,mdx,mdc}",
     "**/*.{json,yml,yaml,toml,prisma}",
+    DENO_JSONC,
     "**/*.sh",
     "**/.*rc",
     "**/Dockerfile*",
@@ -582,6 +585,9 @@ mod tests {
         let root = Path::new(if cfg!(windows) { r"C:\project" } else { "/project" });
         let mut wrong = Vec::new();
         for case in cases {
+            let without_deno = |include: &[String]| -> Vec<String> {
+                include.iter().filter(|pattern| *pattern != DENO_JSONC).cloned().collect()
+            };
             let mut warnings = Vec::new();
             let mut warn = |line: &str| warnings.push(line.to_owned());
             let is = parse("Codemap config", case["config"].clone(), &mut warn)
@@ -597,7 +603,7 @@ mod tests {
                     |config| {
                         serde_json::json!({
                             "database": paths::below(root, &config.database),
-                            "include": config.include,
+                            "include": without_deno(&config.include),
                             "exclude": config.exclude_dir_names,
                             "excludeTracked": config.exclude_tracked_dir_names,
                             "skipBundledFiles": config.skip_bundled_files,

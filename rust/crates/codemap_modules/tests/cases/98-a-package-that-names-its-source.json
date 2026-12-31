@@ -1,0 +1,134 @@
+{
+  "files": {
+    "package.json": "{\n  \"private\": true,\n  \"workspaces\": [\n    \"packages/*\",\n    \"apps/*\"\n  ]\n}\n",
+    "packages/query/package.json": "{\n  \"name\": \"@w/query\",\n  \"version\": \"1.0.0\",\n  \"exports\": {\n    \".\": {\n      \"@w/source\": \"./src/index.ts\",\n      \"import\": {\n        \"types\": \"./build/modern/index.d.ts\",\n        \"default\": \"./build/modern/index.js\"\n      }\n    },\n    \"./tools\": {\n      \"import\": \"./build/modern/tools.js\"\n    },\n    \"./split\": {\n      \"browser\": \"./src/split.browser.ts\",\n      \"node\": \"./src/split.node.ts\",\n      \"default\": \"./lib/bundle.js\"\n    }\n  }\n}\n",
+    "packages/query/src/index.ts": "export const query = 1;\n",
+    "packages/query/src/tools.ts": "export const tool = 1;\n",
+    "packages/query/src/split.browser.ts": "export const split = 1;\n",
+    "packages/query/src/split.node.ts": "export const split = 1;\n",
+    "packages/named/package.json": "{\n  \"name\": \"@w/named\",\n  \"version\": \"1.0.0\",\n  \"exports\": {\n    \".\": {\n      \"source\": \"./code/main.ts\",\n      \"default\": \"./out/bundle.js\"\n    },\n    \"./both\": {\n      \"a\": \"./code/a.ts\",\n      \"b\": \"./code/b.ts\",\n      \"default\": \"./out/both.js\"\n    }\n  }\n}\n",
+    "packages/named/code/main.ts": "export const named = 1;\n",
+    "packages/named/code/a.ts": "export const both = 1;\n",
+    "packages/named/code/b.ts": "export const both = 2;\n",
+    "apps/web/package.json": "{\n  \"name\": \"web\",\n  \"dependencies\": {\n    \"@w/query\": \"^1.0.0\",\n    \"@w/named\": \"workspace:*\"\n  }\n}\n",
+    "apps/web/a.ts": "import { query } from \"@w/query\";\nimport { tool } from \"@w/query/tools\";\nimport { named } from \"@w/named\";\nimport { split } from \"@w/query/split\";\nimport { both } from \"@w/named/both\";\nexport const all = [query, tool, named, split, both];\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 5,
+      "resolved": 1,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 4,
+      "unresolved_ratio": 0.8,
+      "top_unresolved": [
+        {
+          "specifier": "@w/named",
+          "count": 1
+        },
+        {
+          "specifier": "@w/named/both",
+          "count": 1
+        },
+        {
+          "specifier": "@w/query",
+          "count": 1
+        },
+        {
+          "specifier": "@w/query/tools",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "packages/query/src",
+      "packages/query",
+      "packages/named/code",
+      "packages/named"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "0428ec9c4fc370c60d510d5cb0c76273da568ea59be3fcef030efead2b261bc4"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["apps/web/a.ts","ts",0],
+      ["apps/web/package.json","json",0],
+      ["package.json","json",0],
+      ["packages/named/code/a.ts","ts",0],
+      ["packages/named/code/b.ts","ts",0],
+      ["packages/named/code/main.ts","ts",0],
+      ["packages/named/package.json","json",0],
+      ["packages/query/package.json","json",0],
+      ["packages/query/src/index.ts","ts",0],
+      ["packages/query/src/split.browser.ts","ts",0],
+      ["packages/query/src/split.node.ts","ts",0],
+      ["packages/query/src/tools.ts","ts",0]
+    ],
+    "symbols": [
+      ["apps/web/a.ts","all","const",0],
+      ["packages/named/code/a.ts","both","const",0],
+      ["packages/named/code/b.ts","both","const",0],
+      ["packages/named/code/main.ts","named","const",0],
+      ["packages/query/src/index.ts","query","const",0],
+      ["packages/query/src/split.browser.ts","split","const",0],
+      ["packages/query/src/split.node.ts","split","const",0],
+      ["packages/query/src/tools.ts","tool","const",0]
+    ],
+    "imports": [
+      [1,"apps/web/a.ts","@w/query","import",0,null],
+      [2,"apps/web/a.ts","@w/query/tools","import",0,null],
+      [3,"apps/web/a.ts","@w/named","import",0,null],
+      [4,"apps/web/a.ts","@w/query/split","import",0,"packages/query/src/split.node.ts"],
+      [5,"apps/web/a.ts","@w/named/both","import",0,null]
+    ],
+    "import_specifiers": [
+      ["apps/web/a.ts",1,"query","query","named",0],
+      ["apps/web/a.ts",2,"tool","tool","named",0],
+      ["apps/web/a.ts",3,"named","named","named",0],
+      ["apps/web/a.ts",4,"split","split","named",0],
+      ["apps/web/a.ts",5,"both","both","named",0]
+    ],
+    "exports": [
+      [1,"apps/web/a.ts","all",0,0,null,null,null],
+      [2,"packages/named/code/a.ts","both",0,0,null,null,null],
+      [3,"packages/named/code/b.ts","both",0,0,null,null,null],
+      [4,"packages/named/code/main.ts","named",0,0,null,null,null],
+      [5,"packages/query/src/index.ts","query",0,0,null,null,null],
+      [6,"packages/query/src/split.browser.ts","split",0,0,null,null,null],
+      [7,"packages/query/src/split.node.ts","split",0,0,null,null,null],
+      [8,"packages/query/src/tools.ts","tool",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["apps/web/a.ts","packages/query/src/split.node.ts","static"]
+    ],
+    "package_entries": [
+      ["apps/web/package.json","web",0,"package",null,null],
+      ["package.json",null,1,"package",null,null],
+      ["packages/named/package.json","@w/named",0,"export",".","packages/named/code/main.ts"],
+      ["packages/named/package.json","@w/named",0,"export","./both","packages/named/code/a.ts"],
+      ["packages/named/package.json","@w/named",0,"export","./both","packages/named/code/b.ts"],
+      ["packages/named/package.json","@w/named",0,"package",null,null],
+      ["packages/query/package.json","@w/query",0,"export",".","packages/query/src/index.ts"],
+      ["packages/query/package.json","@w/query",0,"export","./split","packages/query/src/split.browser.ts"],
+      ["packages/query/package.json","@w/query",0,"export","./split","packages/query/src/split.node.ts"],
+      ["packages/query/package.json","@w/query",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["apps/web/package.json","@w/named","dependencies","workspace:*","@w/named",null,null,"[]"],
+      ["apps/web/package.json","@w/query","dependencies","^1.0.0","@w/query",null,null,"[]"]
+    ],
+    "package_mentions": [
+      ["apps/web/a.ts","@w/named",3,"@w/named",0],
+      ["apps/web/a.ts","@w/query",1,"@w/query",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

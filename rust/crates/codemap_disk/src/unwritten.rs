@@ -213,9 +213,10 @@ mod tests {
             names.sort_unstable();
             assert_eq!(names, ["Unwritten.ts", "written.ts"]);
             let mut entries = crate::entries(root);
-            entries.sort_unstable();
-            let entries: Vec<_> = entries.iter().map(|(name, is)| (&**name, *is)).collect();
-            assert_eq!(entries, [("extra.ts", false), ("lib", true), ("src", true)]);
+            entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            let entries: Vec<_> = entries.iter().map(|(name, kind)| (&**name, *kind)).collect();
+            let expected = [("extra.ts", Kind::File), ("lib", Kind::Folder), ("src", Kind::Folder)];
+            assert_eq!(entries, expected);
         });
         assert!(!exists(Path::new("lib/deep/a.ts")));
     }

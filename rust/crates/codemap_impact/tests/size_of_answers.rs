@@ -20,6 +20,7 @@ fn index_of(code: &str) -> (TempDir, Config, Connection) {
     let root = dunce::canonicalize(folder.path()).unwrap();
     fs::write(root.join("a.ts"), code).unwrap();
     let state = root.join(".codemap");
+    fs::create_dir_all(&state).unwrap();
     let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
     let need = Need { reader: "This test", churn: false, no_update: false };
     open_current(&config, &need, &mut |_| ()).unwrap();

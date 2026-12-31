@@ -468,7 +468,17 @@ fn a_package_has_the_modules_that_it_loads() {
     assert_eq!(callers(&root, "area"), ["main.py <module>"]);
     assert_eq!(callers(&root, "make"), ["main.py <module>"]);
     let list = unused(&root, "unimported-exports", "path_prefix=lib/,include_uncertain=1");
-    assert_eq!(list, ["HUGE no no_use_found -", "quiet no no_use_found -",]);
+    assert_eq!(
+        list,
+        [
+            "HUGE no no_use_found -",
+            "Point unknown called_from_outside -",
+            "SMALL unknown called_from_outside -",
+            "SMALL unknown handed_on tests/test_all.py:2",
+            "draw unknown handed_on main.py:5",
+            "quiet no no_use_found -",
+        ]
+    );
 }
 
 /// `requests` is another module for TypeScript than for Python.
@@ -586,7 +596,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     // Nobody installs it, and now a name can mean any module.
     write(&root, "pyproject.toml", "[project]\nname = \"shop\"\n");
     write(&root, "tools/any.py", "import importlib, sys\nimportlib.import_module(sys.argv[1])\n");
-    let certain = ["shop/_old.py", "shop/api.py", "tools/any.py", "tools/once.py"];
+    let certain = ["shop/_old.py", "shop/api.py", "tools/once.py"];
     assert_eq!(list(""), certain.map(|file| format!("{file} no no_use_found -")));
     let said = codemap(&root, &["query", "--recipe", "unreached-files"]).err;
     let open = "One place loads a Python module by a name that only the running program knows, the first one is tools/any.py:2.";
@@ -622,7 +632,7 @@ fn what_is_left_out_is_said_in_every_form(root: &Path) {
         let line = format!("{list} {more}");
         codemap(root, &line.split_ascii_whitespace().collect::<Vec<_>>())
     };
-    let words = "Left out, because something may use them: 1 that a decorator gets and may keep. `include_uncertain=1` lists them.";
+    let words = "Left out 1, because something may use them: 1 that a decorator gets and may keep. `include_uncertain=1` lists them.";
     let text = asked("").err;
     assert!(text.contains(words) && !text.contains("@codemap"), "{text}");
     let rows = asked("--json").err;

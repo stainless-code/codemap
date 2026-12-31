@@ -1,6 +1,7 @@
 //! `codemap apply` and `codemap rename`: change files.
 
 mod args;
+mod moving;
 mod print;
 mod rename;
 
@@ -27,6 +28,8 @@ use args::{Options, Source};
 const HELP: &str = include_str!("help.txt");
 const RENAME_HELP: &str = include_str!("rename-help.txt");
 const READER: &str = "This apply";
+
+pub(crate) use moving::run as run_move;
 
 pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
     let (command, args) = project.args.rest.split_first().expect("the command itself");

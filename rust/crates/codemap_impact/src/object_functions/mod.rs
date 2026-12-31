@@ -122,7 +122,7 @@ fn find_unread_imports(
         .map(|(step, one)| Importable { step, symbol_id: one.object_id, is_target: true })
         .collect();
     let in_components = find_imports_in_components(db, &importables)?;
-    let to_no_file = find_imports_to_no_file(db, &importables)?;
+    let to_no_file = find_imports_to_no_file(db, &importables, false)?;
     Ok(in_components.iter().chain(&to_no_file).map(|found| asked[found.step].id).collect())
 }
 

@@ -654,7 +654,7 @@ impl<'a> References<'a> {
             name => {
                 let Some(name) = name.as_ts_type_name() else { return };
                 if let (Some(root), _) = root_of(name) {
-                    self.look_up_as(root.start, IS_VALUE);
+                    self.look_up_as(root.start, IS_VALUE | IS_QUALIFIER);
                 }
                 if let TSTypeName::IdentifierReference(object) = name {
                     self.take_nothing_of(cx, object.name.as_str(), object.span.start);

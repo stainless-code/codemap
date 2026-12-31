@@ -3,6 +3,9 @@
 
 use codemap_db::unfollowed::{self, OTHER_LANGUAGES};
 use rusqlite::Connection;
+use rustc_hash::FxHashSet;
+
+use crate::sql::{json, rows};
 
 /// In which files something can be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +39,26 @@ impl Languages {
             found = Some(language);
         }
         Ok(found.unwrap_or(Self::All))
+    }
+
+    /// Leaves out the calls in files of another language.
+    pub(crate) fn keep_calls<T>(
+        self,
+        db: &Connection,
+        calls: &mut Vec<T>,
+        id: impl Fn(&T) -> i64,
+    ) -> rusqlite::Result<()> {
+        if self == Self::All || calls.is_empty() {
+            return Ok(());
+        }
+        let sql = format!(
+            "SELECT c.id FROM json_each(?) id CROSS JOIN calls c ON c.id = id.value {}",
+            self.condition("c.file_path")
+        );
+        let ids = json(&calls.iter().map(&id).collect::<Vec<_>>());
+        let kept: FxHashSet<i64> = rows(db, &sql, [ids], |row| row.get(0))?.into_iter().collect();
+        calls.retain(|call| kept.contains(&id(call)));
+        Ok(())
     }
 
     /// Goes behind other conditions of a query.

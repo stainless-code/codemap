@@ -72,6 +72,7 @@ struct Symbol {
     scope: i64,
     class_scope: Option<i64>,
     has_body: bool,
+    /// Of an enum, its members.
     value: Option<String>,
     /// JSON
     value_type: Option<String>,
@@ -149,7 +150,8 @@ struct Surface {
 
 const SYMBOLS: &str = "
     SELECT id, name, kind, signature, is_exported, is_default_export, scope_local_id,
-           class_scope_id, body_line_count, value, value_type, name_column_end - name_column_start
+           class_scope_id, body_line_count, IIF(kind = 'enum', members, value), value_type,
+           name_column_end - name_column_start
     FROM symbols WHERE file_path = ? ORDER BY id";
 const SCOPES: &str = "
     SELECT local_id, parent_local_id, kind, owner_symbol_name
@@ -250,6 +252,7 @@ impl Declarations {
                     "value_type",
                     "name_column_start",
                     "name_column_end",
+                    "members",
                 ],
             )
             .map(|row| {
@@ -257,10 +260,11 @@ impl Declarations {
                 let number = |place: usize| row[place].number().unwrap_or(0);
                 let texts = [0, 1, 2].map(|place| text(place).unwrap_or_default());
                 let flags = [number(3) != 0, number(4) != 0];
+                let value = if text(1) == Some("enum") { text(12) } else { text(8) };
                 Symbol {
                     class_scope: row[6].number(),
                     has_body: row[7].number().is_some(),
-                    value: text(8).map(str::to_owned),
+                    value: value.map(str::to_owned),
                     value_type: text(9).map(str::to_owned),
                     ..Symbol::new(0, texts, flags, [number(5), number(11) - number(10)])
                 }
@@ -375,7 +379,8 @@ impl Surface {
                 _ => symbol.scope,
             };
             let Some((place, top)) = places.find(scope, &symbol.name) else { continue };
-            let is_constant = symbol.kind == "const" && symbol.is_exported;
+            // `box[KEY]()` and `box[Key.Open]()` go by it.
+            let is_constant = matches!(&*symbol.kind, "const" | "enum") && symbol.is_exported;
             let shape = Shape::Symbol {
                 place: place.to_owned(),
                 name: symbol.name.clone(),

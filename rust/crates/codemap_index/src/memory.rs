@@ -2,11 +2,11 @@
 //! compare times. See "A question to a server" in `README.md`.
 
 use std::env;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_disk::{Clock, Remembered, noting};
-use codemap_project::{Config, state};
+use codemap_project::{Config, git, state};
 
 use crate::Problem;
 use crate::open::{Need, open};
@@ -31,6 +31,31 @@ struct Moment {
     names_in_state_dir: Vec<String>,
     /// Everything else that the look depended on.
     places: Remembered,
+    /// What Git lists, once somebody has asked. Nothing without a repository.
+    files: OnceLock<Option<Vec<String>>>,
+}
+
+/// An index that is up to date.
+#[derive(Debug)]
+pub struct Current {
+    pub db: Connection,
+    /// The one that is checked out, `""` without one.
+    pub commit: String,
+    pub files: KnownFiles,
+}
+
+/// The files that Git lists, for questions that read them. A server asks Git only
+/// once, as long as nothing changes.
+#[derive(Clone, Debug, Default)]
+pub struct KnownFiles(Option<Arc<Moment>>);
+
+impl KnownFiles {
+    /// Nothing if nobody remembers them, or without a repository.
+    pub fn get(&self, config: &Config) -> Option<&[String]> {
+        let list = || Some(git::list_files(&config.root, &[]).ok()??.into_iter().collect());
+        let moment = self.0.as_ref().filter(|moment| !moment.places.has_left_out())?;
+        moment.files.get_or_init(list).as_deref()
+    }
 }
 
 /// What tells one state of the index from another. Every run changes some of it.
@@ -63,10 +88,11 @@ impl Memory {
         config: &Config,
         need: &Need,
         look: impl FnOnce() -> Result<Option<(Connection, String)>, Problem>,
-    ) -> Result<Option<(Connection, String)>, Problem> {
+    ) -> Result<Option<Current>, Problem> {
+        let current = |(db, commit), moment| Current { db, commit, files: KnownFiles(moment) };
         // There, nothing tells a file from another one with the same times.
         if cfg!(windows) && env::var_os(ALSO_ON_WINDOWS).is_none() {
-            return look();
+            return Ok(look()?.map(|seen| current(seen, None)));
         }
         let settings = format!("{config:?}");
         // Several questions compare side by side, and nobody waits.
@@ -76,20 +102,19 @@ impl Memory {
             && (moment.churn || !need.churn)
             && let Some(db) = moment.recall(config)
         {
-            return Ok(Some((db, moment.commit.clone())));
+            return Ok(Some(current((db, moment.commit.clone()), Some(moment))));
         }
         let names_in_state_dir = state::names_of_others(&config.root, &config.state_dir);
         let clock = Clock::read(&state::passing_file(&config.state_dir));
         let (seen, mut notes) = noting(look);
-        let seen = seen?;
-        let Some((db, commit)) = &seen else { return Ok(None) };
+        let Some((db, commit)) = seen? else { return Ok(None) };
         notes.forget(&config.state_dir);
         let places = clock.ok().and_then(|clock| Remembered::of(notes, clock));
         let has_same_names =
             names_in_state_dir == state::names_of_others(&config.root, &config.state_dir);
         // A damaged index is for whoever reads it to notice.
         if let Some(places) = places.filter(|_| has_same_names)
-            && let Ok(index) = Index::of(db)
+            && let Ok(index) = Index::of(&db)
         {
             let moment = Moment {
                 config: settings,
@@ -98,10 +123,13 @@ impl Memory {
                 index,
                 names_in_state_dir,
                 places,
+                files: OnceLock::new(),
             };
-            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(moment));
+            let moment = Some(Arc::new(moment));
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&moment);
+            return Ok(Some(current((db, commit), moment)));
         }
-        Ok(seen)
+        Ok(Some(current((db, commit), None)))
     }
 }
 

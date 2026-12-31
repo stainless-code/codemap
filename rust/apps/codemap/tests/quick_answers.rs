@@ -28,6 +28,8 @@ const ROWS: &str = "
     UNION ALL SELECT 'edge', from_path, to_path, '' FROM dependencies
     ORDER BY 1, 2, 3, 4";
 
+const WORD: &str = "export";
+
 /// Xorshift: the same seed gives the same changes.
 struct Dice(u64);
 
@@ -67,8 +69,8 @@ impl Drop for Server {
     }
 }
 
-const FOLDERS: [&str; 7] =
-    ["src", "src/deep/er", "packages/one/src", "packages/two", "generated", "new", "dist"];
+const FOLDERS: [&str; 8] =
+    ["src", "src/deep/er", "packages/one/src", "packages/two", "generated", "new", "dist", "later"];
 const NAMES: [&str; 6] = ["a", "b", "c", "index", "util", "types"];
 
 impl World {
@@ -447,6 +449,9 @@ impl World {
                     ("app/.codemap/config.json", r#"{ "include": ["src", "later", "new"] }"#),
                     ("app/.codemap/config.json", r#"{ "include": ["src", "later", "new"] }"#),
                 ][usize::try_from(dice.roll(7)).unwrap()];
+                if text.contains("later") {
+                    drop(fs::remove_dir_all(self.at("app/later")));
+                }
                 self.write(place, text);
                 format!("{place}: {text}")
             }
@@ -538,6 +543,15 @@ impl Server {
         let answer = self.send("tools/call", &question);
         answer["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned()
     }
+
+    /// Where files have a word that is no name, of the files that Git lists.
+    fn places(&mut self) -> String {
+        let question = json!({ "name": "show", "arguments": { "name": WORD } });
+        let answer = self.send("tools/call", &question);
+        let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        let found: Value = serde_json::from_str(text).unwrap();
+        found["note"].as_str().unwrap_or_default().to_owned()
+    }
 }
 
 /// Files change and branches come and go while the server answers. What it says
@@ -592,6 +606,21 @@ fn go(seed: u64, rounds: u64, settings: &'static [&'static str], options: &[&str
             "seed {seed}, round {round}, {options:?}\nchanges: {:#?}\nserver:  {answer}\ncommand: {expected}",
             &last[last.len().saturating_sub(8)..]
         );
+        if dice.roll(3) == 0 {
+            let places = server.places();
+            let expected = world.codemap(&["show", "--json", WORD]);
+            let expected: Value = serde_json::from_str(&expected).unwrap();
+            let expected = expected["error"].as_str().unwrap();
+            assert!(
+                if places.is_empty() {
+                    !expected.contains("of code ha")
+                } else {
+                    expected.contains(&places)
+                },
+                "seed {seed}, round {round}, {options:?}\nchanges: {:#?}\nserver:  {places}\ncommand: {expected}",
+                &last[last.len().saturating_sub(8)..]
+            );
+        }
     }
     quick
 }

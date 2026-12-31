@@ -24,6 +24,11 @@ params:
     required: false
     default: true
     description: When true (default), the symbol must have @deprecated in its doc comment.
+  - name: replacement_from
+    type: string
+    required: false
+    default: ""
+    description: The module that exports the replacement, when its callers have to import it - a file of the project or a package.
 actions:
   - type: migrate-deprecated
     auto_fixable: false
@@ -42,6 +47,24 @@ codemap query --recipe migrate-deprecated --params symbol=now,replacement=Date.n
 codemap apply migrate-deprecated --params symbol=now,replacement=Date.now --dry-run
 codemap apply migrate-deprecated --params symbol=now,replacement=Date.now,require_deprecated=false --dry-run --force
 ```
+
+## A replacement from another module
+
+With `replacement_from`, each file also gets the import that it needs. It is a file of the project or a package:
+
+```bash
+codemap apply migrate-deprecated --params symbol=now,replacement=clock,replacement_from=src/lib/clock.ts --dry-run --force
+codemap apply migrate-deprecated --params symbol=formatDate,replacement=format,replacement_from=date-fns --dry-run --force
+```
+
+- **The new import is written like the old one:** relative or by an alias, with or without an ending, with its quotes, and as `import type` where only types are used.
+- **An import of that module that is there already gets the name too.** No second one appears.
+- **The old import goes** if nothing else in the file needs it. A line that becomes empty stays: run your formatter.
+- **A file stays whole** and is listed with a reason if the new name already means something else in it, if it loads modules with `require`, or if no import leads from there to the module.
+- **The replacement itself** may go on using the old symbol, and is listed.
+- **A cycle** that a new import closes is listed.
+
+A default export as the replacement isn't supported.
 
 ## What it changes
 

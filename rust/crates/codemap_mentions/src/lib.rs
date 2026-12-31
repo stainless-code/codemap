@@ -7,6 +7,8 @@ mod dotted;
 mod names;
 mod patterns;
 mod scan;
+mod strings;
+mod words;
 
 use std::sync::Arc;
 
@@ -20,6 +22,7 @@ use rustc_hash::FxHashSet;
 use comments::Comments;
 pub use dotted::{NameMention, find_name_mentions};
 use names::Names;
+pub use words::{WordMention, find_word_mentions};
 
 /// A larger file was written by a tool.
 const BIGGEST: u64 = 1_000_000;
@@ -34,6 +37,8 @@ pub struct Mention {
     /// In a comment, in documentation or behind a command such as `eslint`,
     /// which run nothing.
     pub is_note: bool,
+    /// Only the name in a string of code, which may load it or not.
+    pub is_string: bool,
 }
 
 /// A name in a text, with the files that it can mean.
@@ -41,6 +46,14 @@ pub(crate) struct Place {
     /// The byte where it starts.
     at: usize,
     paths: Paths,
+    is_string: bool,
+}
+
+impl Place {
+    /// Something loads these files, or an import would.
+    pub(crate) fn new(at: usize, paths: Paths) -> Self {
+        Self { at, paths, is_string: false }
+    }
 }
 
 /// Every use of one pattern shares its list.
@@ -93,7 +106,11 @@ fn text_files(config: &Config, given: Option<&[String]>) -> Result<Vec<String>, 
 fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
     let mut places = scan::names(text, named_in, names);
     let has_commands = patterns::has_commands(named_in);
-    if names::is_script(named_in) {
+    let is_code = names::is_script(named_in);
+    if is_code {
+        for place in &mut places {
+            place.is_string = strings::is_only_a_name(text, place.at, named_in);
+        }
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
     } else if has_commands {
@@ -108,23 +125,23 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
     let mut listed = FxHashSet::default();
     // A pattern can mean a thousand files, so its second use in a file isn't
     // listed again. A name is, because each place of it is one to look at.
-    let (mut notes, mut uses) = (FxHashSet::default(), FxHashSet::default());
+    let mut seen = FxHashSet::default();
     let mut mentions = Vec::new();
-    for Place { at, paths } in &places {
+    for Place { at, paths, is_string } in &places {
         let is_note =
             comments.has(*at) || has_commands && commands::only_looks(text, *at, named_in);
-        let seen = if is_note { &mut notes } else { &mut uses };
-        if !seen.insert(Arc::as_ptr(paths)) {
+        if !seen.insert((is_note, is_string, Arc::as_ptr(paths))) {
             continue;
         }
         let line = lines.at(*at);
         for path in &**paths {
-            if path != named_in && listed.insert((line, is_note, path)) {
+            if path != named_in && listed.insert((line, is_note, is_string, path)) {
                 mentions.push(Mention {
                     path: path.clone(),
                     named_in: named_in.to_owned(),
                     line,
                     is_note,
+                    is_string: *is_string,
                 });
             }
         }

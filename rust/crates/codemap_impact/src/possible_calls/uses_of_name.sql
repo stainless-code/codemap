@@ -1,6 +1,6 @@
 SELECT wanted.key AS name, (
-  SELECT json_group_array(call_id) FROM (
-    SELECT c.id AS call_id FROM reference_rows r
+  SELECT json_group_array(json_array(call_id, file_path, line_start)) FROM (
+    SELECT c.id AS call_id, f.path AS file_path, r.line_start FROM reference_rows r
     CROSS JOIN file_numbers f ON f.id = r.file
     LEFT JOIN call_rows c ON c.file = r.file
       AND c.line_start = r.line_start AND c.column_start = r.column_start
@@ -12,5 +12,5 @@ SELECT wanted.key AS name, (
       AND (c.id IS NULL OR c.id NOT IN (SELECT value FROM json_each(?)))
     LIMIT {limit}
   )
-) AS call_ids
+) AS uses
 FROM json_each(?) wanted

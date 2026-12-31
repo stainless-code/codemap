@@ -240,6 +240,8 @@ Codemap isn't version 1 yet, so nothing is built to let old and new work side by
 - **`in_file` and `--in-file` mean one file or one folder.** Before, they were the start of a path: `src` also changed `src2`, `_` matched any character, and `src/multi` found `src/multi.ts`. Write the whole file name now.
 - **`path_prefix` in `churn-complexity` and `duplicates` is taken letter by letter.** `_` and `%` no longer stand for anything else.
 - **`sarif`, `annotations` and `codeclimate` name files from the top of the repository.** Before, a project in `packages/a` got `src/x.ts`, which GitHub and GitLab don't find. Whoever added the folder in a script takes that out. The JSON and the table still count from the project.
+- **Lists of unused code only have what nothing uses.** `unimported-exports`, `exported-functions-without-callers` and `unreached-files` say so in `used`, `why` and `seen_at`, and count what they left out. `include_uncertain=1` lists that too: exports of a package without `"private": true`, of entry files, of files that nobody imports, and of modules that the code hands on whole. The columns `used_in_file`, `is_entry_file`, `entry_rule`, `reason` and `evidence_json` are gone, and `file_mentions` has a new one, `is_string`.
+- **`exported-functions-without-callers` lists more:** a call of another function with the same name no longer hides one.
 - **A gate fails when what it looks at isn't there:** a path in its `params` that leads nowhere, or `rule-violations` when the pattern of every rule matches no file. Before, it passed without a word. The message names the folder that was probably meant.
 - **Node isn't needed any more,** except to install with npm and for a `config.ts` with code in it.
 
@@ -259,6 +261,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **A variable may be called `promise`:** `(await promise).open()` leads to the method.
 - **A default class without a name has members,** and calls in it have a caller.
 - **`as const` is no longer a use of a name `const`.**
+- **`unused-imports` leaves `import "./init"` where the module does something when it's loaded.** Before, `apply` took the whole statement away, and the program with it.
 - **Types in JSDoc of JavaScript are uses:** `@type {import("./types").Doc}` and `@import { Doc } from "./types"`. Such a type was listed as unused.
 - **`declare module "x"` says what a module has.** An import from `"x"` leads to the declaration in it, if a package around the file has one, the nearest first. In `declare module "./events"`, a type of that module needs no import, so it's no longer listed as unused. Behind `export = name`, the members of the namespace `name` are found too, and `rename` refuses such a name if another file imports it: it used to change only the declaration.
 
@@ -271,6 +274,10 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **A parameter with a decorator and a `?` stands at its name.** `rename` refused it before.
 - **Each component of a statement has its own hooks,** and `0` can be the name of a member.
 
+**`impact`**
+
+- **A list of callers is only called complete if nobody else can hold the function.** "codemap knows of no place that may call it" was wrong for a function in `register({ … })`, `export default { … }` or `self.onmessage = …`, for a part of an object that is handed on, for `const { save } = await import(path)` and for `x[Keys.Run]()` on an unknown object. The answer now names the line. Uses of the name on unknown objects have their lines too.
+
 **Recipes**
 
 - **`unreached-files` leaves out `.ts` files that only declare something for everybody:** `declare global`, `declare module "x"`, `declare const`, or types without an `import` or `export`. The signature of such a variable, class or enum now begins with `declare`.
@@ -281,6 +288,10 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`unread-enum-members` and `files-by-untested-churn` are new:** enum members that nothing reads, and files that change often with few of their lines run by tests.
 - **`impact State.Gone` names the lines that read a member of an enum,** or says that none does.
 - **`package-mismatches` reads workflows with Windows line ends.**
+- **`impact` on a constant, a type or an enum names imports that lead nowhere or stand in a file whose code isn't read,** such as `.vue`. It used to say that it knows of no use.
+- **A project of Deno has its packages.** `deno.json` and `deno.jsonc` say where imports lead: `workspace`, `links`, `exports`, `imports`, `scopes` and `importMap`. In denoland/std, no import of another package led anywhere. `Deno.test` is a test, and `a_test.ts` the name of one. `changes` and `affected` compare the packages in `imports` like those of a `package.json`.
+- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
+- **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
 
 **Updates of packages**
 
@@ -293,6 +304,13 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`$$` in an import of an own package means `$$`.**
 - **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
 - **A Vue, Svelte or Astro page may have thousands of unclosed tags.** One of 700 KB took a minute or hit the time limit, and takes 10 ms now.
+
+**New**
+
+- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct. Also a tool of the servers.
+- **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
+- **`codemap apply migrate-deprecated` takes a replacement from another module.** With `replacement_from`, each file gets the import that it needs, and loses the old one.
+- **`./View.jsx` leads to `View.tsx`,** as in TypeScript.
 
 ### What depends on the TypeScript version
 
@@ -368,7 +386,7 @@ Looked at on 31 December 2026: each open issue without #829 to #841, tried with 
 | Issue                                                                                                                                                                       | State                                                  | Proof, or what is left                                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [#828](https://github.com/stainless-code/codemap/issues/828) values of CSS variables                                                                                        | Solved                                                 | `50-values-as-written.css` has the ten values of the issue. In cal.com, Actual and typescript-eslint, all 1,588 values are what the file says. New: `content` and other properties without `--` were in the table too (189 rows there), and are gone                                                                                                       |
-| [#820](https://github.com/stainless-code/codemap/issues/820) enum members that nothing reads                                                                                | Solved                                                 | `lessons/enums.json`, `not_found.rs`. In four projects, a text search finds no use of the 34 members that `unread-enum-members` lists. `impact State.Gone` names the reading lines, but as a refusal with exit code 1                                                                                                                                      |
+| [#820](https://github.com/stainless-code/codemap/issues/820) enum members that nothing reads                                                                                | Solved                                                 | `lessons/enums.json`, `not_found.rs`. In four projects, a text search finds no use of the 34 members that `unread-enum-members` lists. `impact State.Gone` names the reading lines                                                                                                                                                                         |
 | [#816](https://github.com/stainless-code/codemap/issues/816) a replaced function in `{ run }`                                                                               | Solved                                                 | `codemap_impact/tests/replaced.rs`. cal.com, Actual, nest and typescript-eslint have 4,266 calls to a function through an object, and none loses its certainty by this                                                                                                                                                                                     |
 | [#663](https://github.com/stainless-code/codemap/issues/663) start with a config file                                                                                       | Solved                                                 | 30 starts each of `show` with 300 files on a busy Mac, the fastest: 41 ms without a config file, 50 ms with `config.json`, 47 ms with `config.ts`. The issue has 64, 75 and 100 ms                                                                                                                                                                         |
 | [#623](https://github.com/stainless-code/codemap/issues/623) changed often and badly tested                                                                                 | Solved                                                 | Recipe `files-by-untested-churn`, `churn.rs`. It leaves out what the coverage doesn't know, and says how many files that are                                                                                                                                                                                                                               |
@@ -444,6 +462,7 @@ Step 7 comes after npm and not with it, because the Action and the tap would oth
 - [ ] The [limits after stage 4](#limits-set-before-we-start) hold, and no everyday job is over its limit, measured against 0.18.1 on a quiet machine
 - [ ] The release test passes with the packages as npm has them, not with a build from the checkout: on macOS, Linux and Windows, with an upgrade from 0.18.1 and the way back
 - [ ] `bun run known-answers` has no case that got worse
+- [ ] `rust/tasks/sweep.ts` finds nothing new in the projects that codemap doesn't know, made and real ones
 - [ ] Every platform of the release has run on a real machine or an emulator. The eight of the first group have passed all tests there
 - [x] Agents that 0.18.1 has set up start the new version and get an answer
 - [ ] `defineConfig`, the types of the settings and those of the `--json` answers are in the package, and a `config.ts` from 0.18.1 passes the type check

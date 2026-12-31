@@ -10,6 +10,15 @@ const IS_PLAIN: &str = "(t.signature GLOB t.kind || ' *')";
 
 const IS_NAMESPACE_CHAIN: &str = "r.to_name = '*' AND r.from_name != '*'";
 
+/// `save` in `const { save: go, open = … } = await import("./x")`. Its value says
+/// where it comes from, whatever stands between it and the load.
+const IS_PART_OF_LOAD: &str = r#"(NOT (t.signature GLOB t.kind || ' *') AND CASE
+    WHEN l.source IS NULL THEN t.value_type GLOB '[[]"require",[[]*'
+    ELSE json_extract(t.value_type, '$[0].import') IS l.source END)"#;
+
+/// Something may replace the value: `{ save = noop }`.
+const IS_UNCLEAR: &str = r#"'*,"or"[],]*'"#;
+
 const EXPORTS_OF_SPECIFIER: &str = "CROSS JOIN exports e ON e.file_path = s.file_path
     AND e.is_re_export = 0 AND COALESCE(e.re_export_imported_name, e.name) = s.local_name";
 
@@ -35,15 +44,6 @@ const LOADS_DEFAULT: &str = "EXISTS (
       AND (p.source = 'react' OR p.imported_name = 'default')
   )";
 
-fn is_any_imported_whole(files: &str) -> String {
-    format!(
-        "EXISTS (
-    SELECT 1 FROM {files} f
-    CROSS JOIN imports i ON i.resolved_path = f.file_path
-    CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace')"
-    )
-}
-
 /// What the step after a load takes: `save` for `.save`, `*` if none follows.
 fn taken_by_step(step: u32) -> String {
     format!(
@@ -55,12 +55,14 @@ fn taken_by_step(step: u32) -> String {
 
 /// Under which paths the wanted symbols can be reached, from which modules.
 pub(super) static PATHS: LazyLock<String> = LazyLock::new(|| {
-    let exported_as_namespace =
-        format!("CROSS JOIN whole_imports s ON s.module = n.file_path\n  {EXPORTS_OF_SPECIFIER}");
+    let exported_as_namespace = format!(
+        "CROSS JOIN imports i ON i.resolved_path = n.file_path
+  CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace'
+  {EXPORTS_OF_SPECIFIER}"
+    );
     format!(
         include_str!("paths.sql"),
         offers = OFFERS,
-        is_any_imported_whole = is_any_imported_whole("offers"),
         is_namespace_chain = IS_NAMESPACE_CHAIN,
         exported_as_namespace = exported_as_namespace,
         longest_path = LONGEST_PATH,
@@ -79,9 +81,10 @@ pub(super) static LOCALS_OUTSIDE_MOCKS: LazyLock<String> =
 fn locals(loads_read: &str) -> String {
     let (first, second) = (taken_by_step(1), taken_by_step(2));
     let taken_by_load = format!(
-        "CASE
+        r"CASE
            WHEN json_extract(t.value_type, '$[0].import') = l.source THEN {first}
            WHEN l.source IS NULL AND json_extract(t.value_type, '$[0]') = 'require'
+             AND t.value_type NOT GLOB {IS_UNCLEAR}
            THEN {second}
          END"
     );
@@ -90,11 +93,12 @@ fn locals(loads_read: &str) -> String {
         exports_of_specifier = EXPORTS_OF_SPECIFIER,
         is_namespace_chain = IS_NAMESPACE_CHAIN,
         entry_name = ENTRY_NAME,
-        is_any_imported_whole = is_any_imported_whole("modules"),
         is_mock = IS_MOCK,
         loads_read = loads_read,
         taken_by_load = taken_by_load,
         is_plain = IS_PLAIN,
+        is_part_of_load = IS_PART_OF_LOAD,
+        is_unclear = IS_UNCLEAR,
         test_load_names = TEST_LOAD_NAMES,
         loads_default = LOADS_DEFAULT,
     )

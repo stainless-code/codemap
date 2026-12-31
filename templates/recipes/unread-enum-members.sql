@@ -17,25 +17,26 @@ pieces AS (
     AND o.parent_name IS e.parent_name
 ),
 mentions AS MATERIALIZED (
-  SELECT
-    e.id, r.file_path, r.name, r.kind, r.line_start, r.column_start,
-    -- `State.Open`, and `State["Open"]`
-    (
-      SELECT m.name FROM "references" m
-      WHERE m.file_path = r.file_path AND m.line_start = r.line_start
-        AND m.kind = 'member' AND m.column_start IN (r.column_end + 1, r.column_end + 2)
-    ) AS member
+  SELECT e.id, r.id AS mention, r.file_path, r.name, r.kind,
+    r.line_start, r.column_start, r.column_end
   FROM pieces e
-  JOIN bindings b ON b.resolved_symbol_id = e.piece
-  JOIN "references" r ON r.id = b.reference_id
+  CROSS JOIN bindings b ON b.resolved_symbol_id = e.piece
+  CROSS JOIN "references" r ON r.id = b.reference_id
+),
+-- `State.Open`, and `State["Open"]`
+named_members AS MATERIALIZED (
+  SELECT m.id, m.mention, r.name AS member
+  FROM mentions m
+  CROSS JOIN "references" r ON r.file_path = m.file_path AND r.line_start = m.line_start
+    AND r.kind = 'member' AND r.column_start IN (m.column_end + 1, m.column_end + 2)
 ),
 read_members AS MATERIALIZED (
-  SELECT id, member FROM mentions WHERE member IS NOT NULL
+  SELECT id, member FROM named_members
   UNION
   -- `enum State { Open, Default = Open }`: the name is there once more.
   SELECT e.id, r.name
   FROM enums e
-  JOIN "references" r ON r.file_path = e.file_path
+  CROSS JOIN "references" r ON r.file_path = e.file_path
     AND r.line_start BETWEEN e.line_start AND e.line_end AND r.kind = 'value'
   GROUP BY e.id, r.name HAVING COUNT(*) > 1
 ),
@@ -62,7 +63,8 @@ uncertain AS MATERIALIZED (
     CASE
       WHEN EXISTS (
         SELECT 1 FROM mentions m
-        WHERE m.id = e.id AND m.kind = 'value' AND m.member IS NULL
+        WHERE m.id = e.id AND m.kind = 'value'
+          AND m.mention NOT IN (SELECT mention FROM named_members)
           -- An import and an export name the enum too.
           AND NOT EXISTS (
             SELECT 1 FROM import_specifiers s
@@ -107,7 +109,11 @@ SELECT
     ),
     e.line_start
   ) AS line_start,
-  iif(u.why IS NULL, 'no', 'uncertain') AS used,
+  CASE
+    WHEN u.why IS NULL THEN 'no'
+    WHEN u.why IN ('enum_used_as_whole', 'import_leads_nowhere') THEN 'possibly'
+    ELSE 'unknown'
+  END AS used,
   u.why
 FROM enums e
 CROSS JOIN params p

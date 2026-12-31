@@ -12,9 +12,11 @@ mod standard_library;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
+use codemap_disk::{Kind, is_dir};
 use rustc_hash::FxHashMap;
 
 use crate::memo::SharedMemo;
+use crate::paths::name_of;
 use roots::Roots;
 pub(crate) use roots::what_counts;
 use standard_library::{is_loaded_first, is_standard};
@@ -119,7 +121,12 @@ impl PythonModules {
     }
 
     /// Where `module` leads in this file: `a.b`, or `..a` with the dots.
+    /// Or a file by its place, `/tools/run.py` from the root.
     pub fn find(&self, file: &str, module: &str) -> Target {
+        if let Some(path) = module.strip_prefix('/') {
+            let is_there = self.file_in(around(path), name_of(path)).is_some();
+            return if is_there { Target::File(path.to_owned()) } else { Target::Missing };
+        }
         match self.found(file, module) {
             Ok(found) => found.into_file().map_or(Target::Folder, Target::File),
             Err(target) => target,
@@ -127,6 +134,9 @@ impl PythonModules {
     }
 
     fn found(&self, file: &str, module: &str) -> Result<Found, Target> {
+        if module.starts_with('/') {
+            return Err(Target::Missing);
+        }
         let name = module.trim_start_matches('.');
         let dots = module.len() - name.len();
         let mut names = name.split('.').filter(|name| !name.is_empty());
@@ -150,6 +160,9 @@ impl PythonModules {
 
     /// Whether a file would be the module if it were there.
     pub(crate) fn could_be_in(&self, file: &str, module: &str, path: &str) -> bool {
+        if let Some(place) = module.strip_prefix('/') {
+            return place == path;
+        }
         let name = module.trim_start_matches('.');
         let dots = module.len() - name.len();
         let place = name.replace('.', "/");
@@ -183,6 +196,9 @@ impl PythonModules {
 
     /// Where a new file could change an answer that leads to no file.
     pub(crate) fn folders_of(&self, file: &str, module: &str) -> Vec<String> {
+        if let Some(path) = module.strip_prefix('/') {
+            return vec![around(path).to_owned()];
+        }
         let mut folders: Vec<String> = Vec::new();
         if !module.starts_with('.') {
             folders.extend(self.starts_of(file).iter().map(|start| start.folder.clone()));
@@ -288,8 +304,13 @@ impl PythonModules {
 
     fn names_in(&self, folder: &str) -> Arc<Names> {
         self.folders.get(folder, || {
-            let entries = codemap_disk::entries(&self.root.join(folder));
-            Arc::new(entries.into_iter().collect())
+            let place = self.root.join(folder);
+            let entries = codemap_disk::entries(&place).into_iter().map(|(name, kind)| {
+                let is_link = kind == Kind::Link;
+                let is_folder = kind == Kind::Folder || is_link && is_dir(&place.join(&name));
+                (name, is_folder)
+            });
+            Arc::new(entries.collect())
         })
     }
 

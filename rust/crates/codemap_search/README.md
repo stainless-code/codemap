@@ -53,4 +53,5 @@ Whole commands are in `apps/codemap/tests/commands`. `tests/cases/patterns.jsonl
 - **Symbols on the same line** come in the order of the source. In the TypeScript version it depends on the index that SQLite uses.
 - **`show --print-sql --json`** gives the reason why a query isn't valid as JSON. The TypeScript version prints it as text.
 - **`show` says where a name is that no symbol has,** if it stands in code: in a language whose functions Codemap doesn't read, behind a syntax error, or in `export { a as b }`. The TypeScript version says only that there is no such symbol.
+- **`file` for a path that isn't in the index** says so and what may be meant: ``codemap file: `src/buton.ts` isn't in the index. Did you mean `src/button.ts`?`` The TypeScript version names an address that only a server knows, `codemap://files/src%2Fbuton.ts`.
 - **An expression with `\n` that finds nothing** gets the reason: each line is searched on its own.

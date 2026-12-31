@@ -7,11 +7,12 @@ mod manifests;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use codemap_text::is_python_manifest;
+use codemap_text::{DENO_CONFIGS, is_deno_config, is_python_manifest};
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
 
+use crate::deno;
 use crate::disk_state::{hash, hash_of_file};
 use crate::json;
 use crate::moved::Moved;
@@ -90,6 +91,10 @@ impl ResolverInputs {
             if codemap_disk::exists(&manifest) {
                 hashes.insert(key_of(root, &manifest), read_manifest(&manifest).0);
             }
+        }
+
+        for path in paths.iter().filter(|path| DENO_CONFIGS.contains(&name_of(path))) {
+            hashes.extend(deno::inputs_of(root, path));
         }
 
         let named = manifests.iter().filter(|manifest| manifest.has_workspaces());
@@ -208,6 +213,7 @@ pub fn find_python_manifests(project: &Project) -> Vec<String> {
 pub fn is_read_by_name(name: &str) -> bool {
     [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name)
         || LOCKFILES.contains(&name)
+        || is_deno_config(name)
         || is_python_manifest(name)
 }
 

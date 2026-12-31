@@ -53,6 +53,9 @@ impl About {
         args: &mut Value,
     ) -> Result<Option<Self>, Failure> {
         let root = args.as_object_mut().and_then(|args| args.shift_remove(ROOT));
+        if tool.name() == "move" {
+            check_move(own, root.as_ref().and_then(Value::as_str), args)?;
+        }
         if let Some(root) = root.as_ref().and_then(Value::as_str) {
             return Self::named(own, root);
         }
@@ -206,6 +209,23 @@ fn worktree_of(own: &Place, path: &str) -> Option<PathBuf> {
     (git::kinship(&own.root, &top) == Kinship::Worktree).then_some(top)
 }
 
+/// Git keeps the files of each worktree for itself.
+fn check_move(own: &Place, root: Option<&str>, args: &Value) -> Result<(), Failure> {
+    let start = root.map_or(&*own.root, Path::new);
+    let (from, to) = (args["from"].as_str(), args["to"].as_str());
+    let (Some(from), Some(to)) = (from, to) else { return Ok(()) };
+    let worktree = |path: &str| worktree_of(own, &start.join(path).to_string_lossy());
+    if worktree(from) == worktree(to) {
+        return Ok(());
+    }
+    Err(Failure::new(
+        400,
+        format!(
+            "codemap move: \"{from}\" and \"{to}\" are in two worktrees, and codemap only moves files within one."
+        ),
+    ))
+}
+
 /// Whether the path is in the project, or beside it in the same worktree.
 fn is_in(own: &Place, path: &str) -> bool {
     let path = paths::canonical(&paths::resolve(&own.root, path));
@@ -281,11 +301,18 @@ impl Worktrees {
         let checkout = &visit.checkout;
         let answered = checkout.call(stop, trust).and_then(|call| {
             about.check()?;
+            checkout.prepare(&call)?;
             // Not before its settings are known, or the first run goes by others.
             if let Some(quiet) = self.watch {
                 let label = format!("{}: {}", self.life.label, about.place.root.display());
                 let ends_without = Some(about.identity.clone());
-                checkout.watch(Follow { quiet, label, is_silent: true, ends_without });
+                checkout.watch(Follow {
+                    quiet,
+                    label,
+                    is_silent: true,
+                    ends_without,
+                    makes_folder: false,
+                });
             }
             let answer = answer(checkout, &call)?;
             about.check()?;
@@ -333,7 +360,7 @@ impl Worktrees {
 
     fn open(&self, About { place, identity, .. }: &About) -> Result<Arc<Checkout>, Refusal> {
         state::check_folder(&place.state_dir)?;
-        state::prepare(&place.state_dir)?;
+        make_folder(&place.root, &place.state_dir)?;
         let settings = Settings::unread(place.clone())?;
         let index = Index::new(&self.runs, Some(identity.clone()));
         let checkout = Checkout::new(settings, index, Arc::clone(&self.life));
@@ -374,6 +401,14 @@ impl Worktrees {
     }
 }
 
+/// Nobody makes a state folder while somebody else deletes one.
+static STATE_FOLDERS: Mutex<()> = Mutex::new(());
+
+pub(crate) fn make_folder(root: &Path, state_dir: &Path) -> Result<(), Refusal> {
+    let _held = STATE_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+    state::prepare_in(root, state_dir)
+}
+
 fn end_all(kept: &[Kept]) {
     for Kept { checkout, top, .. } in kept {
         checkout.end();
@@ -385,8 +420,15 @@ fn end_all(kept: &[Kept]) {
 
 /// Git leaves the folder of a deleted worktree if a run has written into it
 /// meanwhile. Only what is ours goes, and then the folders that are empty.
-fn tidy(top: &Path, state_dir: &Path) {
-    state::remove_written(state_dir);
+///
+/// Git may already make another worktree there, beginning with `.git`.
+pub(crate) fn tidy(top: &Path, state_dir: &Path) {
+    let _held = STATE_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let git = top.join(".git");
+    // Otherwise the folder above isn't ours to delete: Git may just have made it.
+    if !state::remove_written(state_dir, &|| !git.exists()) {
+        return;
+    }
     let above = state_dir.ancestors().skip(1).take_while(|folder| folder.starts_with(top));
     // Up to the first one with something in it.
     above.map(std::fs::remove_dir).take_while(Result::is_ok).for_each(drop);

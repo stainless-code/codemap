@@ -1,0 +1,111 @@
+{
+  "files": {
+    "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"module\": \"NodeNext\",\n    \"moduleResolution\": \"NodeNext\",\n    \"allowJs\": false\n  }\n}\n",
+    "src/helper.js": "export function greet(name) { return `hello ${name}`; }\n",
+    "src/helper.d.ts": "export type Greeting = string;\nexport declare function greet(name: string): Greeting;\n",
+    "src/esm.mjs": "export const esm = 1;\n",
+    "src/esm.d.mts": "export declare const esm: number;\nexport type Esm = number;\n",
+    "src/folder/index.js": "export const inside = 1;\n",
+    "src/folder/index.d.ts": "export declare const inside: number;\nexport type Inside = number;\n",
+    "src/main.ts": "import { greet } from \"./helper.js\";\nimport type { Greeting } from \"./helper.js\";\nimport type { Esm } from \"./esm.mjs\";\nimport { esm } from \"./esm.mjs\";\nexport const msg: Greeting = greet(\"world\");\nexport const e: Esm = esm;\n",
+    "src/bundled.ts": "import type { Greeting } from \"./helper\";\nimport type { Inside } from \"./folder\";\nimport { inside } from \"./folder\";\nexport const a: Greeting = \"\";\nexport const b: Inside = inside;\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 7,
+      "resolved": 7,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "src",
+      "src/folder"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "2cc84e471dc6350f6ed6d43bb7dd20af5f1bc9cb5cfb5127004e70401a9649df"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["src/bundled.ts","ts",0],
+      ["src/esm.d.mts","mts",0],
+      ["src/esm.mjs","mjs",0],
+      ["src/folder/index.d.ts","ts",0],
+      ["src/folder/index.js","js",0],
+      ["src/helper.d.ts","ts",0],
+      ["src/helper.js","js",0],
+      ["src/main.ts","ts",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["src/bundled.ts","a","const",0],
+      ["src/bundled.ts","b","const",0],
+      ["src/esm.d.mts","Esm","type",0],
+      ["src/esm.d.mts","esm","const",0],
+      ["src/esm.mjs","esm","const",0],
+      ["src/folder/index.d.ts","Inside","type",0],
+      ["src/folder/index.d.ts","inside","const",0],
+      ["src/folder/index.js","inside","const",0],
+      ["src/helper.d.ts","Greeting","type",0],
+      ["src/helper.d.ts","greet","function",0],
+      ["src/helper.d.ts","name","param",2],
+      ["src/helper.js","greet","function",0],
+      ["src/helper.js","name","param",1],
+      ["src/main.ts","e","const",0],
+      ["src/main.ts","msg","const",0]
+    ],
+    "imports": [
+      [1,"src/bundled.ts","./helper","import",1,"src/helper.js"],
+      [2,"src/bundled.ts","./folder","import",1,"src/folder/index.js"],
+      [3,"src/bundled.ts","./folder","import",0,"src/folder/index.js"],
+      [4,"src/main.ts","./helper.js","import",0,"src/helper.js"],
+      [5,"src/main.ts","./helper.js","import",1,"src/helper.js"],
+      [6,"src/main.ts","./esm.mjs","import",1,"src/esm.mjs"],
+      [7,"src/main.ts","./esm.mjs","import",0,"src/esm.mjs"]
+    ],
+    "import_specifiers": [
+      ["src/bundled.ts",1,"Greeting","Greeting","named",1],
+      ["src/bundled.ts",2,"Inside","Inside","named",1],
+      ["src/bundled.ts",3,"inside","inside","named",0],
+      ["src/main.ts",4,"greet","greet","named",0],
+      ["src/main.ts",5,"Greeting","Greeting","named",1],
+      ["src/main.ts",6,"Esm","Esm","named",1],
+      ["src/main.ts",7,"esm","esm","named",0]
+    ],
+    "exports": [
+      [1,"src/bundled.ts","a",0,0,null,null,null],
+      [2,"src/bundled.ts","b",0,0,null,null,null],
+      [3,"src/esm.d.mts","esm",0,1,null,null,null],
+      [4,"src/esm.d.mts","Esm",0,1,null,null,null],
+      [5,"src/esm.mjs","esm",0,0,null,null,null],
+      [6,"src/folder/index.d.ts","inside",0,1,null,null,null],
+      [7,"src/folder/index.d.ts","Inside",0,1,null,null,null],
+      [8,"src/folder/index.js","inside",0,0,null,null,null],
+      [9,"src/helper.d.ts","Greeting",0,1,null,null,null],
+      [10,"src/helper.d.ts","greet",0,1,null,null,null],
+      [11,"src/helper.js","greet",0,0,null,null,null],
+      [12,"src/main.ts","msg",0,0,null,null,null],
+      [13,"src/main.ts","e",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["src/bundled.ts","src/folder/index.js","static"],
+      ["src/bundled.ts","src/helper.js","static"],
+      ["src/main.ts","src/esm.mjs","static"],
+      ["src/main.ts","src/helper.js","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}
