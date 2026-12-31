@@ -374,13 +374,14 @@ fn a_package_of_the_project_keeps_its_name() {
         ("packages/plain/package.json", "{ \"name\": \"plain\", \"main\": \"./src/index.ts\" }\n"),
         ("packages/plain/src/index.ts", "export const plain = 1;\n"),
         ("packages/plain/src/b.ts", "export const b = 1;\n"),
+        ("packages/plain/lib/c.ts", "export const c = 1;\n"),
         (
             "packages/app/package.json",
             "{ \"name\": \"app\", \"dependencies\": { \"@app/core\": \"*\", \"plain\": \"*\" } }\n",
         ),
         (
             "packages/app/src/main.ts",
-            "import { a } from '@app/core/a';\nimport { a as same } from '@app/core';\nimport { plain } from 'plain';\nimport { b } from 'plain/src/b';\na + same + plain + b;\n",
+            "import { a } from '@app/core/a';\nimport { a as same } from '@app/core';\nimport { plain } from 'plain';\nimport { b } from 'plain/src/b';\nimport { c } from 'plain/lib/c';\na + same + plain + b + c;\n",
         ),
     ];
     let project = || {
@@ -401,6 +402,7 @@ fn a_package_of_the_project_keeps_its_name() {
                 .as_slice(),
         ),
         ("packages/plain/src/b.ts", "packages/plain/b.ts", &[main("plain/b")]),
+        ("packages/plain/lib", "packages/plain/src", &[main("plain/src/c")]),
         ("packages/app/src/main.ts", "packages/app/main.ts", &[]),
     ] {
         let moved = project().check_move(from, to);

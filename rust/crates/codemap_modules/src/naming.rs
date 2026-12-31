@@ -68,6 +68,21 @@ impl Modules {
             name.map(|name| name + query).ok_or(Unnamed::NoName)
         })
     }
+
+    /// Whether an import has the path of `target` in its package. `lib/lib/a` leads
+    /// to `src/a.ts` too, because a build could have made the one from the other.
+    pub fn is_path_in_package(&self, file: &str, specifier: &str, target: &str) -> bool {
+        self.look(|| {
+            let specifier = without_query(specifier);
+            let package = self.resolver.packages().package_of_import(file, specifier)?;
+            let path = specifier.strip_prefix(package.name()?)?.strip_prefix('/')?;
+            let (path, stem) = (split_ending(path).0, split_ending(target).0);
+            let own =
+                below(&package.folder, stem).filter(|_| package.field("exports").is_none())?;
+            Some(own == path || own.strip_suffix("/index") == Some(path))
+        })
+        .unwrap_or(false)
+    }
 }
 
 struct Naming<'a> {

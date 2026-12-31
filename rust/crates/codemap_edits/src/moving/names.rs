@@ -164,7 +164,9 @@ impl Names<'_> {
         };
         let new_target = self.plan.place_of(&target);
         let example = Example { file, specifier: name, target: &target };
-        if self.after.resolve(place, name, kind).as_deref() == Some(new_target) {
+        let is_lost = self.before.is_path_in_package(file, name, &target)
+            && !self.after.is_path_in_package(place, name, new_target);
+        if !is_lost && self.after.resolve(place, name, kind).as_deref() == Some(new_target) {
             // `../../src/a` leads from `src/lib` to `src/a` too, but nobody writes it.
             let is_short = is_way(name)
                 && place != file

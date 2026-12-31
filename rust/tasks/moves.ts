@@ -304,7 +304,7 @@ function correctSettings(
   for (const { file_path, line_start, text, reason } of left_alone) {
     if (
       !/tsconfig[^/]*\.json$/.test(file_path) ||
-      !reason.startsWith("it names ")
+      !/^it (?:names|leads to) /.test(reason)
     )
       continue;
     const path = join(root, file_path);
