@@ -57,6 +57,7 @@ impl<'a> Walk<'a> {
                 is_method: false,
                 scope: Some(0),
                 receiver: None,
+                is_constructor: false,
                 is_fixture: false,
             });
             return;
@@ -89,6 +90,7 @@ impl<'a> Walk<'a> {
             scope,
             callee,
             receiver,
+            is_constructor: false,
             is_fixture: false,
         };
         self.facts.calls.push(call);

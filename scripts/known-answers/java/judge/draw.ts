@@ -107,7 +107,6 @@ function draw(
   for (const key of found.slice(0, many)) {
     taken.add(key);
     const [file, method] = key.split("#") as [string, string];
-    const uses = [...(calls.get(key) ?? []), ...(references.get(key) ?? [])];
     write(`${what} ${method}`, {
       kind: "callers",
       question: question(method, file),
@@ -128,13 +127,27 @@ function draw(
         ],
       },
       unit: "functions",
-      answer: unique(
-        uses.map(([, from, , path]) => callerOrMethodAround(from!, path!)),
-      ),
+      answer: usersOf(key),
       found: FOUND,
       with_tests: true,
     });
   }
+}
+
+function usersOf(key: string): Item[] {
+  const isOther = ([, from, , path]: string[]) =>
+    `${from}#${path!.split(".").slice(0, 2).join(".")}` !== key;
+  const users = new Map<string, Item>();
+  for (const [, from, , path] of (calls.get(key) ?? []).filter(isOther))
+    users.set(`${from}#${path}`, callerOrMethodAround(from!, path!));
+  const callers = new Set(users.keys());
+  for (const [, from, line, path] of references.get(key) ?? []) {
+    const user = `${from}#${path}`;
+    if (callers.has(user)) continue;
+    const known = users.get(user) ?? callerOrMethodAround(from!, path!);
+    users.set(user, [known, `${from}:${line}`].flat());
+  }
+  return unique([...users.values()]);
 }
 
 const isShared = (key: string) => owners.get(short(key))!.size > 1;
@@ -194,7 +207,7 @@ for (const [key, types] of bases.slice(0, 5)) {
         "--recipe",
         "type-descendants",
         "--params",
-        `symbol_name=${name},file_path=${file},kind=${kinds.get(key)},max_depth=1,row_limit=-1`,
+        `symbol_name=${name},file_path=${file},max_depth=1,row_limit=-1`,
       ],
     },
     unit: "functions",

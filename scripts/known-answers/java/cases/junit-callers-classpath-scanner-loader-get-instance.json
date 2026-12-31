@@ -19,8 +19,14 @@
   },
   "unit": "functions",
   "answer": [
-    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java#ReflectionUtils"
+    [
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java#ReflectionUtils",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java#ReflectionUtils.classpathScanner"
+    ]
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: The call stands in the value of the field `classpathScanner`. The judge names the class around it, codemap the field, so both count."
+  ]
 }

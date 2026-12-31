@@ -157,11 +157,11 @@ public class Links {
             return null;
         }
 
-        void call(Tree tree, Element element, String called) {
+        void call(long line, Element element, String called) {
             var type = element == null ? null : element.asType();
             boolean isKnown = element != null && type.getKind() != TypeKind.ERROR && (element instanceof ExecutableElement);
             if (!isKnown) {
-                print("unknown", file, line(tree), in(), called);
+                print("unknown", file, line, in(), called);
                 return;
             }
             String[] place = place(element);
@@ -170,7 +170,7 @@ public class Links {
                 place = place(element.getEnclosingElement());
             }
             if (place != null) {
-                print("call", file, line(tree), in(), place[0], name(element), place[1]);
+                print("call", file, line, in(), place[0], name(element), place[1]);
             }
         }
 
@@ -179,7 +179,9 @@ public class Links {
             var selected = tree.getMethodSelect();
             String called = selected instanceof MemberSelectTree member ? member.getIdentifier().toString() : selected.toString();
             if (!called.equals("this") && !called.equals("super")) {
-                call(selected instanceof MemberSelectTree ? tree : selected, trees.getElement(getCurrentPath()), called);
+                // In a chain over many lines, the one with the name.
+                long end = trees.getSourcePositions().getEndPosition(unit, selected);
+                call(unit.getLineMap().getLineNumber(end - 1), trees.getElement(getCurrentPath()), called);
             }
             return super.visitMethodInvocation(tree, null);
         }
@@ -195,7 +197,7 @@ public class Links {
                     print("call", file, line(tree), in(), place[0], typeName(element) + "." + typeName(element), place[1]);
                 }
             } else {
-                call(tree, element, tree.getIdentifier().toString());
+                call(line(tree), element, tree.getIdentifier().toString());
             }
             return super.visitNewClass(tree, null);
         }

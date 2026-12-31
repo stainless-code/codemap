@@ -40,18 +40,23 @@ const SCRIPTS_ONLY: [&str; 4] =
 
 /// They leave out files of a language, although codemap follows its names: nobody has
 /// compared these lists with another judge, or its compiler says it already.
-const LEFT_OUT: [(&str, &str, &str); 6] = [
+const LEFT_OUT: [(&str, &str, &str); 10] = [
     ("unimported-exports", "go", FUNCTIONS_OF_GO),
     ("unreached-files", "go", FUNCTIONS_OF_GO),
     ("exported-functions-without-callers", "rust", UNUSED_IN_RUST),
     ("unimported-exports", "rust", UNUSED_IN_RUST),
     ("unreached-files", "rust", UNUSED_IN_RUST),
     ("unused-imports", "rust", "`cargo check` lists every `use` that a file of Rust doesn't need."),
+    ("exported-functions-without-callers", "java", UNUSED_IN_JAVA),
+    ("unimported-exports", "java", UNUSED_IN_JAVA),
+    ("unreached-files", "java", UNUSED_IN_JAVA),
+    ("unused-imports", "java", "An editor for Java marks them."),
 ];
 const FUNCTIONS_OF_GO: &str =
     "For functions of Go that nobody calls, ask `exported-functions-without-callers`.";
 const UNUSED_IN_RUST: &str =
     "`cargo check` lists what its own crate doesn't use. For a `pub` name, ask `codemap impact`.";
+const UNUSED_IN_JAVA: &str = "Annotations, reflection and service files can use anything in Java. For one name, ask `codemap impact`.";
 
 /// Parameters with a file that the question is about.
 const FILES: [&str; 5] = ["target", "file_path", "define_in", "entry", "module"];

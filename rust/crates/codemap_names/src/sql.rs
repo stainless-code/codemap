@@ -28,7 +28,7 @@ impl Chosen {
 /// Files of a language whose calls and bases aren't followed with those of the others:
 /// nobody does, or `rust.rs`.
 pub(crate) const FOLLOWED_ELSEWHERE: &str =
-    "(SELECT path FROM other_language_files WHERE language NOT IN ('python', 'go'))";
+    "(SELECT path FROM other_language_files WHERE language NOT IN ('python', 'go', 'java'))";
 
 /// Reads columns without copying texts that are already known.
 pub(crate) trait Columns {

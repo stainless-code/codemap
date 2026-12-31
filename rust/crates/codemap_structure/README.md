@@ -1,6 +1,6 @@
 # codemap_structure
 
-Reads languages by a table: which node of the tree is a function, a type, a call. That gives [level 1](../../../docs/plans/rust.md#levels-of-a-language) and nothing more: what is in a file, not what its names mean elsewhere.
+Reads languages by a table: which node of the tree is a function, a type, a call. That gives [level 1](../../../docs/plans/rust.md#levels-of-a-language), what is in a file. For Java it also writes down what level 2 needs: imports, names of types, what a type extends, and the way to the object of each call. `codemap_names` finds out what they mean.
 
 ```rust
 if let Some(language) = Language::of(path) {
@@ -18,12 +18,15 @@ Only `codemap_index`, through [`languages.rs`](../codemap_index/src/languages.rs
 - **Overloads** are rows of their own.
 - **`signature`** is the code up to the body, without annotations at the start and on one line.
 - **`is_exported`** is `public`, and what an interface has without `private`.
-- **Calls** have the name as it is written, `items.add` or `Map.Entry` for `new Map.Entry<>()`. They are candidates: nothing says which of several methods with that name is meant, so none has a target.
+- **Calls** have the name as it is written, `items.add` or `Map.Entry` for `new Map.Entry<>()`. `receiver_type` is the way to the object, in the words of [written-types.md](../../../docs/plans/written-types.md).
 - **Complexity:** `if`, loops, `catch`, `? :`, each `case` with a value, `&&` and `||`. A function in another one counts for both. `cognitive_complexity` follows the [paper](https://www.sonarsource.com/docs/CognitiveComplexity.pdf), without its point for recursion: an overload with the same name looks the same.
 - **Copied code:** names, words and values are tokens. Brackets and commas are in the list, but don't count towards `minTokens`.
 - **Notes** such as `TODO:` and `FIXME(anna):` count only in comments.
 
-Imports, annotations and what a type extends have no rows yet.
+- **Imports** are as they are written, `a.b.*` for an open one. `scopes.owner_symbol_name` of the file is its package.
+- **References** are names of types, `Limits` of `Limits.MAX`, and as `member` each method that is called on something or passed on as `Limits::check`.
+- **`value_type`** of a field, a method and a value of an enum is the written type. Nothing for a `T`: outside of the type, nobody knows which type stands for it.
+- **Tests** are methods with `@Test`, any other annotation that ends with `Test`, `@TestFactory` or `@TestTemplate`, and `test…` in a class that extends a `TestCase`. **Annotations** are rows of `decorators`.
 
 ## Files with a mistake, or newer than the grammar
 
@@ -63,31 +66,38 @@ On 31 December 2026, compared with javac 17's own parser: types, methods, fields
 
 The queries that come with the grammars (`tags.scm`) aren't used: that of Java has no enum, record, constructor or field, and none says where a function belongs or how it is called from outside.
 
-## Where this stands
+## Links
 
-Java at level 1 works in all commands. 31 December 2026.
+A name of a type means, in this order: a class in the function around it, a type in the class around it or in one of its bases, an import, the own package, and `import a.b.*`. The files say themselves which package they are, so no Gradle and no Maven is read. If two modules have the same full name, the nearest one counts.
 
-**Level 1 alone is thin for Java.** Names are what it has, and in Java many methods share theirs: only 34 to 37 % of the methods outside of tests in gson, JUnit and Spring Boot have a name of their own, and 42 to 62 % of all calls use a name that several methods have. So `impact` can't say much more than a search does. The [115 questions](../../../scripts/known-answers/README.md) for level 2 show it: asked at level 1, the answers have 286 right items and 3,234 wrong ones, all of them marked as candidates. What it does add: sizes, complexity and copied code for the whole project, the method around a hit, and one method (5 to 7 lines) instead of its whole file (200 to 430 lines).
+A call goes to the method of the written type, or of its nearest base. `codemap_names/src/calls/java.rs` has the rules, and `codemap_index/tests/updates/written_java.rs` a known answer for each. **Open stays what the text doesn't say:** the parameter of a lambda, `list.get(0)`, a `T` from outside, and a method that a class of a library may have, too.
 
-**Level 2 looks good, because Java writes its types down.** `judge/Ways.java` asks for each call what the text alone says about the class of its object, and then asks javac's analysis. It is a probe that goes by simple names and doesn't even read the imports:
+**Overloads** that take as many arguments aren't told apart. The call then has no `callee_symbol_id`, and `receiver_symbol_id` is the type that declares them. `impact` counts all overloads of a type as one, so there it is certain.
 
-| Calls in the library, without tests                               |  gson | commons-lang |  JUnit |
-| ----------------------------------------------------------------- | ----: | -----------: | -----: |
-| Lead to one method of the project, and that is right              | 1,443 |        3,927 |  5,635 |
-| **Lead to one method, and that is wrong**                         | **0** |        **5** | **10** |
-| Said to lead out of the project, and that is right                | 1,204 |        4,821 |  6,839 |
-| Said to lead out of it, but the method is in the project          |    10 |           17 |    585 |
-| Overloads with as many parameters: their types decide             |   141 |        1,289 |  1,848 |
-| Several types have the name: package and imports decide           |    10 |          200 |    834 |
-| Open: a method of the project has the name, the class isn't known |    21 |          190 |    667 |
+On 31 December 2026, against javac's analysis (`scripts/known-answers/java/judge`), with tests. No rule was made for the last two projects before they were measured, and three were afterwards, because of Guava: for a second copy of a module, for a class that extends one of a library, and for two `import static` of one name.
 
-The 15 wrong ones are types with the same name and methods of a base. Nearly all that are missing come from static imports.
+| Links                                      |   gson | commons-lang |   JUnit |   jsoup |   Guava |
+| ------------------------------------------ | -----: | -----------: | ------: | ------: | ------: |
+| Calls that lead to one method              |  9,033 |       31,424 |  31,979 |  17,498 |  74,169 |
+| **of these wrong**                         |      0 |            0 |      24 |       1 |      35 |
+| Calls that lead to the overloads of a type |  2,791 |       13,658 |  11,212 |   4,531 |   8,236 |
+| **of these wrong**                         |      0 |            0 |       4 |       0 |       0 |
+| `Type::method`, all right                  |     28 |          531 |     781 |      35 |     307 |
+| Calls into the project that stay open      |     73 |          629 |   2,536 |     793 |   3,560 |
+| Files that use another one                 |  1,374 |        1,899 |  10,399 |   1,426 |  10,717 |
+| of these wrong / missing                   | 0 / 26 |      1 / 104 | 5 / 669 | 1 / 124 | 9 / 758 |
 
-**Next is level 2,** by [its plan](../../../docs/plans/java.md).
+Missing uses between files are those that no name says: `order.first().price()` uses the file with `price`. `affected` gets there over the file of `Order`, which names it.
+
+**The [115 questions](../../../scripts/known-answers/README.md)** that were drawn before: 119 of 140 cases are all right, with those for level 1. No certain caller is wrong: the 158 other rows say themselves that they go through an interface or a base class and may run another method.
+
+**Costs:** Spring Boot (9,186 files) takes 130 billion instructions instead of 73 at level 1, 390 MB of memory instead of 210, and its index 420 MB instead of 200. A project in TypeScript pays nothing: Excalidraw takes 23.6 billion instructions with and without it, cal.com 56.4 to 57.3.
 
 **Not done:**
 
-- `import`, annotations, `extends` and `implements` have no rows, and tests aren't known as tests.
+- Overloads by the types of their arguments, and the elements of `List<Store>`.
+- The lists of unused code leave Java out: annotations, reflection and `META-INF/services` can use anything.
+- `rename`, `move` and `delete`.
 - `aarch64-unknown-linux-ohos` isn't built with a grammar: there was no SDK. The other 18 targets are, also with six more grammars.
 
 **Other languages, measured and not built** (what each adds to the program, in brackets packed): C# 5.7 MB (0.42), Kotlin 3.6 (0.37), C++ 3.5 (0.34), Ruby 2.2 (0.22), PHP 0.9 (0.14), C 0.7 (0.12), Swift 17.7 (1.19). The start stays below 10 ms with all of them. `mago-syntax` reads PHP faster than its grammar, but brings about 50 crates, among them `blake3` with C and assembler, and a second `notify`. In C and C++, nearly half of all files have a part that the grammar can't read.
@@ -97,7 +107,7 @@ The 15 wrong ones are types with the same name and methods of a base. Nearly all
 ```bash
 cargo test -p codemap_structure
 cargo test -p codemap --test java                       # in all commands, beside TypeScript
-cargo test -p codemap_index --test updates java
+cargo test -p codemap_index --test updates java            # random edits, and a known answer for each rule
 just fast && cd ..
 bun run known-answers --program rust/target/fast/codemap --data scripts/known-answers/java
 cd rust/crates/codemap_structure/judge                  # these need a JDK 17
