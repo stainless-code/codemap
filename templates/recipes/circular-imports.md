@@ -15,7 +15,7 @@ params:
 actions:
   - type: review-import-cycle
     auto_fixable: false
-    description: "The file imports itself through other files; `path` is the shortest way back. Read a file on it to see what the import is for."
+    description: "The file imports itself through other files; `path` is the shortest way back, and `line_start` the import where it begins. Look there at what the file needs from the next one."
 ---
 
 Files that import themselves through other files, grouped by cycle, with the shortest way around.
@@ -26,6 +26,8 @@ One row for every file that imports itself through other files, with the shortes
 src/cart.ts -> src/price.ts -> src/cart.ts
 src/apps.ts -lazy-> src/setup.tsx -> src/apps.ts
 ```
+
+`line_start` is the line of the first import on this way, so in `src/cart.ts` the one of `src/price.ts`. To break the cycle, one of the imports on the way has to go.
 
 An arrow means "imports". `-lazy->` is an `import()`, `-type->` a type-only import or re-export.
 

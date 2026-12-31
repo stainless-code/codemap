@@ -91,6 +91,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   codemap affected: `$lib/APIClient` in src/lib/components/NavMenu.svelte and 14 more imports lead to no file, and may mean ones that this change reaches, so tests may be missing.
   ```
 
+- **`impact` names an import that leads to the target only under a condition.** With `"#state": { "browser": "./client.js", "default": "./server.js" }` in a `package.json`, the index follows an import of `#state` to `server.js`. For `update` in `client.js`, the TypeScript version says that nobody may call it. Here follows ``1 file imports it only under the condition `browser`, first src/index.js:1``, in JSON as `conditional_imports` in `not_checked`. It reads only the `package.json` files above the target. `uses_under_conditions` gives all of these uses for the lists of unused code.
 - **`affected` counts files that no test imports:** setup files, configs of a test runner, workers, child processes, mocks and all conditions of a package (see above). `a.test.mjs`, `.mts`, `.cjs` and `.cts` are tests too. The TypeScript version says "No test file imports" them.
 
   Compared with the files that each test really loads in Vitest, in three projects: all pairs of file and test are in the lists for nest (48,549) and hono (2,469). In xstate 22 of 13,588 are missing, and those answers are `unresolved`.

@@ -5,6 +5,7 @@
 
 mod project;
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use project::codemap;
@@ -445,4 +446,204 @@ export namespace util {
             "recipe.ts Recipe in_own_file only_in_own_file recipe.ts:2"
         ]
     );
+}
+
+/// Nobody imports `index.ts` of a package, others do, from its build.
+#[test]
+fn an_entry_that_is_a_build_offers_what_its_source_has() {
+    let package = |name: &str, target: &str| {
+        json!({ "name": name, "version": "1.0.0", "exports": { ".": target } }).to_string()
+    };
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"all","private":true,"workspaces":["packages/*"]}"#,
+        "packages/router/package.json": package("router", "./dist/production/index.d.ts"),
+        "packages/router/index.ts": "export function offered() {}\n",
+        "packages/runner/package.json": package("runner", "./dist/node/runner.js"),
+        "packages/runner/src/runner/index.ts": "export function offered() {}\n",
+        "packages/runner/src/other.ts": "export function dead() {}\n",
+        "packages/lost/package.json": package("lost", "./dist/bundle.js"),
+        "packages/lost/src/main.ts": "export function nobody_knows() {}\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport \"./packages/router/index\";\nimport \"./packages/runner/src/runner\";\nimport \"./packages/runner/src/other\";\nimport \"./packages/lost/src/main\";\ntest(\"a\", () => {});\n",
+    }));
+    let outside = |file: &str| format!("{file} unknown called_from_outside");
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let words = &["file_path", "used", "why"];
+        assert_eq!(
+            list(&root, recipe, "include_uncertain=1", words),
+            [
+                outside("packages/lost/src/main.ts"),
+                outside("packages/router/index.ts"),
+                "packages/runner/src/other.ts no no_use_found".to_owned(),
+                outside("packages/runner/src/runner/index.ts"),
+            ],
+            "{recipe}"
+        );
+    }
+}
+
+/// Both say that others get it: one publishes its folder, one the folder of its build.
+#[test]
+fn a_private_package_with_a_config_for_publishing_offers_its_entries() {
+    let package = |more: &str| {
+        format!(r#"{{"name":"client","private":true,"exports":{{"./old":"./src/old.ts"}}{more}}}"#)
+    };
+    let used = |more: &str| {
+        let (_folder, root) = project(&json!({
+            "package.json": package(more),
+            "src/old.ts": "export const query = 1;\n",
+            "a.test.ts": "import { test } from \"vitest\";\nimport \"./src/old\";\ntest(\"a\", () => {});\n",
+        }));
+        list(&root, "unimported-exports", "include_uncertain=1", &["name", "used", "why"])
+    };
+    assert_eq!(used(""), ["query no no_use_found"]);
+    let published = r#","publishConfig":{"access":"public"}"#;
+    assert_eq!(used(published), ["query unknown called_from_outside"]);
+}
+
+/// Another tool builds them, and only its own config says from what.
+#[test]
+fn a_package_that_names_no_entry_leaves_a_doubt() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"all","private":true}"#,
+        "modules/store/package.json": r#"{"name":"store","version":"1.0.0"}"#,
+        "modules/store/src/index.ts": "export { A } from \"./a\";\n",
+        "modules/store/src/a.ts": "export const A = 1;\nexport const B = 1;\n",
+        "modules/app/package.json": r#"{"name":"app","private":true}"#,
+        "modules/app/src/index.ts": "export const C = 1;\n",
+        "modules/rush/package.json": r#"{"name":"rush","main":"./lib-commonjs/index.js","types":"./dist/x.d.ts"}"#,
+        "modules/rush/src/index.ts": "export const D = 1;\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport \"./modules/store/src/index\";\nimport \"./modules/app/src/index\";\nimport \"./modules/rush/src/index\";\ntest(\"a\", () => {});\n",
+    }));
+    let rows = list(&root, "unimported-exports", "include_uncertain=1", &WORDS[..4]);
+    assert_eq!(
+        rows,
+        [
+            "modules/app/src/index.ts C no no_use_found",
+            "modules/rush/src/index.ts D unknown called_from_outside",
+            "modules/store/src/a.ts A possibly passed_on",
+            "modules/store/src/a.ts B no no_use_found",
+            "modules/store/src/index.ts A possibly called_from_outside",
+        ]
+    );
+}
+
+/// A question about files leaves the names out, because reading all scripts takes long.
+#[test]
+fn a_question_about_files_takes_no_names_from_the_next_one() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "src/presets.ts": "export const presets = [\"useCart\", \"../lib/all\"];\n",
+        "src/cart.ts": "export function useCart() {}\n",
+        "lib/all.ts": "export * from \"../src/cart\";\n",
+    }));
+    let files = "SELECT file_path FROM uncertain_uses WHERE name = '*'";
+    let names = "SELECT file_path, name FROM uncertain_uses WHERE why = 'named_in_text'";
+    let batch = json!({ "statements": [files, names, files] }).to_string();
+    fs::write(root.join("batch.json"), batch).unwrap();
+    let answer = codemap(&root, &["query", "batch", "--file", "batch.json"]);
+    let answers: Value = serde_json::from_str(&answer.out).unwrap();
+    assert_eq!(answers[1], json!([{ "file_path": "src/cart.ts", "name": "useCart" }]));
+    assert_eq!(answers[0], json!([]));
+    assert_eq!(answers[2], json!([]));
+    let exports = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    let row = "lib/all.ts * possibly loaded_by_computed_name src/presets.ts:1".to_owned();
+    assert!(exports.contains(&row), "{exports:?}");
+}
+
+/// The folder of the file is known, so there is nothing to guess, not even in a test. In
+/// other strings of a test, a path can be anything, but its tool loads what a config names.
+#[test]
+fn a_path_from_its_own_folder_means_one_file() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "spec/heap.spec.ts": "\
+import { test } from \"vitest\";
+import \"../src/all\";
+const helpers = path.join(import.meta.dirname, 'lib', 'helpers.js');
+// join(__dirname, \"lib/noted.js\")
+const other = resolve(root, \"lib/other\");
+test(\"a\", () => run(helpers, new URL(\"./worker.ts\", import.meta.url)));
+",
+        "spec/lib/helpers.js": "export function record() {}\nexport default function start() {}\n",
+        "spec/lib/noted.js": "export function note() {}\n",
+        "spec/lib/other.js": "export function other() {}\n",
+        "spec/worker.ts": "export function work() {}\n",
+        "src/lib/helpers.js": "export function far() {}\n",
+        "src/all.ts": "import \"./lib/helpers\";\nimport \"../spec/lib/noted\";\nimport \"../spec/lib/other\";\n",
+        "tests/vitest.config.ts": "export default { test: { globalSetup: [\"./utils/setup.ts\"] } };\n",
+        "tests/utils/setup.ts": "export default function setup() {}\n",
+    }));
+    let rows = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    let of_config = |row: &String| row.starts_with("tests/vitest");
+    let rows: Vec<String> = rows.into_iter().filter(|row| !of_config(row)).collect();
+    assert_eq!(
+        rows,
+        [
+            "spec/lib/helpers.js default possibly loaded_by_computed_name spec/heap.spec.ts:3",
+            "spec/lib/helpers.js record possibly loaded_by_computed_name spec/heap.spec.ts:3",
+            "spec/lib/noted.js note no no_use_found -",
+            "spec/lib/other.js other no no_use_found -",
+            "spec/worker.ts work possibly loaded_by_computed_name spec/heap.spec.ts:6",
+            "src/lib/helpers.js far no no_use_found -",
+            "tests/utils/setup.ts default possibly loaded_by_computed_name tests/vitest.config.ts:1",
+        ]
+    );
+}
+
+/// A list of names, a template that makes them, the path of the file, and a page that
+/// shows how to import it.
+#[test]
+fn a_text_that_names_an_export_leaves_a_doubt() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "vitest.config.ts": "export default { test: { globalSetup: [\"./test/prepare.ts\"] } };\n",
+        "test/prepare.ts": "export function build() {}\nexport default function start() { build(); }\n",
+        "src/presets.ts": "\
+export const presets = [\"useCart\", \"open\", \"Shape\"];
+export const maker = (kind: string) => `createLazy${kind}Part`;
+export const hook = (kind: string) => `use${kind}`;
+// \"useNote\"
+export const server = resolve(folder, \"runtime/server\");
+export const code = `import { written } from \"~/cart\";`;
+",
+        "src/cart.ts": "\
+export function useCart() {}
+export function useNote() {}
+export function useTest() {}
+export function open() {}
+export function createLazyIfPart() {}
+export function createLazyPart() {}
+export type Shape = 1;
+export const highlight = () => 1;
+export const taught = () => 1;
+export const written = () => 1;
+",
+        "src/runtime/server.ts": "export function serve() {}\n",
+        "docs/page.mdx": "Text\n\n```ts\nimport { taught as t } from \"@/src/cart\";\nimport { highlight } from \"@/src/other\";\n```\n",
+        "CHANGELOG.md": "```ts\nimport { highlight } from \"@/src/cart\";\n```\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport \"./src/cart\";\nimport \"./src/presets\";\nimport \"./src/runtime/server\";\nimport \"./test/prepare\";\ntest(\"useTest\", () => {});\n",
+    }));
+    let rows = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    let of_presets = |row: &String| row.starts_with("src/presets.ts") || row.starts_with("vitest");
+    let rows: Vec<String> = rows.into_iter().filter(|row| !of_presets(row)).collect();
+    assert_eq!(
+        rows,
+        [
+            "src/cart.ts Shape no no_use_found -",
+            "src/cart.ts createLazyIfPart possibly named_by_computed_name src/presets.ts:2",
+            "src/cart.ts createLazyPart no no_use_found -",
+            "src/cart.ts highlight no no_use_found -",
+            "src/cart.ts open no no_use_found -",
+            "src/cart.ts taught possibly named_in_text docs/page.mdx:4",
+            "src/cart.ts useCart possibly named_in_text src/presets.ts:1",
+            "src/cart.ts useNote no no_use_found -",
+            "src/cart.ts useTest no no_use_found -",
+            "src/cart.ts written possibly named_in_text src/presets.ts:6",
+            "src/runtime/server.ts serve possibly loaded_by_computed_name src/presets.ts:5",
+            "test/prepare.ts build possibly loaded_by_computed_name vitest.config.ts:1",
+            "test/prepare.ts default possibly loaded_by_computed_name vitest.config.ts:1",
+        ]
+    );
+    let functions = list(&root, "exported-functions-without-callers", "", &["file_path", "name"]);
+    assert!(!functions.iter().any(|row| row == "test/prepare.ts start"), "{functions:?}");
 }

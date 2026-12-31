@@ -27,7 +27,7 @@ planned.look(|| is_file(&new_path)); // true, and the disk is as before
 
 ## What it compares
 
-For each path that somebody asked for, also if nothing was there: the disk, the number of the file, its size, and the times of the last change of its content and of its settings (`ctime`). Behind a link, the same for what it leads to. A folder has another time as soon as a name in it comes, goes or changes. That counts only if somebody has read its names: of a folder that was only asked for its kind or its real path, such as `/tmp` above a project, only the disk and the number count. `lstat` for all of it, on up to 4 threads, takes 7 ms for 9,000 paths and 34 ms for 47,000 (Mac Studio, December 2026), and no other program has to start. It is the cheapest way there: `getattrlistbulk`, and names relative to an open folder, took two to four times as long and twice the processor, because each folder has to be opened and holds only five files.
+For each path that somebody asked for, also if nothing was there: the disk, the number of the file, its size, and the times of the last change of its content and of its settings (`ctime`). Behind a link, the same for what it leads to. A folder has another time as soon as a name in it comes, goes or changes. That counts only if somebody has read its names: of a folder that was only asked for its kind or its real path, such as `/tmp` above a project, only the disk and the number count. `lstat` for all of it, on up to 4 threads, takes 7 ms for 9,000 paths and 34 ms for 47,000 (Mac Studio, December 2026), and no other program has to start. It is the cheapest way there: `getattrlistbulk`, and names relative to an open folder, took two to three times as long and twice the processor, because each folder has to be opened and holds only five files.
 
 `ctime` is what catches a program that sets the old time again, and a change through another name of the same file.
 
@@ -35,7 +35,7 @@ For each path that somebody asked for, also if nothing was there: the disk, the 
 
 Two changes in a row can have the same time: on ext4 the clock only moves every 4 ms. So `Clock::read` writes a small file right before the look, and only what is **older** than that file counts. Then whatever changes later has another time, however slow the clock is, and nothing has changed while somebody was looking. Right after an edit nobody can be sure, so the next question looks once more.
 
-It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. A time in the future is never sure, and `doubt()` says that a look depended on something else.
+It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. So in the first two minutes of a new container a server is never sure, because `/etc` is new there, and each question looks. A time in the future is never sure, and `doubt()` says that a look depended on something else.
 
 `/dev/null` counts as an empty file that never changes, also behind a link. CI jobs and sandboxes set `GIT_CONFIG_GLOBAL=/dev/null`, and its times change whenever any program writes to it. Another device is never sure. Windows has no state for it, only names: `is_null_on_windows`.
 

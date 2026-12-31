@@ -11,20 +11,29 @@ let mentions = find_mentions(&db, &config, unlinked, None)?; // paths of the vie
 It reads every file that Git doesn't ignore, also those outside the index, all
 at the same time on as many cores as there are.
 
-| Module       | What it finds                                                                                |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| `scan`       | what looks like the name of a file, in any text                                              |
-| `patterns`   | `import.meta.glob`, `require.context`, a path with a variable, `node scripts/*.js`           |
-| `names`      | which file a name means: from the folder of the text, the project, or the build of a package |
-| `comments`   | whether a place is a comment, which loads nothing                                            |
-| `includes`   | whether a page takes a file in, as `<<< @/snippets/a.ts` does                                |
-| `strings`    | whether code only has the path in a string, or loads it                                      |
-| `commands`   | whether a command only looks at the file, as `eslint src/a.ts` does                          |
-| `looked_for` | files whose name code looks for before it calls `import(path)`                               |
+| Module         | What it finds                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `scan`         | what looks like the name of a file, in any text                                              |
+| `patterns`     | `import.meta.glob`, `require.context`, a path with a variable, `node scripts/*.js`           |
+| `names`        | which file a name means: from the folder of the text, the project, or the build of a package |
+| `comments`     | whether a place is a comment, which loads nothing                                            |
+| `includes`     | whether a page takes a file in, as `<<< @/snippets/a.ts` does                                |
+| `strings`      | whether code only has the path in a string, or loads it                                      |
+| `may_be`       | strings that may be the end of a path: `resolve(appDir, "plugins/router")`                   |
+| `folders`      | folders that code or an option names, and the patterns in `glob(…)`                          |
+| `configs`      | scripts beside a `package.json` that look like the config of a tool                          |
+| `commands`     | whether a command only looks at the file, as `eslint src/a.ts` does                          |
+| `looked_for`   | files whose name code looks for before it calls `import(path)`                               |
+| `script_names` | exports of TypeScript that a text names: `["useEvent"]`, a template, a path, a page          |
 
 What stands in a pattern is read by `load_patterns` of `codemap_js`, and which
 files fit is decided by `load_patterns` of `codemap_modules`. `affected` and
 `impact` use the same two, so all give the same answer.
+
+In `script_names`, a name in quotes counts in every package, also in one that
+doesn't depend on the package with the export. A rule against that would bring back
+114 rows of `unimported-exports` in 13 projects, and 112 of them are exports of one
+type test in redux-toolkit, which are there on purpose.
 
 ## Different from TypeScript
 

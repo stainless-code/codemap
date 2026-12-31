@@ -1,10 +1,10 @@
-//! The walk for files where only the imports count: Vue, Svelte, Astro, MDX.
+//! The walk for files where only the imports and the environment variables count: Vue, Svelte, Astro, MDX.
 
 use oxc::ast::ast::{
     AccessorProperty, AccessorPropertyType, ArrowFunctionExpression, CallExpression, Decorator,
-    Function, FunctionType, ImportAttribute, ImportExpression, MethodDefinition,
+    Function, FunctionType, ImportAttribute, ImportExpression, MemberExpression, MethodDefinition,
     MethodDefinitionType, Program, PropertyDefinition, PropertyDefinitionType, SpreadElement,
-    TSImportType, TSIndexedAccessType,
+    TSImportType, TSIndexedAccessType, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::syntax::scope::ScopeFlags;
@@ -89,8 +89,21 @@ impl<'a> Visit<'a> for ImportsWalk<'a> {
 
     fn visit_import_attribute(&mut self, _: &ImportAttribute<'a>) {}
 
+    fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
+        let it = self.alloc(it);
+        self.cx.mark_env_variable(it);
+        walk::walk_variable_declarator(self, it);
+    }
+
+    fn visit_member_expression(&mut self, it: &MemberExpression<'a>) {
+        let it = self.alloc(it);
+        self.cx.mark_env_member(it);
+        walk::walk_member_expression(self, it);
+    }
+
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
         let it = self.alloc(it);
+        self.cx.mark_env_call(it);
         self.imports.call(&mut self.cx, it);
         walk::walk_call_expression(self, it);
     }

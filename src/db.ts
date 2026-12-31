@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 60;
+export const SCHEMA_VERSION = 64;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -118,11 +118,18 @@ export const FILE_MENTIONS_DDL = `CREATE TEMP TABLE file_mentions (
 export const UNCERTAIN_USES_DDL = `CREATE TEMP TABLE uncertain_uses (
   -- Only in a query that reads it: things that no code uses, but that something else may use. Never stored.
   file_path TEXT NOT NULL,
-  name TEXT NOT NULL,
+  name TEXT NOT NULL, -- * is the whole file, and 'export *' only a line such as export * from './a'
   used TEXT NOT NULL, -- possibly or unknown
   why TEXT NOT NULL, -- named_in_text, has_decorator and so on, see the recipe unimported-exports
   seen_at TEXT, -- the place that says so, as file:line
   PRIMARY KEY (file_path, name)
+) STRICT`;
+
+export const ENV_FILE_VARIABLES_DDL = `CREATE TEMP TABLE env_file_variables (
+  -- Only in a query that reads it: the names in files such as .env.example, without the values. Never stored.
+  name TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL
 ) STRICT`;
 
 export const MODULE_OBJECT_USES_DDL = `CREATE TEMP TABLE module_object_uses (
@@ -511,7 +518,7 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path','own-names','kept-import')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names','kept-import')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -829,6 +836,7 @@ framework_signs(framework, config, package) AS (
     ('nitro', 'nitro.config.*', 'nitro'),
     ('nitro', NULL, 'nitropack'),
     ('nitro', 'nuxt.config.*', 'nuxt'),
+    ('nitro-app', 'nitro.config.*', 'nitro'),
     ('nuxt', 'nuxt.config.*', 'nuxt'),
     ('qwik', NULL, '@builder.io/qwik-city'),
     ('qwik', NULL, '@qwik.dev/router'),
@@ -866,7 +874,7 @@ framework_folders(framework, folder, stems, below) AS (
     ('gatsby', '', ' gatsby-browser gatsby-config gatsby-node gatsby-ssr ', 'top'),
     ('gatsby', 'src/api/', NULL, 'all'),
     ('gatsby', 'src/pages/', NULL, 'all'),
-    ('kit', 'src/', ' hooks instrumentation params service-worker ', 'top'),
+    ('kit', 'src/', ' env hooks instrumentation params service-worker ', 'top'),
     ('kit', 'src/params/', NULL, 'all'),
     ('kit', 'src/service-worker/', ' index ', 'top'),
     ('next', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image ', 'all'),
@@ -880,6 +888,11 @@ framework_folders(framework, folder, stems, below) AS (
     ('nitro', 'server/routes/', NULL, 'all'),
     ('nitro', 'server/tasks/', NULL, 'all'),
     ('nitro', 'server/utils/', NULL, 'all'),
+    ('nitro-app', 'api/', NULL, 'all'),
+    ('nitro-app', 'middleware/', NULL, 'all'),
+    ('nitro-app', 'plugins/', NULL, 'all'),
+    ('nitro-app', 'routes/', NULL, 'all'),
+    ('nitro-app', 'tasks/', NULL, 'all'),
     ('nuxt', '', ' app error ', 'top'),
     ('nuxt', 'app/', ' app error router ', 'top'),
     ('nuxt', 'app/layouts/', NULL, 'all'),
@@ -1207,6 +1220,10 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS kept_import_files AS
     SELECT '' AS path, '' AS said_in WHERE 0;
 
+    -- The names in files such as .env.example. Empty here, for the same reason.
+    CREATE VIEW IF NOT EXISTS env_file_variables AS
+    SELECT '' AS name, '' AS file_path, 0 AS line_start WHERE 0;
+
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,
       COALESCE(p.imported_line, p.line) AS line_start,
@@ -1383,6 +1400,7 @@ function dropIndexTables(db: CodemapDatabase) {
     DROP VIEW IF EXISTS unlinked_files;
     DROP VIEW IF EXISTS uncertain_uses;
     DROP VIEW IF EXISTS kept_import_files;
+    DROP VIEW IF EXISTS env_file_variables;
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;

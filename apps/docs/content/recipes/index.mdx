@@ -394,7 +394,7 @@ codemap query --recipe circular-imports
 
 ```json
 { "cycle_id": 1, "cycle_size": 2, "kind": "static",
- "file_path": "src/lib/cache.ts",
+ "file_path": "src/lib/cache.ts", "line_start": 4,
  "path": "src/lib/cache.ts -> src/lib/store.ts -> src/lib/cache.ts" }
 ```
 
@@ -945,7 +945,8 @@ codemap query --recipe env-var-audit
 ```
 
 ```json
-{ "env_var": "CODEMAP_FIXTURE_API_KEY", "uses": 1, "files": 1 }
+{ "env_var": "CODEMAP_FIXTURE_API_KEY", "uses": 1, "files": 1,
+ "read_from": "process", "first_use": "src/env.ts:2", "declared_at": null }
 ```
 
 [All about `env-var-audit`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/env-var-audit.md)

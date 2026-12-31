@@ -47,7 +47,8 @@ fn patterns_in(name: &str, text: &str) -> Vec<String> {
         let mut codes = codes.map(str::trim_ascii);
         codes.any(|code| matches!(code, "ALL" | "F" | "F4" | "F40" | "F401"))
     };
-    if name.ends_with(".toml") {
+    let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
+    if ending == "toml" {
         let Ok(table) = text.parse::<Table>() else { return Vec::new() };
         let of_ruff = match name {
             "pyproject.toml" => table.get("tool").and_then(|tool| tool.get("ruff")).cloned(),
@@ -70,7 +71,7 @@ fn patterns_in(name: &str, text: &str) -> Vec<String> {
     for line in text.split(['\n', '\r']).filter(|line| !line.trim_ascii().starts_with('#')) {
         let mut rest = line;
         if let Some(value) =
-            line.strip_prefix("per-file-ignores").or(line.strip_prefix("per_file_ignores"))
+            line.strip_prefix("per-file-ignores").or_else(|| line.strip_prefix("per_file_ignores"))
         {
             is_inside = true;
             rest = value.trim_ascii_start().trim_start_matches(['=', ':']);

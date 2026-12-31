@@ -391,6 +391,6 @@ mod tests {
         for (text, expected) in cases {
             assert_eq!(added_by_settings(text), [expected], "{text}");
         }
-        assert!(added_by_settings("sys.path.append(BASE)\nsys.path.append('..')").is_empty());
+        assert_eq!(added_by_settings("sys.path.append(BASE)\nsys.path.append('..')"), [""; 0]);
     }
 }

@@ -7,7 +7,7 @@ use codemap_project::{Config, Refusal};
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use crate::{LineCounter, read_some_texts};
+use crate::{LineCounter, read_texts};
 
 /// What the files of a project say about publishing.
 #[derive(Debug, Default)]
@@ -45,7 +45,7 @@ static INSTALL: LazyLock<Regex> = LazyLock::new(|| {
 
 /// `given` are all files that there are, if Git can't list them.
 pub fn find_publishing(config: &Config, given: Option<&[String]>) -> Result<Publishing, Refusal> {
-    let signs = read_some_texts(
+    let signs = read_texts(
         config,
         given,
         |path| is_readme(path) || has_commands(path),
@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(names("$ python -m pip install -U \"Zope.Shop[web]>=2\"\n"), ["zope-shop"]);
         assert_eq!(names("Run `uvx shop`, or `pipx install shop`."), ["shop", "shop"]);
         assert_eq!(names("uv add shop --dev"), ["shop"]);
-        assert!(names("pip install -r requirements/dev.txt\npip install -e .").is_empty());
+        assert_eq!(names("pip install -r requirements/dev.txt\npip install -e ."), [""; 0]);
     }
 
     #[test]

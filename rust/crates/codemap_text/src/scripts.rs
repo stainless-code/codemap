@@ -19,7 +19,7 @@ pub fn is_python_manifest(path: &str) -> bool {
 pub fn is_python_settings(path: &str) -> bool {
     let mut parts = path.rsplit('/');
     matches!(parts.next(), Some("settings.py" | "wsgi.py" | "asgi.py"))
-        || path.ends_with(".py") && parts.next() == Some("settings")
+        || has_python_ending(path) && parts.next() == Some("settings")
 }
 
 /// Deno reads the first one that is there.

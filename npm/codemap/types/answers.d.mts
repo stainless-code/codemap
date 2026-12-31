@@ -931,7 +931,7 @@ interface ImpactTarget {
   also_private_in?: string[];
 }
 
-type NodeKind = "symbol" | "file";
+type NodeKind = "symbol" | "file" | "package";
 
 type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
 
@@ -979,6 +979,7 @@ interface ImpactSummary {
   max_depth_reached: number;
   by_kind: {
     file?: number;
+    package?: number;
     symbol?: number;
   };
   terminated_by: ImpactEnd;
@@ -1031,6 +1032,8 @@ interface NotChecked {
   more_in_components?: number;
   imports_to_no_file?: UncheckedImports[];
   more_imports_to_no_file?: number;
+  conditional_imports?: ConditionalImports[];
+  more_conditional_imports?: number;
 }
 
 /** `.save` on something whose type nobody knows. */
@@ -1095,6 +1098,15 @@ interface OwnVersion {
 
 interface UncheckedImports {
   name: string;
+  first_import: string;
+  files: number;
+}
+
+/** Imports that lead to the file only under a condition of a `package.json`. */
+interface ConditionalImports {
+  name: string;
+  /** Such as `browser`. */
+  condition: string;
   first_import: string;
   files: number;
 }

@@ -6,4 +6,5 @@ mod lessons;
 mod loaded_otherwise;
 mod open_aliases;
 mod package_updates;
+mod package_users;
 mod repository;

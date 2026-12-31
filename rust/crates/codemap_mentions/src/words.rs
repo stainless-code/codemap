@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comments::Comments;
-use crate::{LineCounter, Problem, read_some_texts};
+use crate::{LineCounter, Problem, read_texts};
 
 /// The first place in another file that has the name in quotes, or behind a dot.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,18 +43,19 @@ pub fn find_word_mentions(
     let files: FxHashSet<String> =
         files.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
     let may_name = |path: &str| files.contains(path) || is_native(path);
-    let found = read_some_texts(config, given, may_name, |text, named_in| {
+    let found = read_texts(config, given, may_name, |text, named_in| {
         let words = words_in(text, named_in, &meanings);
         words.into_iter().map(|word| (word, named_in.to_owned())).collect()
     })?;
     let mut first = BTreeMap::new();
-    for (Word { word, line, is_entry }, named_in) in found {
-        let is_member = word.starts_with('.');
-        for (path, name) in meanings.get(&word).into_iter().flatten() {
+    for (Word { text, line, is_entry }, named_in) in found {
+        let is_member = text.starts_with('.');
+        for (path, name) in meanings.get(&text).into_iter().flatten() {
             // The name of a package in its own files is a label.
             let is_label = name.is_none()
                 && path.strip_suffix("__init__.py").is_some_and(|own| named_in.starts_with(own));
-            if !is_label && !(is_entry && *path == named_in) {
+            let is_own = is_entry && *path == named_in;
+            if !is_label && !is_own {
                 let place = (named_in.clone(), line);
                 let known = first.entry((path, name, is_member)).or_insert_with(|| place.clone());
                 if place < *known {
@@ -136,7 +137,7 @@ fn is_native(path: &str) -> bool {
 }
 
 /// `ParentApp`, `page_size` and `_find`, but not `remove`, `Name` or `DEBUG`.
-fn is_distinctive(name: &str) -> bool {
+pub(crate) fn is_distinctive(name: &str) -> bool {
     let inner = name.trim_matches('_');
     if name.starts_with('_') && !name.starts_with("__") && inner.len() > 1 {
         return true;
@@ -147,7 +148,7 @@ fn is_distinctive(name: &str) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Word {
-    word: String,
+    text: String,
     line: u32,
     /// It only repeats what the file declares: in its `__all__`, or in
     /// `Item = TypeVar("Item")`.
@@ -191,7 +192,7 @@ fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<Word> {
             if !is_entry {
                 seen.insert(word);
             }
-            found.push(Word { word: word.to_owned(), line: lines.at(sign), is_entry });
+            found.push(Word { text: word.to_owned(), line: lines.at(sign), is_entry });
         }
     }
     found
@@ -231,7 +232,7 @@ mod tests {
             .collect();
         let text = "a = 'the page_size'\n# 'ParentApp'\nb = x['page_size']\nc = \"ParentApp\"\nd = 'ParentApp'\ne = conf.SIZE + conf.SIZES + SIZE\nf = '%s.Reverse' % m\ng = f\"{m}.Outer\"\n";
         let found = words_in(text, "a.py", &meanings);
-        let word = |word: &str, line| Word { word: word.to_owned(), line, is_entry: false };
+        let word = |word: &str, line| Word { text: word.to_owned(), line, is_entry: false };
         let expected = [
             word("page_size", 3),
             word("ParentApp", 4),

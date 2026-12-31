@@ -499,24 +499,15 @@ fn an_import_can_be_there_for_what_it_does() {
         ("{{app}}/web.py", "from json import dumps\n"),
         ("broken.py", "from json import dumps\ndef (:\n"),
         (
-            "types_for_all.py",
-            "from typing import Any, Dict, List\nfrom json import dumps\nprint(dumps(1))\n",
-        ),
-        (
             "closed2/__init__.py",
             "__all__ = []\ntry:\n    if 1 > 0:\n        __all__ += ['dumps']\nexcept ValueError: pass\nif 1 > 0:\n    from json import dumps, loads\n",
         ),
         ("ios/sitecustomize.py", "import _cross\n"),
         ("kept8.py", "import registry  # noqa: the tests need it\n"),
-        ("only_types.py", "from typing import Dict\nfrom json import dumps\n"),
         ("test_loads.py", "def test_it():\n    \"\"\"It loads.\"\"\"\n    import registry\n"),
         ("tests/functional/odd.py", "from json import dumps\ndef test_a(): pass\n"),
         ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
         ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
-        (
-            "generic.py",
-            "from typing import Any, List, Mapping, Sequence, Set\nclass A[T: Sequence]: pass\ndef f[U: 'Set'](one: U): pass\ntype B[V: Any] = list[V]\nclass C:\n    def g[W: Mapping](self): pass\n",
-        ),
         ("lint.py", "import registry  # pylint: disable=cyclic-import\n"),
         ("used.py", "import quiet, registry\nglobals().update(quiet.LOG, a=registry.handlers)\n"),
         ("pack/__init__.py", "from pack._v import __version__\nfrom fx import _own\n"),
@@ -524,10 +515,6 @@ fn an_import_can_be_there_for_what_it_does() {
         (
             "shown.py",
             "\"\"\"\n    >>> handlers.append(1)\n\"\"\"\nfrom registry import handlers\nfrom registry import register\n",
-        ),
-        (
-            "types_only.py",
-            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\nfrom typing import Union, Any, Match\nE = Union['Any', None]\n",
         ),
         (
             "kept.py",
@@ -540,7 +527,6 @@ fn an_import_can_be_there_for_what_it_does() {
         r#"closed2/__init__.py ["loads"] no -"#,
         r#"compat.py ["dumps"] no -"#,
         r#"conftest.py ["plain"] no -"#,
-        r#"generic.py ["List"] no -"#,
         r#"kept.py ["registry"] no -"#,
         r#"kept2.py ["quiet"] no -"#,
         r#"kept7.py ["List"] no -"#,
@@ -549,21 +535,46 @@ fn an_import_can_be_there_for_what_it_does() {
         r#"part.py ["on_start"] no -"#,
         r#"shown.py ["register"] no -"#,
         r#"test_gone.py ["lost"] no -"#,
-        r#"types_only.py ["Dict"] no -"#,
-        r#"types_only.py ["Match"] no -"#,
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
     let left_out =
-        r#""count":12,"why":{"passed_on":6,"test_data":3,"runs_when_loaded":2,"syntax_error":1}"#;
+        r#""count":9,"why":{"passed_on":3,"test_data":3,"runs_when_loaded":2,"syntax_error":1}"#;
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 27);
+    assert_eq!(rows.len(), 21);
     assert!(
         rows.contains(&r#"tests/fixtures/noqa.py ["quiet"] possibly -"#.to_owned()),
         "{rows:#?}"
     );
+}
+
+#[test]
+fn an_import_can_be_there_for_a_type() {
+    let (_folder, root) = project(&[
+        (
+            "types_for_all.py",
+            "from typing import Any, Dict, List\nfrom json import dumps\nprint(dumps(1))\n",
+        ),
+        ("only_types.py", "from typing import Dict\nfrom json import dumps\n"),
+        (
+            "generic.py",
+            "from typing import Any, List, Mapping, Sequence, Set\nclass A[T: Sequence]: pass\ndef f[U: 'Set'](one: U): pass\ntype B[V: Any] = list[V]\nclass C:\n    def g[W: Mapping](self): pass\n",
+        ),
+        (
+            "types_only.py",
+            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\nfrom typing import Union, Any, Match\nE = Union['Any', None]\n",
+        ),
+    ]);
+    let (rows, said) = unused_imports(&root, "in_file=");
+    let certain = [
+        r#"generic.py ["List"] no -"#,
+        r#"types_only.py ["Dict"] no -"#,
+        r#"types_only.py ["Match"] no -"#,
+    ];
+    assert_eq!(rows, certain);
+    assert!(said.contains(r#""count":3,"why":{"passed_on":3}"#), "{said}");
 }
 
 #[test]

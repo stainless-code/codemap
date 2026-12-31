@@ -233,6 +233,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       test_files: {
         holds: "A view: files with tests, and all others in a test folder.",
       },
+      test_data_files: {
+        holds:
+          "A view: files that a test reads as data, such as those in `fixtures/`.",
+      },
       coverage: {
         holds:
           "Coverage of functions, after [`codemap ingest-coverage`](/reference/cli#ingest-coverage).",
@@ -270,10 +274,12 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         },
       },
       runtime_markers: {
-        holds: "`console` calls, `debugger`, `throw` and `process.env`.",
+        holds:
+          "`console` calls, `debugger`, `throw`, and where the code reads environment variables.",
         columns: {
-          kind: "`console`, `debugger`, `throw` or `process-env`",
-          detail: "The method, the variable, or what is thrown",
+          kind: "`console`, `debugger`, `throw`, `process-env` (also `Bun.env` and `Deno.env`) or `import-meta-env`",
+          detail:
+            "The method, the variable, or what is thrown. Empty when the code takes all variables at once",
         },
       },
       parse_errors: {
@@ -335,6 +341,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       },
       other_language_files: {
         holds: "A view: files in Python, Go and Rust, with their language.",
+      },
+      env_file_variables: {
+        holds:
+          "The names of the variables in files such as `.env.example`, without their values. Codemap reads these files when a question asks for the table.",
       },
       uncertain_uses: {
         holds:

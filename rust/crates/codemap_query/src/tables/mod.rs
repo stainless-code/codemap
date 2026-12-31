@@ -1,6 +1,7 @@
 //! Tables that exist only while a query reads them, because filling them takes
 //! longer than most queries.
 
+mod env_files;
 mod hits;
 mod published;
 mod uncertain;
@@ -25,6 +26,7 @@ pub(crate) fn add_all(
     config: &Config,
 ) -> Result<Vec<String>, String> {
     add_slow(db, config, question.sql, question.files)
+        .and_then(|()| env_files::add(question, db, config))
         .and_then(|()| hits::add(question, db, config))
         .map_err(message)
 }
@@ -46,8 +48,13 @@ fn add_slow(
     if sql::reads(sql, "module_object_uses") {
         add_module_object_uses(db)?;
     }
-    if sql::reads(sql, "uncertain_uses") && !has_query_table(db, "uncertain_uses")? {
-        while_writable(db, || uncertain::fill(db, config, files))?;
+    if sql::reads(sql, "uncertain_uses") {
+        if !has_query_table(db, "uncertain_uses")? {
+            while_writable(db, || uncertain::fill(db, config, files))?;
+        }
+        if !uncertain::is_about_files(sql) && !has_query_table(db, "has_script_names")? {
+            while_writable(db, || uncertain::add_script_names(db, config, files))?;
+        }
     }
     if config.python && sql::reads(sql, "kept_import_files") {
         while_writable(db, || add_kept_import_files(db, config))?;

@@ -50,6 +50,10 @@ impl Target {
         }
     }
 
+    pub(crate) fn package(name: &str) -> Self {
+        Self::new(Kind::Package, name, Vec::new())
+    }
+
     pub(crate) fn enum_member(holder: &str, name: &str, matched_in: Vec<String>) -> Self {
         Self {
             member_of: Some(holder.to_owned()),

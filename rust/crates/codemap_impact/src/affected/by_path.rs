@@ -70,42 +70,58 @@ pub(super) fn find_loads(
     root: &Path,
     all: &[String],
 ) -> rusqlite::Result<GoneImporters> {
-    let known: FxHashSet<&str> = all.iter().map(String::as_str).collect();
+    let known = KnownFiles::new(all);
     let mut loads = conditions::find(db, root, all)?;
     add_runtimes(all, &mut loads);
     let starting: FxHashSet<String> =
         rows(db, STARTING, [], |row| row.get(0))?.into_iter().collect();
     let files: IndexSet<String> =
         files_with(db, &LOADERS)?.into_iter().chain(starting.iter().cloned()).collect();
-    for file in files {
-        let source = read(root, &file);
-        let folder = folder_of(&file);
-        let package = package_around(&file, all);
-        for found in strings_in(&source) {
-            let Some((path, is_from_project)) = path_in(&source, &found) else {
-                if starting.contains(&file) {
-                    let words =
-                        found.text.split_ascii_whitespace().filter(|word| word.contains('/'));
-                    let paths = words
-                        .flat_map(|word| [folder, package, ""].map(|folder| join(folder, word)))
-                        .filter(|path| known.contains(&**path) && *path != file);
-                    for path in paths {
-                        loads.entry(path).or_default().insert(file.clone());
-                    }
-                }
-                continue;
-            };
-            let folders =
-                [Some(folder), is_from_project.then_some(package), is_from_project.then_some("")];
-            let paths = folders.into_iter().flatten().map(|folder| join(folder, path));
-            let paths: Vec<String> = paths.collect();
-            let there = paths.iter().find_map(|path| spelled(path, &known));
-            if let Some(path) = there.or_else(|| paths.into_iter().next()) {
-                loads.entry(path).or_default().insert(file.clone());
-            }
+    let files: Vec<String> = files.into_iter().collect();
+    let loaded = codemap_disk::map(&files, |file| {
+        loaded_by(
+            file,
+            &read(root, file),
+            package_around(file, all),
+            starting.contains(file),
+            &known,
+        )
+    });
+    for (file, paths) in files.iter().zip(loaded) {
+        for path in paths {
+            loads.entry(path).or_default().insert(file.clone());
         }
     }
     Ok(loads)
+}
+
+/// `is_starting` is for a file that can start any path in its texts.
+fn loaded_by(
+    file: &str,
+    source: &str,
+    package: &str,
+    is_starting: bool,
+    known: &KnownFiles,
+) -> Vec<String> {
+    let folder = folder_of(file);
+    let mut loaded = Vec::new();
+    for found in strings_in(source) {
+        let Some((path, is_from_project)) = path_in(source, &found) else {
+            if is_starting {
+                let words = found.text.split_ascii_whitespace().filter(|word| word.contains('/'));
+                let paths = words.flat_map(|word| [folder, package, ""].map(|at| join(at, word)));
+                loaded.extend(paths.filter(|path| known.paths.contains(&**path) && *path != file));
+            }
+            continue;
+        };
+        let folders =
+            [Some(folder), is_from_project.then_some(package), is_from_project.then_some("")];
+        let paths = folders.into_iter().flatten().map(|folder| join(folder, path));
+        let paths: Vec<String> = paths.collect();
+        let there = paths.iter().find_map(|path| known.spelled(path));
+        loaded.extend(there.or_else(|| paths.into_iter().next()));
+    }
+    loaded
 }
 
 /// Whatever is compiled with JSX imports it, although no code says so.
@@ -130,6 +146,10 @@ fn path_in<'a>(source: &str, found: &Quoted<'a>) -> Option<(&'a str, bool)> {
         return None;
     }
     let before = before(source, found);
+    // All of the patterns end with one of these.
+    if !before.trim_ascii_end().ends_with(['(', ',', '+']) {
+        return None;
+    }
     if BELOW_FOLDER.is_match(before) {
         return Some((text.trim_start_matches('/'), false));
     }
@@ -140,23 +160,41 @@ fn path_in<'a>(source: &str, found: &Quoted<'a>) -> Option<(&'a str, bool)> {
     (text.starts_with('.') && LOADS.is_match(before)).then_some((text, true))
 }
 
-/// The file of the project that `path` means. Code can name what a build makes of
-/// it, or leave out the ending.
-pub(super) fn spelled(path: &str, known: &FxHashSet<&str>) -> Option<String> {
-    const ENDINGS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "mjs", "cjs", "jsx"];
-    if known.contains(path) {
-        return Some(path.to_owned());
+const ENDINGS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "mjs", "cjs", "jsx"];
+
+/// The files of the project, by what code can call them.
+pub(crate) struct KnownFiles<'a> {
+    paths: FxHashSet<&'a str>,
+    /// Those of code, without the ending.
+    stems: FxHashSet<&'a str>,
+}
+
+impl<'a> KnownFiles<'a> {
+    pub(crate) fn new(paths: &'a [String]) -> Self {
+        let paths: FxHashSet<&str> = paths.iter().map(String::as_str).collect();
+        let stem = |path: &&'a str| Some(without_ending(path)).filter(|stem| stem != path);
+        Self { stems: paths.iter().filter_map(stem).collect(), paths }
     }
-    let stem = without_ending(path);
-    let stems = [stem.to_owned(), format!("{path}/index")];
-    let mut paths =
-        stems.iter().flat_map(|stem| ENDINGS.iter().map(move |ending| format!("{stem}.{ending}")));
-    paths.find(|path| known.contains(&**path))
+
+    /// The file that `path` means. Code can name what a build makes of it, or
+    /// leave out the ending.
+    pub(crate) fn spelled(&self, path: &str) -> Option<String> {
+        if self.paths.contains(path) {
+            return Some(path.to_owned());
+        }
+        let stems = [without_ending(path).to_owned(), format!("{path}/index")];
+        let mut paths = stems
+            .iter()
+            .filter(|stem| self.stems.contains(&***stem))
+            .flat_map(|stem| ENDINGS.iter().map(move |ending| format!("{stem}.{ending}")));
+        paths.find(|path| self.paths.contains(&**path))
+    }
 }
 
 fn without_ending(path: &str) -> &str {
-    static ENDING: LazyLock<Regex> = LazyLock::new(|| regex(r"\.[cm]?[jt]sx?$"));
-    ENDING.find(path).map_or(path, |ending| &path[..ending.start()])
+    path.rsplit_once('.')
+        .filter(|(_, ending)| ENDINGS.contains(ending))
+        .map_or(path, |(stem, _)| stem)
 }
 
 /// Who gets a mock in `__mocks__` in place of a file or a package. `reached` are
@@ -171,12 +209,21 @@ pub(super) fn find_mocked<'a>(
     if mocks.is_empty() {
         return Ok(found);
     }
-    for file in files_with(db, &TEST_TOOLS)? {
-        let source = read(root, &file);
-        for text in strings_in(&source).filter(|text| MOCKED.is_match(before(&source, text))) {
-            for mock in mocks.iter().filter(|mock| mock.stands_for(folder_of(&file), text.text)) {
-                found.entry(mock.path.to_owned()).or_default().insert(file.clone());
-            }
+    let files = files_with(db, &TEST_TOOLS)?;
+    let mocked: Vec<Vec<&str>> = codemap_disk::map(&files, |file| {
+        let source = read(root, file);
+        let is_mocked = |text: &Quoted| {
+            let before = before(&source, text);
+            before.trim_ascii_end().ends_with('(') && MOCKED.is_match(before)
+        };
+        let texts: Vec<Quoted> = strings_in(&source).filter(is_mocked).collect();
+        let is_one =
+            |mock: &&Mock| texts.iter().any(|text| mock.stands_for(folder_of(file), text.text));
+        mocks.iter().filter(is_one).map(|mock| mock.path).collect()
+    });
+    for (file, paths) in files.iter().zip(mocked) {
+        for path in paths {
+            found.entry(path.to_owned()).or_default().insert(file.clone());
         }
     }
     for mock in mocks {

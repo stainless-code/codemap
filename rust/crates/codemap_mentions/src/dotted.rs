@@ -48,8 +48,12 @@ pub fn find_name_mentions(
     if own.beginnings.is_empty() {
         return Ok(Vec::new());
     }
-    let mut found =
-        read_texts(config, given, |text, named_in| mentions_in(text, named_in, &own, modules))?;
+    let mut found = read_texts(
+        config,
+        given,
+        |_| true,
+        |text, named_in| mentions_in(text, named_in, &own, modules),
+    )?;
     found.sort_unstable();
     found.dedup();
     Ok(found)
@@ -151,8 +155,9 @@ fn mentions_in(
     modules: &PythonModules,
 ) -> Vec<NameMention> {
     let is_python = has_python_ending(named_in);
+    let ending = named_in.rsplit_once('.').map_or("", |(_, ending)| ending);
     let mut mentions = benchmarks_in(text, named_in, own);
-    if named_in.ends_with(".ipynb") || named_in.ends_with(".qmd") {
+    if matches!(ending, "ipynb" | "qmd") {
         mentions.extend(imports_in_notebook(text, named_in, own, modules));
     }
     let mut comments = None;
@@ -174,7 +179,7 @@ fn mentions_in(
             continue;
         }
         // `handler=".events.clean"` in the ZCML of Zope
-        let is_relative = named_in.ends_with(".zcml") && text[..found.start()].ends_with("\".");
+        let is_relative = ending == "zcml" && text[..found.start()].ends_with("\".");
         if !is_relative && !stands_alone(text, found.range(), is_python) {
             continue;
         }

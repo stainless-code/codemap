@@ -5,6 +5,7 @@ mod affected;
 mod aliases;
 mod answer;
 mod class_members;
+mod conditions;
 mod coverage;
 mod explore;
 mod folders;
@@ -49,6 +50,7 @@ pub use answer::{
     Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
 };
 pub use class_members::{ClassMembers, Member, Replaced};
+pub use conditions::uses_under_conditions;
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
 pub use left_out::left_out_note;
 pub use lost_imports::{AskedFor, lost_imports};

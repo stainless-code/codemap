@@ -193,7 +193,8 @@ fn add_listed<'a>(body: &'a [Stmt], listed: &mut Option<Listed<'a>>) {
                 continue;
             }
             Stmt::Try(one) => {
-                [&one.body, &one.orelse].into_iter().for_each(|body| add_listed(body, listed));
+                add_listed(&one.body, listed);
+                add_listed(&one.orelse, listed);
                 continue;
             }
             _ => continue,

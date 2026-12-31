@@ -3,6 +3,7 @@
 mod enum_member;
 pub(crate) mod groups;
 pub(crate) mod notes;
+mod package;
 mod python;
 mod reach;
 mod text;
@@ -20,6 +21,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::affected::{name_places, possible_loads_of};
+use crate::conditions::conditional_imports_of;
 use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
@@ -53,7 +55,8 @@ const LINES_NAMED: usize = 5;
 /// What to ask. All but the target can stay as it is.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ImpactQuestion<'a> {
-    /// `save`, `Store.save` or `src/store.ts`
+    /// `save`, `Store.save`, `src/store.ts`, or a package such as `zod`. With
+    /// `npm:zod`, nothing else is meant.
     pub target: &'a str,
     /// Only the definition in this file or folder.
     pub in_path: Option<&'a str>,
@@ -190,6 +193,9 @@ pub fn find_impact(
         if let Some(impact) = enum_member::answer(db, project, question)? {
             return Ok(impact);
         }
+        if let Some(impact) = package::answer(db, project, question)? {
+            return Ok(impact);
+        }
         match unfollowed::answer(db, project, question)? {
             Some(impact) => Ok(impact),
             None => answer(db, project, question),
@@ -244,9 +250,9 @@ fn answer(
             gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }
         let found = Checked { no_function: &no_function, property_uses: &property_uses, gaps };
-        check_callers(db, &walk, &rows, callers, found)?
+        check_callers(db, project, &walk, &rows, callers, found)?
     } else {
-        check_importers(db, &walk, is_indexed, gaps)?
+        check_importers(db, project, &walk, is_indexed, gaps)?
     };
 
     let uses = std::mem::take(&mut doubts.uses);
@@ -276,7 +282,7 @@ fn answer(
         still_named: still_named.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
-    doubts.notes.extend(unfollowed::namesakes_note(db, &walk.target, question)?);
+    doubts.notes.extend(namesakes_notes(db, &walk.target, question)?);
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
         let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);
@@ -319,6 +325,16 @@ fn find_still_named(
     let outside = doubts.not_checked.iter().flat_map(|open| &open.outside_callers);
     let said: Vec<_> = outside.filter_map(|one| one.place.as_deref()).collect();
     StillNamed::find(db, target_ids, &said)
+}
+
+/// What else has the name, and isn't in the answer.
+fn namesakes_notes(
+    db: &Connection,
+    target: &Target,
+    question: &ImpactQuestion,
+) -> rusqlite::Result<Vec<String>> {
+    let unfollowed = unfollowed::namesakes_note(db, target, question)?;
+    Ok(unfollowed.into_iter().chain(package::namesake_note(db, question.target)?).collect())
 }
 
 /// What to do for the other rows.
@@ -409,13 +425,14 @@ fn unchecked_facts(
 /// For a constant, a type or an enum, which has no callers.
 fn check_uses(
     db: &Connection,
+    project: Option<&Config>,
     walk: &WalkedImpact,
     callers: &CallerWalk,
     gaps: Vec<String>,
 ) -> rusqlite::Result<Doubts> {
     let WalkedImpact { target, terminated_by, .. } = walk;
     let ids: Vec<_> = callers.file_of_target.keys().copied().collect();
-    let not_checked = find_unread_imports(db, &target.name, &ids)?;
+    let not_checked = find_unread_imports(db, project, &target.name, &ids)?;
     let unread = not_checked.as_ref().map(|found| notes::unread_uses_note(&target.name, found));
     Ok(Doubts {
         uses: Vec::new(),
@@ -434,6 +451,7 @@ fn check_uses(
 
 fn check_callers(
     db: &Connection,
+    project: Option<&Config>,
     walk: &WalkedImpact,
     rows: &[WalkedNode],
     callers: &mut CallerWalk,
@@ -442,14 +460,14 @@ fn check_callers(
     let WalkedImpact { target, terminated_by, .. } = walk;
     let terminated_by = *terminated_by;
     if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
-        return Ok(check_uses(db, walk, callers, gaps)?);
+        return Ok(check_uses(db, project, walk, callers, gaps)?);
     }
     let name = &target.name;
     let is_open = terminated_by == Termination::Exhausted;
     let own_classes = callers.open.classes_of_target();
     callers.open.has_certain_caller |=
         property_uses.as_ref().is_some_and(|found| !found.uses.is_empty());
-    let found = find_possible_calls(db, &mut callers.open, !is_open)?;
+    let found = find_possible_calls(db, project, &mut callers.open, !is_open)?;
     let may_miss_one = found.possible_calls.is_some() || rows.iter().any(|row| row.not_followed);
     let direct = found.possible_calls.as_ref().map_or(0, |calls| calls.direct);
 
@@ -564,6 +582,7 @@ fn unfollowed_callers_note(
 
 fn check_importers(
     db: &Connection,
+    project: Option<&Config>,
     walk: &WalkedImpact,
     is_indexed: bool,
     gaps: Vec<String>,
@@ -584,6 +603,10 @@ fn check_importers(
                 "{} may load this file too, by a name that is only known when the code runs.",
                 name_places(&loads)
             ));
+        }
+        if let Some(project) = project {
+            let imports = conditional_imports_of(db, &project.root, std::slice::from_ref(file))?;
+            notes.extend(notes::conditional_importers_note(&imports));
         }
     }
     Ok(Doubts {
@@ -663,11 +686,14 @@ fn nearest_rows(rows: &[WalkedNode], limit: usize) -> Vec<&WalkedNode> {
 
 fn count_folders(direct: &DirectRows) -> (Vec<Folder>, Option<MoreFolders>) {
     let groups = [Group::Certain, Group::ViaBase, Group::ByName, Group::Importers];
-    let all: Vec<_> = groups.iter().flat_map(|group| direct.of(*group)).copied().collect();
+    folders_of(&groups.iter().flat_map(|group| direct.of(*group)).copied().collect::<Vec<_>>())
+}
+
+fn folders_of(all: &[&WalkedNode]) -> (Vec<Folder>, Option<MoreFolders>) {
     if all.len() <= FEW_ROWS {
         return (Vec::new(), None);
     }
-    let mut folders = group_by_folder(&all, |row| &row.file_path);
+    let mut folders = group_by_folder(all, |row| &row.file_path);
     let others = folders.split_off(folders.len().min(FOLDERS_NAMED));
     let folders = folders
         .into_iter()

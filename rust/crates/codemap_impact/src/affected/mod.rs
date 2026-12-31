@@ -34,9 +34,11 @@ use crate::place::Place;
 use crate::sql::{has_rows, rows};
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
+pub(crate) use by_path::KnownFiles;
 use computed::ComputedLoads;
 pub use gone::{GoneFiles, find_gone_files};
 use updates::Updates;
+pub(crate) use updates::{OtherUsers, find_other_users};
 pub use updates::{PackageUpdate, concerns_packages};
 pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_with_packages};
 

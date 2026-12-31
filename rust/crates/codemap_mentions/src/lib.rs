@@ -3,13 +3,17 @@
 
 mod commands;
 mod comments;
+mod configs;
 mod dotted;
+mod folders;
 mod includes;
 mod looked_for;
+mod may_be;
 mod names;
 mod patterns;
 mod publishing;
 mod scan;
+mod script_names;
 mod strings;
 mod words;
 
@@ -23,10 +27,12 @@ use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
 use comments::Comments;
+pub use configs::find_configs;
 pub use dotted::{NameMention, find_name_mentions};
 pub use looked_for::{LookedFor, find_looked_for};
 use names::Names;
 pub use publishing::{Publishing, find_publishing};
+pub use script_names::{ScriptName, Way, find_script_names};
 pub use words::{WordMention, find_word_mentions};
 
 /// A larger file was written by a tool.
@@ -77,32 +83,25 @@ pub fn find_mentions(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let mut mentions = read_texts(config, given, |text, path| mentions_in(text, path, &names))?;
+    let mut mentions =
+        read_texts(config, given, |_| true, |text, path| mentions_in(text, path, &names))?;
     mentions.extend(names.imports_of_folders(db)?);
     Ok(mentions)
 }
 
-/// What `find` finds in the text of each file, in the order of the files.
+/// What `find` finds in the text of each file that `is_read`, in the order of the files.
 fn read_texts<T: Send>(
     config: &Config,
     given: Option<&[String]>,
-    find: impl Fn(&str, &str) -> Vec<T> + Sync,
-) -> Result<Vec<T>, Refusal> {
-    read_some_texts(config, given, |_| true, find)
-}
-
-/// The same in the files that `is_wanted` takes by their path.
-fn read_some_texts<T: Send>(
-    config: &Config,
-    given: Option<&[String]>,
-    is_wanted: impl Fn(&str) -> bool + Sync,
+    is_read: impl Fn(&str) -> bool + Sync,
     find: impl Fn(&str, &str) -> Vec<T> + Sync,
 ) -> Result<Vec<T>, Refusal> {
     let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
     let found: Vec<Vec<T>> = text_files(config, given)?
         .par_iter()
-        .filter(|path| is_wanted(path))
-        .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
+        .filter(|path| {
+            is_read(path) && !is_record_of_a_tool(path) && !path.starts_with(&own_folder)
+        })
         .map_init(Vec::new, |bytes, path| {
             files::read(&config.root, path, BIGGEST, bytes).ok()?;
             Some(find(&String::from_utf8_lossy(bytes), path))
@@ -127,8 +126,16 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
         for place in &mut places {
             place.is_string = strings::is_only_a_name(text, place.at, named_in);
         }
+        places.extend(may_be::names(text, named_in, names));
+        places.extend(folders::uses(text, named_in, names));
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
+    } else if is_config(named_in) {
+        places.extend(folders::uses_in_config(text, named_in, names, has_commands));
+        places.extend(may_be::indexes(text, named_in, names));
+        if has_commands {
+            places.extend(patterns::uses_in_config(text, named_in, names));
+        }
     } else if has_commands {
         places.extend(patterns::uses_in_config(text, named_in, names));
     }
@@ -163,6 +170,16 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
         }
     }
     mentions
+}
+
+/// A tsconfig only says where code is, and the index follows its aliases.
+fn is_config(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let is_of_typescript = name.contains("tsconfig") || name.starts_with("jsconfig");
+    !is_of_typescript
+        && [".json", ".jsonc", ".json5", ".toml", ".yml", ".yaml"]
+            .iter()
+            .any(|end| path.ends_with(end))
 }
 
 /// A source map or a list of known problems names every file.
@@ -220,6 +237,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE files (path);
+             CREATE TABLE test_files (path);
              CREATE TABLE imports (file_path, source, resolved_path);
              CREATE TABLE exports (file_path, re_export_source, re_export_resolved_path);
              INSERT INTO files VALUES ('src/pages/a.ts'), ('src/pages/b.ts');",
@@ -239,6 +257,17 @@ mod tests {
         let text = "a: node src/pages/a.ts\nb: node src/pages/a.ts\n";
         let a = |line| ("src/pages/a.ts".to_owned(), line);
         assert_eq!(lines_in(text, "ci.yml"), [a(1), a(2)]);
+    }
+
+    #[test]
+    fn a_string_that_names_one_file_is_one_place() {
+        for text in [
+            "load(\"./pages/a.ts\");",
+            "edit(join(root, \"src/pages/a.ts\"));",
+            "edit(join(root, \"pages/a\"));",
+        ] {
+            assert_eq!(lines_in(text, "src/main.ts"), [("src/pages/a.ts".to_owned(), 1)], "{text}");
+        }
     }
 
     fn used_in(package_json: &str) -> Vec<String> {

@@ -86,9 +86,10 @@ Only one process writes to the index at a time. When it was killed, its lock can
 ```bash
 codemap impact mutateElement --in packages/element/src/mutateElement.ts --direction up --depth 1
 codemap impact src/cache.ts
+codemap impact zod
 ```
 
-Who uses a function, class or file, and what it uses itself. Guide: [Who uses this, and what breaks if I change it?](/guides/who-uses-this).
+Who uses a function, class, file or package, and what it uses itself. Guide: [Who uses this, and what breaks if I change it?](/guides/who-uses-this).
 
 | Option | Meaning |
 | --- | --- |
@@ -113,6 +114,7 @@ The first lines say how many callers there are, how sure that is, and where they
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
 - **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
 - **Nothing calls or uses it, but a line still names it:** an import that nothing uses, or `export { save } from "./save"`. The answer counts these lines, because they break when you delete the thing. In JSON they are in `still_named`.
+- **A package** such as `zod` or `@scope/name` has one row for each function, class, type or constant that uses it, and one for each file that only imports it. When something in your code has the same name, `npm:zod` means the package. For the tests to run before an update, see [`affected`](#affected).
 - **An old index** is named in the answer, and then no list is called complete.
 
 ### Is the list complete? \{#lookups--graphs\}

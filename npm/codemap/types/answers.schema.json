@@ -3313,7 +3313,8 @@
       "type": "string",
       "enum": [
         "symbol",
-        "file"
+        "file",
+        "package"
       ]
     },
     "PropertyKind": {
@@ -3473,6 +3474,11 @@
           "additionalProperties": false,
           "properties": {
             "file": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "package": {
               "type": "integer",
               "format": "uint",
               "minimum": 0
@@ -3703,6 +3709,17 @@
           }
         },
         "more_imports_to_no_file": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "conditional_imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConditionalImports"
+          }
+        },
+        "more_conditional_imports": {
           "type": "integer",
           "format": "uint",
           "minimum": 0
@@ -3938,6 +3955,33 @@
         "first_import",
         "files"
       ]
+    },
+    "ConditionalImports": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "condition": {
+          "type": "string",
+          "description": "Such as `browser`."
+        },
+        "first_import": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "condition",
+        "first_import",
+        "files"
+      ],
+      "description": "Imports that lead to the file only under a condition of a `package.json`."
     },
     "StillNamed": {
       "type": "object",
