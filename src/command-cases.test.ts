@@ -23,6 +23,7 @@ interface Run {
   args: string[];
   is?: Answer;
   better?: BetterInRust[];
+  also_says?: string;
 }
 
 interface CommandStep extends Step {

@@ -8,6 +8,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
+### src/application/entry-files.test.ts
+
+- the setting > names the patterns that match no file: The message also says `Did you mean `app/**`?` for `./app/**`.
+
 ### src/application/gate-fresh.test.ts
 
 - gate transports refresh like query > MCP gate returns an error and no verdict when the refresh fails: A damaged index in codemap's own place is replaced by a new one, and the gate answers. With `databasePath`, or with automatic indexing off, it is still refused.
@@ -36,6 +40,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - MCP server — show > show with query and source returns the source of the matches: The file has changed since the index and has no such symbol. Rust says so, and TypeScript shows what stands in its old lines.
 - MCP server — show > show with source flags stale: true when on-disk content drifts from indexed hash: The test puts `A` into the index as a function, and the file has a constant `A`. So Rust finds no function `A`, and says so instead of showing the line.
+
+### src/application/missing-data.test.ts
+
+- features that are on > { recipe: "unimported-exports", params: { path_prefix: "none/" } } is empty without a message, and its gate passes: A path that leads nowhere looks at no code, so the gate fails and names it. `rust/apps/codemap/tests/wrong_paths.rs` holds the new answer.
 
 ### src/application/object-function-calls.test.ts
 
@@ -95,6 +103,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - reads the state directory of the base when the change turns it into a link: Git tracks this link, so the repository would decide which folder codemap writes to. `gate` refuses it, wherever it leads, and exits with 1.
 
+### src/cli/cmd-gate-messages.test.ts
+
+- has the messages of query for every bundled recipe: The patterns of the boundary in the test match no file, so the gate can't run. The same words stand in `error` instead of `warnings`.
+
 ### src/cli/cmd-impact-keys.test.ts
 
 - a call through a constant > leads to the function, also with the constant of another file: A block has a scope of its own. The `OTHER` in the `if` ends there, so `bell[OTHER]()` below certainly calls `ring`.
@@ -116,6 +128,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 ### src/cli/cmd-show.test.ts
 
 - show --source > says that the code may be wrong when automatic indexing is off: The file has changed since the index and has no such function any more. Rust says so, and TypeScript shows what stands in its old lines.
+
+### src/cli/cmd-untied-uses.test.ts
+
+- find-symbol-references > is never empty without a sentence: For the folder `lib/`, which isn't there, the sentence says so instead of naming the uses elsewhere.
 
 ### src/cli/version-pin.test.ts
 

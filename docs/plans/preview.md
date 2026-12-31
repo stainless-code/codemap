@@ -46,9 +46,10 @@ bun npm/claim-names.ts --for-real   # runs them
 ### 4. Press the button
 
 - **You press:** [Actions → Rust release](https://github.com/stainless-code/codemap/actions/workflows/rust-release.yml) → Run workflow. Branch `feat/any-codebase`, version `0.19.0-next.0`, tick "Publish it". Leave "Also those that are optional" empty.
-- **You see:** the programs are built and started, then installed on six machines with npm, pnpm, Yarn and Bun, over 0.18.1 and back, with the installers, Homebrew and the Action. Only if all of that is green, the run stops at "Publish it to npm as `next`" and waits.
+- **You see:** the programs are built and started, which takes about half an hour, then installed on six machines with npm, pnpm, Yarn and Bun, over 0.18.1 and back, with the installers, Homebrew and the Action. Only if all of that is green, the run stops at "Publish it to npm as `next`" and waits.
 - **You press:** Review deployments → `npm` → Approve and deploy. **This is the moment in which it goes out.**
 - **You see:** the eight packages go to npm, then the main one, then a pre-release on GitHub. At the end, six machines install the preview from npm itself.
+- **If "Install it on macos-latest" is red** after 15 minutes of waiting: GitHub had no free Mac with Apple Silicon. That happens often at the moment. "Re-run failed jobs" repeats only this one.
 - **If it fails before you approve:** nothing has happened. If it fails after that: "Re-run failed jobs". It goes on where it stopped, and the main package always comes last, so nobody gets half of it.
 
 ### 5. Look at it

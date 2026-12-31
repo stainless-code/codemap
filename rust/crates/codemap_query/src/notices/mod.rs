@@ -12,6 +12,7 @@ mod unmeasured;
 mod unread;
 mod unsafe_list;
 mod untied;
+mod wrong_paths;
 
 use codemap_answers::Row;
 use codemap_db::rusqlite::{self, Connection};
@@ -19,10 +20,12 @@ use codemap_edits::rename_refusal;
 use codemap_impact::Problem;
 
 use crate::Prepared;
+use wrong_paths::Wrong;
 
 pub use missing::why_no_base;
 pub use uncertain::LeftOut;
 pub use unsafe_list::UnsafeLists;
+pub use wrong_paths::wrong_patterns;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notices {
@@ -30,6 +33,9 @@ pub struct Notices {
     pub left_out: Option<LeftOut>,
     /// Why the answer has no number at all. A count would then be a lie.
     pub not_measured: Option<String>,
+    /// If it is because of a path in the config or in the question: `boundaries`,
+    /// `rules` or `params`.
+    pub wrong_setting: Option<&'static str>,
 }
 
 /// Something that the index doesn't have, although the question reads it.
@@ -81,12 +87,23 @@ impl Prepared<'_> {
             not_measured: missing.iter().find(|one| one.is_blind).map(|one| one.message.clone()),
             messages: missing.into_iter().map(|one| one.message).collect(),
             left_out: uncertain::left_out(question, db)?,
+            wrong_setting: None,
         };
+        let is_empty = || Ok(self.rows()?.is_empty());
+        for Wrong { missing, setting } in wrong_paths::find(question, db, is_empty)? {
+            if missing.is_blind && notices.not_measured.is_none() {
+                notices.not_measured = Some(missing.message.clone());
+                notices.wrong_setting = Some(setting);
+            }
+            notices.messages.push(missing.message);
+        }
         let messages = &mut notices.messages;
         messages.extend(UnsafeLists::new(db, config).notices(question.recipe_id())?);
         messages.extend(unread::crowded_folder(question, db)?);
         messages.extend(unclear::exports(question, db)?);
-        messages.extend(untied::uses(question, db)?);
+        if notices.wrong_setting != Some("params") {
+            messages.extend(untied::uses(question, db)?);
+        }
         messages.extend(copied_imports::find(question, db)?);
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);

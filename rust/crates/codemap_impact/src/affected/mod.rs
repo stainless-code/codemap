@@ -7,6 +7,7 @@ mod test_reads;
 mod walk;
 
 use std::path::Path;
+pub use test_reads::wrong_test_reads;
 
 use codemap_db::unfollowed::FileCounts;
 use codemap_modules::load_patterns::PatternLoads;
@@ -225,7 +226,7 @@ pub fn nothing_affected(root: &Path, test_reads: &[TestReads], indexed_files: us
         actions: Vec::new(),
         matches: Vec::new(),
         warning: None,
-        general_warning: (!assessment.warnings.is_empty()).then(|| assessment.warnings.join("; ")),
+        general_warning: (!assessment.warnings.is_empty()).then(|| assessment.warnings.join(" ")),
         summary: AffectedSummary {
             tests: 0,
             max_depth_reached: 0,
@@ -311,7 +312,7 @@ fn answer(
     let mut general = open_ends.clone();
     general.extend(doubt.clone());
     if !reads.warnings.is_empty() {
-        general.push(reads.warnings.join("; "));
+        general.push(reads.warnings.join(" "));
     }
     let reaches_a_reader = reads.has_any && max_depth > 0;
     let summary = AffectedSummary {
