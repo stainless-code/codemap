@@ -52,8 +52,13 @@ fn length_of_name(text: &str) -> Option<usize> {
             (end > 0 && !rest[end..].starts_with('/')).then_some(1 + end)
         }
         b'.' => {
-            let ending = rest.strip_prefix(['c', 'm']).unwrap_or(rest);
-            let behind = ending.strip_prefix("js").or_else(|| ending.strip_prefix("ts"))?;
+            // A text has many dots, and few of them begin an ending.
+            let length = match rest.as_bytes() {
+                [b'j' | b't', b's', ..] | [b'p', b'y', ..] => 2,
+                [b'c' | b'm', b'j' | b't', b's', ..] => 3,
+                _ => return None,
+            };
+            let behind = &rest[length..];
             let is_end = |behind: &str| {
                 let behind = behind.strip_prefix('.').unwrap_or(behind);
                 !behind.starts_with(|c| is_word(c) || matches!(c, '/' | '-'))
@@ -161,6 +166,8 @@ mod tests {
             (".ts. Then", Some(".ts")),
             (".tsxy", None),
             (".mjs", Some(".mjs")),
+            (".py --all", Some(".py")),
+            (".python", None),
         ] {
             assert_eq!(name(text), expected, "{text}");
         }

@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which public names of the B3 propagator does nobody use, tests left out? Its pyproject.toml offers two of the three classes as entry points.",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=propagator/opentelemetry-propagator-b3/src/opentelemetry/propagators/b3/__init__.py,row_limit=-1,count_test_imports=false"
+    ]
+  },
+  "unit": "names",
+  "answer": ["B3Format"],
+  "found": "git grep -w and pyproject.toml: only a benchmark uses `B3Format`"
+}

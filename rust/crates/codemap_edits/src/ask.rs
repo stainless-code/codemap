@@ -56,9 +56,9 @@ impl<'a> Ask<'a> {
         )
     }
 
-    /// `Python`, if nobody follows what the names in this file mean.
+    /// `Python`, if codemap doesn't edit this file.
     pub(crate) fn unfollowed_language(&self, path: &str) -> Option<&'static str> {
-        unfollowed::language_of(self.db, path).unwrap_or_else(|error| {
+        unfollowed::other_language(self.db, path).unwrap_or_else(|error| {
             self.failed.borrow_mut().get_or_insert(error);
             None
         })

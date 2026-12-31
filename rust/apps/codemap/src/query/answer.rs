@@ -13,8 +13,8 @@ use codemap_project::{Config, Refusal, git};
 use codemap_query::format::Folder;
 use codemap_query::signals::{Asked, params_as_text};
 use codemap_query::{
-    Baseline, CountAnswer, Difference, Findings, Found, GroupBy, Measured, Notices, Prepared,
-    Question, Shape, add_row_keys, compare_with_baseline, files_changed_since, format, group_rows,
+    Baseline, Difference, Findings, Found, GroupBy, LeftOut, Measured, Notices, Prepared, Question,
+    Shape, add_row_keys, compare_with_baseline, files_changed_since, format, group_rows,
     save_baseline, surface, write_surface,
 };
 use codemap_recipes::{Action, Catalog, Resolved, record_run};
@@ -46,6 +46,7 @@ struct Answer<'a> {
     actions: Vec<Action>,
     /// Why there is no number, if there is none.
     not_measured: Option<String>,
+    left_out: Option<LeftOut>,
 }
 
 impl Answer<'_> {
@@ -120,10 +121,10 @@ impl Answer<'_> {
             ..question
         }
         .prepare(&db, config)?;
-        let Notices { messages, not_measured, .. } = question.notices()?;
+        let Notices { messages, left_out, not_measured, .. } = question.notices()?;
         let is_measured = not_measured.is_none();
         let actions = recipe.map_or_default(|recipe| recipe.actions_for(&run.params));
-        let answer = Answer { run, config, values: &values, actions, not_measured };
+        let answer = Answer { run, config, values: &values, actions, not_measured, left_out };
         let has_rows = if let Some(name) = &run.save_baseline {
             let rows = question.rows()?.into_objects();
             // The index is written to, so nobody may read it here.
@@ -132,6 +133,7 @@ impl Answer<'_> {
         } else {
             answer.print(&question)?
         };
+        answer.note_left_out();
         messages.iter().for_each(note);
         if let Some(recipe) = recipe.filter(|_| config.recipe_recency && !run.ephemeral) {
             record(&recipe.id, &config.database);
@@ -194,7 +196,7 @@ impl Answer<'_> {
     fn print_count(&self, findings: &Findings) {
         let is_measured = self.not_measured.is_none();
         if self.run.format == Format::Json {
-            print(js::stringify(&CountAnswer { count: is_measured.then_some(findings.count) }));
+            print(js::stringify(&self.shape().count(findings.count)));
         } else {
             print(format!(
                 "count: {}",
@@ -250,7 +252,12 @@ impl Answer<'_> {
 
     fn shape(&self) -> Shape<'_> {
         let is_measured = self.not_measured.is_none();
-        Shape { actions: &self.actions, is_measured, is_summary: self.run.summary }
+        Shape {
+            actions: &self.actions,
+            left_out: self.left_out.as_ref(),
+            is_measured,
+            is_summary: self.run.summary,
+        }
     }
 
     fn print_groups(&self, rows: Vec<Row>, by: args::GroupBy) -> Result<bool, String> {
@@ -379,6 +386,19 @@ impl Answer<'_> {
     fn note_actions(&self, is_used: bool) {
         if is_used && !self.actions.is_empty() {
             note(format!("@codemap/actions {}", js::stringify(&self.actions)));
+        }
+    }
+
+    /// Without it, a short list would look like all there is. An answer that is
+    /// an object has it inside.
+    fn note_left_out(&self) {
+        let Some(left_out) = &self.left_out else { return };
+        let run = self.run;
+        let is_object = run.summary || run.group_by.is_some() || run.baseline.is_some();
+        if run.format != Format::Json {
+            note(left_out.in_words());
+        } else if !is_object {
+            note(format!("@codemap/left-out {}", js::stringify(left_out)));
         }
     }
 }

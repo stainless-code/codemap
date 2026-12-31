@@ -118,6 +118,9 @@ impl<'db> Changes<'db> {
         let mut bindings = own;
         bindings.extend(self.left_behind);
         bindings.extend(importers(db, seen_by_all)?);
+        callers.extend(below_test_settings(db, bindings.iter().chain(&callers))?);
+        let changed: Paths = changes.iter().map(|change| change.path.clone()).collect();
+        callers.extend(users_of_fixtures(db, &changed)?);
         Ok(Reach {
             bindings: sorted(bindings),
             heritage: sorted(heritage),
@@ -151,6 +154,50 @@ impl Reach {
         }
         Ok(sorted(files))
     }
+}
+
+/// Tests that ask for a fixture and have looked for it in one of these files. A
+/// decorator says what a fixture is, so its name can stay the same.
+fn users_of_fixtures(db: &Connection, changed: &Paths) -> rusqlite::Result<Paths> {
+    let sql = "
+        WITH source(path) AS MATERIALIZED (
+          SELECT f.path FROM json_each(?) CROSS JOIN files f ON f.path = value
+          WHERE f.language = 'python' AND (EXISTS (
+            SELECT 1 FROM decorators d
+            WHERE d.file_path = f.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
+          ) OR EXISTS (
+            SELECT 1 FROM symbols s
+            CROSS JOIN calls c ON c.callee_symbol_id = s.id AND c.provenance = 'fixture'
+            WHERE s.file_path = f.path
+          ))
+        )
+        SELECT user.file_path FROM (
+          SELECT c.file_path FROM source
+          CROSS JOIN call_sources c ON c.source_path = source.path
+          UNION
+          SELECT i.file_path FROM source CROSS JOIN imports i ON i.resolved_path = source.path
+        ) user
+        WHERE EXISTS (
+          SELECT 1 FROM calls k WHERE k.file_path = user.file_path AND k.provenance = 'fixture'
+        )";
+    ask(db, sql, &[json(changed)])
+}
+
+/// Tests that ask pytest for a fixture, below a `conftest.py` that may give other
+/// ones now. No test imports it.
+fn below_test_settings<'a>(
+    db: &Connection,
+    changed: impl Iterator<Item = &'a String>,
+) -> rusqlite::Result<Paths> {
+    let mut tests = Paths::default();
+    for folder in changed.filter_map(|path| path.strip_suffix("conftest.py")) {
+        if folder.is_empty() || folder.ends_with('/') {
+            let sql = "SELECT DISTINCT file_path FROM calls
+                       WHERE provenance = 'fixture' AND substr(file_path, 1, length(?1)) = ?1";
+            tests.extend(ask(db, sql, &[folder.to_owned()])?);
+        }
+    }
+    Ok(tests)
 }
 
 /// The names of `declare module "x"` in these files.

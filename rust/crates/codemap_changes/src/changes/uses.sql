@@ -11,7 +11,7 @@ FROM (
   SELECT c.callee_symbol_id, c.file_path, c.line_start
   FROM wanted
   CROSS JOIN calls c ON c.callee_symbol_id = wanted.id
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast') AND c.callee_resolution_kind IS NOT 'library'
+  WHERE c.provenance IS NOT 'creates' AND c.callee_resolution_kind IS NOT 'library'
   UNION
   SELECT u.symbol_id, u.file_path, u.line_start
   FROM wanted

@@ -173,7 +173,9 @@ impl Graph {
         let lazy = db
             .prepare(
                 "SELECT DISTINCT file_path, resolved_path FROM dynamic_imports
-                 WHERE source_kind <> 'type' AND resolved_path IS NOT NULL",
+                 WHERE source_kind <> 'type' AND resolved_path IS NOT NULL
+                 UNION SELECT file_path, resolved_path FROM imports
+                 WHERE kind = 'lazy' AND is_type_only = 0 AND resolved_path IS NOT NULL",
             )?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<FxHashSet<Link>>>()?;

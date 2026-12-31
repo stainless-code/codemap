@@ -234,7 +234,7 @@ fn answer(
             gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
         }
         if !rows.is_empty() {
-            gaps.extend(unfollowed_callers_note(db)?);
+            gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }
         let found = Checked { no_function: &no_function, property_uses: &property_uses, gaps };
         check_callers(db, &walk, &rows, callers, found)?
@@ -481,8 +481,12 @@ fn row_of_use(place: Place, column_start: u32, name: String, by_name: bool) -> W
     }
 }
 
-fn unfollowed_callers_note(db: &Connection) -> rusqlite::Result<Option<String>> {
-    let coverage = ResolutionCoverage::read(db)?;
+fn unfollowed_callers_note(
+    db: &Connection,
+    defined_in: &[String],
+) -> rusqlite::Result<Option<String>> {
+    let Some(file) = defined_in.first() else { return Ok(None) };
+    let coverage = ResolutionCoverage::read(db, file)?;
     let broken = coverage.filter(|coverage| coverage.graph_empty_warning().is_some());
     Ok(broken.map(|coverage| {
         let imports = coverage.unresolved + coverage.not_indexed;
@@ -498,7 +502,7 @@ fn check_importers(
 ) -> rusqlite::Result<Doubts> {
     let is_asked =
         walk.target.kind == Kind::File && walk.direction != Directions::Down && is_indexed;
-    let coverage = if is_asked { ResolutionCoverage::read(db)? } else { None };
+    let coverage = if is_asked { ResolutionCoverage::read(db, &walk.target.name)? } else { None };
     let mut notes = gaps;
     if let Some(coverage) = coverage.filter(|coverage| coverage.unresolved > 0) {
         let imports = coverage.unresolved;

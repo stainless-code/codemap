@@ -9,6 +9,7 @@ mod coverage;
 mod explore;
 mod folders;
 mod glob;
+mod languages;
 mod left_out;
 mod line_code;
 mod member_name;

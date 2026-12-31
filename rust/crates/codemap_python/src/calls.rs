@@ -4,10 +4,12 @@
 use std::borrow::Cow;
 
 use codemap_text::js;
-use ruff_python_ast::{Expr, ExprAwait, ExprCall, ExprSubscript, StmtRaise};
+use ruff_python_ast::visitor::Visitor;
+use ruff_python_ast::{Decorator, Expr, ExprAwait, ExprCall, ExprSubscript, StmtRaise};
 use ruff_text_size::Ranged;
 
 use crate::facts::{Await, Call, DynamicImport};
+use crate::names::Search;
 use crate::walk::Walk;
 
 const LONGEST_RAISED_TEXT: u32 = 200;
@@ -15,26 +17,55 @@ const LONGEST_RAISED_TEXT: u32 = 200;
 impl<'a> Walk<'a> {
     pub(crate) fn call(&mut self, call: &'a ExprCall) {
         self.mark_call(call);
-        let Some(callee) = self.name_of(&call.func) else { return };
-        let named = match &*call.func {
-            Expr::Attribute(attribute) => attribute.attr.range(),
-            func => func.range(),
-        };
-        let (at, end) = self.columns(named);
+        self.take_member(call);
+        self.search_path(call);
         let arguments = &call.arguments;
         let is_spread = arguments.args.iter().any(Expr::is_starred_expr)
             || arguments.keywords.iter().any(|keyword| keyword.arg.is_none());
+        let args = (!is_spread).then(|| arguments.args.len() + arguments.keywords.len());
+        self.push_call(&call.func, args);
+    }
+
+    /// `@cached` calls `cached` with the function below it, and `@cached()` calls
+    /// what it gets. The function that has the decorator depends on both.
+    pub(crate) fn decorator(&mut self, decorator: &'a Decorator) {
+        let called = &decorator.expression;
+        let is_syntax = called
+            .as_name_expr()
+            .is_some_and(|name| matches!(&*name.id, "property" | "staticmethod" | "classmethod"));
+        if !called.is_call_expr() && !is_syntax {
+            self.push_call(called, Some(1));
+        }
+        self.visit_expr(called);
+    }
+
+    fn push_call(&mut self, called: &'a Expr, args: Option<usize>) {
+        let Some(callee) = self.name_of(called) else { return };
+        let named = match called {
+            Expr::Attribute(attribute) => attribute.attr.range(),
+            called => called.range(),
+        };
+        let (at, end) = self.columns(named);
+        let first = callee.split('.').next().unwrap_or(&callee);
+        let own_class =
+            if first == "super()" { self.class_around() } else { self.class_of_own_object(first) };
+        let scope = match self.search(first.trim_end_matches("()")) {
+            Search::From(scope) => Some(scope),
+            Search::Variable => None,
+        };
         let around = self.innermost();
         let call = Call {
             caller: around.symbol,
             caller_name: around.symbol.map_or("<module>", |_| around.name),
             caller_path: self.path(),
-            callee,
+            own_class,
             at,
             end,
-            args: (!is_spread).then(|| arguments.args.len() + arguments.keywords.len()),
-            is_method: call.func.is_attribute_expr(),
-            scope: around.scope,
+            args,
+            is_method: called.is_attribute_expr(),
+            scope,
+            callee,
+            is_fixture: false,
         };
         self.facts.calls.push(call);
     }
@@ -70,6 +101,22 @@ impl<'a> Walk<'a> {
             scope: self.innermost().scope,
         };
         self.facts.awaits.push(waiting);
+    }
+
+    /// `setattr(api, "send", fake)` and `patch.object(api, "send")` use `send`, and
+    /// don't hand on all of `api`.
+    fn take_member(&mut self, call: &'a ExprCall) {
+        let name = match &*call.func {
+            Expr::Name(name) => &*name.id,
+            Expr::Attribute(attribute) => &*attribute.attr.id,
+            _ => return,
+        };
+        if !matches!(name, "object" | "setattr" | "getattr" | "hasattr" | "delattr") {
+            return;
+        }
+        if let [object, Expr::StringLiteral(member), ..] = &*call.arguments.args {
+            self.taken.insert(object.start(), self.inside_quotes(member.range()));
+        }
     }
 
     fn mark_call(&mut self, call: &'a ExprCall) {
@@ -147,7 +194,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Names of variables and modules have nothing in them that needs a `\`.
-    fn inside_quotes(&self, literal: ruff_text_size::TextRange) -> &'a str {
+    pub(crate) fn inside_quotes(&self, literal: ruff_text_size::TextRange) -> &'a str {
         let text = self.text(literal);
         text.trim_start_matches(|c: char| c.is_ascii_alphabetic()).trim_matches(['"', '\''])
     }

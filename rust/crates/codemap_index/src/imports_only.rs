@@ -11,9 +11,10 @@ use codemap_project::Config;
 
 use crate::Problem;
 use crate::files::threads;
-use crate::fingerprint::modules;
-use crate::languages::language_of;
+use crate::fingerprint;
+use crate::languages::{SourceFile, language_of};
 use crate::pool::{Finished, Pool, Work};
+use crate::python::PythonProject;
 use crate::read::{first_line, read_text, time_limit};
 
 /// An index in memory of these files of the project, with nothing but the files,
@@ -33,7 +34,8 @@ pub(crate) fn read_imports_until(
     create_tables(&db)?;
     db.execute_batch("BEGIN")?;
     let total = paths.len();
-    let files = Arc::new(Files { root: config.root.clone(), paths, python: config.python });
+    let python = fingerprint::python_of(config);
+    let files = Arc::new(Files { root: config.root.clone(), paths, python: python.clone() });
     let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
     let mut store = FileStore::new(&db)?;
     for path in &files.paths {
@@ -50,7 +52,7 @@ pub(crate) fn read_imports_until(
         }
     }
     drop(store);
-    modules(config).resolve_imports(&db)?;
+    fingerprint::modules_with(config, python.as_ref()).resolve_imports(&db)?;
     create_indexes(&db)?;
     db.execute_batch("COMMIT")?;
     Ok(Some(db))
@@ -59,7 +61,7 @@ pub(crate) fn read_imports_until(
 struct Files {
     root: PathBuf,
     paths: Vec<String>,
-    python: bool,
+    python: Option<Arc<PythonProject>>,
 }
 
 impl Work for Files {
@@ -72,10 +74,17 @@ impl Work for Files {
     fn read(&self, index: usize) -> Option<Rows> {
         let path = &*self.paths[index];
         let (source, _) = read_text(&self.root.join(path)).ok()?;
-        let (language, name) = language_of(path, first_line(&source), self.python);
+        let (language, name) = language_of(path, first_line(&source), self.python.is_some());
         let (mut rows, place) = rows_of_file(path, name);
         if let Some(language) = language {
-            language.add_imports_and_tests(path, &source, &mut rows, place);
+            let file = SourceFile {
+                path,
+                source: &source,
+                wants_clone_tokens: false,
+                python: self.python.as_deref(),
+                add_to: &|_, _| place,
+            };
+            language.add_imports_and_tests(&file, &mut rows, place);
         }
         Some(rows)
     }

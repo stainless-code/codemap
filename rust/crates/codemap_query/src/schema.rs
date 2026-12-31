@@ -1,5 +1,5 @@
 use codemap_db::rusqlite::{self, Connection};
-use codemap_db::{FILE_MENTIONS, HITS, MODULE_OBJECT_USES};
+use codemap_db::{FILE_MENTIONS, HITS, MODULE_OBJECT_USES, UNCERTAIN_USES};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -23,6 +23,7 @@ pub fn read_schema(db: &Connection) -> rusqlite::Result<Vec<TableDefinition>> {
     let for_one_query = [
         ("hits", HITS),
         ("file_mentions", FILE_MENTIONS),
+        ("uncertain_uses", UNCERTAIN_USES),
         ("module_object_uses", MODULE_OBJECT_USES),
     ];
     tables.extend(

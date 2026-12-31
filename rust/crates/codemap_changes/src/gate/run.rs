@@ -280,13 +280,13 @@ impl<'a> Run<'a> {
         let question = Question { may_have_no_files: true, ..question };
         let now = question.prepare(&self.db, self.config)?;
         let mut rows = now.rows()?.into_objects();
-        let notices = now.notices_without_cut()?;
+        let mut notices = now.notices_without_cut()?;
         let is_repaired =
             notices.wrong_setting.is_some_and(|setting| self.is_repaired(gate, setting));
-        if let Some(reason) = notices.not_measured.filter(|_| !is_repaired) {
+        if let Some(reason) = notices.not_measured.take().filter(|_| !is_repaired) {
             return Err(reason);
         }
-        let mut warnings = notices.messages;
+        let mut warnings = notices.in_words();
         let mut grown = Vec::new();
         let cut = match scope {
             Scope::All => now.cut_notice(Some(&rows)),

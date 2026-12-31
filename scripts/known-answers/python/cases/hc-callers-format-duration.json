@@ -1,0 +1,31 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `format_duration` (hc/lib/date.py) directly?",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "impact",
+      "format_duration",
+      "--in",
+      "hc/lib/date.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "hc/api/admin.py#ChecksAdmin.timeout_schedule",
+    "hc/front/templatetags/hc_extras.py#hc_duration",
+    "hc/integrations/googlechat/transport.py#GoogleChat.notify",
+    "hc/integrations/msteamsw/transport.py#MsTeamsWorkflow.payload",
+    "hc/integrations/opsgenie/transport.py#Opsgenie.notify",
+    "hc/integrations/pd/transport.py#PagerDuty.notify",
+    "hc/integrations/rocketchat/transport.py#RocketChat.payload",
+    "hc/integrations/slack/transport.py#Slackalike.payload"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

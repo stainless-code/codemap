@@ -1,0 +1,26 @@
+{
+  "kind": "imports",
+  "question": "Which files import src/flask/typing.py? `import typing` is the one of Python.",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=src/flask/typing.py,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "src/flask/app.py",
+    "src/flask/ctx.py",
+    "src/flask/sansio/app.py",
+    "src/flask/sansio/blueprints.py",
+    "src/flask/sansio/scaffold.py",
+    "src/flask/views.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep"
+}

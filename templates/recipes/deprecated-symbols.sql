@@ -1,19 +1,41 @@
 WITH
 params(places) AS (SELECT COALESCE(?, 0)),
+-- In Python, the decorator `@deprecated("…")`, and `.. deprecated::` in a text.
+marked(symbol_id, decorator_id) AS MATERIALIZED (
+  SELECT d.target_symbol_id, MIN(d.id)
+  FROM other_language_files f
+  CROSS JOIN decorators d ON d.file_path = f.path
+  WHERE d.name = 'deprecated' OR d.name GLOB '*.deprecated'
+  GROUP BY d.target_symbol_id
+  UNION
+  SELECT s.id, NULL
+  FROM other_language_files f
+  CROSS JOIN symbols s ON s.file_path = f.path
+  WHERE s.doc_comment LIKE '%.. deprecated::%'
+),
 -- A tag counts when it starts a word, as the TypeScript compiler reads it, so
 -- "Old. @deprecated" does and a backticked mention does not.
 tagged AS MATERIALIZED (
   SELECT
-    s.*,
+    s.id, s.name, s.kind, s.file_path, s.line_start, s.scope_local_id, s.signature,
+    s.is_exported, s.is_default_export, s.parent_name,
+    COALESCE(s.doc_comment, '') || COALESCE((
+      SELECT iif(s.doc_comment IS NULL, '', char(10)) || '@deprecated ' || COALESCE(d.args_text, '')
+      FROM marked m JOIN decorators d ON d.id = m.decorator_id
+      WHERE m.symbol_id = s.id
+    ), '') AS doc_comment,
     s.kind IN ('method', 'property', 'getter', 'setter')
       OR EXISTS (
         SELECT 1 FROM symbols n
         WHERE n.file_path = s.file_path AND n.kind = 'namespace' AND n.name = s.parent_name
       ) AS is_member
   FROM symbols s
-  WHERE s.doc_comment LIKE '%@deprecated%'
-    AND (' ' || replace(replace(s.doc_comment, char(10), ' '), char(9), ' ') || ' ')
-      GLOB '* @deprecated[^A-Za-z0-9_]*'
+  WHERE (
+      s.doc_comment LIKE '%@deprecated%'
+      AND (' ' || replace(replace(s.doc_comment, char(10), ' '), char(9), ' ') || ' ')
+        GLOB '* @deprecated[^A-Za-z0-9_]*'
+      OR s.id IN (SELECT symbol_id FROM marked)
+    )
     AND s.kind NOT IN ('param', 'type-param')
 ),
 -- One declaration per name in a scope: overloads and merged interfaces are
