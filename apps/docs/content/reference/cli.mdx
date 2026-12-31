@@ -531,7 +531,7 @@ It works with these recipes:
 
 {/* generated: measured */}
 
-[`churn-complexity`](/recipes#churn-complexity), [`exports-by-coverage`](/recipes#exports-by-coverage), [`fan-in`](/recipes#fan-in), [`fan-out`](/recipes#fan-out), [`files-by-coverage`](/recipes#files-by-coverage), [`files-by-duplicated-tokens`](/recipes#files-by-duplicated-tokens), [`files-largest`](/recipes#files-largest), [`functions-by-cognitive-complexity`](/recipes#functions-by-cognitive-complexity), [`large-functions`](/recipes#large-functions), [`symbols-by-crap-score`](/recipes#symbols-by-crap-score)
+[`churn-complexity`](/recipes#churn-complexity), [`exports-by-coverage`](/recipes#exports-by-coverage), [`fan-in`](/recipes#fan-in), [`fan-out`](/recipes#fan-out), [`files-by-coverage`](/recipes#files-by-coverage), [`files-by-duplicated-tokens`](/recipes#files-by-duplicated-tokens), [`files-by-untested-churn`](/recipes#files-by-untested-churn), [`files-largest`](/recipes#files-largest), [`functions-by-cognitive-complexity`](/recipes#functions-by-cognitive-complexity), [`large-functions`](/recipes#large-functions), [`symbols-by-crap-score`](/recipes#symbols-by-crap-score)
 
 {/* end */}
 
@@ -668,7 +668,7 @@ Checks that a finding in a review exists and is still true. `--surface` of `quer
 
 The exit code is 0 when all are valid, 1 when one isn't, and 2 when the check itself couldn't run.
 
-An id is `sig_` and 32 characters. Copy it whole: Codemap reports most broken ones as `unknown`, but it can't tell a very short rest from an ordinary word.
+An id is `sig_` and 32 characters. Copy it whole: Codemap reports most broken ones as `unknown`, but it can't tell a very short rest from an ordinary word. An id right after other letters, such as `xsig_…`, isn't read as one.
 
 ### The file of `--surface`
 

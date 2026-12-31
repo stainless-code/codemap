@@ -53,6 +53,9 @@ export const recipeGroups: Group[] = [
         question: "Which exported functions does nobody call?",
       },
       "unreached-files": { question: "Which files does nothing use?" },
+      "unread-enum-members": {
+        question: "Which enum members does nothing read?",
+      },
       "unused-imports": {
         question: "Which imported names does a file not use?",
       },
@@ -136,6 +139,10 @@ export const recipeGroups: Group[] = [
       "files-by-coverage": {
         question: "Which files do the tests reach least?",
         note: NEEDS_COVERAGE,
+      },
+      "files-by-untested-churn": {
+        question: "Which files change often and are badly tested?",
+        note: `It reads the Git history. ${NEEDS_COVERAGE}`,
       },
       "tests-by-file": { question: "How many tests does each file have?" },
       "find-skipped-tests": {
