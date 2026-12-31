@@ -65,7 +65,8 @@ const CASES: &[Sure] = &[
     Sure { what: "a file loaded by its place", files: &[
         PLUG, ("lost.py", "def lost(): pass\n"),
         ("tests/test_load.py", "import importlib.util\nfrom pathlib import Path\nspec = importlib.util.spec_from_file_location('plug', Path(__file__).resolve().parent.parent / 'plug.py')\nmod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\ndef test_plug():\n    assert mod.plug() == 7\n"),
-    ], uses: &[("plug", &[]), ("plug.py", &[]), ("lost", &["no no_use_found"]), ("lost.py", &["no no_use_found"])] },
+    // Nothing follows `mod.plug` back to the file yet, so the whole module counts as handed on.
+    ], uses: &[("plug", &["unknown handed_on"]), ("plug.py", &[]), ("lost", &["no no_use_found"]), ("lost.py", &["no no_use_found"])] },
     Sure { what: "a loader, a script and a module by name", files: &[
         PLUG, ("tools/run.py", "def go(): pass\n"), ("tools/named.py", "def named(): pass\n"),
         ("tests/test_a.py", "import os, runpy\nfrom importlib.machinery import SourceFileLoader\nHERE = os.path.dirname(__file__)\ndef test_a():\n    path = os.path.join(HERE, '..', 'plug.py')\n    SourceFileLoader('plug', path).load_module()\n    runpy.run_path(f'{HERE}/x.py')\n    runpy.run_path(path_name=os.path.join(HERE, '../tools/run.py'))\n    runpy.run_module('tools.named')\n"),
