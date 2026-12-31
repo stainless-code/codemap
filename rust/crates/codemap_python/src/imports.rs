@@ -44,6 +44,7 @@ impl<'a> Walk<'a> {
     /// `import a.b as c, d`: two modules, so two rows.
     pub(crate) fn import(&mut self, import: &StmtImport) {
         for alias in &import.names {
+            self.note_import(None, alias);
             let source = self.text(alias.name.range());
             // `import a.b` makes the name `a` known. What it says about the module
             // `a.b` is only found by the whole name.
@@ -62,6 +63,9 @@ impl<'a> Walk<'a> {
     /// `from ..models import User as U`
     pub(crate) fn import_from(&mut self, import: &'a StmtImportFrom) {
         let source = self.source_of(import);
+        for alias in &import.names {
+            self.note_import(Some(&source), alias);
+        }
         let is_module = |alias: &&'a Alias| self.modules.brings_module(&source, &alias.name.id);
         let (modules, names): (Vec<_>, Vec<_>) = import.names.iter().partition(is_module);
         if !names.is_empty() {

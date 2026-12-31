@@ -10,7 +10,7 @@ use std::sync::Arc;
 use codemap_modules::paths::{folder_of, name_of};
 use codemap_modules::{Planned, PythonModules, Target, folders_on_search_path};
 use codemap_project::Config;
-use codemap_python::{ImportStatement, NamePlace, import_statements};
+use codemap_python::{ImportStatement, NamePlace, import_statements, is_name};
 use codemap_text::{Lines, count, hash, js};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -472,7 +472,7 @@ impl File<'_> {
 }
 
 /// `app/tools` for `app/tools.py`, and `app` for `app/__init__.py`.
-fn stem_of(path: &str) -> &str {
+pub(super) fn stem_of(path: &str) -> &str {
     let stem = path.strip_suffix(".py").or_else(|| path.strip_suffix(".pyi")).unwrap_or(path);
     stem.strip_suffix("/__init__").unwrap_or(stem)
 }
@@ -496,7 +496,7 @@ fn split(module: &str) -> Option<(&str, &str)> {
 }
 
 /// The name of a module below a folder where names begin.
-fn full_name(start: &str, stem: &str) -> Option<String> {
+pub(super) fn full_name(start: &str, stem: &str) -> Option<String> {
     let below = if start.is_empty() || start == "." {
         stem
     } else {
@@ -505,27 +505,14 @@ fn full_name(start: &str, stem: &str) -> Option<String> {
     dotted(below).filter(|name| !name.is_empty())
 }
 
-/// Words that can't be a name in Python.
-const KEYWORDS: [&str; 35] = [
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
-    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
-    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
-    "with", "yield",
-];
-
 /// `a/b` as `a.b`, if Python can write it.
 fn dotted(path: &str) -> Option<String> {
-    let is_name = |part: &str| {
-        !part.starts_with(|c: char| c.is_ascii_digit())
-            && part.chars().all(|c| c == '_' || c.is_alphanumeric())
-            && !KEYWORDS.contains(&part)
-    };
-    path.split('/').all(|part| !part.is_empty() && is_name(part)).then(|| path.replace('/', "."))
+    path.split('/').all(is_name).then(|| path.replace('/', "."))
 }
 
 /// `..tools` from `app/web/a.py` to `app/tools`. Nothing if the way leads out of the
 /// outermost package, where Python doesn't follow it.
-fn relative_name(file: &str, stem: &str, starts: &[String]) -> Option<String> {
+pub(super) fn relative_name(file: &str, stem: &str, starts: &[String]) -> Option<String> {
     let mut package = folder_of(file);
     let mut dots = ".".to_owned();
     loop {

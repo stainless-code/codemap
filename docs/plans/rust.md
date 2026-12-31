@@ -477,6 +477,7 @@ These need the owner, or a lane that takes them:
 2. **Decided on 30 December 2026: no signing with Apple or Microsoft,** as with 0.18.1 and most tools of this kind. macOS needs an ad-hoc signature, which the build makes without an account. Only an archive that somebody downloads with a browser gets a warning. If people report that it stops them: Apple's programme costs 99 USD a year, and the [SignPath Foundation](https://signpath.org/terms) signs open source for Windows for free, once it is released.
 3. **Which platforms the first release has.** All 19 build and start on GitHub, OpenHarmony only on the C library of Alpine. The preview has the eight that pass all tests, the release all.
 4. **Whether a pin may still name a version before Rust.** `codemap_pin` starts those with the Node from their archive. That code exists only for old versions. Without it, codemap would say that the project pins a version from before, and which file to change.
+5. **Decided on 31 December 2026: the release waits for Python and Go,** until both meet [the bar](#when-a-language-is-done). Rust, Vue and Java follow in later versions. The preview doesn't wait.
 
 ### The order
 
