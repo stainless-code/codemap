@@ -276,3 +276,92 @@ fn what_a_config_only_chooses_or_renames_is_not_loaded_by_all() {
     assert_eq!(project.affected(&["src/app/main.ts"]), ["test/main.test.ts"]);
     assert_eq!(project.affected(&["test/clock.ts"]), ["test/clock.test.ts"]);
 }
+
+/// Each step changes some files, and says which tests then need `changed`. The
+/// index of the steps before has to say the same as a new one.
+#[test]
+fn an_index_keeps_up_with_what_loads_a_file() {
+    let config = |setup: &str| format!("export default {{ test: {{ setupFiles: [{setup}] }} }};\n");
+    let mock =
+        |path: &str| format!("import {{ vi }} from \"vitest\";\nvi.mock(\"{path}\");\n{TEST}");
+    let run = |path: &str| format!("new Worker(new URL(\"{path}\", import.meta.url));\n");
+    let project = Project::new(&[
+        ("package.json", "{}"),
+        ("setup.ts", "export {};\n"),
+        ("late.ts", "export {};\n"),
+        ("src/api.ts", "export const get = 1;\n"),
+        ("src/__mocks__/api.ts", "export const get = 2;\n"),
+        ("src/run.ts", "export {};\n"),
+        ("src/work.ts", "export {};\n"),
+        ("a.test.ts", TEST),
+        ("run.test.ts", &format!("import \"./src/run\";\n{TEST}")),
+    ]);
+    let all = ["a.test.ts", "run.test.ts"];
+    let run_test = ["run.test.ts"];
+    let (vitest, vite) = ("vitest.config.ts", "vite.config.ts");
+    type Step<'a> = (&'a str, &'a [(&'a str, Option<&'a str>)], &'a str, &'a [&'a str]);
+    let steps: &[Step] = &[
+        ("nothing loads it", &[], "setup.ts", &[]),
+        ("a config comes", &[(vitest, Some(&config("\"./setup.ts\"")))], "setup.ts", &all),
+        ("it changes", &[(vitest, Some(&config("\"./late.ts\"")))], "setup.ts", &[]),
+        ("its new file", &[], "late.ts", &all),
+        ("another one comes", &[(vite, Some(&config("\"./setup.ts\"")))], "setup.ts", &[]),
+        ("which counts alone", &[(vitest, None)], "setup.ts", &all),
+        ("it goes too", &[(vite, None)], "setup.ts", &[]),
+        (
+            "a part of a config comes",
+            &[
+                ("base.ts", Some("export const files = [\"./setup.ts\"];\n")),
+                (
+                    vitest,
+                    Some(&format!("import {{ files }} from \"./base\";\n{}", config("...files"))),
+                ),
+            ],
+            "setup.ts",
+            &all,
+        ),
+        ("the part changes", &[("base.ts", Some("export const files = [];\n"))], "setup.ts", &[]),
+        ("the config goes", &[(vitest, None)], "setup.ts", &[]),
+        (
+            "a script names it",
+            &[("package.json", Some(r#"{ "scripts": { "test": "node --import ./setup.ts" } }"#))],
+            "setup.ts",
+            &all,
+        ),
+        ("no more", &[("package.json", Some("{}"))], "setup.ts", &[]),
+        (
+            "a mock is asked for",
+            &[("a.test.ts", Some(&mock("./src/api")))],
+            "src/__mocks__/api.ts",
+            &["a.test.ts"],
+        ),
+        ("another one", &[("a.test.ts", Some(&mock("./src/other")))], "src/__mocks__/api.ts", &[]),
+        ("a worker comes", &[("src/run.ts", Some(&run("./work.ts")))], "src/work.ts", &run_test),
+        (
+            "the worker gets another name, and only the code knows it",
+            &[("src/run.ts", Some(&run("./job.ts")))],
+            "src/work.ts",
+            &[],
+        ),
+        (
+            "then the file has it",
+            &[("src/work.ts", None), ("src/job.ts", Some("export {};\n"))],
+            "src/job.ts",
+            &run_test,
+        ),
+        ("the test goes", &[("run.test.ts", None)], "src/job.ts", &[]),
+    ];
+    assert!(project.codemap(&["--full"]).is_success);
+    for (step, files, changed, tests) in steps {
+        for (path, text) in *files {
+            match text {
+                Some(text) => project.write(&[(path, text)]),
+                None => std::fs::remove_file(project.root.join(path)).unwrap(),
+            }
+        }
+        assert_eq!(project.affected(&[changed]), *tests, "{step}");
+        let new = tempfile::tempdir().unwrap();
+        let state = new.path().to_str().unwrap();
+        assert_eq!(project.affected(&[changed, "--state-dir", state]), *tests, "{step}, new");
+    }
+}

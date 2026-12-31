@@ -766,6 +766,19 @@ These have rows here too, though they aren't written as `import()`:
 | type_taken     | TEXT       | What a type takes: `Shape`, `Shapes.Box`, or `*` for the whole module. NULL when `source_kind` isn't `type`                                                                                                                                                                      |
 | returned_to    | TEXT       | The function that gets a callback which returns this `import()` as it is: `lazy` in `lazy(() => import("./page"))`. NULL otherwise, also when a second argument can pick an export, such as `resolveComponent`. `vi.mock` for what a mock loads of its own module, with Jest too |
 
+### `file_loads` — What a file loads without an import (`STRICT`)
+
+A worker, a mock, the setup file of a test runner, another condition of a `package.json`. Only the version in Rust fills it, from the text of each file by itself (`codemap_loads`). Which file a `target` means is asked anew by `affected`, so no row changes when another file comes, goes or gets a new name.
+
+| Column     | Type       | Description                                                                                                    |
+| ---------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| id         | INTEGER PK | Auto-increment row id                                                                                          |
+| file_path  | TEXT FK    | The file that says it                                                                                          |
+| kind       | TEXT       | `path` / `program-path` / `word` / `mock` / `setup` / `alias` / `condition` / `unknown`, see its README        |
+| name       | TEXT       | The alias, the name in `imports` or `exports`, or for `unknown` the setting that only running the config tells |
+| target     | TEXT       | The path or name as the file has it                                                                            |
+| line_start | INTEGER    | 1-based line, NULL in a `package.json` and in YAML                                                             |
+
 ### `jsx_elements` / `jsx_attributes` — JSX substrate (`STRICT`)
 
 Every JSX element and attribute in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX (parsed with JSX enabled, see the parser section). `parent_element_id` is filled in a post-insert pass within the file. It is no foreign key: SQLite would look through the whole table for the children of every deleted element. Fragments use `is_fragment = 1` and empty `component_name`.

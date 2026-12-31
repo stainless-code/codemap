@@ -198,6 +198,15 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         holds: "Places with `import()`.",
         columns: { source_kind: "`literal`, `template` or `expression`" },
       },
+      file_loads: {
+        holds:
+          "What a file loads without an import, such as a worker, a mock or the setup file of a test runner.",
+        columns: {
+          kind: "`path`, `program-path`, `word`, `mock`, `setup`, `alias`, `condition` or `unknown`",
+          name: "What stands for the file: an alias, a name in `exports`, or a setting",
+          target: "The path or name as the file has it",
+        },
+      },
       package_imports: {
         holds: "A view: imports of packages.",
       },
