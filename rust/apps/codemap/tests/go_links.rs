@@ -7,6 +7,8 @@ mod project;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::process::Command;
 
 use project::codemap;
 use serde_json::Value;
@@ -516,4 +518,47 @@ fn a_name_that_leads_nowhere_makes_a_list_unsure() {
     let all = ask(&root, &format!("{list} --params include_uncertain=1,file_path=internal/a/a.go"));
     let lost = all.as_array().unwrap().iter().find(|one| one["name"] == "Lost").unwrap();
     assert_eq!((&lost["used"], &lost["seen_at"]), (&"possibly".into(), &"b/b.go:3".into()));
+}
+
+/// Go reads the file behind a link in the package where the link is. So what stands
+/// beside the link may have a use, and what is in the file, too.
+#[cfg(unix)]
+#[test]
+fn a_link_makes_a_list_unsure() {
+    let (_folder, root) = project(&[
+        ("client/main_test.go", "package client\n\nfunc endpoints() {}\n"),
+        (
+            "tests/kv/example_test.go",
+            "package client\n\nfunc ExampleKv() { endpoints() }\n\nfunc help() {}\n",
+        ),
+        ("tests/kv/other.go", "package client\n\nfunc endpoints() {}\n\nfunc other() {}\n"),
+        ("lib/v2/lib.go", "package lib\n\nfunc open() {}\n"),
+    ]);
+    std::os::unix::fs::symlink("../tests/kv/example_test.go", root.join("client/example_test.go"))
+        .unwrap();
+    std::os::unix::fs::symlink("v2", root.join("lib/latest")).unwrap();
+    for args in [["init", "-q"], ["add", "-A"]] {
+        assert!(Command::new("git").args(args).current_dir(&root).status().unwrap().success());
+    }
+    let list =
+        "query --json --recipe exported-functions-without-callers --params include_uncertain=1";
+    let all = ask(&root, list);
+    let text = |row: &Value, column: &str| row[column].as_str().unwrap_or("-").to_owned();
+    let mut rows: Vec<String> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| ["name", "used", "why", "seen_at"].map(|column| text(row, column)).join(" "))
+        .collect();
+    rows.sort();
+    let expected = [
+        "endpoints possibly behind_link client/example_test.go",
+        "help possibly behind_link client/example_test.go",
+        "open possibly behind_link lib/latest",
+        "other no no_use_found -",
+    ];
+    assert_eq!(rows, expected);
+    let impact = ask(&root, "impact help --json");
+    let note = impact["note"].as_str().unwrap();
+    assert!(note.contains("through the symbolic link client/example_test.go"), "{impact:#}");
 }

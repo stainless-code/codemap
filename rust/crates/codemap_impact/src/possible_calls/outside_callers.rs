@@ -109,6 +109,9 @@ impl OutsideCaller {
 fn describe_doubt(name: &str, why: &str, place: &str) -> String {
     let seen_at = if place.is_empty() { String::new() } else { format!(", see {place}") };
     match why {
+        "behind_link" => {
+            format!("code of another package may use `{name}` through the symbolic link {place}")
+        }
         "in_public_package" => {
             format!("others can install the package that {place} builds, and use `{name}`")
         }

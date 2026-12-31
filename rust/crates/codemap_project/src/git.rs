@@ -399,11 +399,20 @@ pub(crate) fn common_folder(folder: &Path) -> Option<PathBuf> {
 
 /// The folders of repositories that the one of `folder` only refers to.
 pub(crate) fn list_submodules(folder: &Path) -> Vec<String> {
+    list_with_mode(folder, b"160000 ")
+}
+
+/// The symbolic links that it tracks below `folder`.
+pub fn list_links(folder: &Path) -> Vec<String> {
+    list_with_mode(folder, b"120000 ")
+}
+
+fn list_with_mode(folder: &Path, mode: &[u8]) -> Vec<String> {
     let listed = command(folder).args(["ls-files", "--stage", "-z"]).output();
     let listed = listed.map_or_else(|_| Vec::new(), |output| output.stdout);
     // `160000 <hash> <stage>\t<path>`
-    let submodules = listed.split(|byte| *byte == 0).filter(|record| record.starts_with(b"160000"));
-    let paths = submodules.filter_map(|record| record.splitn(2, |byte| *byte == b'\t').nth(1));
+    let wanted = listed.split(|byte| *byte == 0).filter(|record| record.starts_with(mode));
+    let paths = wanted.filter_map(|record| record.splitn(2, |byte| *byte == b'\t').nth(1));
     paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect()
 }
 

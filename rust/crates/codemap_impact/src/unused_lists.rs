@@ -22,10 +22,10 @@ pub struct Doubt {
 }
 
 /// The rules for other languages have no reason that `impact` doesn't know.
-const NAMES_OF_PYTHON: &str = "
+const ASKED_NAMES: &str = "
   SELECT s.file_path, s.name FROM json_each(?) target
   CROSS JOIN symbols s ON s.id = target.value AND s.scope_local_id = 0
-  CROSS JOIN files f ON f.path = s.file_path AND f.language = 'python'
+  CROSS JOIN files f ON f.path = s.file_path AND f.language IN ('python', 'go')
   ORDER BY target.key LIMIT 1";
 
 /// Takes much longer than the rest of the answer, so only for a target without any use.
@@ -35,7 +35,7 @@ pub(crate) fn find_doubt(
     target_ids: &[i64],
 ) -> Result<Option<OutsideCaller>, Problem> {
     let target: Option<(String, String)> = db
-        .prepare_cached(NAMES_OF_PYTHON)?
+        .prepare_cached(ASKED_NAMES)?
         .query_row([json(target_ids)], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     let Some((file, name)) = target else { return Ok(None) };

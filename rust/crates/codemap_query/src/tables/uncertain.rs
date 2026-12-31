@@ -12,7 +12,7 @@ use codemap_mentions::{
     find_script_names, find_unwritten, find_word_mentions,
 };
 use codemap_modules::{PythonModules, comes_with_python};
-use codemap_project::Config;
+use codemap_project::{Config, git, paths};
 use codemap_text::PLAIN_DECORATORS;
 use regex::Regex;
 
@@ -51,6 +51,9 @@ pub(super) fn fill(
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_asked_for(db, "other_condition", uses_under_conditions(db)?)?;
     add_asked_for(db, "import_leads_nowhere", lost_imports(db, &codemap_index::modules(config))?)?;
+    if config.previews.go {
+        add_linked(db, config)?;
+    }
     if !config.previews.python {
         return Ok(());
     }
@@ -139,6 +142,40 @@ fn add_configs(db: &Connection, config: &Config) -> Result<(), Problem> {
         insert.execute([path])?;
     }
     Ok(())
+}
+
+/// Go reads a file behind a symbolic link as a part of the package where the link is.
+/// codemap skips links, so it doesn't see what such a file uses there, nor who uses it.
+fn add_linked(db: &Connection, config: &Config) -> rusqlite::Result<()> {
+    let files: Vec<String> = db
+        .prepare("SELECT path FROM files WHERE language = 'go'")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if files.is_empty() {
+        return Ok(());
+    }
+    let root = paths::canonical(&config.root);
+    let mut insert = db.prepare(
+        "INSERT OR IGNORE INTO temp.uncertain_uses
+         SELECT file_path, name, 'possibly', 'behind_link', ?2 FROM symbols
+         WHERE file_path = ?1 AND kind = 'function' AND scope_local_id = 0",
+    )?;
+    for link in git::list_links(&config.root) {
+        let target = paths::canonical(&config.root.join(&link));
+        let Some(target) = paths::below(&root, &target) else { continue };
+        let brings_a_file = files.contains(&target);
+        for file in &files {
+            let is_beside = brings_a_file && folder_of(file) == folder_of(&link);
+            if is_beside || paths::is_below(&target, file) {
+                insert.execute([file, &link])?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn folder_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
 fn add_asked_for(db: &Connection, why: &str, found: Vec<AskedFor>) -> rusqlite::Result<()> {
