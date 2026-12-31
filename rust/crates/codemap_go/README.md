@@ -28,7 +28,7 @@ if is_go(path) {
 
 **A method that only a text names,** `{{.Title}}` in a template or `MethodByName("Title")`: `impact` reads the texts of the project when somebody asks, and lists the lines as uses on an object that nobody knows.
 
-**A method that Go or a package calls** through an interface of its own, such as `String` or `ServeHTTP`: `go_interface_methods` has the names, and `impact` says so.
+**A method that Go or a package calls** through an interface of its own, such as `String` or `ServeHTTP`: `go_interface_methods.sql` in `codemap_impact` has the names, and `impact` says so.
 
 ## What a row means in Go
 
