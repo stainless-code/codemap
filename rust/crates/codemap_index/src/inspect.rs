@@ -95,14 +95,15 @@ pub(crate) fn inspect(
     inspect_with(db, config, needs_churn, None).map(|(state, _)| state)
 }
 
-/// `known` is what Git has just said, if nothing has changed since. Gives what it said
-/// now.
+/// `known` is what Git has just said, if nothing has changed since. Then somebody else
+/// notes the folders. Gives what Git said.
 pub(crate) fn inspect_with(
     db: &Connection,
     config: &Config,
     needs_churn: bool,
     known: Option<GitTree>,
 ) -> rusqlite::Result<(State, Option<GitTree>)> {
+    let has_noted = known.is_some();
     let (Ok(snapshot), tree) = look_with(db, config, known)? else {
         return Ok((State::Unusable, None));
     };
@@ -112,7 +113,9 @@ pub(crate) fn inspect_with(
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
         Ok((State::Behind(Box::new(snapshot)), tree))
     } else {
-        note_the_folders(config, tree.as_ref());
+        if !has_noted {
+            note_the_folders(config, tree.as_ref());
+        }
         Ok((State::Current { commit: snapshot.commit }, tree))
     }
 }

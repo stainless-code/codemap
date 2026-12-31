@@ -41,7 +41,7 @@ A look that is remembered opens every folder once more after Git, because Git do
 
 **After a run, nobody looks again.** The run is a program of its own, and it has just looked at everything. As soon as the index is up to date it says so, and the question gets its answer. Then it hands over to the server that has started it what it looked at (`hand_over.rs`):
 
-- It runs the same look once more, with the new index, but with what Git has said already. Only if there is nothing to do does it hand over anything.
+- It runs the same look once more, with the new index, but with what Git has said already. Only if there is nothing to do does it hand over anything. The folders, which have to be opened once more, it opens on another thread while it writes the index.
 - The text has the paths and the clock from before the first look, and no times. The server asks the disk itself for those. Each has to be older than that clock, as after a look of its own. So whatever changes while the run works or writes this down makes it worthless, and the next question looks.
 - A text that isn't complete, or comes from another version, doesn't count. The next question waits for it, since a look takes longer.
 

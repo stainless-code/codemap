@@ -2,9 +2,11 @@
 //! so that the server doesn't have to look again. See "A question to a server" in
 //! `README.md`.
 
+use std::thread::{self, JoinHandle};
+
 use codemap_db::rusqlite::{self, Connection};
 use codemap_disk::{Notes, noting};
-use codemap_project::{Config, GitTree};
+use codemap_project::{Config, GitTree, look_at_folders};
 use serde::{Deserialize, Serialize};
 
 use crate::inspect::{State, inspect, inspect_with};
@@ -41,9 +43,18 @@ pub(crate) struct Looks {
 struct Noted {
     before: Before,
     notes: Notes,
-    tree: Option<GitTree>,
-    /// The commit, if there was nothing to do.
-    current: Option<String>,
+    then: Then,
+}
+
+/// What a look has found.
+#[derive(Debug)]
+enum Then {
+    /// Nothing to do, for this commit
+    Current(String),
+    /// Something to do. Another thread opens all folders once more meanwhile.
+    Behind { tree: GitTree, folders: JoinHandle<Notes> },
+    /// It needs a new index, or Git hasn't said enough.
+    Unknown,
 }
 
 impl Looks {
@@ -65,9 +76,16 @@ impl Looks {
         let before = Before::now(config);
         let (seen, notes) = noting(|| inspect_with(db, config, needs_churn, None));
         let (state, tree) = seen?;
-        let current =
-            if let State::Current { commit } = &state { Some(commit.clone()) } else { None };
-        self.last = Some(Noted { before, notes, tree, current });
+        let then = match (&state, tree) {
+            (State::Current { commit }, _) => Then::Current(commit.clone()),
+            (State::Behind(_), Some(tree)) if tree.closed.is_some() => {
+                let (config, closed) = (config.clone(), tree.closed.clone().unwrap_or_default());
+                let look = move || noting(|| look_at_folders(&config, &closed)).1;
+                Then::Behind { tree, folders: thread::spawn(look) }
+            }
+            _ => Then::Unknown,
+        };
+        self.last = Some(Noted { before, notes, then });
         Ok(state)
     }
 
@@ -83,16 +101,18 @@ impl Looks {
         config: &Config,
         needs_churn: bool,
     ) -> Option<HandOver> {
-        let Noted { before, mut notes, tree, current } = self.last?;
-        let commit = if let Some(commit) = current {
-            commit
-        } else {
-            let config = settings::with_stored(db, config);
-            let tree = Some(tree?);
-            let (seen, later) = noting(|| inspect_with(db, &config, needs_churn, tree));
-            let (State::Current { commit }, _) = seen.ok()? else { return None };
-            notes.add(later);
-            commit
+        let Noted { before, mut notes, then } = self.last?;
+        let commit = match then {
+            Then::Current(commit) => commit,
+            Then::Behind { tree, folders } => {
+                let config = settings::with_stored(db, config);
+                let (seen, later) = noting(|| inspect_with(db, &config, needs_churn, Some(tree)));
+                let (State::Current { commit }, _) = seen.ok()? else { return None };
+                notes.add(later);
+                notes.add(folders.join().ok()?);
+                commit
+            }
+            Then::Unknown => return None,
         };
         let seen = UpToDate { index: Index::of(db).ok()?, commit, churn: needs_churn };
         Some(HandOver { version: VERSION.to_owned(), before, notes, seen })
