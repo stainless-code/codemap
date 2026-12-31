@@ -78,10 +78,61 @@ const [tools, resources, templates] = await ask(
   "resources/list",
   "resources/templates/list",
 );
+
+interface Tool {
+  name: string;
+  description: string;
+  inputSchema: { properties: Record<string, object> };
+}
+
+const TEXT = { type: "string", minLength: 1 };
+const ONLY_IN_RUST: Record<string, Record<string, object>> = {
+  affected: { packages: { type: "array", items: { type: "string" } } },
+  ingest_coverage: { strip_prefix: TEXT },
+};
+
+const rustTools = (JSON.parse(readFileSync(TOOLS, "utf8")) as { tools: Tool[] })
+  .tools;
+
+function withTextsOfRust(tool: Tool): Tool {
+  const rust = rustTools.find(({ name }) => name === tool.name)!;
+  const known: Record<string, object> = {
+    ...tool.inputSchema.properties,
+    ...ONLY_IN_RUST[tool.name],
+    root: TEXT,
+  };
+  const texts = rust.inputSchema.properties as Record<
+    string,
+    { description?: string }
+  >;
+  const names = new Set([...Object.keys(texts), ...Object.keys(known)]);
+  const properties = Object.fromEntries(
+    [...names]
+      .filter((name) => name in known)
+      .map((name) => [
+        name,
+        {
+          description: texts[name]?.description,
+          ...withoutDescription(known[name]!),
+        },
+      ]),
+  );
+  return {
+    ...tool,
+    description: rust.description,
+    inputSchema: { ...tool.inputSchema, properties },
+  };
+}
+
+function withoutDescription(schema: { description?: string }): object {
+  const { description: _, ...rest } = schema;
+  return rest;
+}
+
 const isRecipe = ({ uri }: { uri: string }) =>
   uri.startsWith("codemap://recipes/");
 const RESULT = [
-  [TOOLS, tools],
+  [TOOLS, { tools: (tools as { tools: Tool[] }).tools.map(withTextsOfRust) }],
   [
     RESOURCES,
     {

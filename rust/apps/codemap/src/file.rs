@@ -65,12 +65,15 @@ fn read(rest: &[String]) -> Result<Option<Request<'_>>, Refusal> {
     }
 }
 
-fn answer(project: &Project, path: &str) -> Result<FileAnswer, Refusal> {
+fn answer(project: &Project, typed: &str) -> Result<FileAnswer, Refusal> {
     let config = project.config(&Overrides::default())?;
     let need = Need { reader: "codemap file", churn: false, no_update: false };
     let db = open_index(&config, &need)?;
-    let path = TypedPaths::new(&project.root).in_project(path);
-    file::describe(&db, &paths::in_project(&config.root, &path))
-        .map_err(|error| Refusal(errors::message(&error)))?
-        .ok_or_else(|| Refusal(file::unknown(&path)))
+    let path = TypedPaths::new(&project.root).in_project(typed);
+    let path = paths::in_project(&config.root, &path);
+    let failed = |error| Refusal(errors::message(&error));
+    match file::describe(&db, &path).map_err(failed)? {
+        Some(answer) => Ok(answer),
+        None => Err(Refusal(file::why_none(&db, &path, typed).map_err(failed)?)),
+    }
 }

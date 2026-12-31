@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 56;
+export const SCHEMA_VERSION = 63;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -111,17 +111,25 @@ export const FILE_MENTIONS_DDL = `CREATE TEMP TABLE file_mentions (
   path TEXT NOT NULL, -- the file of unlinked_files
   named_in TEXT NOT NULL, -- the file with the text, of any kind
   line_start INTEGER NOT NULL,
-  is_note INTEGER NOT NULL -- 1 in documentation or a comment, which loads nothing
+  is_note INTEGER NOT NULL, -- 1 in documentation or a comment, which loads nothing
+  is_string INTEGER NOT NULL -- 1 where code only has the path in a string, so nobody knows what it does with it
 ) STRICT`;
 
 export const UNCERTAIN_USES_DDL = `CREATE TEMP TABLE uncertain_uses (
   -- Only in a query that reads it: things that no code uses, but that something else may use. Never stored.
   file_path TEXT NOT NULL,
-  name TEXT NOT NULL,
+  name TEXT NOT NULL, -- * is the whole file, and 'export *' only a line such as export * from './a'
   used TEXT NOT NULL, -- possibly or unknown
   why TEXT NOT NULL, -- named_in_text, has_decorator and so on, see the recipe unimported-exports
   seen_at TEXT, -- the place that says so, as file:line
   PRIMARY KEY (file_path, name)
+) STRICT`;
+
+export const ENV_FILE_VARIABLES_DDL = `CREATE TEMP TABLE env_file_variables (
+  -- Only in a query that reads it: the names in files such as .env.example, without the values. Never stored.
+  name TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL
 ) STRICT`;
 
 export const MODULE_OBJECT_USES_DDL = `CREATE TEMP TABLE module_object_uses (
@@ -209,6 +217,9 @@ export const TEST_PATH_GLOBS = [
   "*.test-d.*",
   "*.spec.*",
   "*.e2e.*",
+  "*_test.[jt]s",
+  "*_test.[jt]sx",
+  "*_test.m[jt]s",
 ] as const;
 
 export function createTables(db: CodemapDatabase) {
@@ -501,13 +512,13 @@ export function createTables(db: CodemapDatabase) {
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','pytest','unittest','go-test','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names','kept-import')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -720,7 +731,8 @@ export function createTables(db: CodemapDatabase) {
       id             INTEGER PRIMARY KEY,
       mode           TEXT NOT NULL CHECK (mode IN ('strict','renamed','loose')),
       token_length   INTEGER NOT NULL,
-      instance_count INTEGER NOT NULL
+      instance_count INTEGER NOT NULL,
+      is_imports     INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS clone_instances (
@@ -807,24 +819,102 @@ export function createTables(db: CodemapDatabase) {
 
     CREATE VIEW IF NOT EXISTS framework_entry_files AS
     WITH
-framework_folders(config, folder, stems) AS (
+-- What shows that a package uses one: a config of its own, or a dependency.
+framework_signs(framework, config, package) AS (
   VALUES
-    ('docusaurus.config.*', 'src/pages/', NULL),
-    ('docusaurus.config.*', 'src/theme/', NULL),
-    ('next.config.*', 'pages/', NULL),
-    ('next.config.*', 'src/pages/', NULL),
-    ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
-    ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
-    ('astro.config.*', 'src/pages/', NULL),
-    ('nuxt.config.*', 'server/api/', NULL),
-    ('nuxt.config.*', 'server/routes/', NULL),
-    ('nuxt.config.*', 'server/middleware/', NULL),
-    ('nuxt.config.*', 'server/plugins/', NULL),
-    ('nuxt.config.*', 'server/tasks/', NULL),
-    ('nuxt.config.*', 'server/modules/', NULL),
-    ('nuxt.config.*', 'server/utils/', NULL),
-    ('react-router.config.*', 'app/routes/', NULL),
-    ('remix.config.*', 'app/routes/', NULL)
+    ('astro', 'astro.config.*', 'astro'),
+    ('cypress', 'cypress.config.*', 'cypress'),
+    ('docusaurus', 'docusaurus.config.*', '@docusaurus/core'),
+    ('expo', NULL, 'expo'),
+    ('expo', NULL, 'react-native'),
+    ('expo-router', NULL, 'expo-router'),
+    ('fresh', 'fresh.config.*', 'fresh'),
+    ('fresh', NULL, '@fresh/core'),
+    ('gatsby', 'gatsby-config.*', 'gatsby'),
+    ('kit', NULL, '@sveltejs/kit'),
+    ('next', 'next.config.*', NULL),
+    ('nitro', 'nitro.config.*', 'nitro'),
+    ('nitro', NULL, 'nitropack'),
+    ('nitro', 'nuxt.config.*', 'nuxt'),
+    ('nitro-app', 'nitro.config.*', 'nitro'),
+    ('nuxt', 'nuxt.config.*', 'nuxt'),
+    ('qwik', NULL, '@builder.io/qwik-city'),
+    ('qwik', NULL, '@qwik.dev/router'),
+    ('remix', 'react-router.config.*', '@react-router/dev'),
+    ('remix', 'remix.config.*', '@remix-run/dev'),
+    ('solid-start', NULL, '@solidjs/start'),
+    ('tanstack-router', NULL, '@tanstack/router-plugin'),
+    ('tanstack-router', NULL, '@tanstack/router-cli'),
+    ('tanstack-router', NULL, '@tanstack/router-vite-plugin'),
+    ('tanstack-start', NULL, '@tanstack/react-start'),
+    ('tanstack-start', NULL, '@tanstack/solid-start'),
+    ('tanstack-start', NULL, '@tanstack/vue-start')
+),
+-- Names up to the first dot, or all of them. 'top' leaves out folders below, and
+-- 'index' has only their index file.
+framework_folders(framework, folder, stems, below) AS (
+  VALUES
+    ('astro', 'src/', ' middleware content live ', 'top'),
+    ('astro', 'src/actions/', ' index ', 'top'),
+    ('astro', 'src/content/', ' config ', 'top'),
+    ('astro', 'src/middleware/', ' index ', 'top'),
+    ('astro', 'src/pages/', NULL, 'all'),
+    ('cypress', 'cypress/e2e/', NULL, 'all'),
+    ('cypress', 'cypress/integration/', NULL, 'all'),
+    ('cypress', 'cypress/plugins/', ' index ', 'top'),
+    ('cypress', 'cypress/support/', ' component e2e index ', 'top'),
+    ('docusaurus', 'src/pages/', NULL, 'all'),
+    ('docusaurus', 'src/theme/', NULL, 'all'),
+    ('expo', '', ' App index ', 'top'),
+    ('expo-router', 'app/', NULL, 'all'),
+    ('expo-router', 'src/app/', NULL, 'all'),
+    ('fresh', '', ' client dev main ', 'top'),
+    ('fresh', 'islands/', NULL, 'all'),
+    ('fresh', 'routes/', NULL, 'all'),
+    ('gatsby', '', ' gatsby-browser gatsby-config gatsby-node gatsby-ssr ', 'top'),
+    ('gatsby', 'src/api/', NULL, 'all'),
+    ('gatsby', 'src/pages/', NULL, 'all'),
+    ('kit', 'src/', ' env hooks instrumentation params service-worker ', 'top'),
+    ('kit', 'src/params/', NULL, 'all'),
+    ('kit', 'src/service-worker/', ' index ', 'top'),
+    ('next', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image ', 'all'),
+    ('next', 'pages/', NULL, 'all'),
+    ('next', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image ', 'all'),
+    ('next', 'src/pages/', NULL, 'all'),
+    ('nitro', 'server/api/', NULL, 'all'),
+    ('nitro', 'server/middleware/', NULL, 'all'),
+    ('nitro', 'server/modules/', NULL, 'all'),
+    ('nitro', 'server/plugins/', NULL, 'all'),
+    ('nitro', 'server/routes/', NULL, 'all'),
+    ('nitro', 'server/tasks/', NULL, 'all'),
+    ('nitro', 'server/utils/', NULL, 'all'),
+    ('nitro-app', 'api/', NULL, 'all'),
+    ('nitro-app', 'middleware/', NULL, 'all'),
+    ('nitro-app', 'plugins/', NULL, 'all'),
+    ('nitro-app', 'routes/', NULL, 'all'),
+    ('nitro-app', 'tasks/', NULL, 'all'),
+    ('nuxt', '', ' app error ', 'top'),
+    ('nuxt', 'app/', ' app error router ', 'top'),
+    ('nuxt', 'app/layouts/', NULL, 'all'),
+    ('nuxt', 'app/middleware/', NULL, 'index'),
+    ('nuxt', 'app/pages/', NULL, 'all'),
+    ('nuxt', 'app/plugins/', NULL, 'index'),
+    ('nuxt', 'layouts/', NULL, 'all'),
+    ('nuxt', 'middleware/', NULL, 'index'),
+    ('nuxt', 'modules/', NULL, 'index'),
+    ('nuxt', 'pages/', NULL, 'all'),
+    ('nuxt', 'plugins/', NULL, 'index'),
+    ('qwik', 'src/', ' entry root ', 'top'),
+    ('qwik', 'src/routes/', NULL, 'all'),
+    ('remix', 'app/', ' entry root routes ', 'top'),
+    ('remix', 'app/routes/', NULL, 'all'),
+    ('solid-start', 'src/', ' app entry-client entry-server ', 'top'),
+    ('solid-start', 'src/routes/', NULL, 'all'),
+    ('tanstack-router', 'src/routes/', NULL, 'all'),
+    ('tanstack-start', 'app/', ' client router server ssr start ', 'top'),
+    ('tanstack-start', 'app/routes/', NULL, 'all'),
+    ('tanstack-start', 'src/', ' client router server ssr start ', 'top'),
+    ('tanstack-start', 'src/routes/', NULL, 'all')
 ),
 code_files AS MATERIALIZED (
   SELECT
@@ -838,9 +928,10 @@ code_files AS MATERIALIZED (
   )
 ),
 package_folders AS MATERIALIZED (
-  SELECT substr(path, 1, length(path) - length('package.json')) AS dir
+  SELECT rtrim(path, replace(path, '/', '')) AS dir
   FROM files
-  WHERE path = 'package.json' OR path GLOB '*/package.json'
+  WHERE '/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json'
+    OR '/' || path GLOB '*/deno.jsonc'
 ),
 next_apps AS MATERIALIZED (
   SELECT DISTINCT COALESCE(
@@ -859,34 +950,21 @@ next_apps AS MATERIALIZED (
     SELECT file_path FROM imports WHERE source GLOB 'next/*'
   ) i
 ),
--- SvelteKit 3 has no config file of its own.
-kit_apps AS MATERIALIZED (
-  SELECT DISTINCT substr(declared_in, 1, length(declared_in) - length('package.json')) AS dir
-  FROM declared_packages
-  WHERE package = '@sveltejs/kit'
-),
-nitro_apps AS MATERIALIZED (
-  SELECT dir FROM code_files WHERE name GLOB 'nitro.config.*'
-  UNION
-  SELECT substr(declared_in, 1, length(declared_in) - length('package.json'))
-  FROM declared_packages
-  WHERE package IN ('nitro', 'nitropack')
-),
 framework_roots AS MATERIALIZED (
-  SELECT c.dir || ff.folder AS folder, ff.stems
-  FROM code_files c
-  JOIN framework_folders ff ON c.name GLOB ff.config
-  UNION
-  SELECT a.dir || ff.folder, ff.stems
-  FROM next_apps a
-  JOIN framework_folders ff ON ff.config = 'next.config.*'
-  UNION
-  -- Nuxt hands its server/ folder to Nitro.
-  SELECT a.dir || ff.folder, ff.stems
-  FROM nitro_apps a
-  JOIN framework_folders ff ON ff.config = 'nuxt.config.*'
-  UNION
-  SELECT dir || 'src/params/', NULL FROM kit_apps
+  SELECT a.dir || ff.folder AS folder, ff.stems, ff.below
+  FROM (
+    SELECT s.framework, c.dir
+    FROM code_files c
+    JOIN framework_signs s ON c.name GLOB s.config
+    WHERE c.name GLOB '*[.-]config.*'
+    UNION
+    SELECT s.framework, rtrim(d.declared_in, replace(d.declared_in, '/', ''))
+    FROM framework_signs s
+    JOIN declared_packages d ON d.package = s.package
+    UNION
+    SELECT 'next', dir FROM next_apps
+  ) a
+  JOIN framework_folders ff ON ff.framework = a.framework
 ),
 built_in(path) AS (
   SELECT path
@@ -911,8 +989,21 @@ built_in(path) AS (
   CROSS JOIN files p
     ON p.path > fr.folder AND p.path < rtrim(fr.folder, '/') || '0'
   CROSS JOIN code_files f ON f.path = p.path
-  WHERE fr.stems IS NULL
-    OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
+  WHERE fr.below = 'all'
+    AND (fr.stems IS NULL OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0)
+  UNION ALL
+  SELECT f.path
+  FROM framework_roots fr
+  CROSS JOIN code_files f ON f.dir = fr.folder
+  WHERE fr.below <> 'all'
+    AND (fr.stems IS NULL OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0)
+  UNION ALL
+  SELECT f.path
+  FROM framework_roots fr
+  CROSS JOIN files p
+    ON p.path > fr.folder AND p.path < rtrim(fr.folder, '/') || '0'
+  CROSS JOIN code_files f ON f.path = p.path
+  WHERE fr.below = 'index' AND f.name GLOB 'index.*'
   UNION ALL
   -- Next.js runs these from the root of an app, or from its src folder.
   SELECT path FROM code_files
@@ -929,18 +1020,10 @@ built_in(path) AS (
         SELECT dir FROM next_apps
       )
   UNION ALL
-  SELECT c.path
-  FROM kit_apps k
-  JOIN code_files c ON c.dir = k.dir || 'src/'
-  WHERE c.name IN (
-    'hooks.ts', 'hooks.js', 'hooks.server.ts', 'hooks.server.js',
-    'hooks.client.ts', 'hooks.client.js', 'params.ts', 'params.js'
-  )
-  UNION ALL
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
   UNION ALL
-  -- Tools look for their config where they start: beside a package.json.
+  -- Tools look for their config where they start: beside a manifest.
   SELECT path FROM code_files
   WHERE name GLOB '*.config.*'
     AND (
@@ -948,16 +1031,16 @@ built_in(path) AS (
       OR NOT EXISTS (SELECT 1 FROM package_folders)
     )
   UNION ALL
-  SELECT c.path
-  FROM code_files a
-  JOIN code_files c ON c.dir = a.dir || 'src/'
-  WHERE a.name GLOB 'astro.config.*' AND c.name GLOB 'content.config.*'
-  UNION ALL
   -- Tools find these by their names.
   SELECT path FROM code_files
   WHERE name GLOB '.*' OR '/' || dir GLOB '*/.storybook/'
     OR name GLOB '[gG]ulpfile.*' OR name GLOB '[gG]runtfile.*'
     OR name GLOB 'vitest.workspace.*' OR name GLOB '*.bench.*'
+    -- A test tool with several projects reads the config of each.
+    OR name GLOB 'vitest.config.*' OR name GLOB 'jest.config.*' OR name GLOB 'playwright.config.*'
+    OR name GLOB '*.cy.*' OR '/' || dir GLOB '*/.vitepress/*'
+    OR '/' || dir GLOB '*/netlify/functions/*' OR '/' || dir GLOB '*/netlify/edge-functions/*'
+    OR '/' || dir GLOB '*/supabase/functions/*'
     -- These tools look for the config nearest to each file that they check.
     OR name GLOB 'eslint.config.*' OR name GLOB 'oxlint.config.*' OR name GLOB 'prettier.config.*'
     OR name GLOB 'stylelint.config.*' OR name GLOB 'lint-staged.config.*'
@@ -966,9 +1049,17 @@ built_in(path) AS (
     OR '/' || dir GLOB '*/__mocks__/*'
   UNION ALL
   SELECT c.path
+  FROM (
+    SELECT rtrim(path, replace(path, '/', '')) || 'api/' AS folder FROM files WHERE '/' || path GLOB '*/vercel.json'
+    UNION
+    SELECT rtrim(path, replace(path, '/', '')) || 'functions/' FROM files WHERE '/' || path GLOB '*/wrangler.*'
+  ) h
+  CROSS JOIN code_files c ON substr(c.path, 1, length(h.folder)) = h.folder
+  UNION ALL
+  SELECT c.path
   FROM declared_packages n
   JOIN code_files c
-    ON substr(c.dir, 1, length(n.declared_in) - length('package.json')) = substr(n.declared_in, 1, length(n.declared_in) - length('package.json'))
+    ON substr(c.dir, 1, length(rtrim(n.declared_in, replace(n.declared_in, '/', '')))) = rtrim(n.declared_in, replace(n.declared_in, '/', ''))
   WHERE n.package = 'nextra' AND c.name GLOB '_meta.*'
   UNION ALL
   -- What a person, a build, a server, pytest or Django starts in Python.
@@ -1008,6 +1099,47 @@ built_in(path) AS (
     WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 
+    -- What a test reads as a file. In Python that is also each file in a folder of tests
+    -- that no test gets to by an import.
+    CREATE VIEW IF NOT EXISTS test_data_files AS
+    WITH RECURSIVE data(path) AS (
+      SELECT path FROM files
+      WHERE '/' || path GLOB '*/fixtures/*' OR '/' || path GLOB '*/__fixtures__/*'
+        OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
+        OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
+        OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
+    ),
+    in_tests(path) AS (
+      SELECT path FROM files
+      WHERE language = 'python' AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
+    ),
+    in_use(path) AS (
+      SELECT path FROM in_tests t
+      WHERE '/' || path GLOB '*/conftest.py' OR '/' || path GLOB '*/test_*.py' OR path GLOB '*_test.py'
+        OR EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
+        OR EXISTS (
+          SELECT 1 FROM dependencies d
+          WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM in_tests)
+        )
+      UNION
+      SELECT d.to_path FROM in_use u CROSS JOIN dependencies d ON d.from_path = u.path
+      UNION
+      -- Python runs the package around a module first.
+      SELECT rtrim(
+          iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path),
+          replace(iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path), '/', '')
+        ) || '__init__.py'
+      FROM in_use
+    )
+    SELECT t.path FROM data t
+    WHERE NOT EXISTS (
+      SELECT 1 FROM dependencies d
+      WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM data)
+    )
+    UNION
+    SELECT path FROM in_tests
+    WHERE path NOT IN (SELECT path FROM in_use);
+
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS
     SELECT path, language FROM files WHERE language IN ('python','go','rust');
@@ -1030,7 +1162,10 @@ built_in(path) AS (
       UNION
       SELECT path FROM test_files
       UNION
-      SELECT file_path FROM package_entries WHERE kind = 'export'
+      -- Only code of the project itself can import "./button" of a private package.
+      -- The one at the top may stand in a larger repository.
+      SELECT file_path FROM package_entries
+      WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in NOT GLOB '*/*')
       UNION
       SELECT path FROM import_only_files
       UNION
@@ -1078,6 +1213,10 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS uncertain_uses AS
     SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
 
+    -- The names in files such as .env.example. Empty here, for the same reason.
+    CREATE VIEW IF NOT EXISTS env_file_variables AS
+    SELECT '' AS name, '' AS file_path, 0 AS line_start WHERE 0;
+
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,
       COALESCE(p.imported_line, p.line) AS line_start,
@@ -1114,7 +1253,6 @@ built_in(path) AS (
 export function createResolutionIndexes(db: CodemapDatabase) {
   db.run(`
     CREATE INDEX IF NOT EXISTS idx_bindings_resolved ON bindings(resolved_symbol_id);
-    CREATE INDEX IF NOT EXISTS idx_bindings_kind ON bindings(resolution_kind);
     CREATE INDEX IF NOT EXISTS idx_calls_callee_symbol ON calls(callee_symbol_id)
       WHERE callee_symbol_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_calls_resolution ON calls(callee_resolution_kind, file_path)
@@ -1130,15 +1268,14 @@ export function createIndexes(db: CodemapDatabase) {
 export function createBaseIndexes(db: CodemapDatabase) {
   db.run(`
     CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file_path, line_start, line_end, signature, is_exported, parent_name, visibility);
-    CREATE INDEX IF NOT EXISTS idx_symbols_kind ON symbols(kind, is_exported, name, file_path);
+    -- Every update reads all of them, and hardly any symbol is one.
+    CREATE INDEX IF NOT EXISTS idx_symbols_namespaces ON symbols(scope_local_id, file_path) WHERE kind = 'namespace';
     CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
 
     CREATE INDEX IF NOT EXISTS idx_symbols_exported ON symbols(name, kind, file_path, signature)
       WHERE is_exported = 1;
     CREATE INDEX IF NOT EXISTS idx_symbols_visibility ON symbols(visibility, file_path, name, line_start)
       WHERE visibility IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS idx_symbols_async ON symbols(file_path, name, return_type)
-      WHERE is_async = 1;
     CREATE INDEX IF NOT EXISTS idx_symbols_body_hash ON symbols(body_hash)
       WHERE body_hash IS NOT NULL;
 
@@ -1150,7 +1287,6 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_exports_position ON exports(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_exports_re_export ON exports(is_re_export, file_path);
 
-    CREATE INDEX IF NOT EXISTS idx_components_name ON components(name, file_path, props_type, hooks_used);
     CREATE INDEX IF NOT EXISTS idx_components_file ON components(file_path, name);
 
     CREATE INDEX IF NOT EXISTS idx_dependencies_to ON dependencies(to_path, from_path);
@@ -1161,13 +1297,9 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_suppressions_lookup ON suppressions(recipe_id, file_path, line_number);
     CREATE INDEX IF NOT EXISTS idx_suppressions_file ON suppressions(file_path);
 
-    CREATE INDEX IF NOT EXISTS idx_css_variables_name ON css_variables(name, value, scope, file_path);
     CREATE INDEX IF NOT EXISTS idx_css_variables_file ON css_variables(file_path);
-    CREATE INDEX IF NOT EXISTS idx_css_classes_name ON css_classes(name, file_path, is_module);
     CREATE INDEX IF NOT EXISTS idx_css_classes_file ON css_classes(file_path);
-    CREATE INDEX IF NOT EXISTS idx_css_keyframes_name ON css_keyframes(name, file_path);
 
-    CREATE INDEX IF NOT EXISTS idx_type_members_symbol ON type_members(symbol_name, file_path, name, type, is_optional, is_readonly);
     CREATE INDEX IF NOT EXISTS idx_type_members_file ON type_members(file_path);
 
     CREATE INDEX IF NOT EXISTS idx_type_heritage_child ON type_heritage(child_file_path, child_name, relation);
@@ -1178,10 +1310,7 @@ export function createBaseIndexes(db: CodemapDatabase) {
 
     CREATE INDEX IF NOT EXISTS idx_references_name ON "references"(name, file_path);
     CREATE INDEX IF NOT EXISTS idx_references_file ON "references"(file_path, line_start);
-    CREATE INDEX IF NOT EXISTS idx_references_writes ON "references"(name, is_write) WHERE is_write = 1;
 
-    CREATE INDEX IF NOT EXISTS idx_module_cycles_cid ON module_cycles(cycle_id);
-    CREATE INDEX IF NOT EXISTS idx_module_cycles_size ON module_cycles(cycle_size);
 
     CREATE INDEX IF NOT EXISTS idx_dynamic_imports_file ON dynamic_imports(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_dynamic_imports_resolved ON dynamic_imports(resolved_path, file_path)
@@ -1197,30 +1326,24 @@ export function createBaseIndexes(db: CodemapDatabase) {
 
 
     CREATE INDEX IF NOT EXISTS idx_try_catch_file ON try_catch(file_path, try_line_start);
-    CREATE INDEX IF NOT EXISTS idx_try_catch_logs ON try_catch(catch_logs_only) WHERE catch_logs_only = 1;
 
     CREATE INDEX IF NOT EXISTS idx_decorators_name ON decorators(name, file_path);
     CREATE INDEX IF NOT EXISTS idx_decorators_target ON decorators(target_symbol_id);
 
 
     CREATE INDEX IF NOT EXISTS idx_re_export_chains_to ON re_export_chains(to_file, to_name);
-    CREATE INDEX IF NOT EXISTS idx_re_export_chains_truncated ON re_export_chains(truncated) WHERE truncated = 1;
 
     CREATE INDEX IF NOT EXISTS idx_function_params_owner ON function_params(file_path, owner_name);
-    CREATE INDEX IF NOT EXISTS idx_function_params_type ON function_params(type_text) WHERE type_text IS NOT NULL;
 
     CREATE INDEX IF NOT EXISTS idx_runtime_markers_kind ON runtime_markers(kind);
     CREATE INDEX IF NOT EXISTS idx_runtime_markers_file ON runtime_markers(file_path);
 
     CREATE INDEX IF NOT EXISTS idx_test_suites_file ON test_suites(file_path);
     CREATE INDEX IF NOT EXISTS idx_test_suites_parent ON test_suites(parent_suite_id);
-    CREATE INDEX IF NOT EXISTS idx_test_suites_skipped ON test_suites(is_skipped) WHERE is_skipped = 1;
 
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_imported ON import_specifiers(imported_name, file_path);
-    CREATE INDEX IF NOT EXISTS idx_import_specifiers_local ON import_specifiers(local_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_file ON import_specifiers(file_path, line);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_import ON import_specifiers(import_id) WHERE import_id IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS idx_import_specifiers_kind ON import_specifiers(kind, file_path);
 
     CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls(caller_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_name, file_path);
@@ -1269,6 +1392,7 @@ function dropIndexTables(db: CodemapDatabase) {
   db.run(`
     DROP VIEW IF EXISTS unlinked_files;
     DROP VIEW IF EXISTS uncertain_uses;
+    DROP VIEW IF EXISTS env_file_variables;
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;

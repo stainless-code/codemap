@@ -42,6 +42,7 @@ pub(crate) fn read_files(
             python: python.cloned(),
             previews: config.previews,
         },
+        unwritten: codemap_disk::unwritten_here(),
     });
     let mut pool = Pool::start(files, total, threads())?;
     let mut stored = Stored::default();

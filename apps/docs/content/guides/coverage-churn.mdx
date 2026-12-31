@@ -42,6 +42,48 @@ codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=
 
 `files-by-coverage` lists whole files, and `exports-by-coverage` only what other files can use.
 
+## A report from GitHub Actions
+
+The tests already run there, so take the report from there. In the workflow, keep it:
+
+```yaml
+- run: npx vitest run --coverage --coverage.reporter=json
+- uses: actions/upload-artifact@v7
+  with:
+    name: coverage
+    path: coverage/coverage-final.json
+```
+
+Then fetch it with the [GitHub CLI](https://cli.github.com), from a run of the commit that you have checked out:
+
+```bash
+gh run list --commit "$(git rev-parse HEAD)"
+gh run download <run-id> --name coverage --dir coverage
+codemap ingest-coverage coverage/coverage-final.json
+```
+
+The paths in this report start with a folder that you don't have, such as `/home/runner/work/app/app`. Codemap drops it and says so:
+
+```text
+  elsewhere: /home/runner/work/app/app was dropped from the start of the paths, and 212 of 214 files are in the index
+```
+
+The same works for a report from a container or from another system. When more than one folder fits, or too few files do, nothing is dropped. Codemap then names the folders, and you pick one:
+
+```bash
+codemap ingest-coverage coverage/coverage-final.json --strip-prefix /home/runner/work/app/app
+```
+
+## A report of one package
+
+In a repository with many packages, the tests of a package often name its files from its own folder: `src/index.ts` for `packages/cart/src/index.ts`. Load the report from where it lies:
+
+```bash
+codemap ingest-coverage packages/cart/coverage/lcov.info
+```
+
+Codemap then looks for the files in `packages/cart`, and the answer says so. Each package has its own report. A new one replaces only the numbers of the files that it names.
+
 ## Complex and often changed
 
 This needs no coverage report, only the Git history:
@@ -51,6 +93,14 @@ codemap query --recipe churn-complexity
 ```
 
 For each file, it multiplies the `complexity` of its most complex function with `weighted_commits`. That is the number of commits, but older ones count less: after 90 days half, after 180 a quarter. In excalidraw, `packages/excalidraw/components/App.tsx` comes first. It has 320 commits, which count as about 55, and its most complex function has a complexity of 97. Add `--params by_symbol=true` for functions instead of files.
+
+With a coverage report loaded, both questions go together:
+
+```bash
+codemap query --recipe files-by-untested-churn
+```
+
+This multiplies the same two numbers with the part of the file that no test ran. Files that the report doesn't contain aren't ranked, and a message names them.
 
 Is your history somewhere else, or does your clone have only a part of it? [Git history in the settings](/reference/config#git-history).
 

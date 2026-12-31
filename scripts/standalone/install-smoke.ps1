@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 $repoRoot = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $installer = Join-Path (Join-Path $repoRoot 'scripts') 'install.ps1'
-$archive = (Resolve-Path "$env:RUNNER_TEMP/standalone/codemap_*_windows_amd64.zip").Path
+$machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
+$archive = (Resolve-Path "$env:RUNNER_TEMP/standalone/codemap_*_windows_$($machine.ToLowerInvariant()).zip").Path
 # Run the installer as a child process so its exit code is real: invoked
 # with &, install.ps1 deliberately does not exit the host session.
 $pwshExe = (Get-Process -Id $PID).Path

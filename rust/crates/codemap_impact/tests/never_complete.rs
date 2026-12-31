@@ -28,6 +28,9 @@ struct Parts {
 struct Leaves {
     files: BTreeMap<String, String>,
     export: String,
+    /// What leads from there to the object with the function: `.part`
+    #[serde(default)]
+    part: String,
     is: String,
 }
 
@@ -64,7 +67,7 @@ fn cases() -> Vec<Case> {
             for (how_it_is_used, file, code) in all {
                 let mut files = lib.files.clone();
                 files.extend(arrive.barrel.clone().map(|code| ("barrel.ts".to_owned(), code)));
-                files.insert(file.to_owned(), arrive.code(&lib.export, code, file));
+                files.insert(file.to_owned(), arrive.code(lib, code, file));
                 let files = files
                     .into_iter()
                     .map(|(path, code)| (path, code.replace("EXPORT", &lib.export)))
@@ -78,10 +81,10 @@ fn cases() -> Vec<Case> {
 }
 
 impl Arrives {
-    fn code(&self, export: &str, code: &str, file: &str) -> String {
-        let of_default = self.of_default.as_ref().filter(|_| export == "default");
+    fn code(&self, lib: &Leaves, code: &str, file: &str) -> String {
+        let of_default = self.of_default.as_ref().filter(|_| lib.export == "default");
         let statement = of_default.unwrap_or(&self.statement);
-        let code = code.replace("VALUE", &self.value);
+        let code = code.replace("VALUE", &format!("{}{}", self.value, lib.part));
         let code = if statement.starts_with("import") {
             format!("{statement}\nexport function user() {{\n  {code}\n}}")
         } else {
@@ -99,11 +102,32 @@ fn write(root: &Path, path: &str, code: &str) {
 
 #[test]
 fn a_list_that_leaves_out_a_use_is_not_called_complete() {
+    // Some questions look at the whole project, so small ones are quicker.
+    const CASES_IN_A_PROJECT: usize = 200;
+    let mut cases = cases();
+    assert!(cases.len() > 1000, "{}", cases.len());
+    // An import that leads nowhere is a doubt for all things with its name.
+    let doubtful: Vec<_> = cases.extract_if(.., |case| case.title.contains(" alias ")).collect();
+    let projects = doubtful.chunks(CASES_IN_A_PROJECT).chain(cases.chunks(CASES_IN_A_PROJECT));
+    let (mut complete, mut wrong) = (0, Vec::new());
+    for found in projects.map(ask) {
+        complete += found.0;
+        wrong.extend(found.1);
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+    assert!(complete > 0, "no answer says any more that its list is complete");
+}
+
+/// How many answers call their list complete, and for which cases that is wrong.
+fn ask(cases: &[Case]) -> (usize, Vec<String>) {
     let folder = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(folder.path()).unwrap();
     write(&root, "package.json", "{}");
-    let cases = cases();
-    assert!(cases.len() > 1000, "{}", cases.len());
+    write(
+        &root,
+        "whole.ts",
+        "export const all = await import(path());\nconst some = require(path());\n",
+    );
     for (index, case) in cases.iter().enumerate() {
         for (path, code) in &case.files {
             let code = code.replace("NAME", &format!("name{index}"));
@@ -111,6 +135,7 @@ fn a_list_that_leaves_out_a_use_is_not_called_complete() {
         }
     }
     let state = root.join(".codemap");
+    fs::create_dir_all(&state).unwrap();
     let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
     let need = Need { reader: "This test", churn: false, no_update: false };
     let db = open_current(&config, &need, &mut |_| ()).unwrap().db;
@@ -140,6 +165,5 @@ fn a_list_that_leaves_out_a_use_is_not_called_complete() {
             }
         }
     }
-    assert_eq!(wrong, Vec::<String>::new());
-    assert!(complete > 0, "no answer says any more that its list is complete");
+    (complete, wrong)
 }

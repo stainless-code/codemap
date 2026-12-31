@@ -20,7 +20,7 @@
 | L.4 | **TypeScript on Node/Bun**, not Rust, so that it can import the engines.                                                                                                                                                       | The repository is TypeScript                                    |
 | L.5 | **Server and extension are one unit** (see above).                                                                                                                                                                             | Motivator                                                       |
 | L.6 | **No JS execution at index time**; the server runs no code from the extension or from recipes.                                                                                                                                 | [Floors](../roadmap.md#floors-v1-product-shape)                 |
-| L.7 | **Not blocked by #633.** `exported-functions-without-callers` and `unimported-exports` already mark entry files in `is_entry_file`, which the server can use for severity. #633 adds what those files reach.                   | [#633](https://github.com/stainless-code/codemap/issues/633)    |
+| L.7 | **Not blocked by #633.** `exported-functions-without-callers` and `unimported-exports` say in `used` and `why` how sure a row is, which the server can use for severity. #633 adds what those files reach.                     | [#633](https://github.com/stainless-code/codemap/issues/633)    |
 
 ## Protocol surface
 
@@ -100,5 +100,5 @@ References: [VSCode](https://code.visualstudio.com/api/working-with-extensions/p
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Too big                             | Each slice can ship alone.                                                                                      |
 | Extension and CLI drift apart       | Same version (see Publishing), and Q10.                                                                         |
-| Wrong squigglies in framework files | Low severity where `is_entry_file` is 1, and every recipe can be switched off.                                  |
+| Wrong squigglies in framework files | Low severity where `used` is not `no`, and every recipe can be switched off.                                    |
 | Download size                       | A standalone archive brings its own Node and is about 50 MB packed. Prefer a codemap that is already installed. |

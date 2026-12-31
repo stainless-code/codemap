@@ -1,15 +1,19 @@
 //! What an answer doesn't know, or doesn't show. Without a word about it, an
 //! empty list would look like good news.
 
+mod copied_imports;
 mod cut;
+mod in_components;
 mod member_calls;
 mod missing;
-mod uncertain;
-mod unclear;
+pub(crate) mod uncertain;
 mod unfollowed;
+mod unmeasured;
 mod unread;
 mod unsafe_list;
 mod untied;
+mod wrong_names;
+mod wrong_paths;
 
 use codemap_answers::Row;
 use codemap_db::rusqlite::{self, Connection};
@@ -17,10 +21,13 @@ use codemap_edits::rename_refusal;
 use codemap_impact::Problem;
 
 use crate::Prepared;
+use crate::tables::views;
+use wrong_paths::Wrong;
 
 pub use missing::why_no_base;
 pub use uncertain::LeftOut;
 pub use unsafe_list::UnsafeLists;
+pub use wrong_paths::wrong_patterns;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notices {
@@ -28,6 +35,9 @@ pub struct Notices {
     pub left_out: Option<LeftOut>,
     /// Why the answer has no number at all. A count would then be a lie.
     pub not_measured: Option<String>,
+    /// If it is because of a path in the config or in the question: `boundaries`,
+    /// `rules` or `params`.
+    pub wrong_setting: Option<&'static str>,
 }
 
 /// Something that the index doesn't have, although the question reads it.
@@ -41,7 +51,7 @@ impl Notices {
     /// For an answer that has no place for numbers.
     pub fn in_words(self) -> Vec<String> {
         let left_out = self.left_out.as_ref().map(LeftOut::in_words);
-        self.messages.into_iter().chain(left_out).collect()
+        left_out.into_iter().chain(self.messages).collect()
     }
 }
 
@@ -73,21 +83,51 @@ impl Prepared<'_> {
     }
 
     fn find_notices(&self) -> Result<Notices, Problem> {
-        let Self { question, db, config, gaps } = self;
+        let Self { question, db, config, gaps, .. } = self;
         let missing = missing::find(question, db, config)?;
         let mut notices = Notices {
             not_measured: missing.iter().find(|one| one.is_blind).map(|one| one.message.clone()),
             messages: missing.into_iter().map(|one| one.message).collect(),
-            left_out: uncertain::left_out(question, db)?,
+            left_out: self
+                .judged()
+                .map_err(Problem::Refused)?
+                .and_then(|judged| uncertain::left_out(question, judged)),
+            wrong_setting: None,
         };
+        let is_empty = || Ok(self.rows()?.is_empty());
+        for Wrong { missing, setting } in wrong_paths::find(question, db, is_empty)? {
+            if missing.is_blind && notices.not_measured.is_none() {
+                notices.not_measured = Some(missing.message.clone());
+                notices.wrong_setting = Some(setting);
+            }
+            notices.messages.push(missing.message);
+        }
+        if notices.wrong_setting.is_none()
+            && let Some(missing) = wrong_names::find(question, db, is_empty)?
+        {
+            if missing.is_blind && notices.not_measured.is_none() {
+                notices.not_measured = Some(missing.message.clone());
+                notices.wrong_setting = Some("params");
+            }
+            notices.messages.push(missing.message);
+        }
         let messages = &mut notices.messages;
-        messages.extend(UnsafeLists::new(db, config).notices(question.recipe_id())?);
+        // What makes the whole list wrong comes before what it doesn't have.
+        messages.splice(0..0, UnsafeLists::new(db, config).notices(question.recipe_id())?);
+        if unsafe_list::OF_UNUSED_CODE.contains(&question.recipe_id()) {
+            messages.extend(unread::old_ignore_comments(db, question.recipe_id())?);
+        }
         messages.extend(unread::crowded_folder(question, db)?);
-        messages.extend(unclear::exports(question, db)?);
-        messages.extend(untied::uses(question, db)?);
+        if notices.wrong_setting != Some("params") {
+            messages.extend(untied::uses(question, db)?);
+        }
+        messages.extend(in_components::find(question, db, config)?);
+        messages.extend(copied_imports::find(question, db)?);
+        messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
+            messages.extend(views::why_slow(db, question.sql)?);
         }
         messages.extend_from_slice(gaps);
         Ok(notices)
@@ -96,7 +136,7 @@ impl Prepared<'_> {
     /// How many rows the limits of the recipe left out. `rows` are those that
     /// were shown, if they are at hand.
     pub fn cut_notice(&self, rows: Option<&[Row]>) -> Option<String> {
-        cut::find(&self.question, self.db, rows)
+        cut::find(self, rows)
     }
 }
 

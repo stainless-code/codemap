@@ -1,5 +1,7 @@
 //! What a server can be read: texts for agents, the schema, recipes, files.
 
+use std::path::Path;
+
 use codemap_agents::{MCP_INSTRUCTIONS, Skill, rule};
 use codemap_db::open_read_only;
 use codemap_index::Need;
@@ -11,7 +13,7 @@ use codemap_text::{js, removed_message};
 use serde_json::{Value, json};
 
 use crate::answer::{Failure, with_member};
-use crate::server::{Call, Server};
+use crate::checkout::{Call, Checkout};
 
 pub(crate) const START: &str = "codemap://";
 
@@ -22,6 +24,14 @@ const JSON: &str = "application/json";
 pub(crate) struct Resource {
     pub(crate) content_type: &'static str,
     pub(crate) text: String,
+}
+
+impl Resource {
+    /// For one about another worktree than the server's own.
+    pub(crate) fn about(self, worktree: &str) -> Self {
+        let text = with_member(&self.text, "worktree", &js::stringify(worktree));
+        Self { text: text.unwrap_or(self.text), ..self }
+    }
 }
 
 struct Entry {
@@ -115,9 +125,15 @@ pub(crate) fn list_for_http(catalog: &Catalog) -> Value {
     json!({ "resources": entries })
 }
 
+/// The path of `codemap://files/{path}`, if it is a full one.
+pub(crate) fn full_path(uri: &str) -> Option<String> {
+    let path = percent_decoded(uri.strip_prefix(START)?.strip_prefix("files/")?)?;
+    Path::new(&path).is_absolute().then_some(path)
+}
+
 /// Nothing if there is no such resource.
 pub(crate) fn read(
-    server: &'static Server,
+    checkout: &Checkout,
     uri: &str,
     call: &Call,
 ) -> Result<Option<Resource>, Failure> {
@@ -128,25 +144,26 @@ pub(crate) fn read(
             "skill" => markdown(Skill::default().index()),
             "rule" => markdown(rule()),
             "mcp-instructions" => markdown(MCP_INSTRUCTIONS.to_owned()),
-            "schema" => schema(server, call).map(Some),
-            "recipes" => Ok(Some(recipes(&server.catalog()))),
+            "schema" => schema(checkout, call).map(Some),
+            "recipes" => Ok(Some(recipes(&checkout.catalog()))),
             _ => Ok(None),
         },
-        Some(("skill", "full")) => markdown(Skill::default().full(&server.catalog())),
-        Some(("skill", topic)) => Ok(Skill::default()
-            .topic(topic)
-            .map(|topic| Resource { content_type: MARKDOWN, text: topic.text(&server.catalog()) })),
-        Some(("recipes", id)) => recipe(server, id, call),
-        Some(("files", path)) => file(server, path, call),
+        Some(("skill", "full")) => markdown(Skill::default().full(&checkout.catalog())),
+        Some(("skill", topic)) => Ok(Skill::default().topic(topic).map(|topic| Resource {
+            content_type: MARKDOWN,
+            text: topic.text(&checkout.catalog()),
+        })),
+        Some(("recipes", id)) => recipe(checkout, id, call),
+        Some(("files", path)) => file(checkout, path, call),
         Some(_) => Ok(None),
     }
 }
 
 /// What the index knows about a file.
-fn file(server: &'static Server, encoded: &str, call: &Call) -> Result<Option<Resource>, Failure> {
+fn file(checkout: &Checkout, encoded: &str, call: &Call) -> Result<Option<Resource>, Failure> {
     let Some(path) = percent_decoded(encoded) else { return Ok(None) };
     let need = Need { reader: "codemap://files", churn: false, no_update: false };
-    let open = server.index.open(&call.config, &need, call)?;
+    let open = checkout.index.open(&call.config, &need, call)?;
     let path = paths::in_project(&call.config.root, &path);
     let found = file::describe(&open.db, &path).map_err(|error| Failure::of_index(&error))?;
     Ok(found.map(|found| {
@@ -193,8 +210,8 @@ fn recipes(catalog: &Catalog) -> Resource {
     Resource { content_type: JSON, text: js::stringify(&entries.collect::<Vec<_>>()) }
 }
 
-fn recipe(server: &Server, id: &str, call: &Call) -> Result<Option<Resource>, Failure> {
-    let catalog = server.catalog();
+fn recipe(checkout: &Checkout, id: &str, call: &Call) -> Result<Option<Resource>, Failure> {
+    let catalog = checkout.catalog();
     let Some(recipe) = catalog.find(id) else {
         let problem = catalog.problem(id).map(|problem| Failure::new(404, problem));
         return problem.map_or(Ok(None), Err);
@@ -204,15 +221,15 @@ fn recipe(server: &Server, id: &str, call: &Call) -> Result<Option<Resource>, Fa
     Ok(Some(Resource { content_type: JSON, text: js::stringify(&recipe.entry(recency)) }))
 }
 
-fn schema(server: &'static Server, call: &Call) -> Result<Resource, Failure> {
-    let text = if let Some(text) = server.schema.get() {
+fn schema(checkout: &Checkout, call: &Call) -> Result<Resource, Failure> {
+    let text = if let Some(text) = checkout.schema.get() {
         text.clone()
     } else {
         let need = Need { reader: "codemap://schema", churn: false, no_update: false };
-        let open = server.index.open(&call.config, &need, call)?;
+        let open = checkout.index.open(&call.config, &need, call)?;
         let tables = read_schema(&open.db)
             .map_err(|error| Failure::new(500, codemap_db::message(&error)))?;
-        server.schema.get_or_init(|| js::stringify(&tables)).clone()
+        checkout.schema.get_or_init(|| js::stringify(&tables)).clone()
     };
     Ok(Resource { content_type: JSON, text })
 }
@@ -227,6 +244,10 @@ pub(crate) fn unknown(uri: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::Tool;
+
+    /// Words of the start text that stand in answers, not in questions.
+    const IN_ANSWERS: [&str; 5] = ["is_entry_file", "null", "signal_id", "truncation", "warning"];
 
     /// Written by `src/serve-cases.test.ts`.
     const CASES: &str = include_str!("../tests/resources.json");
@@ -251,6 +272,48 @@ mod tests {
             templates()["resourceTemplates"].to_string(),
             cases["resourceTemplates"].to_string()
         );
+    }
+
+    /// An agent does what these texts say, and gets an error for a wrong name.
+    #[test]
+    fn the_texts_for_agents_name_only_what_there_is() {
+        let recipes = Catalog::default().all();
+        let tools = Tool::all();
+        let mut words = IN_ANSWERS.map(str::to_owned).to_vec();
+        for tool in tools {
+            words.push(tool.name().to_owned());
+            words.extend(tool.schema()["properties"].as_object().unwrap().keys().cloned());
+        }
+        words.extend(
+            recipes
+                .iter()
+                .flat_map(|recipe| recipe.params.iter().flatten())
+                .map(|param| param.name.clone()),
+        );
+
+        let about_tools =
+            tools.iter().map(|tool| tool.definition()["description"].as_str().unwrap());
+        for text in about_tools.chain([MCP_INSTRUCTIONS]) {
+            // The shortest cut that a client documents:
+            // https://code.claude.com/docs/en/mcp#for-mcp-server-authors
+            assert!(text.chars().count() <= 2048, "{text}");
+            for code in text.split('`').skip(1).step_by(2) {
+                let is_made_of =
+                    |more: char| code.chars().all(|c| c.is_ascii_lowercase() || c == more);
+                if let Some(path) = code.strip_prefix(START) {
+                    assert!(fixed().iter().any(|entry| entry.path == path), "{code}");
+                } else if code.contains('-') && is_made_of('-') {
+                    let recipe = recipes.iter().find(|recipe| recipe.id == code);
+                    let params = recipe.expect(code).params.iter().flatten();
+                    for limit in params.filter(|param| param.name == "row_limit") {
+                        let everything = limit.no_limit.as_ref().and_then(Value::as_f64);
+                        assert_eq!(everything, Some(-1.0), "{code}");
+                    }
+                } else if text == MCP_INSTRUCTIONS && is_made_of('_') {
+                    assert!(words.iter().any(|word| word == code), "{code}");
+                }
+            }
+        }
     }
 
     #[test]

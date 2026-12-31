@@ -4,6 +4,7 @@ mod check;
 mod collisions;
 pub(crate) mod exports;
 pub(crate) mod modules;
+mod private_member;
 pub(crate) mod skipped;
 mod taken_out;
 mod uses;
@@ -27,6 +28,7 @@ use crate::{Place, Problem};
 use check::Check;
 use exports::Exports;
 use modules::Lookup;
+use private_member::{Member, Uses, declared_at};
 use skipped::{Search, Unseen, broken_files, in_order};
 use taken_out::TakenOut;
 
@@ -142,6 +144,10 @@ impl Project<'_> {
     /// Why this rename is refused, without looking at any rows.
     pub(crate) fn refusal(&self, rename: &Rename) -> Result<Option<String>, Problem> {
         self.open(&rename.old_name, |parts| {
+            if parts.member(rename, |_| ()).is_some() {
+                let reason = "it is a private member of a class, which these rows don't know. `codemap rename` with --dry-run says what it would change.";
+                return Ok(Some(said(reason)));
+            }
             Ok(parts.check(rename, &[]).err().map(|reason| said(&reason)))
         })
     }
@@ -155,6 +161,19 @@ impl Project<'_> {
         unseen: impl FnOnce() -> Result<Unseen, Problem>,
     ) -> Result<Renamed, Problem> {
         self.open(&rename.old_name, |parts| {
+            let refused = |reason: String| Problem::Refused(said(&reason));
+            let member = parts.member(rename, |member| match member.refusal() {
+                Some(reason) => Err(reason),
+                None => Ok((member.uses(), member.declared.is_parameter)),
+            });
+            let member = member.transpose().map_err(refused)?;
+            let of_member = match member {
+                Some((uses, false)) => {
+                    return Ok(Renamed { rows: uses.rows, skipped: uses.skipped });
+                }
+                Some((uses, true)) => uses,
+                None => Uses::default(),
+            };
             let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
             let exports =
                 parts.check(rename, &sites).map_err(|reason| Problem::Refused(said(&reason)))?;
@@ -199,6 +218,9 @@ impl Project<'_> {
                 .map(|site| (site.file.to_owned(), site.line))
                 .collect();
             skipped.extend(in_order(left_out));
+            // `constructor(private name)` is a parameter and a member.
+            let rows = [rows, of_member.rows].concat();
+            skipped.extend(of_member.skipped);
             Ok(Renamed { rows, skipped })
         })
     }
@@ -228,6 +250,19 @@ struct Parts<'a, 's> {
 }
 
 impl<'a> Parts<'a, '_> {
+    /// Looks at the private member that is renamed, if it is one.
+    fn member<T>(&'a self, rename: &'a Rename, look: impl FnOnce(&Member) -> T) -> Option<T> {
+        let Self { ask, sources, lookup, broken } = self;
+        let targets = Check { rename, ask, sources, lookup, broken }.members()?;
+        let first = targets.first()?;
+        let source = sources.tree(&first.file)?;
+        let places: Vec<(u32, u32)> =
+            targets.iter().map(|target| (target.line, target.column)).collect();
+        let declared = declared_at(&source, &places)?;
+        let class_name = first.parent();
+        Some(look(&Member { rename, ask, sources, file: &first.file, class_name, declared }))
+    }
+
     fn check(&'a self, rename: &'a Rename, sites: &[Site]) -> Result<Exports<'a>, String> {
         let Self { ask, sources, lookup, broken } = self;
         Check { rename, ask, sources, lookup, broken }.run(sites)

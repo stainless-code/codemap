@@ -35,31 +35,55 @@ pub fn folder(root: &Path, given: Option<&str>) -> PathBuf {
 /// project and in those of projects below it.
 #[derive(Debug)]
 pub struct WrittenFiles {
-    here: Vec<String>,
+    /// With a slash at the end, `""` for the project itself.
+    here: String,
 }
 
 impl WrittenFiles {
     pub fn of(root: &Path, folder: &Path) -> Self {
         let folder = paths::in_project(root, &folder.to_string_lossy());
-        let start = if folder.is_empty() { folder } else { format!("{folder}/") };
-        Self { here: written().map(|name| format!("{start}{name}")).collect() }
+        Self { here: if folder.is_empty() { folder } else { format!("{folder}/") } }
     }
 
     /// `path` counts from the root, and a folder ends with `/`.
     pub fn has(&self, path: &str) -> bool {
-        self.here.iter().any(|own| path.starts_with(own)) || is_in_default_folder(path)
+        path.strip_prefix(&*self.here).is_some_and(is_written) || is_in_default_folder(path)
     }
 }
 
+/// `path` counts from the state folder. A name that only begins like ours, such as
+/// `index.db.ts`, is somebody else's.
+fn is_written(path: &str) -> bool {
+    let name = path.split('/').next().unwrap_or(path);
+    let is_file = name.len() == path.len();
+    written().any(|own| {
+        if let Some(folder) = own.strip_suffix('/') {
+            return name == folder;
+        }
+        let rest = match own.strip_suffix('*') {
+            Some(start) => return is_file && name.starts_with(start),
+            None => name.strip_prefix(own),
+        };
+        // See `unfinished`.
+        let is_next = |rest: &str| {
+            let number = rest.strip_prefix('.').and_then(|rest| rest.strip_suffix(".next"));
+            number.is_some_and(|number| number.parse::<u32>().is_ok())
+        };
+        is_file && rest.is_some_and(|rest| rest.is_empty() || is_next(rest))
+    })
+}
+
 fn written() -> impl Iterator<Item = &'static str> {
-    IGNORED.split_terminator('\n').filter(|line| !line.starts_with('#')).chain([".gitignore"])
+    IGNORED
+        .split_terminator('\n')
+        .filter(|line| !line.starts_with('#'))
+        .chain([".gitignore", "index.db-journal"])
 }
 
 fn is_in_default_folder(path: &str) -> bool {
     path.match_indices(".codemap/").any(|(at, folder)| {
         let is_whole_name = at == 0 || path[..at].ends_with('/');
-        let name = &path[at + folder.len()..];
-        is_whole_name && written().any(|own| name.starts_with(own))
+        is_whole_name && is_written(&path[at + folder.len()..])
     })
 }
 
@@ -100,6 +124,41 @@ pub fn prepare(folder: &Path) -> Result<(), Refusal> {
     fs::create_dir_all(folder)
         .and_then(|()| write_own(&file, IGNORED))
         .map_err(|error| cannot_write(folder, &error))
+}
+
+/// As [`prepare`], for a server or a watcher: the project may have been deleted since
+/// it began, and then nothing is made.
+///
+/// Nobody else makes the state folder. A run that goes on for a moment would bring a
+/// deleted worktree back, as a folder with nothing but `.codemap`.
+pub fn prepare_in(root: &Path, folder: &Path) -> Result<(), Refusal> {
+    if !root.is_dir() {
+        let root = root.display();
+        return Err(Refusal(format!("codemap: the project folder {root} is gone.")));
+    }
+    prepare(folder)
+}
+
+/// Deletes what codemap has written by itself, and the folder if nothing else is in
+/// it. What somebody wrote by hand stays. It ends as soon as `goes_on` says no. Gives
+/// whether the folder went.
+pub fn remove_written(folder: &Path, goes_on: &dyn Fn() -> bool) -> bool {
+    if is_link(folder) {
+        return false;
+    }
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_own = written().any(|own| match own.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => own.trim_end_matches('/') == name,
+        });
+        if is_own && goes_on() {
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            let path = entry.path();
+            drop(if is_folder { fs::remove_dir_all(path) } else { fs::remove_file(path) });
+        }
+    }
+    goes_on() && fs::remove_dir(folder).is_ok()
 }
 
 /// Refuses a state folder that a repository leads somewhere else. Whoever makes
@@ -150,10 +209,14 @@ pub fn append_own(file: &Path, content: &str) -> io::Result<()> {
     OpenOptions::new().create(true).append(true).open(file)?.write_all(content.as_bytes())
 }
 
-/// Creates a folder that codemap manages, and removes a link that is there.
+/// Creates a folder that codemap manages in the state folder, and removes a link that
+/// is there.
 pub fn create_own_folder(folder: &Path) -> io::Result<()> {
     remove_link(folder)?;
-    fs::create_dir_all(folder)
+    match fs::create_dir(folder) {
+        Err(error) if error.kind() == ErrorKind::AlreadyExists && folder.is_dir() => Ok(()),
+        created => created,
+    }
 }
 
 /// Not what it leads to.
@@ -169,37 +232,6 @@ pub fn cannot_write(folder: &Path, error: &io::Error) -> Refusal {
         ),
         _ => format!("codemap can't write to {folder}: {error}"),
     })
-}
-
-/// What codemap writes itself, for an answer about changed files.
-#[derive(Debug)]
-pub struct OwnFiles {
-    /// In the state folder of the project.
-    here: Vec<String>,
-    /// In the usual state folder of a project below.
-    below: Vec<String>,
-}
-
-impl OwnFiles {
-    pub fn new(root: &Path, state_dir: &Path) -> Self {
-        let folder = paths::in_project(root, &state_dir.to_string_lossy());
-        let names: Vec<&str> = IGNORED.split('\n').filter(|line| !line.starts_with('#')).collect();
-        let names = || names.iter().copied().filter(|name| !name.is_empty()).chain([".gitignore"]);
-        let slash = if folder.is_empty() { "" } else { "/" };
-        Self {
-            here: names().map(|name| format!("{folder}{slash}{name}")).collect(),
-            below: names().map(|name| format!("/{DEFAULT}/{name}")).collect(),
-        }
-    }
-
-    /// `path` is relative to the project.
-    pub fn has(&self, path: &str) -> bool {
-        self.here.iter().any(|own| path.starts_with(own.as_str()))
-            || self
-                .below
-                .iter()
-                .any(|own| path.contains(own.as_str()) || path.starts_with(&own[1..]))
-    }
 }
 
 #[cfg(test)]

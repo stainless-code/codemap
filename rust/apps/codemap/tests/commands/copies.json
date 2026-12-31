@@ -80,13 +80,19 @@
               "--recipe",
               "clones",
               "--params",
-              "row_limit=3"
+              "rows=3"
             ],
             "is": {
               "code": 1,
-              "out": "{\"error\":\"codemap query --recipe clones: unknown param \\\"row_limit\\\". Declared params: min_tokens (number, optional), min_count (number, optional), path_prefix (string, optional), include_tests (boolean, optional), group_limit (number, optional).\"}\n",
+              "out": "{\"error\":\"codemap query --recipe clones: unknown param \\\"rows\\\". Declared params: min_tokens (number, optional), min_count (number, optional), path_prefix (string, optional), include_tests (boolean, optional), include_imports (boolean, optional), group_limit (number, optional).\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "group_limit (number, optional).",
+                "after": "group_limit (number, optional), row_limit (number, optional)."
+              }
+            ]
           },
           {
             "args": [
@@ -172,7 +178,7 @@
             ],
             "is": {
               "code": 1,
-              "out": "{\"error\":\"codemap query --recipe copies-of-file: unknown param \\\"file\\\". Declared params: target (string, required), row_limit (number, optional).\"}\n",
+              "out": "{\"error\":\"codemap query --recipe copies-of-file: unknown param \\\"file\\\". Declared params: target (string, required), include_imports (boolean, optional), row_limit (number, optional).\"}\n",
               "err": ""
             }
           },
@@ -187,7 +193,7 @@
             ],
             "is": {
               "code": 1,
-              "out": "{\"error\":\"codemap query --recipe copies-of-file: unknown param \\\"path\\\". Declared params: target (string, required), row_limit (number, optional).\"}\n",
+              "out": "{\"error\":\"codemap query --recipe copies-of-file: unknown param \\\"path\\\". Declared params: target (string, required), include_imports (boolean, optional), row_limit (number, optional).\"}\n",
               "err": ""
             }
           },

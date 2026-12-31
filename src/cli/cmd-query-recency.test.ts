@@ -104,7 +104,16 @@ describe("runQueryCmd — recipe-recency CLI write site", () => {
   it("records recency on --ci + --format sarif WITH findings (CI gate exits 1, recipe succeeded)", async () => {
     const before = await loadRunCount("unimported-exports");
     const r = await runCli(
-      ["query", "--recipe", "unimported-exports", "--format", "sarif", "--ci"],
+      [
+        "query",
+        "--recipe",
+        "unimported-exports",
+        "--params",
+        "include_uncertain=1",
+        "--format",
+        "sarif",
+        "--ci",
+      ],
       { CODEMAP_ROOT: projectRoot },
     );
     expect(r.exitCode).toBe(1);

@@ -324,7 +324,7 @@ fn add_dynamic_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
             &import.at.line,
             &import.at.column,
             &Cell::Fixed(if import.is_literal { "literal" } else { "expression" }),
-            &import.source,
+            &&*import.source,
             &import.in_async,
             &import.scope,
             &NULL,

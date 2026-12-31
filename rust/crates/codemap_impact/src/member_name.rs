@@ -46,6 +46,46 @@ const HOLDERS: &str = "SELECT file_path, line_start, kind IN ('class', 'interfac
   FROM symbols s WHERE name = ? AND kind != 'param'
   ORDER BY file_path, line_start";
 
+/// The enums with that name, and whether they have the member.
+const ENUMS: &str = "SELECT s.id, file_path, line_start, EXISTS (
+    SELECT 1 FROM json_each(members) member WHERE member.value ->> 'name' = ?1
+  )
+  FROM symbols s WHERE name = ?2 AND kind = 'enum' ORDER BY file_path, line_start";
+
+pub(crate) struct FoundEnum {
+    pub(crate) id: i64,
+    pub(crate) place: Place,
+    pub(crate) has_member: bool,
+}
+
+pub(crate) fn find_enums(
+    db: &Connection,
+    holder: &str,
+    member: &str,
+) -> rusqlite::Result<Vec<FoundEnum>> {
+    rows(db, ENUMS, [member, holder], |row| {
+        Ok(FoundEnum { id: row.get(0)?, place: Place::read(row, 1)?, has_member: row.get(3)? })
+    })
+}
+
+/// An enum member has no symbol of its own.
+fn why_no_enum_member(
+    db: &Connection,
+    holder: &str,
+    name: &str,
+) -> rusqlite::Result<Option<String>> {
+    let enums = find_enums(db, holder, name)?;
+    if let Some(found) = enums.iter().find(|found| found.has_member) {
+        return Ok(Some(format!(
+            "`{holder}.{name}` is a member of the enum in {}, which has no callers. `impact {holder}.{name}` lists where code reads it.",
+            found.place
+        )));
+    }
+    Ok(enums
+        .first()
+        .map(|found| format!("The enum `{holder}` in {} has no member `{name}`.", found.place)))
+}
+
 /// Why `Store.save` isn't found, although there is a `Store`.
 pub(crate) fn why_no_member(db: &Connection, asked: &str) -> rusqlite::Result<Option<String>> {
     let Some(MemberName { holder, name, .. }) = split_member_name(asked) else {
@@ -53,6 +93,9 @@ pub(crate) fn why_no_member(db: &Connection, asked: &str) -> rusqlite::Result<Op
     };
     if has_rows(db, "SELECT 1 FROM symbols WHERE name = ? AND parent_name = ?", [name, holder])? {
         return Ok(None);
+    }
+    if let Some(answer) = why_no_enum_member(db, holder, name)? {
+        return Ok(Some(answer));
     }
     let holders = rows(db, HOLDERS, [name, holder], |row| {
         Ok(Holder {

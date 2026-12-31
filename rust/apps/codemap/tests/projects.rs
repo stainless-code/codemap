@@ -177,7 +177,7 @@ fn the_cases_compare_every_column() {
     let columns = "SELECT 'FROM \"' || t.name || '\"' AS place, t.name, c.name AS column_name
         FROM sqlite_schema AS t, pragma_table_info(t.name) AS c
         WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite%'
-          AND t.name NOT IN ('query_baselines', 'coverage', 'recipe_recency')";
+          AND t.name NOT IN ('query_baselines', 'coverage', 'recipe_recency', 'file_numbers')";
 
     let answer = codemap(root, &["query", "--json", columns]);
 

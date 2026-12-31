@@ -89,6 +89,7 @@ impl Answer<'_> {
                     root: &place.root,
                     state_dir: &place.state_dir,
                     config_file: place.config_file.as_deref(),
+                    may_run: true,
                 };
                 let warn = &mut |line: &str| note(line);
                 let prepare = |_: &codemap_commits::Base| prepare_state(config);
@@ -121,10 +122,14 @@ impl Answer<'_> {
             ..question
         }
         .prepare(&db, config)?;
-        let Notices { messages, left_out, not_measured } = question.notices()?;
+        let Notices { messages, left_out, not_measured, .. } = question.notices()?;
         let is_measured = not_measured.is_none();
         let actions = recipe.map_or_default(|recipe| recipe.actions_for(&run.params));
         let answer = Answer { run, config, values: &values, actions, not_measured, left_out };
+        // For people it's the first line, above the table.
+        if run.format != Format::Json {
+            answer.note_left_out();
+        }
         let has_rows = if let Some(name) = &run.save_baseline {
             let rows = question.rows()?.into_objects();
             // The index is written to, so nobody may read it here.
@@ -133,7 +138,9 @@ impl Answer<'_> {
         } else {
             answer.print(&question)?
         };
-        answer.note_left_out();
+        if run.format == Format::Json {
+            answer.note_left_out();
+        }
         messages.iter().for_each(note);
         if let Some(recipe) = recipe.filter(|_| config.recipe_recency && !run.ephemeral) {
             record(&recipe.id, &config.database);

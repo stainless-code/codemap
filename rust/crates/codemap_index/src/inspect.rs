@@ -3,7 +3,9 @@
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{Fingerprint, ResolverInputs};
-use codemap_project::{Config, GitTree, git};
+use codemap_project::{
+    Config, GitTree, git, look_at_files_of_git, look_at_folders, look_at_settings_of_git,
+};
 use rustc_hash::FxHashSet;
 
 use crate::changes::{self, Changes, Look};
@@ -11,7 +13,10 @@ use crate::{fingerprint, now, settings};
 
 #[derive(Debug)]
 pub(crate) enum State {
-    Current,
+    Current {
+        /// `""` without one.
+        commit: String,
+    },
     /// An update is enough.
     Behind(Box<Snapshot>),
     /// It takes a new index: there is none, or it was made in another way.
@@ -87,14 +92,44 @@ pub(crate) fn inspect(
     config: &Config,
     needs_churn: bool,
 ) -> rusqlite::Result<State> {
-    let Ok(snapshot) = look(db, config)? else { return Ok(State::Unusable) };
+    inspect_with(db, config, needs_churn, None).map(|(state, _)| state)
+}
+
+/// `known` is what Git has just said, if nothing has changed since. Then somebody else
+/// notes the folders. Gives what Git said.
+pub(crate) fn inspect_with(
+    db: &Connection,
+    config: &Config,
+    needs_churn: bool,
+    known: Option<GitTree>,
+) -> rusqlite::Result<(State, Option<GitTree>)> {
+    let has_noted = known.is_some();
+    let (Ok(snapshot), tree) = look_with(db, config, known)? else {
+        return Ok((State::Unusable, None));
+    };
     let stored = snapshot.stored.as_ref();
     let is_churn_behind = stored.is_none_or(|stored| stored.churn != snapshot.fingerprint.churn);
     let has_new_commit = meta(db, "last_indexed_commit")?.as_ref() != Some(&snapshot.commit);
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
-        Ok(State::Behind(Box::new(snapshot)))
+        Ok((State::Behind(Box::new(snapshot)), tree))
     } else {
-        Ok(State::Current)
+        if !has_noted {
+            note_the_folders(config, tree.as_ref());
+        }
+        Ok((State::Current { commit: snapshot.commit }, tree))
+    }
+}
+
+/// Git opens all folders already, and this does it once more. So it is only for a look
+/// that somebody remembers: one that found nothing to do.
+fn note_the_folders(config: &Config, tree: Option<&GitTree>) {
+    if !codemap_disk::is_noting() {
+        return;
+    }
+    match tree {
+        Some(GitTree { closed: Some(closed), .. }) => look_at_folders(config, closed),
+        Some(_) => codemap_disk::doubt(),
+        None => look_at_folders(config, &[]),
     }
 }
 
@@ -112,50 +147,91 @@ pub(crate) fn look(
     db: &Connection,
     config: &Config,
 ) -> rusqlite::Result<Result<Snapshot, Unusable>> {
+    look_with_tree(db, config).map(|(snapshot, _)| snapshot)
+}
+
+/// Also what Git said, if it was asked.
+pub(crate) fn look_with_tree(
+    db: &Connection,
+    config: &Config,
+) -> rusqlite::Result<(Result<Snapshot, Unusable>, Option<GitTree>)> {
+    look_with(db, config, None)
+}
+
+fn look_with(
+    db: &Connection,
+    config: &Config,
+    known: Option<GitTree>,
+) -> rusqlite::Result<(Result<Snapshot, Unusable>, Option<GitTree>)> {
+    let unusable = |reason| Ok((Err(reason), None));
     if codemap_db::is_outdated(db)? {
-        return Ok(Err(Unusable::Outdated));
+        return unusable(Unusable::Outdated);
     }
     if !db.table_exists(None, "meta")? {
-        return Ok(Err(Unusable::Unknown));
+        return unusable(Unusable::Unknown);
     }
     let last_commit = meta(db, "last_indexed_commit")?;
     let stored = meta(db, "index_fingerprint")?.and_then(|text| text.parse::<Fingerprint>().ok());
-    let Some(last_commit) = last_commit else { return Ok(Err(Unusable::Unknown)) };
-    let Some(stored) = stored else { return Ok(Err(Unusable::MadeDifferently)) };
+    let Some(last_commit) = last_commit else { return unusable(Unusable::Unknown) };
+    let Some(stored) = stored else { return unusable(Unusable::MadeDifferently) };
     if meta(db, "schema_version")?.is_none() || settings::have_clones_changed(db, config)? {
-        return Ok(Err(Unusable::MadeDifferently));
+        return unusable(Unusable::MadeDifferently);
     }
 
     let listed_at = now();
-    let (tree, seen) = if last_commit.is_empty() {
-        (None, Look::at(db, config)?)
+    let (tree, seen) = if known.is_some() {
+        (known, Look::at(db, config))
     } else {
-        let (tree, seen) = GitTree::read_beside(config, || Look::at(db, config));
-        (tree, seen?)
+        noting_the_rules_of_git(config, || {
+            if last_commit.is_empty() {
+                (None, Look::at(db, config))
+            } else {
+                GitTree::read_beside(config, || Look::at(db, config))
+            }
+        })
     };
+    let seen = seen?;
+    let without_git = if tree.is_none() { tracked_manifests(db)? } else { FxHashSet::default() };
     let (known_to_git, manifests) = match &tree {
-        Some(tree) => (tree.files.clone(), tree.manifests.clone()),
-        None => (tracked_manifests(db)?, None),
+        Some(tree) => (&tree.files, tree.manifests.clone()),
+        None => (&without_git, None),
     };
     let commit = tree.as_ref().map_or_else(|| git::head(&config.root), |tree| tree.head.clone());
-    let (inputs, fingerprint) = fingerprint::read(config, &known_to_git, manifests, &commit);
     let is_moved = is_moved(db, config)?;
+    let ((inputs, fingerprint), changes) = codemap_disk::both(
+        || fingerprint::read(config, known_to_git, manifests, &commit),
+        || changes::find(db, config, tree.as_ref(), seen, is_moved),
+    );
     let is_usable = if is_moved {
         stored.settings == fingerprint.settings
     } else {
         stored.extraction == fingerprint.extraction
     };
     if !is_usable {
-        return Ok(Err(Unusable::MadeDifferently));
+        return unusable(Unusable::MadeDifferently);
     }
-    let Some(changes) = changes::find(db, config, tree.as_ref(), seen, is_moved)? else {
-        return Ok(Err(Unusable::Unknown));
+    let Some(changes) = changes? else {
+        return unusable(Unusable::Unknown);
     };
     if changes::is_new_index_faster(db, changes.paths())? {
-        return Ok(Err(Unusable::TooManyChanges(changes.count())));
+        return unusable(Unusable::TooManyChanges(changes.count()));
     }
     let stored = Some(stored);
-    Ok(Ok(Snapshot { listed_at, commit, inputs, fingerprint, stored, is_moved, changes }))
+    let snapshot = Snapshot { listed_at, commit, inputs, fingerprint, stored, is_moved, changes };
+    Ok((Ok(snapshot), tree))
+}
+
+/// Git looks at the disk by itself. If somebody notes what this look depends on,
+/// that belongs to it.
+fn noting_the_rules_of_git<T>(config: &Config, look: impl FnOnce() -> T) -> T {
+    if !codemap_disk::is_noting() {
+        return look();
+    }
+    let root = &config.root;
+    look_at_files_of_git(root);
+    let ((), seen) = codemap_disk::both(|| look_at_settings_of_git(root), look);
+    look_at_files_of_git(root);
+    seen
 }
 
 /// Without Git, those that it named last count.

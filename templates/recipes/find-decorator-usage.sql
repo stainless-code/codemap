@@ -3,7 +3,7 @@ SELECT
   d.file_path,
   d.target_kind,
   d.name,
-  d.line,
+  d.line AS line_start,
   d.column_start,
   s.name AS target_name,
   d.args_text

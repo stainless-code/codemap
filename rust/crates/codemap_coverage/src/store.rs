@@ -4,13 +4,14 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use codemap_db::rusqlite::{self, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use codemap_db::rusqlite::{self, Connection, Transaction, TransactionBehavior};
 use codemap_db::set_meta;
 use codemap_project::paths;
 
+use crate::elsewhere::{Index, Start, is_relative, join, plain, without};
 use crate::report::{FileReport, Function, Report, Statement};
 use crate::sources::Source;
-use crate::{Counts, Format, Skipped, Summary, url};
+use crate::{Counts, Format, Prefix, Skipped, Summary};
 
 /// A clone or an archive writes the report and the code at once.
 const SAME_TIME: Duration = Duration::from_secs(1);
@@ -24,9 +25,12 @@ pub(crate) fn store(
     report: &Report,
     format: Format,
     source: &Source,
+    strip_prefix: Option<&str>,
 ) -> rusqlite::Result<Summary> {
     let db = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let Matched { files, unmatched, outside } = Matched::of(&db, root, report)?;
+    let matched = Matched::of(&Index::read(&db, root)?, root, report, source, strip_prefix);
+    let Matched { files, unmatched, outside, counted_from, stripped_prefix, possible_prefixes } =
+        matched;
     let mut symbols = 0;
     for (path, reports) in &files {
         db.prepare_cached("DELETE FROM coverage WHERE file_path = ?")?.execute([path])?;
@@ -71,6 +75,9 @@ pub(crate) fn store(
         },
         changed_files: files.keys().filter(has_changed).cloned().collect(),
         pruned_orphans,
+        counted_from,
+        stripped_prefix,
+        possible_prefixes,
         format,
         source: source.path().to_owned(),
     })
@@ -81,43 +88,103 @@ fn milliseconds(time: SystemTime) -> String {
 }
 
 /// The files of a report, as they are written there or in the index.
+#[derive(Default)]
 struct Matched<'a> {
     files: BTreeMap<String, Vec<&'a FileReport>>,
     unmatched: BTreeSet<&'a str>,
     /// Some of those that are unmatched.
     outside: BTreeSet<&'a str>,
+    counted_from: String,
+    stripped_prefix: Option<String>,
+    possible_prefixes: Vec<Prefix>,
 }
 
 impl<'a> Matched<'a> {
-    fn of(db: &Transaction, root: &Path, report: &'a Report) -> rusqlite::Result<Self> {
-        let mut files: BTreeMap<String, Vec<&FileReport>> = BTreeMap::new();
-        let mut outside: BTreeSet<&str> = report.refused.iter().map(String::as_str).collect();
-        let mut unmatched = outside.clone();
-        let mut known = db.prepare("SELECT 1 FROM files WHERE path = ?")?;
-        for file in report.files.iter().filter(|file| !file.statements.is_empty()) {
-            let path = paths::in_project(root, &as_path(&file.path));
+    fn of(
+        index: &Index,
+        root: &Path,
+        report: &'a Report,
+        source: &Source,
+        strip_prefix: Option<&str>,
+    ) -> Self {
+        let refused: BTreeSet<&str> = report.refused.iter().map(String::as_str).collect();
+        let mut matched = Self { unmatched: refused.clone(), outside: refused, ..Self::default() };
+        let reports = report.files.iter().filter(|file| !file.statements.is_empty());
+        let mut reports: Vec<(&FileReport, Cow<str>)> =
+            reports.map(|file| (file, plain(&file.path))).collect();
+        if strip_prefix.is_none() {
+            let written: Vec<&str> = reports.iter().map(|(_, written)| &**written).collect();
+            let folder = index.folder_of_report(root, source.path(), &written);
+            for (_, written) in reports.iter_mut().filter(|(_, written)| is_relative(written)) {
+                if let Some(path) = join(&folder, written).filter(|_| !folder.is_empty()) {
+                    *written = path.into();
+                }
+            }
+            matched.counted_from = folder;
+        }
+        let mut elsewhere: Vec<(&FileReport, Cow<str>)> = Vec::new();
+        let mut is_here = false;
+        for (file, written) in reports {
+            if strip_prefix.is_some_and(|prefix| without(&written, prefix).is_some()) {
+                elsewhere.push((file, written));
+                continue;
+            }
+            let path = paths::in_project(root, &written);
+            if index.files.contains(&path) {
+                is_here = true;
+                matched.files.entry(path).or_default().push(file);
+                continue;
+            }
+            matched.unmatched.insert(&file.path);
             if path == ".." || path.starts_with("../") {
-                outside.insert(&file.path);
-                unmatched.insert(&file.path);
-            } else if known.query_row([&path], |_| Ok(())).optional()?.is_some() {
-                files.entry(path).or_default().push(file);
+                matched.outside.insert(&file.path);
+            }
+            if index.is_of_checkout(root, &written, &path) {
+                is_here = true;
             } else {
-                unmatched.insert(&file.path);
+                elsewhere.push((file, written));
             }
         }
-        Ok(Self { files, unmatched, outside })
+        if let Some(prefix) = strip_prefix {
+            matched.strip(prefix, index, &elsewhere);
+            return matched;
+        }
+        // A relative path that nobody knows was deleted, or was never indexed.
+        if is_here {
+            elsewhere.retain(|(file, _)| matched.outside.contains(&*file.path));
+        }
+        let written: Vec<&str> = elsewhere.iter().map(|(_, written)| &**written).collect();
+        match index.start_of(&written) {
+            Start::Clear(only) if !is_here => matched.strip(&only.prefix, index, &elsewhere),
+            Start::Clear(only) => matched.possible_prefixes.push(only),
+            Start::Unclear(some) if !is_here || some.len() > 1 => matched.possible_prefixes = some,
+            Start::Unclear(_) => {}
+        }
+        matched
     }
-}
 
-/// Some reports have URLs, and some those of Windows on another system.
-fn as_path(written: &str) -> Cow<'_, str> {
-    let written: Cow<'_, str> =
-        if written.contains('/') { written.into() } else { written.replace('\\', "/").into() };
-    // Tools that take a URL for a path put a folder before it: `src\file:\C:\a.ts`.
-    let path = written
-        .split_once("file:/")
-        .and_then(|(_, path)| url::to_path(&format!("file:///{}", path.trim_start_matches('/'))));
-    path.map_or(written, |path| path.to_string_lossy().into_owned().into())
+    fn strip(&mut self, prefix: &str, index: &Index, reports: &[(&'a FileReport, Cow<str>)]) {
+        let rests: Vec<&str> =
+            reports.iter().filter_map(|(_, written)| without(written, prefix)).collect();
+        let is_top = index.is_top(&rests);
+        for (file, written) in reports {
+            let Some(rest) = without(written, prefix) else { continue };
+            let own = index.own(rest, is_top);
+            if let Some(path) = own.filter(|path| index.files.contains(*path)) {
+                self.unmatched.remove(&*file.path);
+                self.outside.remove(&*file.path);
+                self.files.entry(path.to_owned()).or_default().push(file);
+                continue;
+            }
+            self.unmatched.insert(&file.path);
+            if own.is_none() {
+                self.outside.insert(&file.path);
+            } else {
+                self.outside.remove(&*file.path);
+            }
+        }
+        self.stripped_prefix = Some(prefix.to_owned());
+    }
 }
 
 /// A function of the index.

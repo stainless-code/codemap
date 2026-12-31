@@ -120,6 +120,7 @@ reasons! {
     OutsideOfProject = "path escapes project root",
     Symlink = "path is a symlink",
     GitMetadata = "path targets Git metadata",
+    OtherRepository = "path belongs to another worktree or repository",
     FileChanged = "file content changed since rows were computed",
     NotUtf8 = "file is not valid UTF-8",
     InvalidIfHash = "invalid if_hash",
@@ -128,6 +129,7 @@ reasons! {
     EvidenceStale = "evidence stale",
     EvidenceUnverifiable = "evidence unverifiable",
     InvalidEvidence = "invalid evidence_hash",
+    NewPlaceTaken = "new place is taken",
 }
 
 impl Reason {

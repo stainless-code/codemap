@@ -14,12 +14,13 @@ mod files;
 mod fingerprint;
 mod freshness;
 mod full;
+mod hand_over;
 mod imports_only;
 mod inspect;
 mod languages;
 mod lock;
+mod memory;
 mod open;
-mod parallel;
 mod part;
 mod phases;
 mod pool;
@@ -32,6 +33,7 @@ mod rules;
 mod run;
 mod session;
 mod settings;
+mod start;
 mod symbol_code;
 mod update;
 mod worktree;
@@ -48,19 +50,22 @@ pub use bases::{
 pub use commit::{CommitToIndex, index_commit};
 pub use coverage::{Extent, IndexCoverage};
 pub use database::{check_database, replace_if_damaged};
-pub use fingerprint::{modules, python_modules, settings_of, tsconfig};
+pub use fingerprint::{modules, python_manifests, python_modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;
+pub use hand_over::HandOver;
 pub use imports_only::read_imports;
 pub use inspect::has_current_files;
 pub use lock::{Lock, Running, is_alive};
+pub use memory::{Current, KnownFiles, Memory};
 pub use open::{
     Need, Opened, count_files, has_index, has_whole_index, open_current, open_if_current,
-    open_imports, open_only_imports, open_part,
+    open_imports, open_only_imports, open_part, update_for_server,
 };
 pub use part::{Choose, Part};
 pub use read::is_known_extension;
 pub use run::{Mode, Problem, run_files, run_full, run_update};
+pub use start::Start;
 pub use symbol_code::{Indexed, Place, SymbolCode, SymbolReader};
 
 /// One line for the person who runs codemap.

@@ -48,7 +48,8 @@ pub fn base_values(
     let base = Base { config, commit: &commit, user: &old.user, with_all_files };
     prepare(&base)?;
     let of_base = |Refusal(reason)| format!("codemap: {reason}");
-    let Then { index, files } = Then::open(&base).map_err(of_base)?;
+    let then = Then::open(&base).map_err(of_base)?;
+    let Then { index, files, .. } = &then;
     if let Some(warning) = index.warning() {
         warn(&warning);
     }
@@ -56,6 +57,7 @@ pub fn base_values(
     let question = Question {
         rows_sql: Some((&sql, &[])),
         files: files.as_deref(),
+        texts: Some(&then),
         may_have_no_files: true,
         ..question
     }

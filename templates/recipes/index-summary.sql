@@ -1,11 +1,13 @@
--- One caller of one name counts once, however often it calls.
+-- One caller of one name counts once, however often it calls. File by file, or
+-- SQLite sorts the calls of all files at once.
 WITH call_pairs AS (
   SELECT
     MAX(callee_symbol_id IS NOT NULL AND callee_resolution_kind IS NOT 'library') AS has_target,
     MIN(callee_resolution_kind IS NULL OR callee_resolution_kind = 'unresolved') AS unresolved
-  FROM calls
+  FROM files
+  CROSS JOIN calls ON file_path = path
   WHERE provenance IS NULL OR provenance = 'ast'
-  GROUP BY file_path, caller_scope, callee_name, is_constructor_call
+  GROUP BY path, caller_scope, callee_name, is_constructor_call
 )
 SELECT
   (SELECT COUNT(*) FROM files) AS files,

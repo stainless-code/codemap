@@ -68,6 +68,9 @@ impl<'a> Walk<'a> {
             for decorator in &function.decorator_list {
                 walk.decorator(decorator);
             }
+            if let Some(params) = &function.type_params {
+                walk.visit_type_params(params);
+            }
             walk.visit_parameters(&function.parameters);
             if let Some(returns) = &function.returns {
                 walk.visit_annotation(returns);
@@ -113,6 +116,9 @@ impl<'a> Walk<'a> {
         self.outside(|walk| {
             for decorator in &class.decorator_list {
                 walk.decorator(decorator);
+            }
+            if let Some(params) = &class.type_params {
+                walk.visit_type_params(params);
             }
             if let Some(arguments) = &class.arguments {
                 walk.visit_arguments(arguments);

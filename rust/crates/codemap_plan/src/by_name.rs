@@ -47,7 +47,7 @@ impl Plan<'_> {
                 return self.files_of_names_on_disk(config, &names);
             }
         };
-        if scope == Scope::Calls && !db.column_exists(None, "calls", "provenance")? {
+        if scope == Scope::Calls && !db.column_exists(Some("main"), "calls", "provenance")? {
             self.unusable = Some(Unusable::Legacy);
             return Ok(Err(NeedsAll::CallsWithoutProvenance));
         }

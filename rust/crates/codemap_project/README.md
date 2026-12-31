@@ -18,6 +18,7 @@ Both versions read `tests/configs.json` (`src/config-cases.test.ts`).
 
 ## Differences
 
+- **A `package.json` in a cache doesn't count,** if Git ignores it. Programs such as Cargo mark their folder with [`CACHEDIR.TAG`](https://bford.info/cachedir/). The TypeScript version searches all of `target` for manifests. In this repository that is 11,700 folders, and only 300 are left without them.
 - **Repositories in the project are named.** Git doesn't look into a submodule, or into a clone that nobody ignores, so their files aren't in the index. The TypeScript version doesn't mention it. Here `codemap --full` and the recipe `index-summary` say so, and other questions don't:
 
   ```text

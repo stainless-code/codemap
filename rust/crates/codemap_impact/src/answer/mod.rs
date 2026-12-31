@@ -1,7 +1,10 @@
 //! Puts the answer of `impact` together from the walk and from what it left open.
 
+mod enum_member;
 pub(crate) mod groups;
 pub(crate) mod notes;
+mod package;
+mod python;
 mod reach;
 mod text;
 mod unfollowed;
@@ -18,14 +21,18 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::affected::{name_places, possible_loads_of};
+use crate::conditions::conditional_imports_of;
 use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
 use crate::place::Place;
-use crate::possible_calls::{NotChecked, PossibleCalls, find_possible_calls};
+use crate::possible_calls::{
+    NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
+};
 use crate::properties::{PropertyUses, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero};
+use crate::still_named::StillNamed;
 use crate::subtypes::find_unresolved_subtypes;
 use crate::target_kind::{NoFunction, PropertyKind, read_no_function};
 use crate::test_files::find_test_files;
@@ -48,7 +55,8 @@ const LINES_NAMED: usize = 5;
 /// What to ask. All but the target can stay as it is.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ImpactQuestion<'a> {
-    /// `save`, `Store.save` or `src/store.ts`
+    /// `save`, `Store.save`, `src/store.ts`, or a package such as `zod`. With
+    /// `npm:zod`, nothing else is meant.
     pub target: &'a str,
     /// Only the definition in this file or folder.
     pub in_path: Option<&'a str>,
@@ -93,6 +101,9 @@ pub struct Impact {
     pub possible_calls: Option<PossibleCalls>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_checked: Option<NotChecked>,
+    /// Only if nothing calls or uses the target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub still_named: Option<StillNamed>,
 }
 
 /// A folder with direct callers.
@@ -178,9 +189,17 @@ pub fn find_impact(
     project: Option<&Config>,
     question: &ImpactQuestion,
 ) -> Result<Impact, Problem> {
-    in_snapshot(db, || match unfollowed::answer(db, project, question)? {
-        Some(impact) => Ok(impact),
-        None => answer(db, project, question),
+    in_snapshot(db, || {
+        if let Some(impact) = enum_member::answer(db, project, question)? {
+            return Ok(impact);
+        }
+        if let Some(impact) = package::answer(db, project, question)? {
+            return Ok(impact);
+        }
+        match unfollowed::answer(db, project, question)? {
+            Some(impact) => Ok(impact),
+            None => answer(db, project, question),
+        }
     })
 }
 
@@ -191,10 +210,8 @@ fn answer(
 ) -> Result<Impact, Problem> {
     let limit = question.limit.unwrap_or(DEFAULT_SHOWN);
     let most = limit.max(WALKED_AT_LEAST);
-    let files = match question.in_path {
-        Some(path) => defining_files(db, project, question.target, path)?,
-        None => None,
-    };
+    let files_in = |path| defining_files(db, project, question.target, path);
+    let files = question.in_path.map(files_in).transpose()?.flatten();
     let options = WalkOptions {
         target: question.target,
         direction: question.direction,
@@ -212,18 +229,13 @@ fn answer(
     }
     let target_ids: Vec<_> =
         callers.iter().flat_map(|callers| callers.file_of_target.keys().copied()).collect();
-    let property_uses = if callers.is_some() && target.property_kind.is_some() && !target.is_private
-    {
-        Some(find_property_uses(db, &target_ids, most, &places_of_calls(&rows))?)
-    } else {
-        None
-    };
+    let is_open_property = target.property_kind.is_some() && !target.is_private;
+    let property_uses = (callers.is_some() && is_open_property)
+        .then(|| find_property_uses(db, &target_ids, most, &places_of_calls(&rows)))
+        .transpose()?;
     let is_graph_broken = rows.is_empty() && walk.warning.is_some();
-    let no_function = if callers.is_some() && DirectRows::among(&rows).callers() == 0 {
-        read_no_function(db, &target_ids)?
-    } else {
-        None
-    };
+    let has_no_caller = callers.is_some() && DirectRows::among(&rows).callers() == 0;
+    let no_function = if has_no_caller { read_no_function(db, &target_ids)? } else { None };
     let is_indexed = target.kind == Kind::Symbol
         || has_rows(db, "SELECT 1 FROM files WHERE path = ?", [&target.name])?;
 
@@ -233,13 +245,14 @@ fn answer(
         if let Some(project) = project {
             gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
         }
+        gaps.extend(python::calls_by_itself(db, &target_ids)?);
         if !rows.is_empty() {
             gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }
         let found = Checked { no_function: &no_function, property_uses: &property_uses, gaps };
-        check_callers(db, &walk, &rows, callers, found)?
+        check_callers(db, project, &walk, &rows, callers, found)?
     } else {
-        check_importers(db, &walk, is_indexed, gaps)?
+        check_importers(db, project, &walk, is_indexed, gaps)?
     };
 
     let uses = std::mem::take(&mut doubts.uses);
@@ -251,6 +264,11 @@ fn answer(
     let shown = if question.is_summary { Vec::new() } else { nearest_rows(&rows, limit) };
     let (matches, left_out) = with_code(db, project, &shown)?;
     let direct = DirectRows::among(&rows);
+    let has_uses = no_function.as_ref().is_some_and(|found| !found.uses.is_empty())
+        || direct.callers() > 0
+        || !direct.of(Group::Uses).is_empty();
+    let still_named =
+        if has_uses { None } else { find_still_named(db, &walk, &target_ids, &doubts)? };
     let reach = Reach {
         walk: &walk,
         rows: &rows,
@@ -259,10 +277,12 @@ fn answer(
         callers: callers.as_ref(),
         is_indexed,
         is_sure,
+        not_checked: doubts.not_checked.as_ref(),
         no_function: no_function.as_ref(),
+        still_named: still_named.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
-    doubts.notes.extend(unfollowed::namesakes_note(db, &walk.target, question)?);
+    doubts.notes.extend(namesakes_notes(db, &walk.target, question)?);
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
         let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);
@@ -288,7 +308,33 @@ fn answer(
         summary,
         possible_calls: doubts.possible_calls,
         not_checked: doubts.not_checked,
+        still_named,
     })
+}
+
+/// For a target that nothing calls or uses.
+fn find_still_named(
+    db: &Connection,
+    walk: &WalkedImpact,
+    target_ids: &[i64],
+    doubts: &Doubts,
+) -> rusqlite::Result<Option<StillNamed>> {
+    if walk.direction == Directions::Down || walk.target.property_kind.is_some() {
+        return Ok(None);
+    }
+    let outside = doubts.not_checked.iter().flat_map(|open| &open.outside_callers);
+    let said: Vec<_> = outside.filter_map(|one| one.place.as_deref()).collect();
+    StillNamed::find(db, target_ids, &said)
+}
+
+/// What else has the name, and isn't in the answer.
+fn namesakes_notes(
+    db: &Connection,
+    target: &Target,
+    question: &ImpactQuestion,
+) -> rusqlite::Result<Vec<String>> {
+    let unfollowed = unfollowed::namesakes_note(db, target, question)?;
+    Ok(unfollowed.into_iter().chain(package::namesake_note(db, question.target)?).collect())
 }
 
 /// What to do for the other rows.
@@ -363,8 +409,49 @@ struct Checked<'a> {
     gaps: Vec<String>,
 }
 
+/// Also what is about the class, if a constructor is asked for.
+fn unchecked_facts(
+    name: &str,
+    open: &OpenCalls,
+    not_checked: &NotChecked,
+    created_by: &[(&str, &str)],
+) -> Vec<String> {
+    let mut names = IndexSet::from([name.to_owned()]);
+    names.extend(open.names_of_target());
+    let facts = |name: &String| notes::unchecked_of_target(name, not_checked, created_by);
+    names.iter().flat_map(facts).collect::<IndexSet<_>>().into_iter().collect()
+}
+
+/// For a constant, a type or an enum, which has no callers.
+fn check_uses(
+    db: &Connection,
+    project: Option<&Config>,
+    walk: &WalkedImpact,
+    callers: &CallerWalk,
+    gaps: Vec<String>,
+) -> rusqlite::Result<Doubts> {
+    let WalkedImpact { target, terminated_by, .. } = walk;
+    let ids: Vec<_> = callers.file_of_target.keys().copied().collect();
+    let not_checked = find_unread_imports(db, project, &target.name, &ids)?;
+    let unread = not_checked.as_ref().map(|found| notes::unread_uses_note(&target.name, found));
+    Ok(Doubts {
+        uses: Vec::new(),
+        of_target: Vec::new(),
+        warnings: Vec::new(),
+        notes: unread.into_iter().chain(gaps).collect(),
+        terminated_by: if not_checked.is_some() && *terminated_by == Termination::Exhausted {
+            Termination::NotEverythingChecked
+        } else {
+            *terminated_by
+        },
+        possible_calls: None,
+        not_checked,
+    })
+}
+
 fn check_callers(
     db: &Connection,
+    project: Option<&Config>,
     walk: &WalkedImpact,
     rows: &[WalkedNode],
     callers: &mut CallerWalk,
@@ -373,20 +460,14 @@ fn check_callers(
     let WalkedImpact { target, terminated_by, .. } = walk;
     let terminated_by = *terminated_by;
     if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
-        return Ok(Doubts {
-            uses: Vec::new(),
-            of_target: Vec::new(),
-            warnings: Vec::new(),
-            notes: gaps,
-            terminated_by,
-            possible_calls: None,
-            not_checked: None,
-        });
+        return Ok(check_uses(db, project, walk, callers, gaps)?);
     }
     let name = &target.name;
     let is_open = terminated_by == Termination::Exhausted;
     let own_classes = callers.open.classes_of_target();
-    let found = find_possible_calls(db, &mut callers.open, !is_open)?;
+    callers.open.has_certain_caller |=
+        property_uses.as_ref().is_some_and(|found| !found.uses.is_empty());
+    let found = find_possible_calls(db, project, &mut callers.open, !is_open)?;
     let may_miss_one = found.possible_calls.is_some() || rows.iter().any(|row| row.not_followed);
     let direct = found.possible_calls.as_ref().map_or(0, |calls| calls.direct);
 
@@ -415,7 +496,7 @@ fn check_callers(
         }
     }
     let unchecked = found.not_checked.as_ref().map_or_else(Vec::new, |not_checked| {
-        notes::unchecked_of_target(name, not_checked, &created_by)
+        unchecked_facts(name, &callers.open, not_checked, &created_by)
     });
     let target_ids: Vec<_> = callers.file_of_target.keys().copied().collect();
     let unresolved = find_unresolved_subtypes(db, name, &target_ids)?;
@@ -453,7 +534,12 @@ fn check_callers(
     of_target.extend_from_slice(&unread);
     let mut notes = Vec::new();
     if !unchecked.is_empty() {
-        notes.push(notes::unchecked_note(&unchecked, direct > 0));
+        let missing = match property_uses {
+            None => "missing caller",
+            Some(found) if found.uses.is_empty() => "use of it",
+            Some(_) => "other use",
+        };
+        notes.push(notes::unchecked_note(&unchecked, direct > 0, missing));
     }
     notes.extend(unread);
     notes.extend(notes::unresolved_subtypes_note(name, &unresolved));
@@ -496,6 +582,7 @@ fn unfollowed_callers_note(
 
 fn check_importers(
     db: &Connection,
+    project: Option<&Config>,
     walk: &WalkedImpact,
     is_indexed: bool,
     gaps: Vec<String>,
@@ -516,6 +603,10 @@ fn check_importers(
                 "{} may load this file too, by a name that is only known when the code runs.",
                 name_places(&loads)
             ));
+        }
+        if let Some(project) = project {
+            let imports = conditional_imports_of(db, &project.root, std::slice::from_ref(file))?;
+            notes.extend(notes::conditional_importers_note(&imports));
         }
     }
     Ok(Doubts {
@@ -595,11 +686,14 @@ fn nearest_rows(rows: &[WalkedNode], limit: usize) -> Vec<&WalkedNode> {
 
 fn count_folders(direct: &DirectRows) -> (Vec<Folder>, Option<MoreFolders>) {
     let groups = [Group::Certain, Group::ViaBase, Group::ByName, Group::Importers];
-    let all: Vec<_> = groups.iter().flat_map(|group| direct.of(*group)).copied().collect();
+    folders_of(&groups.iter().flat_map(|group| direct.of(*group)).copied().collect::<Vec<_>>())
+}
+
+fn folders_of(all: &[&WalkedNode]) -> (Vec<Folder>, Option<MoreFolders>) {
     if all.len() <= FEW_ROWS {
         return (Vec::new(), None);
     }
-    let mut folders = group_by_folder(&all, |row| &row.file_path);
+    let mut folders = group_by_folder(all, |row| &row.file_path);
     let others = folders.split_off(folders.len().min(FOLDERS_NAMED));
     let folders = folders
         .into_iter()

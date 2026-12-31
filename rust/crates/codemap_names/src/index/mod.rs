@@ -15,11 +15,11 @@ use std::rc::Rc;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
-pub(crate) use self::exports::{Exports, Modules};
+pub(crate) use self::exports::{Exports, Modules, scripts_beside};
 pub(crate) use self::fixtures::Asking;
 use self::fixtures::Fixtures;
 use self::globals::Globals;
-pub(crate) use self::imports::Imports;
+pub(crate) use self::imports::{Import, Imports};
 pub(crate) use self::links::Links;
 pub(crate) use self::python::{Python, Thing};
 use self::quoted::QuotedModules;
@@ -87,7 +87,7 @@ impl Index {
             symbols: Symbols::new(&loaded),
             scopes: Scopes::new(&loaded),
             imports: Imports::new(&loaded),
-            exports: Exports::new(&loaded),
+            exports: Exports::new(db, texts, &loaded)?,
             links: Links::new(&loaded),
             python: Python::new(texts, &loaded),
             fixtures: Fixtures::default(),
@@ -119,6 +119,9 @@ impl Index {
         texts: &mut Texts,
         files: &FxHashSet<File>,
     ) -> rusqlite::Result<()> {
+        if self.loaded.is_whole {
+            return Ok(());
+        }
         let new: Vec<File> = {
             let mut loaded = self.loaded.files.borrow_mut();
             files.iter().copied().filter(|&file| loaded.insert(file)).collect()
@@ -129,35 +132,21 @@ impl Index {
         let chosen = Chosen::only(new.iter().map(|&file| texts.path(file)));
         self.read(db, texts, &chosen)
     }
+}
 
-    /// Asks a question for each file. If it needs files that aren't loaded, they
-    /// are added, and it is asked again. Only an answer that needed nothing else
-    /// is written.
-    pub(crate) fn until_known<T>(
-        &mut self,
-        db: &Connection,
-        texts: &mut Texts,
-        files: &[String],
-        mut ask: impl FnMut(&Self, &mut Texts, File) -> rusqlite::Result<T>,
-        mut write: impl FnMut(T) -> rusqlite::Result<()>,
-    ) -> rusqlite::Result<()> {
-        let mut open: Vec<File> = files.iter().map(|path| texts.file(path)).collect();
-        while !open.is_empty() {
-            let mut missing = FxHashSet::default();
-            let mut unanswered = Vec::new();
-            for file in open {
-                let answer = ask(self, texts, file)?;
-                let missed = self.missing();
-                if missed.is_empty() {
-                    write(answer)?;
-                } else {
-                    missing.extend(missed);
-                    unanswered.push(file);
-                }
-            }
-            self.add(db, texts, &missing)?;
-            open = unanswered;
-        }
-        Ok(())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An update of many files loads all of them, and then asks for its own.
+    #[test]
+    fn a_whole_index_reads_no_file_again() -> rusqlite::Result<()> {
+        let db = Connection::open_in_memory()?;
+        codemap_db::create_tables(&db)?;
+        let mut texts = Texts::new();
+        let mut index = Index::load(&db, &mut texts)?;
+        db.execute_batch("DROP TABLE symbols")?;
+        let file = texts.file("a.ts");
+        index.add(&db, &mut texts, &FxHashSet::from_iter([file]))
     }
 }

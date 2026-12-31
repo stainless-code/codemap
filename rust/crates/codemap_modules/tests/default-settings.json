@@ -1,11 +1,12 @@
 {
-  "schemaVersion": 56,
+  "schemaVersion": 63,
   "include": [
     "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
     "**/*.{vue,svelte,astro}",
     "**/*.css",
     "**/*.{md,mdx,mdc}",
     "**/*.{json,yml,yaml,toml,prisma}",
+    "**/deno.jsonc",
     "**/*.sh",
     "**/.*rc",
     "**/Dockerfile*",

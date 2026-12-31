@@ -30,10 +30,9 @@ not_leading_there(file_path, import_id) AS MATERIALIZED (
 ),
 imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   SELECT i.resolved_path, '*', s.file_path, s.line, s.local_name
-  FROM import_specifiers s
-  CROSS JOIN imports i ON i.id = s.import_id
-  WHERE s.kind = 'namespace' AND {is_any_imported_whole}
-    AND i.resolved_path IN (SELECT file_path FROM modules)
+  FROM modules m
+  CROSS JOIN imports i ON i.resolved_path = m.file_path
+  CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace'
   UNION
   SELECT i.resolved_path, s.imported_name, s.file_path, s.line, s.local_name
   FROM namespaces n
@@ -53,7 +52,7 @@ imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   CROSS JOIN imports i ON i.id = e.import_id AND i.resolved_path IS NULL
   CROSS JOIN import_specifiers s ON s.import_id = i.id
 ),
-loads(module, file_path, line_start, column_start, scope_local_id, source, returned_to) AS MATERIALIZED (
+found_loads(module, file_path, line_start, column_start, scope_local_id, source, returned_to) AS (
   SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text,
          d.returned_to
   FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
@@ -63,9 +62,42 @@ loads(module, file_path, line_start, column_start, scope_local_id, source, retur
          IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL, NULL
   FROM modules m
   CROSS JOIN imports i ON i.resolved_path = m.file_path AND i.kind = 'require'
-  LEFT JOIN "references" r ON r.file_path = i.file_path
-    AND r.line_start = i.line_number AND r.name = 'require'
+  LEFT JOIN main."references" r ON r.file = (SELECT id FROM file_numbers WHERE path = i.file_path)
+    AND r.line_start = i.line_number AND +r.name = 'require'
   GROUP BY i.id
+),
+loads AS MATERIALIZED (SELECT l.*, {place_of_load} AS place FROM found_loads l),
+files_with_loads(file_path) AS MATERIALIZED (SELECT DISTINCT file_path FROM loads),
+params AS MATERIALIZED (
+  SELECT p.*, {place_of_param} AS place
+  FROM files_with_loads f CROSS JOIN symbols p ON p.file_path = f.file_path
+  WHERE p.kind = 'param'
+),
+places(file_path, line_start, place, is_import, may_start) AS (
+  SELECT d.file_path, d.line_start, {place_of_import}, 1, 1
+  FROM files_with_loads f CROSS JOIN dynamic_imports d ON d.file_path = f.file_path
+  UNION ALL
+  SELECT r.file_path, r.line_start, NULL, 0, 1
+  FROM files_with_loads f CROSS JOIN "references" r ON r.file_path = f.file_path
+  WHERE r.name = 'require' AND r.is_write = 0 AND r.kind != 'type'
+    AND r.taken_members IS NOT '[]'
+  UNION ALL
+  SELECT file_path, line_start, place, 0, 0 FROM loads
+  UNION ALL
+  SELECT file_path, line_start, place, 0, 0 FROM params
+),
+-- One pass over each file: a search for each load would take the square of them.
+imports_before(file_path, place, last, last_above, line_of_load_above) AS MATERIALIZED (
+  SELECT DISTINCT file_path, place,
+         COALESCE(MAX(IIF(is_import, place, NULL)) OVER before_place, 0),
+         COALESCE(MAX(IIF(is_import, place, NULL)) OVER lines_above, 0),
+         COALESCE(MAX(IIF(may_start, line_start, NULL)) OVER lines_above, 0)
+  FROM places
+  WINDOW
+    before_place AS (PARTITION BY file_path ORDER BY place
+      RANGE BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
+    lines_above AS (PARTITION BY file_path ORDER BY line_start
+      RANGE BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
 ),
 load_targets AS MATERIALIZED (
   SELECT l.*, t.id AS symbol_id, t.name AS local_name,
@@ -74,52 +106,56 @@ load_targets AS MATERIALIZED (
            IIF(t.is_exported = 1, '*', NULL)
          ) AS taken
   FROM loads l
+  CROSS JOIN imports_before before ON before.file_path = l.file_path
+    AND before.place = l.place
   CROSS JOIN "references" w ON w.file_path = l.file_path AND w.is_write = 1
+    AND w.line_start BETWEEN before.line_of_load_above AND l.line_start
     AND w.scope_local_id = l.scope_local_id
     AND (w.line_start, w.column_start) < (l.line_start, l.column_start)
   CROSS JOIN bindings b ON b.reference_id = w.id
   CROSS JOIN symbols t ON t.id = b.resolved_symbol_id AND t.kind IN ('const', 'let', 'var')
-  WHERE (NOT {is_plain} OR l.line_start <= t.line_end)
-    AND NOT EXISTS (
-      SELECT 1 FROM "references" r
-      LEFT JOIN bindings rb ON rb.reference_id = r.id
-      LEFT JOIN symbols t ON t.id = rb.resolved_symbol_id
-      WHERE r.file_path = l.file_path
-        AND r.line_start BETWEEN w.line_start AND l.line_start
-        AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
-        AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
-        AND (r.is_write = 0 OR {is_plain})
-        AND r.kind != 'type' AND r.name NOT IN ({test_load_names})
-        AND r.taken_members IS NOT '[]'
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM dynamic_imports d
-      WHERE d.file_path = l.file_path
-        AND (d.line_start, d.column_start) > (w.line_start, w.column_start)
-        AND (d.line_start, d.column_start) < (l.line_start, l.column_start)
-    )
-    AND 'member' IS NOT (
-      SELECT r.kind FROM "references" r
-      WHERE r.file_path = l.file_path
-        AND r.line_start BETWEEN l.line_start AND max(l.line_start, t.line_end)
-        AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
-      ORDER BY r.line_start, r.column_start
-      LIMIT 1
-    )
+  WHERE CASE WHEN {is_part_of_load} THEN before.last_above <= {place_of_write}
+      -- A default value can be a require, too.
+      AND NOT EXISTS (
+        SELECT 1 FROM "references" r
+        WHERE r.file_path = l.file_path AND +r.name = 'require'
+          AND r.line_start BETWEEN w.line_start AND l.line_start
+          AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
+          AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
+          AND (r.line_start < l.line_start OR t.value_type NOT GLOB {is_unclear})
+      )
+    ELSE (NOT {is_plain} OR l.line_start <= t.line_end)
+      AND NOT EXISTS (
+        SELECT 1 FROM "references" r
+        LEFT JOIN bindings rb ON rb.reference_id = r.id
+        LEFT JOIN symbols t ON t.id = rb.resolved_symbol_id
+        WHERE r.file_path = l.file_path
+          AND r.line_start BETWEEN w.line_start AND l.line_start
+          AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
+          AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
+          AND (r.is_write = 0 OR {is_plain})
+          AND r.kind != 'type' AND r.name NOT IN ({test_load_names})
+          AND r.taken_members IS NOT '[]'
+      )
+      AND before.last <= {place_of_write}
+      AND 'member' IS NOT (
+        SELECT r.kind FROM "references" r
+        WHERE r.file_path = l.file_path
+          AND r.line_start BETWEEN l.line_start AND max(l.line_start, t.line_end)
+          AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
+        ORDER BY r.line_start, r.column_start
+        LIMIT 1
+      )
+    END
   UNION
   SELECT l.*, t.id, t.name, {taken_by_load}
-  FROM loads l
-  CROSS JOIN symbols p ON p.file_path = l.file_path AND p.kind = 'param'
-    AND json_extract(p.value_type, '$[0].import') = l.source
-    AND (p.line_start, p.name_column_start) > (l.line_start, l.column_start)
-  CROSS JOIN symbols t ON t.file_path = p.file_path AND t.kind = 'param'
+  FROM params p
+  CROSS JOIN imports_before before ON before.file_path = p.file_path
+    AND before.place = p.place
+  CROSS JOIN loads l ON l.file_path = p.file_path AND l.place = before.last
+    AND l.source = json_extract(p.value_type, '$[0].import')
+  CROSS JOIN params t ON t.file_path = p.file_path
     AND t.scope_local_id = p.scope_local_id
-  WHERE NOT EXISTS (
-    SELECT 1 FROM dynamic_imports d
-    WHERE d.file_path = l.file_path
-      AND (d.line_start, d.column_start) > (l.line_start, l.column_start)
-      AND (d.line_start, d.column_start) < (p.line_start, p.name_column_start)
-  )
 ),
 open_loads AS (
   SELECT l.*

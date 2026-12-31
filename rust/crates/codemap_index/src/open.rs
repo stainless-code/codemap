@@ -11,8 +11,10 @@ use crate::database::{can_replace, check_database, check_link, with_repair};
 use crate::draft::Draft;
 use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
+use crate::hand_over::{HandOver, Looks};
 use crate::imports_only::read_imports_until;
-use crate::inspect::{State, inspect};
+use crate::inspect::State;
+use crate::memory::{Current, Memory};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
@@ -54,7 +56,22 @@ pub fn open_current(
     need: &Need,
     report: &mut dyn FnMut(Line),
 ) -> Result<Opened, Problem> {
-    open_with(config, need, None, report)
+    open_with(config, need, None, &mut Looks::default(), report)
+}
+
+/// Brings the index up to date for the server that has started this program. `tell`
+/// gets what the run did as soon as others can read the index. The rest is for the
+/// questions after that.
+pub fn update_for_server(
+    config: &Config,
+    need: &Need,
+    tell: impl FnOnce(Option<AutoIndexed>),
+    report: &mut dyn FnMut(Line),
+) -> Result<Option<HandOver>, Problem> {
+    let mut looks = Looks::noted();
+    let Opened { db, freshness } = open_with(config, need, None, &mut looks, report)?;
+    tell(freshness.and_then(|freshness| freshness.auto_indexed));
+    Ok(looks.hand_over(&db, config, need.churn))
 }
 
 /// As [`open_current`], for a question that only needs some files. Without a
@@ -67,19 +84,21 @@ pub fn open_part(
     report: &mut dyn FnMut(Line),
 ) -> Result<Opened, Problem> {
     // Such an index has no churn.
-    open_with(config, need, (!need.churn).then_some(choose), report)
+    let looks = &mut Looks::default();
+    open_with(config, need, (!need.churn).then_some(choose), looks, report)
 }
 
 fn open_with(
     config: &Config,
     need: &Need,
     choose: Option<Choose>,
+    looks: &mut Looks,
     report: &mut dyn FnMut(Line),
 ) -> Result<Opened, Problem> {
     if need.no_update || !config.auto_index {
         return open_as_it_is(config, need, choose);
     }
-    let seen = match Seen::now(config, need) {
+    let seen = match Seen::now(config, need, looks) {
         // The run that follows replaces it.
         Err(error) if can_replace(config, &error) => None,
         Err(error) => {
@@ -88,12 +107,12 @@ fn open_with(
         }
         Ok(seen) => seen,
     };
-    if let Some(Seen { state: State::Current, db }) = seen {
+    if let Some(Seen { state: State::Current { .. }, db }) = seen {
         return Ok(Opened { db, freshness: None });
     }
 
     let started = Instant::now();
-    let indexed = update(config, need, seen, choose, report)?;
+    let indexed = update(config, need, seen, choose, looks, report)?;
     let db = open(&config.database)?;
     let freshness = match indexed {
         None => None,
@@ -132,18 +151,29 @@ pub fn open_only_imports(
     let Some(db) = read_imports_until(config, paths, is_over)? else { return Ok(None) };
     let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
     let auto_indexed = Some(AutoIndexed { mode: Mode::Imports, files, elapsed_ms });
-    let freshness = Freshness { auto_indexed, ..Freshness::read(&db, config)? };
+    let freshness = Freshness::read(&db, config)?;
+    // It was read just now, from the files as they are.
+    let last_indexed_commit = freshness.head_commit.clone();
+    let freshness = Freshness { auto_indexed, last_indexed_commit, warning: None, ..freshness };
     Ok(Some(Opened { db, freshness: Some(freshness) }))
 }
 
-/// The index if it is up to date. This waits for nobody and changes nothing,
-/// for a server, whose runs are programs of their own.
-pub fn open_if_current(config: &Config, need: &Need) -> Result<Option<Connection>, Problem> {
-    let seen = match Seen::now(config, need) {
-        Err(error) if can_replace(config, &error) => return Ok(None),
-        seen => seen?,
+/// The index if it is up to date. This waits
+/// for nobody and changes nothing, for a server, whose runs are programs of their
+/// own. `memory` is that of the server.
+pub fn open_if_current(
+    config: &Config,
+    need: &Need,
+    memory: &Memory,
+) -> Result<Option<Current>, Problem> {
+    let look = || match Seen::now(config, need, &mut Looks::default()) {
+        Err(error) if can_replace(config, &error) => Ok(None),
+        seen => Ok(seen?.and_then(|Seen { state, db }| match state {
+            State::Current { commit } => Some((db, commit)),
+            State::Behind(_) | State::Unusable => None,
+        })),
     };
-    Ok(seen.filter(|seen| matches!(seen.state, State::Current)).map(|seen| seen.db))
+    memory.recall_or(config, need, look)
 }
 
 /// Whether there is an index of the whole project, also one that is out of date.
@@ -175,7 +205,7 @@ struct Seen {
 
 impl Seen {
     /// Nothing without a complete index.
-    fn now(config: &Config, need: &Need) -> rusqlite::Result<Option<Self>> {
+    fn now(config: &Config, need: &Need, looks: &mut Looks) -> rusqlite::Result<Option<Self>> {
         if !config.database.exists() {
             return Ok(None);
         }
@@ -183,7 +213,7 @@ impl Seen {
         if !is_complete(&db)? {
             return Ok(None);
         }
-        let state = inspect(&db, &settings::with_stored(&db, config), need.churn)?;
+        let state = looks.inspect(&db, &settings::with_stored(&db, config), need.churn)?;
         Ok(Some(Self { state, db }))
     }
 
@@ -204,12 +234,13 @@ fn update(
     need: &Need,
     seen: Option<Seen>,
     choose: Option<Choose>,
+    looks: &mut Looks,
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<(Mode, usize)>, Problem> {
     let mut session = Session::wait(config, report)?;
     let mut seen = seen;
     with_repair(config, &mut session, |session| {
-        update_once(config, need, seen.take(), choose, session)
+        update_once(config, need, seen.take(), choose, looks, session)
     })
 }
 
@@ -218,6 +249,7 @@ fn update_once(
     need: &Need,
     seen: Option<Seen>,
     choose: Option<Choose>,
+    looks: &mut Looks,
     session: &mut Session,
 ) -> Result<Option<(Mode, usize)>, Problem> {
     let mut has_all = has_all(config)?;
@@ -230,11 +262,11 @@ fn update_once(
         let config = settings::with_stored(&db, config);
         let state = match seen {
             Some(seen) if !session.has_waited() && seen.is_still_true(&db)? => seen.state,
-            _ => inspect(&db, &config, need.churn)?,
+            _ => looks.inspect(&db, &config, need.churn)?,
         };
         let done = match state {
             State::Unusable => None,
-            State::Current => {
+            State::Current { .. } => {
                 drop(db);
                 Some(None)
             }

@@ -43,16 +43,27 @@ pub(super) struct PlaceRow {
     caller_name: String,
     caller_symbol_id: Option<i64>,
     callee_name: String,
-    line_start: u32,
     calls: usize,
+    /// Those that aren't in the list of callers.
+    open_calls: usize,
+    first_open_line: Option<u32>,
     is_test: bool,
+}
+
+/// How much a place says that isn't in the answer yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Caller {
+    New,
+    Test,
+    /// The function is in the list of callers, with another call.
+    Listed,
 }
 
 /// What makes a call less likely. Compared from the first to the last field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Rank {
     is_behind_target: bool,
-    is_test: bool,
+    caller: Caller,
     /// The object isn't called like the class.
     has_other_name: bool,
     uses_of_name: usize,
@@ -100,6 +111,7 @@ pub(super) fn find_rows(
     uses_of_names: &UsesOfNames,
     passed_on: &[(usize, &str)],
     found_calls: &[StepCall],
+    listed: &Callers,
 ) -> rusqlite::Result<Vec<PlaceRow>> {
     let has_calls =
         !found_calls.is_empty() || uses_of_names.0.values().any(|uses| !uses.calls.is_empty());
@@ -139,6 +151,8 @@ pub(super) fn find_rows(
         json(&passed_on.collect::<Vec<_>>()),
         json(&calls),
         json(found_calls),
+        json(&listed.calls),
+        json(&listed.calls),
     ];
     rows(db, PLACES, params, |row| {
         Ok(PlaceRow {
@@ -147,9 +161,10 @@ pub(super) fn find_rows(
             caller_name: row.get(2)?,
             caller_symbol_id: row.get(3)?,
             callee_name: row.get(4)?,
-            line_start: row.get(5)?,
-            calls: row.get(6)?,
-            is_test: row.get(7)?,
+            calls: row.get(5)?,
+            open_calls: row.get(6)?,
+            first_open_line: row.get(7)?,
+            is_test: row.get(8)?,
         })
     })
 }
@@ -167,7 +182,15 @@ pub(super) fn rank(
             let step = &steps[row.step];
             let rank = Rank {
                 is_behind_target: !step.is_target,
-                is_test: row.is_test,
+                caller: match CallerNode::new(
+                    &row.file_path,
+                    row.caller_symbol_id,
+                    &row.caller_name,
+                ) {
+                    caller if known.has(&caller) => Caller::Listed,
+                    _ if row.is_test => Caller::Test,
+                    _ => Caller::New,
+                },
                 has_other_name: !is_named_like_holder(&row.callee_name, step.holder.as_deref()),
                 uses_of_name: if row.callee_name.ends_with(']') {
                     0
@@ -179,7 +202,7 @@ pub(super) fn rank(
         })
         .collect();
     ranked.sort_by(|(a_rank, a), (b_rank, b)| {
-        a_rank.cmp(b_rank).then(a.line_start.cmp(&b.line_start)).then(a.step.cmp(&b.step))
+        a_rank.cmp(b_rank).then(a.first_open_line.cmp(&b.first_open_line)).then(a.step.cmp(&b.step))
     });
 
     let mut callers: IndexMap<CallerNode, (Rank, PossibleCallPlace)> = IndexMap::new();
@@ -193,18 +216,18 @@ pub(super) fn rank(
         if seen_for_step.insert((written.clone(), &*step.name)) {
             *placed_calls.entry(step.name.clone()).or_default() += row.calls;
         }
-        let is_new = seen.insert(written);
-        if known.has(&caller) {
+        let Some(line_start) = row.first_open_line.filter(|_| !known.is_target(&caller)) else {
             continue;
-        }
+        };
+        let is_new = seen.insert(written);
         let label = step.label();
         match callers.entry(caller) {
             indexmap::map::Entry::Vacant(caller) => {
                 let place = PossibleCallPlace {
                     caller_name: row.caller_name,
                     callee_name: row.callee_name,
-                    place: Place { file_path: row.file_path, line_start: row.line_start },
-                    calls: row.calls,
+                    place: Place { file_path: row.file_path, line_start },
+                    calls: row.open_calls,
                     may_call: vec![label],
                 };
                 caller.insert((rank, place));
@@ -212,7 +235,7 @@ pub(super) fn rank(
             indexmap::map::Entry::Occupied(mut known) => {
                 let (_, known) = known.get_mut();
                 if is_new {
-                    known.calls += row.calls;
+                    known.calls += row.open_calls;
                 }
                 if known.may_call.len() < MAX_FUNCTIONS && !known.may_call.contains(&label) {
                     known.may_call.push(label);

@@ -23,6 +23,11 @@ macro_rules! tables {
             pub(crate) const fn columns(self) -> &'static str {
                 match self { $(Self::$table => $columns,)+ }
             }
+
+            /// Whether its rows have the number of their file, see `file_numbers.sql`.
+            fn has_numbers(self) -> bool {
+                self.columns().starts_with("file,")
+            }
         }
     };
 }
@@ -47,7 +52,7 @@ tables! {
         is_type_only, specifier_column_start, specifier_column_end";
     Scopes = "scopes", "file_path, local_id, kind, parent_local_id, line_start, line_end, \
         owner_symbol_name";
-    References = "references", "file_path, name, line_start, column_start, column_end, kind, \
+    References = "references", "file, name, line_start, column_start, column_end, kind, \
         scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, \
         is_qualifier, taken_members";
     FileMetrics = "file_metrics", "file_path, total_lines, code_lines, blank_lines, \
@@ -68,7 +73,7 @@ tables! {
     TypeHeritage = "type_heritage", "child_file_path, child_name, child_kind, child_line_start, \
         child_scope_local_id, child_class_scope_id, relation, base_simple_name, \
         base_qualified_name, resolution_kind, type_args";
-    Calls = "calls", "file_path, caller_name, caller_scope, callee_name, line_start, \
+    Calls = "calls", "file, caller_name, caller_scope, callee_name, line_start, \
         column_start, column_end, args_count, is_method_call, is_constructor_call, \
         is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, \
         scope_local_id, receiver_type, caller_symbol_id";
@@ -95,6 +100,8 @@ pub enum Cell {
     Fixed(&'static str),
     /// From where to where it goes in the texts of its [`Rows`].
     Text(u32, u32),
+    /// The number of the file that has the rows.
+    File,
     /// The id of a row of the same file, by its place among those of its table.
     Id(Table, u32),
 }
@@ -114,7 +121,8 @@ impl Rows {
     }
 
     /// Adds the rows of a table. `cells` adds the values of one, in the order of
-    /// the columns. What an [`Cell::Id`] stands for has to be added before.
+    /// the columns. Where the table has a number for the file, its path is fine.
+    /// What an [`Cell::Id`] stands for has to be added before.
     pub fn table<T>(
         &mut self,
         table: Table,
@@ -126,6 +134,9 @@ impl Rows {
             let start = self.cells.len();
             cells(&mut Row { texts: &mut self.texts, cells: &mut self.cells }, row);
             assert_eq!(self.cells.len() - start, width, "one value for each column of {table:?}");
+            if table.has_numbers() {
+                self.cells[start] = Cell::File;
+            }
         }
         self.tables.push((table, self.cells.len()));
     }
@@ -172,14 +183,14 @@ impl<'a> Read<'a> {
         match self.cell {
             Cell::Fixed(text) => Some(text),
             Cell::Text(start, end) => Some(&self.texts[start as usize..end as usize]),
-            Cell::Null | Cell::Number(_) | Cell::Id(..) => None,
+            Cell::Null | Cell::Number(_) | Cell::File | Cell::Id(..) => None,
         }
     }
 
     pub fn number(self) -> Option<i64> {
         match self.cell {
             Cell::Number(number) => Some(number),
-            Cell::Null | Cell::Fixed(_) | Cell::Text(..) | Cell::Id(..) => None,
+            Cell::Null | Cell::Fixed(_) | Cell::Text(..) | Cell::File | Cell::Id(..) => None,
         }
     }
 }

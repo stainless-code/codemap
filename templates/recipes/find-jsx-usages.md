@@ -20,9 +20,7 @@ actions:
     command: codemap apply migrate-jsx-prop --params old_name=OLD_ATTR,new_name=NEW_ATTR,component_name={{component_name}} --dry-run --force
 ---
 
-JSX element sites when locating uses of a component or HTML tag.
-
-JSX elements, from the table `jsx_elements`.
+Where a component or an HTML tag is used in JSX.
 
 `component_name` is the tag as written and has to match in full: `Tab` does not list `<Sidebar.Tab>`, and `div` does not list `<motion.div>`.
 

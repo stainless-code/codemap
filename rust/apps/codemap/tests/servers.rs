@@ -87,7 +87,11 @@ impl Mcp {
     }
 
     fn start_with(root: &Path, args: &[&str]) -> Self {
-        let mut process = codemap(root, args)
+        Self::start_as(codemap(root, args))
+    }
+
+    fn start_as(mut command: Command) -> Self {
+        let mut process = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -285,6 +289,37 @@ fn many_calls_wait_for_their_turn() {
     assert_eq!(answered, [u64::from(MANY), u64::from(MANY + 2)]);
 }
 
+/// A client that sends calls without end must not fill the memory, and is still heard.
+#[test]
+fn only_so_many_calls_may_wait() {
+    let folder = project();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+    mcp.ask(0, PATHS);
+    mcp.receive();
+    for id in 1..=230 {
+        mcp.ask(id, ENDLESS);
+    }
+    mcp.send(json!({ "id": 300, "method": "ping" }));
+    let mut refused = 0;
+    while let reply = mcp.receive()
+        && reply["id"] != 300
+    {
+        assert_eq!(reply["error"]["code"], -32000, "{reply}");
+        refused += 1;
+    }
+    // At most 8 have begun, and 200 wait.
+    assert!((22..=30).contains(&refused), "{refused}");
+    for id in 1..=230 {
+        let params = json!({ "requestId": id });
+        mcp.send(json!({ "method": "notifications/cancelled", "params": params }));
+    }
+    // It takes a moment until all of them are gone.
+    wait_until("there is room again", || {
+        mcp.ask(301, PATHS);
+        mcp.receive().to_string().contains("a.css")
+    });
+}
+
 #[test]
 fn without_the_token_health_only_says_that_the_server_is_up() {
     let folder = project();
@@ -465,6 +500,7 @@ fn a_question_about_tests_reads_only_the_imports() {
         if id == 2 {
             assert!(answer.contains(r#"\"mode\":\"imports\",\"files\":4"#), "{answer}");
             assert!(answer.contains(r#"\"coverage\":\"full\""#), "{answer}");
+            assert!(!answer.contains("No indexed commit"), "{answer}");
         }
     }
 
@@ -738,7 +774,10 @@ fn a_path_of_another_checkout_is_no_calm_answer() {
     git(root, &["commit", "-qm", "one"]);
     git(root, &["worktree", "add", "-q", "worktrees/other"]);
     let inside = "worktrees/other/a.css";
-    let full = root.join(inside).to_str().unwrap().to_owned();
+    let beside = tempfile::tempdir().unwrap();
+    let clone = dunce::canonicalize(beside.path()).unwrap().join("clone");
+    git(root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    let full = clone.join("a.css").to_str().unwrap().to_owned();
     let mut mcp = Mcp::start_with(root, &["mcp", "--no-watch"]);
     for (id, (tool, arguments)) in [
         ("affected", json!({ "paths": ["a.css", inside] })),
@@ -826,6 +865,33 @@ fn many_deleted_files_start_git_as_often_as_one() {
     assert!(!is_right);
     // Once for the latest commits, and once for all.
     assert_eq!(for_wrong, for_one_wrong + 1);
+}
+
+/// Windows lets nobody delete the folder in which a program works. Elsewhere it is
+/// gone, and the server and its runs have to do without it.
+#[test]
+fn the_folder_in_which_a_server_started_can_be_deleted() {
+    let top = tempfile::tempdir().unwrap();
+    let [project, start] = ["project", "start"].map(|name| top.path().join(name));
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&start).unwrap();
+    fs::write(project.join("a.css"), "").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codemap"));
+    command
+        .current_dir(&start)
+        .env_remove("CODEMAP_ROOT")
+        .env_remove("CODEMAP_STATE_DIR")
+        .env_remove("CODEMAP_WATCH")
+        .args(["--root", "../project", "mcp"]);
+    let mut server = Mcp::start_as(command);
+    server.ask(1, PATHS);
+    assert!(server.receive_text(1).contains("a.css"));
+
+    fs::remove_dir(&start).unwrap();
+    assert!(!start.exists());
+    fs::write(project.join("b.css"), "").unwrap();
+    server.ask(2, PATHS);
+    assert!(server.receive_text(2).contains("b.css"));
 }
 
 /// `git diff --name-only` names the folder of a submodule that has moved on.
@@ -1013,4 +1079,92 @@ fn a_changed_file_gives_the_code_of_the_right_symbol() {
     let printed = codemap(root, &["show", "wanted", "--source"]).output().unwrap();
     let printed = String::from_utf8(printed.stdout).unwrap();
     assert_eq!(printed, format!("a.ts:1-3 [STALE]\n  wanted()\n{why}\n"));
+}
+
+#[test]
+fn a_move_needs_consent_and_says_the_same_as_the_command() {
+    let folder = project();
+    let root = folder.path();
+    fs::write(root.join("a.ts"), "export const a = 1;\n").unwrap();
+    fs::write(root.join("b.ts"), "import { a } from './a';\na;\n").unwrap();
+    let mut mcp = Mcp::start(root);
+    let mut ask = |id: u32, more: Value| {
+        let mut arguments = json!({ "from": "a.ts", "to": "lib/a.ts" });
+        arguments.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        mcp.ask_tool(id, "move", &arguments);
+        mcp.receive_text(id)
+    };
+    let refused = ask(1, json!({}));
+    assert!(refused.contains("codemap move: this tool writes files."), "{refused}");
+    let from_command = |args: &[&str]| -> Value {
+        let args = [&["move", "a.ts", "lib/a.ts", "--json"], args].concat();
+        serde_json::from_slice(&codemap(root, &args).output().unwrap().stdout).unwrap()
+    };
+    let without_news = |answer: &str| -> Value {
+        let mut answer: Value = serde_json::from_str(answer).unwrap();
+        answer.as_object_mut().unwrap().remove("index_freshness");
+        answer
+    };
+    let dry = from_command(&["--dry-run"]);
+    assert_eq!(without_news(&ask(2, json!({ "dry_run": true }))), dry);
+    assert!(root.join("a.ts").exists());
+    let mut expected = dry;
+    expected["mode"] = "apply".into();
+    expected["applied"] = true.into();
+    assert_eq!(without_news(&ask(3, json!({ "yes": true }))), expected);
+    assert_eq!(
+        fs::read_to_string(root.join("b.ts")).unwrap(),
+        "import { a } from './lib/a';\na;\n"
+    );
+    assert!(!root.join("a.ts").exists() && root.join("lib/a.ts").exists());
+}
+
+#[test]
+fn the_next_question_after_a_move_knows_it() {
+    for options in [&["mcp"][..], &["mcp", "--no-watch"]] {
+        let folder = project();
+        let root = folder.path();
+        fs::write(root.join("a.ts"), "export const a = 1;\n").unwrap();
+        fs::write(root.join("b.ts"), "import { a } from './a';\na;\n").unwrap();
+        fs::write(root.join(".gitignore"), ".codemap\n").unwrap();
+        git(root, &["init", "-q"]);
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "a"]);
+        fs::write(root.join("a.ts"), "export const a = 1;\nexport const c = 1;\n").unwrap();
+        let mut mcp = Mcp::start_with(root, options);
+        let mut ask = |tool: &str, arguments: Value| {
+            mcp.ask_tool(1, tool, &arguments);
+            mcp.receive_text(1)
+        };
+        let mut now = "a.ts".to_owned();
+        for new in ["lib/a.ts", "src/deep/a.ts", "a.ts"] {
+            // It compares with an index of the last commit.
+            assert!(ask("changes", json!({})).contains("`c`"));
+            let said = ask("move", json!({ "from": now, "to": new, "yes": true }));
+            assert!(said.contains(r#""applied":true"#), "{said}");
+            let rows =
+                ask("query", json!({ "sql": "SELECT file_path, resolved_path FROM imports" }));
+            assert!(rows.contains(&format!(r#""b.ts","resolved_path":"{new}""#)), "{rows}");
+            now = new.to_owned();
+        }
+    }
+}
+
+#[test]
+fn an_agent_asks_what_the_update_of_a_package_reaches() {
+    let folder = project();
+    for (path, text) in [
+        ("package.json", r#"{ "dependencies": { "money": "1" } }"#),
+        ("a.test.ts", "import \"money\";\n"),
+        ("b.test.ts", "export {};\n"),
+    ] {
+        fs::write(folder.path().join(path), text).unwrap();
+    }
+    let mut server = Mcp::start(folder.path());
+    server.ask_tool(1, "affected", &json!({ "packages": ["money"] }));
+    let answer = server.receive()["result"]["content"].to_string();
+    assert!(answer.contains("1 test file imports `money`"), "{answer}");
+    assert!(answer.contains("a.test.ts") && !answer.contains("b.test.ts"), "{answer}");
+    server.ask_tool(2, "affected", &json!({ "packages": ["moneys"] }));
+    assert!(server.receive_text(2).contains("Did you mean `money`?"));
 }

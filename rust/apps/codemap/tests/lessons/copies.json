@@ -1,0 +1,239 @@
+[
+  {
+    "name": "jscpd 435, pmd 7477: two files with the same imports",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nalpha(1);\n",
+      "b.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nbeta(\"two\");\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": [],
+        "says": "clones leaves out 1 copy that is only a list of imports. To see them, set include_imports=true."
+      },
+      {
+        "recipe": "clones",
+        "params": "include_imports=true",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 1 8", "b.ts 1 8"]
+      },
+      {
+        "recipe": "clones",
+        "params": "path_prefix=lib/",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": []
+      },
+      {
+        "recipe": "copies-of-file",
+        "params": "target=a.ts",
+        "columns": ["copy_file"],
+        "is": [],
+        "says": "copies-of-file leaves out 1 copy that is only a list of imports. To see them, set include_imports=true."
+      },
+      {
+        "recipe": "copies-of-file",
+        "params": "target=a.ts,include_imports=true",
+        "columns": ["copy_file"],
+        "is": ["b.ts"]
+      },
+      {
+        "recipe": "files-by-duplicated-tokens",
+        "columns": ["file_path"],
+        "is": [],
+        "says": "files-by-duplicated-tokens leaves out 1 copy that is only a list of imports. To see them, set include_imports=true."
+      },
+      {
+        "recipe": "files-by-duplicated-tokens",
+        "params": "include_imports=true",
+        "columns": ["file_path"],
+        "is": ["a.ts", "b.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a copy that begins with imports is shown without them",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport function total(rows: Row[]) {\n  let sum = 0;\n  for (const row of rows) {\n    if (row.kind === \"paid\") sum += row.price * row.count;\n  }\n  return sum;\n}\n",
+      "b.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport function total(rows: Row[]) {\n  let sum = 0;\n  for (const row of rows) {\n    if (row.kind === \"paid\") sum += row.price * row.count;\n  }\n  return sum;\n}\nalpha(1);\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 10 15", "b.ts 10 15"],
+        "says": "clones leaves out 1 copy that is only a list of imports. To see them, set include_imports=true.",
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "a copy that ends with imports is shown without them",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.ts": "export function total(rows: Row[]) {\n  let sum = 0;\n  for (const row of rows) {\n    if (row.kind === \"paid\") sum += row.price * row.count;\n  }\n  return sum;\n}\n\nimport { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n",
+      "b.ts": "alpha(1);\nexport function total(rows: Row[]) {\n  let sum = 0;\n  for (const row of rows) {\n    if (row.kind === \"paid\") sum += row.price * row.count;\n  }\n  return sum;\n}\n\nimport { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 1 6", "b.ts 2 7"],
+        "says": "clones leaves out 1 copy that is only a list of imports. To see them, set include_imports=true.",
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "imports don't make short code long enough",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nalpha(beta, 1);\n",
+      "b.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nalpha(beta, 1);\nlet other = 2;\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": [],
+        "says": "clones leaves out 1 copy that is only a list of imports. To see them, set include_imports=true.",
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "files that only pass on what others export",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.ts": "export { alpha } from \"./lib/alpha\";\nexport { beta } from \"./lib/beta\";\nexport { gamma } from \"./lib/gamma\";\nexport { delta } from \"./lib/delta\";\nexport * from \"./lib/all\";\nexport * as eta from \"./lib/eta\";\nexport type { Theta } from \"./lib/theta\";\n",
+      "b.ts": "export { alpha } from \"./lib/alpha\";\nexport { beta } from \"./lib/beta\";\nexport { gamma } from \"./lib/gamma\";\nexport { delta } from \"./lib/delta\";\nexport * from \"./lib/all\";\nexport * as eta from \"./lib/eta\";\nexport type { Theta } from \"./lib/theta\";\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": [],
+        "says": "clones leaves out 1 copy that is only a list of imports. To see them, set include_imports=true.",
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "require at the top of a file is an import",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.cjs": "require(\"./setup\");\nconst fs = require(\"fs\");\nconst { join, resolve } = require(\"path\");\nconst debug = require(\"debug\")(\"app\");\nlet Emitter = require(\"events\").EventEmitter;\nvar a = require(\"./a\"), b = require(\"./b\");\n",
+      "b.cjs": "require(\"./setup\");\nconst fs = require(\"fs\");\nconst { join, resolve } = require(\"path\");\nconst debug = require(\"debug\")(\"app\");\nlet Emitter = require(\"events\").EventEmitter;\nvar a = require(\"./a\"), b = require(\"./b\");\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": [],
+        "says": "clones leaves out 1 copy that is only a list of imports. To see them, set include_imports=true.",
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "a value next to a require is code",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.cjs": "const limits = { rows: 1, columns: 2, cells: 3, sheets: 4 }, names = [\"a\", \"b\", \"c\", \"d\"], fs = require(\"fs\");\n",
+      "b.cjs": "let x;\nconst limits = { rows: 1, columns: 2, cells: 3, sheets: 4 }, names = [\"a\", \"b\", \"c\", \"d\"], fs = require(\"fs\");\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.cjs 1 1", "b.cjs 2 2"],
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "exports of the file itself are code",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.ts": "export const { alpha, beta, gamma, delta, epsilon } = make(\"a\", 1, 2, 3, 4);\nexport { alpha as one, beta as two, gamma as three };\n",
+      "b.ts": "let x;\nexport const { alpha, beta, gamma, delta, epsilon } = make(\"a\", 1, 2, 3, 4);\nexport { alpha as one, beta as two, gamma as three };\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 1 2", "b.ts 2 3"],
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "a decorator stands before the export that it belongs to",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
+      "a.ts": "import { Injectable } from \"./a.ts\";\n\n@Injectable({ scope: 1, name: \"jobs\" })\nexport class Jobs {\n  constructor(private readonly queue: Queue, private readonly log: Log) {}\n  run(id: string) {\n    return this.queue.run(id, this.log);\n  }\n}\n",
+      "b.ts": "import { Injectable } from \"./b.ts\";\n\n@Injectable({ scope: 1, name: \"jobs\" })\nexport class Jobs {\n  constructor(private readonly queue: Queue, private readonly log: Log) {}\n  run(id: string) {\n    return this.queue.run(id, this.log);\n  }\n}\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 3 7", "b.ts 3 7"],
+        "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "two files that are the same are a copy, however short their code is",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true } }",
+      "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n",
+      "b.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 10 14", "b.ts 10 14"],
+        "says": "clones leaves out 1 copy that is only a list of imports."
+      },
+      {
+        "recipe": "files-by-duplicated-tokens",
+        "columns": ["file_path", "clone_count", "shared_with_files"],
+        "is": ["a.ts 1 1", "b.ts 1 1"]
+      }
+    ]
+  },
+  {
+    "name": "the imports of such files may differ",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true } }",
+      "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n",
+      "x/b.ts": "import { alpha } from \"../lib/alpha\";\nimport { beta } from \"../lib/beta\";\nimport { gamma } from \"../lib/gamma\";\nimport { delta } from \"../lib/delta\";\nimport { epsilon } from \"../lib/epsilon\";\nimport { zeta } from \"../lib/zeta\";\nimport { eta } from \"../lib/eta\";\nimport { theta } from \"../lib/theta\";\n\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 10 14", "x/b.ts 11 15"]
+      }
+    ]
+  },
+  {
+    "name": "two tiny files are no copy",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true } }",
+      "a.ts": "import { one } from \"./one\";\nexport default one(1);\n",
+      "b.ts": "import { one } from \"./one\";\nexport default one(1);\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": []
+      }
+    ]
+  }
+]

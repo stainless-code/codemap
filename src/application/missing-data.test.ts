@@ -280,7 +280,13 @@ describe("a gate on data that is missing", () => {
 
   it("counts the rows of a recipe that only adds coverage to them", () => {
     project.configure(
-      gate({ recipe: "exported-functions-without-callers" }, { max: 1 }),
+      gate(
+        {
+          recipe: "exported-functions-without-callers",
+          params: { include_uncertain: true },
+        },
+        { max: 1 },
+      ),
     );
     const result = project.run("gate", "--json");
     expect(result.status, result.stdout).toBe(0);

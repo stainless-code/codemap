@@ -35,6 +35,7 @@ export const toolGroups: { title: string; tools: Record<string, string> }[] = [
     tools: {
       apply:
         "Writes edits into your files, from a recipe or your own `rows`. [Apply edits](/reference/apply)",
+      move: "[Moves a file or a folder](/guides/move) and corrects the imports",
       ingest_coverage: "Loads a [coverage report](/guides/coverage-churn)",
       save_baseline:
         "Saves the rows of a query as a [list](/reference/cli#saved-lists)",

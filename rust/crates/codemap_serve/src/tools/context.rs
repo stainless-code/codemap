@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::read;
 use crate::answer::{Answer, Body, Failure};
-use crate::server::{Call, Server};
+use crate::checkout::{Call, Checkout};
 
 #[derive(Deserialize)]
 struct Args {
@@ -19,7 +19,7 @@ struct Args {
     include_codebase_map: Option<bool>,
 }
 
-pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Args { compact, intent, include_snippets, include_codebase_map } = read(args)?;
     let intent = intent.map(|intent| js::trim(&intent).to_owned());
     let request = Request {
@@ -30,11 +30,11 @@ pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Resul
     };
     // It counts the rows of `file_churn`.
     let need = Need { reader: "codemap context", churn: true, no_update: false };
-    let open = server.index.open(&call.config, &need, call)?;
+    let open = checkout.index.open(&call.config, &need, call)?;
     let setting = Setting {
         config: &call.config,
         version: VERSION,
-        recipes: &server.catalog().all(),
+        recipes: &checkout.catalog().all(),
         freshness: Some(open.freshness.clone()),
     };
     let found =

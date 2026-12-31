@@ -4,15 +4,15 @@ use std::sync::LazyLock;
 
 use codemap_answers::sql;
 use codemap_coverage::OUTDATED_FILES;
-use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{UNREAD_MANIFESTS, meta};
 use codemap_project::config::is_default_include;
 use codemap_project::{Config, no_match_message, repositories_left_out};
 use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use super::{Missing, first_files, has_rows, texts, unfollowed};
+use super::{Missing, first_files, has_rows, texts, unfollowed, wrong_paths};
 use crate::Question;
 
 const EXPORT_RECIPES: [&str; 5] = [
@@ -126,7 +126,7 @@ pub(super) fn find(
         outdated_coverage(db)?.into_iter().for_each(&mut remark);
     }
     if reads(&["framework_entry_files", "unlinked_files"]) {
-        unmatched_entry_files(db)?.into_iter().for_each(&mut remark);
+        wrong_paths::entry_files(db)?.into_iter().for_each(&mut remark);
     }
     if let Some(Manifests { readable: 1.., broken }) = &manifests
         && reads(&["declared_packages"])
@@ -174,19 +174,11 @@ struct Manifests {
 
 impl Manifests {
     fn read(db: &Connection) -> rusqlite::Result<Self> {
-        let sql = "SELECT path, path IN (SELECT declared_in FROM package_entries) FROM files
-                   WHERE path = 'package.json' OR path GLOB '*/package.json' ORDER BY path";
-        let mut manifests = Self { readable: 0, broken: Vec::new() };
-        let mut statement = db.prepare(sql)?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            if row.get(1)? {
-                manifests.readable += 1;
-            } else {
-                manifests.broken.push(row.get(0)?);
-            }
-        }
-        Ok(manifests)
+        let readable = "SELECT COUNT(DISTINCT declared_in) FROM package_entries";
+        let readable = db.query_row(readable, [], |row| row.get(0))?;
+        let mut broken = db.prepare(UNREAD_MANIFESTS)?;
+        let broken = broken.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+        Ok(Self { readable, broken })
     }
 }
 
@@ -219,21 +211,6 @@ fn not_installed(db: &Connection) -> rusqlite::Result<Vec<String>> {
         ));
     }
     Ok(messages)
-}
-
-fn unmatched_entry_files(db: &Connection) -> rusqlite::Result<Option<String>> {
-    let sql = "SELECT format('\"%s\"', glob) FROM entry_file_globs AS entry
-               WHERE NOT EXISTS (SELECT 1 FROM files WHERE path GLOB entry.glob) ORDER BY glob";
-    let globs = texts(db, sql)?;
-    let (patterns, matches, them) = match globs.len() {
-        0 => return Ok(None),
-        1 => ("pattern", "matches", "it"),
-        _ => ("patterns", "match", "them"),
-    };
-    Ok(Some(format!(
-        "The \"entryFiles\" {patterns} {} {matches} no indexed file. Fix or remove {them} in the Codemap config.",
-        globs.join(", ")
-    )))
 }
 
 /// `contents`, `no-lines`, `names` or `commits`: how much of the history is in

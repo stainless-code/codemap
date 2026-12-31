@@ -47,16 +47,16 @@ const ANSWERS: &[(&str, &[&str], &[&str])] = &[
     ("fan-in --params without_barrels=1", &["to_path"], &["shop/models.py", "shop/prices.py", "shop/views.py"]),
     ("fan-out --params row_limit=1", &["from_path", "deps"], &["shop/__init__.py 2"]),
     ("find-await-in-loop", &["file_path"], &["shop/views.py"]),
-    ("find-barrel-files", &["path"], &["shop/__init__.py"]),
+    ("find-barrel-files", &["file_path"], &["shop/__init__.py"]),
     ("find-by-param-type --params type_text=Item", &["file_path", "owner_name", "name"], &["shop/prices.py total items"]),
     ("find-console-calls", &["file_path"], &["shop/views.py"]),
     ("find-dynamic-imports", &["file_path", "source_text"], &["shop/views.py shop.prices", "shop/views.py name"]),
     ("find-skipped-tests", &["name"], &["test_total"]),
-    ("find-swallowed-errors", &["file_path", "try_line_start"], &["shop/views.py 10"]),
+    ("find-swallowed-errors", &["file_path", "line_start"], &["shop/views.py 10"]),
     ("public-api --params entry=shop/__init__.py", &["name", "file_path"], &["Item shop/models.py", "total shop/prices.py"]),
     ("rule-violations", &["file_path", "matched_via"], &["shop/models.py import"]),
     ("tests-by-file", &["file_path"], &["tests/test_shop.py"]),
-    ("type-ancestors --params symbol_name=Order", &["ancestor_name"], &["Item", "Base"]),
+    ("type-ancestors --params symbol_name=Order", &["ancestor_name"], &["Item", "Base", "Protocol"]),
     ("type-descendants --params symbol_name=Base", &["descendant_name"], &["Item", "Order"]),
 ];
 
@@ -115,7 +115,8 @@ fn commands_answer_for_python() {
     let shown: Value = serde_json::from_str(&ask("show add --source --json").out).unwrap();
     let shown = &shown["matches"][0];
     assert_eq!(shown["source"], "def add(a, b):\n    return a + b");
-    assert_eq!(gate(), [1, 1]);
+    // `newer`, and `pay`, whose file nobody has imported before.
+    assert_eq!(gate(), [2, 1]);
 }
 
 fn answer(root: &Path, question: &str, columns: &[&str]) -> Vec<String> {

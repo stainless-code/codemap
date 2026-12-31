@@ -20,17 +20,20 @@ import type { Platform } from "./platforms";
 
 const ROOT = join(import.meta.dirname, "..");
 
-const USAGE = `usage: bun npm/pack.ts <programs> <out> [--version <x.y.z>] [--partial]
+const USAGE = `usage: bun npm/pack.ts <programs> <out> [--version <x.y.z>] [--partial] [--small]
 
   <programs>  a folder with one folder per target: <programs>/<target>/codemap
   <out>       gets npm/, archives/ and codemap.rb; must be empty
-  --partial   allow that required platforms are missing`;
+  --partial   allow that required platforms are missing
+  --small     only the platforms that every release has`;
 
 interface Release {
   programs: string;
   out: string;
   version: string;
   isPartial: boolean;
+  /** Only the platforms that every release has. */
+  isSmall?: boolean;
 }
 
 /** What all packages say about themselves. */
@@ -109,13 +112,15 @@ function writeMainPackage(
 }
 
 export function pack(release: Release): Platform[] {
-  const { programs, out, version, isPartial } = release;
+  const { programs, out, version, isPartial, isSmall } = release;
   if (existsSync(out) && readdirSync(out).length > 0) {
     throw new Error(`${out} is not empty`);
   }
   const at = (platform: Platform) =>
     join(programs, platform.target, programFile(platform));
-  const built = PLATFORMS.filter((platform) => existsSync(at(platform)));
+  const built = PLATFORMS.filter(
+    (platform) => existsSync(at(platform)) && (platform.required || !isSmall),
+  );
   const missing = PLATFORMS.filter(
     (platform) => platform.required && !built.includes(platform),
   );
@@ -149,6 +154,7 @@ if (import.meta.main) {
     options: {
       version: { type: "string", default: root.version },
       partial: { type: "boolean", default: false },
+      small: { type: "boolean", default: false },
     },
   });
   const [programs, out] = positionals;
@@ -161,6 +167,7 @@ if (import.meta.main) {
     out: resolve(out),
     version: values.version,
     isPartial: values.partial,
+    isSmall: values.small,
   });
   const left = PLATFORMS.filter((platform) => !built.includes(platform));
   console.log(`packed ${built.length} platforms into ${resolve(out)}`);

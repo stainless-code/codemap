@@ -1,4 +1,4 @@
-//! What each `package.json` offers and asks for, and where the packages it asks
+//! What each `package.json` and `deno.json` offers and asks for, and where the packages it asks
 //! for are named: in scripts, in configs, in stylesheets.
 
 mod commands;
@@ -10,19 +10,23 @@ mod mentions;
 
 use std::path::Path;
 
+use codemap_text::DENO_CONFIGS;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
+use serde_json::Value;
 
+use crate::deno;
 use crate::json::{self, Object};
 use crate::manifest::DEPENDENCY_FIELDS;
 use crate::paths::name_of;
+use crate::workspaces::pnpm_patterns;
 pub(crate) use lockfile::LOCKFILES;
 
 use facts::PackageFacts;
 pub use mentions::imported_name;
 use mentions::{Mention, SoughtNames};
 
-/// A `package.json` that is an object. Any other says nothing.
+/// A `package.json` or a `deno.json` that is an object. Any other says nothing.
 pub(crate) struct ManifestFile {
     pub(crate) path: String,
     pub(crate) text: String,
@@ -34,11 +38,20 @@ type Manifests = IndexMap<String, ManifestFile>;
 impl ManifestFile {
     fn read(root: &Path, path: &str) -> Option<Self> {
         let text = read_text(&root.join(path))?;
-        Some(Self { path: path.to_owned(), fields: json::parse_object(&text)?, text })
+        let fields = if name_of(path) == "package.json" {
+            json::parse_object(&text)?
+        } else {
+            deno::fields_of(root, path)?
+        };
+        Some(Self { path: path.to_owned(), fields, text })
     }
 
     fn name(&self) -> Option<&str> {
         self.fields.get("name")?.as_str()
+    }
+
+    fn is_marked_private(&self) -> bool {
+        self.fields.get("private") == Some(&Value::Bool(true))
     }
 }
 
@@ -51,7 +64,7 @@ fn read_text(path: &Path) -> Option<String> {
 }
 
 /// Fills `package_mentions` for files whose rows are new. None of them is a
-/// `package.json`.
+/// manifest.
 pub(crate) fn write_mentions_of(
     db: &Connection,
     root: &Path,
@@ -103,16 +116,26 @@ pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<(
     let files = indexed_files(db)?;
     let manifests: Manifests = files
         .iter()
-        .filter(|path| name_of(path) == "package.json")
+        .filter(|path| is_manifest(path) && !is_beside_another_config(path, &files))
         .filter_map(|path| Some((path.clone(), ManifestFile::read(root, path)?)))
         .collect();
+    let is_workspace = is_private_workspace(root, &manifests);
     for manifest in manifests.values() {
-        entries::write_entries(db, manifest, &files)?;
+        entries::write_entries(db, manifest, &files, is_workspace)?;
     }
     let sought = write_declared(db, root, &manifests)?;
     let is_indexed = |path: &str| files.contains(path);
     let configs = files.iter().filter(|path| config_files::is_config_file(path, is_indexed));
     write_mentions(db, root, configs, &manifests, &sought)
+}
+
+/// Whether the project itself is no package, but holds some. pnpm has its settings
+/// in the same file as its list of packages.
+fn is_private_workspace(root: &Path, manifests: &Manifests) -> bool {
+    manifests.get("package.json").is_some_and(|manifest| {
+        manifest.is_marked_private()
+            && (manifest.fields.contains_key("workspaces") || !pnpm_patterns(root).is_empty())
+    })
 }
 
 fn write_declared(
@@ -166,7 +189,7 @@ fn write_mentions<'a>(
          VALUES (?, ?, ?, ?, ?)",
     )?;
     for path in configs {
-        let names = if name_of(path) == "package.json" {
+        let names = if is_manifest(path) {
             manifests.get(path).map(|manifest| mentions::names_in_manifest(manifest, sought))
         } else {
             read_text(&root.join(path)).map(|text| mentions::names_in_file(path, &text, sought))
@@ -181,6 +204,18 @@ fn write_mentions<'a>(
         }
     }
     Ok(())
+}
+
+/// Deno reads no `deno.jsonc` beside a `deno.json`.
+fn is_beside_another_config(path: &str, files: &IndexSet<String>) -> bool {
+    path.strip_suffix("deno.jsonc")
+        .is_some_and(|folder| files.contains(&format!("{folder}deno.json")))
+}
+
+/// Whether the file says what a package offers and asks for.
+pub fn is_manifest(path: &str) -> bool {
+    let name = name_of(path);
+    name == "package.json" || DENO_CONFIGS.contains(&name)
 }
 
 fn json_list(texts: &[String]) -> String {

@@ -27,9 +27,9 @@ actions:
     description: "`file_path`, `line_start` and `column_start` point at the name of the called function."
 ---
 
-Parse-resolved call sites with precise positions when locating calls to a function.
+Every place that calls a function, by its name, with line and column.
 
-List every parse-resolved call site of a named function with column-precise position that is written in the code. The list goes by name, so it also has calls of a library's function or a test framework's global with that name; `calls.callee_resolution_kind` is `library` for those.
+The list goes by name, so it also has calls of a library's function or a test framework's global with that name; `calls.callee_resolution_kind` is `library` for those.
 
 ```bash
 codemap query --recipe find-call-sites --params callee=createClient
@@ -44,6 +44,10 @@ codemap query --recipe find-call-sites --params callee=this.foo
 
 `store["save"]()` is listed as `store.save`. `store[key]()` is a row with `callee_name` `store[key]`, so a search for `save` doesn't find it. `codemap impact` names it where it may call the function.
 
+Only what is written as a call is in the list, under the name in front of its `()`. So `<Save />`, `@Save` without `()` and a tagged template are not in it, `save.call(null)` is `save.call`, and `this.#save()` is `this.save`. A `super()` has no row. `codemap impact` counts components and uses without a call too.
+
+In a `.vue`, `.svelte`, `.astro` or `.mdx` file, Codemap reads only the imports. If a call by this name is written in one, a message says in how many lines, and `codemap search` finds them.
+
 A common name has thousands of calls. Ask for one folder, or for all rows:
 
 ```bash
@@ -53,4 +57,4 @@ codemap query --recipe find-call-sites --params callee=get,row_limit=-1
 
 If the list is cut at `row_limit`, a message names the total.
 
-`column_start` / `column_end` are byte offsets within `line_start` (0-indexed; the end is one past the last).
+`column_start` / `column_end` are columns in `line_start`, counted from 0 in UTF-16 units as editors do. The end is one past the last.

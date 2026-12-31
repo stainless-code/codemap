@@ -31,7 +31,7 @@ struct Case {
     is: Value,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Ask {
     path: String,
@@ -39,11 +39,15 @@ struct Ask {
     runtime: bool,
     #[serde(default)]
     confine_to_root: bool,
+    #[serde(default)]
+    strip_prefix: Option<String>,
 }
 
 struct Project {
     _folder: TempDir,
     top: PathBuf,
+    /// The folder of the project in `top`.
+    root: String,
     db: Connection,
 }
 
@@ -70,7 +74,7 @@ impl Project {
             .unwrap();
         }
         db.execute("INSERT INTO coverage VALUES ('gone.ts', 'old', 1, 0, 0, 1)", []).unwrap();
-        Self { _folder: folder, top, db }
+        Self { _folder: folder, top, root: "project".to_owned(), db }
     }
 
     fn place(&self, path: &str) -> PathBuf {
@@ -112,7 +116,7 @@ impl Project {
     }
 
     fn ingest(&mut self, path: &str) -> Result<Summary, String> {
-        self.answer(&Ask { path: path.to_owned(), runtime: false, confine_to_root: false })
+        self.answer(&Ask { path: path.to_owned(), ..Ask::default() })
     }
 
     fn answer(&mut self, ask: &Ask) -> Result<Summary, String> {
@@ -121,8 +125,9 @@ impl Project {
             path: Path::new(&path),
             is_runtime: ask.runtime,
             is_confined: ask.confine_to_root,
+            strip_prefix: ask.strip_prefix.as_deref(),
         };
-        ingest(&mut self.db, &self.top.join("project"), &request)
+        ingest(&mut self.db, &self.top.join(&self.root), &request)
             .map_err(|refusal| refusal.to_string())
     }
 
@@ -306,7 +311,8 @@ fn a_function_that_never_ran_has_no_coverage_in_compiled_code_either() {
             Project::new(&["src/a.ts".to_owned()], &functions_of_typescript("src/a.ts"));
         project.write("project/src/a.ts", TYPESCRIPT);
         project.write("project/v8/coverage-1.json", &coverage_of_node(script, source, MAP));
-        let ask = Ask { path: "v8".to_owned(), runtime: true, confine_to_root: true };
+        let ask =
+            Ask { path: "v8".to_owned(), runtime: true, confine_to_root: true, ..Ask::default() };
 
         let summary = project.answer(&ask).unwrap();
 
@@ -333,7 +339,7 @@ fn compiled_code_without_a_way_to_its_source_is_left_out() {
         project.write(report, text);
 
         let summary =
-            project.answer(&Ask { path: ask.to_owned(), runtime, confine_to_root: false }).unwrap();
+            project.answer(&Ask { path: ask.to_owned(), runtime, ..Ask::default() }).unwrap();
 
         assert_eq!((summary.ingested.files, summary.skipped.compiled_files), (0, 1), "{ask}");
         assert_eq!(project.counts(), []);
@@ -378,4 +384,173 @@ fn names_files_that_are_newer_than_the_report() {
         })
         .unwrap();
     assert_eq!(measured, "1000000");
+}
+
+/// A project in a repository, with a report that names these files.
+fn with_report(project: &str, indexed: &[&str], reported: &[&str]) -> Project {
+    let indexed: Vec<String> = indexed.iter().map(|&file| file.to_owned()).collect();
+    let project = Project { root: project.to_owned(), ..Project::new(&indexed, &[]) };
+    fs::create_dir_all(project.top.join(".git")).unwrap();
+    for file in &indexed {
+        project.write(&format!("{}/{file}", project.root), "");
+    }
+    let records: Vec<String> = reported
+        .iter()
+        .map(|file| {
+            format!(
+                "SF:{file}
+DA:1,1
+end_of_record
+"
+            )
+        })
+        .collect();
+    project.write(&format!("{}/lcov.info", project.root), &records.concat());
+    let place = json!({ "start": { "line": 1, "column": 0 }, "end": { "line": 1, "column": 9 } });
+    let entry = |file: &&str| {
+        let entry = json!({ "path": project.with_top(file), "statementMap": { "0": place }, "fnMap": {}, "s": { "0": 1 } });
+        (project.with_top(file), entry)
+    };
+    let istanbul: serde_json::Map<String, Value> = reported.iter().map(entry).collect();
+    let file = project.place(&format!("{}/coverage-final.json", project.root));
+    fs::write(file, json!(istanbul).to_string()).unwrap();
+    project
+}
+
+/// What both kinds of report give: the files with coverage, the dropped folder,
+/// and the folders to choose from.
+fn from_elsewhere(project: &mut Project, strip_prefix: Option<&str>) -> Value {
+    let [istanbul, lcov] = ["coverage-final.json", "lcov.info"].map(|path| {
+        project.db.execute("DELETE FROM coverage", []).unwrap();
+        let strip_prefix = strip_prefix.map(str::to_owned);
+        let ask = Ask { path: path.to_owned(), strip_prefix, ..Ask::default() };
+        let summary = project.answer(&ask).unwrap();
+        let files: String = project
+            .db
+            .query_row(
+                "SELECT ifnull(group_concat(file_path, ' ' ORDER BY file_path), '') FROM coverage",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let possible: Vec<String> = summary
+            .possible_prefixes
+            .iter()
+            .map(|one| format!("{} {}", one.prefix, one.files))
+            .collect();
+        json!([files, summary.stripped_prefix, possible, summary.skipped.unmatched_files])
+    });
+    assert_eq!(istanbul, lcov);
+    lcov
+}
+
+#[test]
+fn finds_the_files_of_a_checkout_elsewhere() {
+    let indexed = ["src/a.ts", "src/b.ts"];
+    for (folder, start) in [
+        ("/home/runner/work/app/app", "/home/runner/work/app/app"),
+        ("/Users/runner/work/app/app", "/Users/runner/work/app/app"),
+        ("D:/a/app/app", "D:/a/app/app"),
+        ("file:///home/runner/work/app/app", "/home/runner/work/app/app"),
+        ("checkout", "checkout"),
+    ] {
+        let reported = [format!("{folder}/src/a.ts"), format!("{folder}/src/b.ts")];
+        let mut project = with_report("app", &indexed, &[&reported[0], &reported[1]]);
+        let is = from_elsewhere(&mut project, None);
+        assert_eq!(is, json!(["src/a.ts src/b.ts", start, [], 0]), "{folder}");
+    }
+    let mut project =
+        with_report("app", &indexed, &[r"D:\a\app\app\src\a.ts", r"D:\a\app\app\src\b.ts"]);
+    let is = from_elsewhere(&mut project, None);
+    assert_eq!(is, json!(["src/a.ts src/b.ts", "D:/a/app/app", [], 0]));
+}
+
+#[test]
+fn a_folder_of_the_repository_finds_its_part() {
+    let reported = ["/ci/app/packages/web/src/a.ts", "/ci/app/packages/api/src/a.ts"];
+    let mut project = with_report("packages/web", &["src/a.ts"], &reported);
+    assert_eq!(from_elsewhere(&mut project, None), json!(["src/a.ts", "/ci/app", [], 1]));
+}
+
+#[test]
+fn a_report_of_a_package_names_files_from_its_folder() {
+    let indexed = ["src/a.ts", "src/b.ts", "packages/x/src/a.ts", "packages/y/c.ts"];
+    let mut project = with_report("app", &indexed, &[]);
+    let record = |file: &str| format!("SF:{file}\nDA:1,1\nend_of_record\n");
+    let report = [record("src/a.ts"), record("../y/c.ts"), record("src/gone.ts")].concat();
+    project.write("app/packages/x/coverage/lcov.info", &report);
+    let summary = project.ingest("packages/x/coverage").unwrap();
+    assert_eq!(summary.counted_from, "packages/x");
+    assert_eq!((summary.ingested.files, summary.skipped.unmatched_files), (2, 1));
+    let files: Vec<String> = project
+        .db
+        .prepare("SELECT file_path FROM coverage ORDER BY 1")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(files, ["packages/x/src/a.ts", "packages/y/c.ts"]);
+
+    project.write("app/packages/x/coverage/lcov.info", &record("packages/x/src/a.ts"));
+    let summary = project.ingest("packages/x/coverage").unwrap();
+    assert_eq!((&*summary.counted_from, summary.ingested.files), ("", 1));
+}
+
+#[test]
+fn asks_which_folder_it_is_when_two_fit() {
+    let indexed = ["src/a.ts", "packages/x/src/a.ts"];
+    let mut project = with_report("app", &indexed, &["/ci/packages/x/src/a.ts"]);
+    let both = ["/ci/packages/x 1", "/ci 1"];
+    assert_eq!(from_elsewhere(&mut project, None), json!(["", null, both, 1]));
+    assert_eq!(
+        from_elsewhere(&mut project, Some("/ci/")),
+        json!(["packages/x/src/a.ts", "/ci", [], 0])
+    );
+    assert_eq!(
+        from_elsewhere(&mut project, Some("/ci/packages/x")),
+        json!(["src/a.ts", "/ci/packages/x", [], 0])
+    );
+}
+
+#[test]
+fn asks_when_some_files_are_missing_or_from_here() {
+    let indexed = ["a.ts", "b.ts"];
+    let mut project = with_report("app", &indexed, &["/ci/a.ts", "/ci/b.ts", "/ci/c.ts"]);
+    assert_eq!(from_elsewhere(&mut project, None), json!(["", null, ["/ci 2"], 3]));
+    assert_eq!(from_elsewhere(&mut project, Some("/ci")), json!(["a.ts b.ts", "/ci", [], 1]));
+
+    let mut project = with_report("app", &indexed, &["a.ts", "/ci/b.ts"]);
+    assert_eq!(from_elsewhere(&mut project, None), json!(["a.ts", null, ["/ci 1"], 1]));
+    assert_eq!(from_elsewhere(&mut project, Some("/ci")), json!(["a.ts b.ts", "/ci", [], 0]));
+}
+
+#[test]
+fn other_files_of_this_checkout_are_not_from_elsewhere() {
+    for reported in [
+        "<top>/packages/api/src/a.ts",
+        "../api/src/a.ts",
+        "<top>/packages/web/dist/src/a.ts",
+        "dist/src/a.ts",
+        "packages/api/src/a.ts",
+    ] {
+        let mut project = with_report("packages/web", &["src/a.ts"], &[reported]);
+        project.write("packages/web/dist/src/a.ts", "");
+        project.write("packages/api/src/a.ts", "");
+        assert_eq!(from_elsewhere(&mut project, None), json!(["", null, [], 1]), "{reported}");
+    }
+}
+
+#[test]
+fn refuses_a_folder_that_no_path_starts_with() {
+    let mut project = with_report("app", &["a.ts"], &["/ci/a.ts"]);
+    let mut ask = Ask { path: "lcov.info".to_owned(), ..Ask::default() };
+    ask.strip_prefix = Some("/c".to_owned());
+    assert_eq!(
+        project.answer(&ask).unwrap_err(),
+        "codemap ingest-coverage: no path in this report starts with \"/c\". Pass a folder at the start of its paths, such as /ci/a.ts."
+    );
+    project.write("app/v8/coverage-1.json", r#"{ "result": [] }"#);
+    ask = Ask { path: "v8".to_owned(), runtime: true, strip_prefix: ask.strip_prefix, ..ask };
+    assert!(project.answer(&ask).unwrap_err().contains("V8 coverage needs the files that ran"));
 }

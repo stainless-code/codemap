@@ -56,6 +56,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut db = codemap_db::open(Path::new(new))?;
     drop_indexes(&db)?;
     db.execute_batch(EMPTY)?;
+    // Views that an older index lacks.
+    codemap_db::create_tables(&db)?;
+    // The indexes of these tables are on a column that has another name in Rust.
+    // What is in it doesn't matter here.
+    rename_paths(&db, "file_path", "file")?;
 
     let modules = codemap_db::rebuild(&mut db, |db| -> Result<_, Box<dyn Error>> {
         let mut start = Instant::now();
@@ -81,7 +86,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Ok(modules)
     })?;
+    rename_paths(&db, "file", "file_path")?;
+    db.execute_batch("DROP TRIGGER number_file; DROP TABLE file_numbers;")?;
     print_libraries(&db, &modules)
+}
+
+fn rename_paths(db: &Connection, from: &str, to: &str) -> codemap_db::rusqlite::Result<()> {
+    // SQLite would check them, and they need more than this index has.
+    db.execute_batch("DROP VIEW IF EXISTS temp.calls; DROP VIEW IF EXISTS temp.\"references\";")?;
+    ["calls", "references"].iter().try_for_each(|table| {
+        db.execute_batch(&format!("ALTER TABLE \"{table}\" RENAME COLUMN {from} TO {to}"))
+    })
 }
 
 fn print_libraries(db: &Connection, modules: &Modules) -> Result<(), Box<dyn Error>> {

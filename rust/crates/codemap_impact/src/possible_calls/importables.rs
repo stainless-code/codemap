@@ -1,16 +1,19 @@
 //! What the functions of an answer can be imported as.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::LazyLock;
 
-use indexmap::IndexMap;
-use rusqlite::Connection;
+use indexmap::{IndexMap, IndexSet};
+use rusqlite::{Connection, params};
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 use super::{StepUse, WalkStep};
 use crate::aliases::{UnfollowedImports, is_named_like_file};
+use crate::conditions::conditional_imports_of;
 use crate::place::Place;
-use crate::sql::{has_rows, json, rows};
+use crate::sql::{OFFERS, has_rows, json, rows};
 
 /// A symbol whose import gives access to a step: the function itself, its
 /// class, or an object that holds it.
@@ -84,15 +87,17 @@ static IMPORTS_TO_NO_FILE: LazyLock<String> =
     LazyLock::new(|| format!(include_str!("imports_to_no_file.sql"), wanted = WANTED));
 
 /// Imports of the target's name that lead nowhere, but may mean its file.
+/// Those of a type can't lead to a call.
 pub(crate) fn find_imports_to_no_file(
     db: &Connection,
     importables: &[Importable],
+    with_types: bool,
 ) -> rusqlite::Result<Vec<StepUse>> {
     let targets: Vec<_> = importables.iter().filter(|one| one.is_target).collect();
     let mut unfollowed = UnfollowedImports::new(db);
     let mut found = Vec::new();
     let mut statement = db.prepare_cached(&IMPORTS_TO_NO_FILE)?;
-    let mut rows = statement.query([json(&targets)])?;
+    let mut rows = statement.query(params![json(&targets), with_types])?;
     while let Some(row) = rows.next()? {
         let name = row.get_ref(1)?.as_str()?;
         let source = row.get_ref(4)?.as_str()?;
@@ -101,6 +106,39 @@ pub(crate) fn find_imports_to_no_file(
         {
             found.push(StepUse { step: row.get(0)?, place: Place::read(row, 2)? });
         }
+    }
+    Ok(found)
+}
+
+static OFFERED: LazyLock<String> =
+    LazyLock::new(|| format!("{OFFERS} SELECT id, name, file_path FROM offers"));
+
+/// Imports that lead to the target only under a condition of a `package.json`,
+/// each with that condition.
+pub(super) fn find_conditional_imports(
+    db: &Connection,
+    root: &Path,
+    importables: &[Importable],
+) -> rusqlite::Result<Vec<(String, StepUse)>> {
+    let targets: FxHashMap<i64, usize> = importables
+        .iter()
+        .filter(|one| one.is_target)
+        .map(|one| (one.symbol_id, one.step))
+        .collect();
+    let ids: Vec<i64> = targets.keys().copied().collect();
+    let offered: Vec<(i64, String, String)> =
+        rows(db, &OFFERED, [json(&ids)], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    let files: IndexSet<String> = offered.iter().map(|(.., file)| file.clone()).collect();
+    let files: Vec<String> = files.into_iter().collect();
+    let mut found = Vec::new();
+    for import in conditional_imports_of(db, root, &files)? {
+        let is_taken = |name: &str, file: &str| {
+            file == import.path && (import.name == "*" || import.name == name)
+        };
+        let taken = offered.iter().find(|(_, name, file)| is_taken(name, file));
+        found.extend(taken.map(|(id, ..)| {
+            (import.condition.clone(), StepUse { step: targets[id], place: import.place.clone() })
+        }));
     }
     Ok(found)
 }

@@ -6,12 +6,15 @@ mod complexity;
 mod copied;
 mod depth;
 mod docs;
+mod effects;
 mod fixtures;
 mod imports;
 mod names;
 mod offers;
 mod outline;
+mod own_names;
 mod search_path;
+mod statements;
 mod symbols;
 mod tests;
 mod walk;
@@ -26,6 +29,7 @@ use ruff_text_size::{Ranged, TextRange};
 pub use imports::{Modules, NoModules};
 pub use offers::names_of_module;
 pub use outline::outline;
+pub use statements::{ImportStatement, NamePlace, import_statements};
 use walk::Walk;
 
 /// In `files.language`.
@@ -47,19 +51,23 @@ pub fn is_python(path: &str, first_line: &str) -> bool {
 }
 
 /// Reads a file, and adds the rows of all tables but `files` and `markers`.
+///
+/// `add_file` adds the one in `files`, which has to be the first, and says where its
+/// path is. It gets whether importing the file does something by itself.
 pub fn extract(
     source: &str,
     path: &str,
     rows: &mut Rows,
+    add_file: &dyn Fn(&mut Rows, bool) -> Cell,
     wants_clone_tokens: bool,
     modules: &dyn Modules,
 ) -> Extracted {
-    let place = rows.text(path);
-    depth::with_stack(source, || read(source, path, rows, place, wants_clone_tokens, modules))
+    depth::with_stack(source, || read(source, path, rows, add_file, wants_clone_tokens, modules))
         .unwrap_or_else(|| {
             let message = "nested too deeply to parse".to_owned();
             let error = ParseError { line: 1, column: 0, message };
             let facts = Facts { errors: vec![error], ..Facts::default() };
+            let place = add_file(rows, false);
             facts.add_to(rows, place);
             Extracted { failure: facts.failure(), clone_tokens: None, markers: Vec::new() }
         })
@@ -69,7 +77,7 @@ fn read(
     source: &str,
     path: &str,
     rows: &mut Rows,
-    place: Cell,
+    add_file: &dyn Fn(&mut Rows, bool) -> Cell,
     wants_clone_tokens: bool,
     modules: &dyn Modules,
 ) -> Extracted {
@@ -90,6 +98,7 @@ fn read(
     let comments: Vec<_> = comments.map(|comment| place_of(comment.range())).collect();
     let texts: Vec<_> = docstrings.iter().copied().map(place_of).collect();
     facts.metrics.count_lines(source, &lines, &comments, &texts);
+    let place = add_file(rows, facts.has_side_effects);
     facts.add_to(rows, place);
 
     let clone_tokens =

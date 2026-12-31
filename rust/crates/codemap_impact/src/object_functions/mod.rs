@@ -122,18 +122,18 @@ fn find_unread_imports(
         .map(|(step, one)| Importable { step, symbol_id: one.object_id, is_target: true })
         .collect();
     let in_components = find_imports_in_components(db, &importables)?;
-    let to_no_file = find_imports_to_no_file(db, &importables)?;
+    let to_no_file = find_imports_to_no_file(db, &importables, false)?;
     Ok(in_components.iter().chain(&to_no_file).map(|found| asked[found.step].id).collect())
 }
 
 const MEMBER_USES: &str = r#"
   SELECT m.id, c.id AS call_id, EXISTS (
-    SELECT 1 FROM "references" w
-    WHERE w.file_path = m.file_path AND w.line_start = m.line_start
+    SELECT 1 FROM main."references" w
+    WHERE w.file = m.file AND w.line_start = m.line_start
       AND w.column_start = m.column_start AND w.is_write = 1) AS is_written
   FROM json_each(?) wanted
-  CROSS JOIN "references" m ON m.id = wanted.value
-  LEFT JOIN calls c ON c.file_path = m.file_path AND c.line_start = m.line_start
+  CROSS JOIN main."references" m ON m.id = wanted.value
+  LEFT JOIN main.calls c ON c.file = m.file AND c.line_start = m.line_start
     AND c.column_start = m.column_start"#;
 
 /// The calls, and the functions that may be replaced by others.

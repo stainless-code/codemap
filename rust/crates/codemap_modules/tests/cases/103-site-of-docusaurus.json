@@ -1,0 +1,73 @@
+{
+  "files": {
+    "package.json": "{ \"private\": true }",
+    "docs/package.json": "{ \"name\": \"docs\", \"dependencies\": { \"@docusaurus/core\": \"^3.0.0\" } }",
+    "docs/src/components/Card.tsx": "export const Card = 1;\n",
+    "docs/src/pages/index.tsx": "import { Card } from \"@site/src/components/Card\";\nimport { gone } from \"@site/src/gone\";\nexport default () => [Card, gone];\n",
+    "src/a.ts": "import { Card } from \"@site/docs/src/components/Card\";\nexport const a = Card;\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 3,
+      "resolved": 0,
+      "external": 3,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "c6007281d2390658649b2142e4a5600854bb3f99b0d248819f696b000690994c"
+  },
+  "libraries": [
+    ["docs/src/pages/index.tsx","@site/src/components/Card"],
+    ["docs/src/pages/index.tsx","@site/src/gone"],
+    ["src/a.ts","@site/docs/src/components/Card"]
+  ],
+  "rows": {
+    "files": [
+      ["docs/package.json","json",0],
+      ["docs/src/components/Card.tsx","tsx",0],
+      ["docs/src/pages/index.tsx","tsx",0],
+      ["package.json","json",0],
+      ["src/a.ts","ts",0]
+    ],
+    "symbols": [
+      ["docs/src/components/Card.tsx","Card","const",0],
+      ["src/a.ts","a","const",0]
+    ],
+    "imports": [
+      [1,"docs/src/pages/index.tsx","@site/src/components/Card","import",0,null],
+      [2,"docs/src/pages/index.tsx","@site/src/gone","import",0,null],
+      [3,"src/a.ts","@site/docs/src/components/Card","import",0,null]
+    ],
+    "import_specifiers": [
+      ["docs/src/pages/index.tsx",1,"Card","Card","named",0],
+      ["docs/src/pages/index.tsx",2,"gone","gone","named",0],
+      ["src/a.ts",3,"Card","Card","named",0]
+    ],
+    "exports": [
+      [1,"docs/src/components/Card.tsx","Card",0,0,null,null,null],
+      [2,"docs/src/pages/index.tsx","default",0,0,null,null,null],
+      [3,"src/a.ts","a",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["docs/package.json","docs",0,"package",null,null],
+      ["package.json",null,1,"package",null,null]
+    ],
+    "declared_packages": [
+      ["docs/package.json","@docusaurus/core","dependencies","^3.0.0","@docusaurus/core",null,null,null]
+    ],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

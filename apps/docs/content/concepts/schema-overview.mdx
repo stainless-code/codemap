@@ -62,12 +62,22 @@ WHERE from_path LIKE 'src/ui/%' AND to_path LIKE 'src/server/%'
 
 `codemap schema` prints the `CREATE` statements of your version.
 
+`calls` and `"references"` are views. Their rows are in `call_rows` and `reference_rows`, which name the file by a number, and `file_numbers` has its path. That halves the index of a large project. You can query both like tables. Only a `LEFT JOIN` that finds their rows by the path alone is slow, because SQLite then reads all of them first. Ask with `NOT EXISTS` instead. Which files call nothing?
+
+```sql
+SELECT path
+FROM files
+WHERE NOT EXISTS (SELECT 1 FROM calls WHERE calls.file_path = files.path)
+```
+
+In programs other than Codemap, such as `sqlite3`, every `LEFT JOIN` on these two views is that slow.
+
 Three tables are filled for each query that reads them, and never stored:
 
 | Table | Holds |
 | --- | --- |
 | [`hits`](/reference/cli#the-table-hits) | Every line that has a text, with `--text` |
-| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, and `is_note`, which is 1 for a comment or a document |
+| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, `is_note`, which is 1 for a comment or a document, and `is_string`, which is 1 where code only has the path in a string |
 | `module_object_uses` | What code takes from a whole module, as after `import * as x`: `module`, `name` (`*` for the whole object), `file_path`, `line_start` |
 
 Which files get into these tables is in [Languages and limits](/start/languages-and-limits).
@@ -444,14 +454,14 @@ Columns: `id`, `file_path`, `caller_scope`, `awaited_expression`, `awaited_calle
 
 ### runtime_markers
 
-`console` calls, `debugger`, `throw` and `process.env`.
+`console` calls, `debugger`, `throw`, and where the code reads environment variables.
 
 Columns: `id`, `file_path`, `kind`, `line_start`, `column_start`, `column_end`, `detail`, `scope_local_id`
 
 | Column | Meaning |
 | --- | --- |
-| `kind` | `console`, `debugger`, `throw` or `process-env` |
-| `detail` | The method, the variable, or what is thrown |
+| `kind` | `console`, `debugger`, `throw`, `process-env` (also `Bun.env` and `Deno.env`) or `import-meta-env` |
+| `detail` | The method, the variable, or what is thrown. Empty when the code takes all variables at once |
 
 ### parse_errors
 
@@ -469,7 +479,7 @@ Columns: `id`, `file_path`, `name`, `value`, `scope`, `line_number`
 
 | Column | Meaning |
 | --- | --- |
-| `scope` | `:root`, `@theme` or the selector |
+| `scope` | `@theme`, or `:root` for every other place |
 
 ### css_classes
 
@@ -493,11 +503,12 @@ Columns: `id`, `file_path`, `name`, `line_number`
 
 Blocks of code that stand in several places. Empty until the [setting `clones`](/reference/config) is on.
 
-Columns: `id`, `mode`, `token_length`, `instance_count`
+Columns: `id`, `mode`, `token_length`, `instance_count`, `is_imports`
 
 | Column | Meaning |
 | --- | --- |
 | `token_length` | Length in words and signs of the code |
+| `is_imports` | 1 if the block is only a list of imports. The recipes leave these out |
 
 ### clone_instances
 
@@ -554,6 +565,30 @@ Columns: `path`
 ### import_only_files
 
 A view: files of which Codemap reads only the imports.
+
+Columns: `path`
+
+### other_language_files
+
+A view: files in Python, Go and Rust, with their language.
+
+Columns: `path`, `language`
+
+### env_file_variables
+
+The names of the variables in files such as `.env.example`, without their values. Codemap reads these files when a question asks for the table.
+
+Columns: `name`, `file_path`, `line_start`
+
+### uncertain_uses
+
+Python code that nothing uses, but that a decorator or a framework may still call, with the reason. Codemap fills it when a question reads it.
+
+Columns: `file_path`, `name`, `used`, `why`, `seen_at`
+
+### structure_only_files
+
+A view: files of which Codemap reads the functions and classes, but doesn't follow the imports. Today these are Go and Rust.
 
 Columns: `path`
 

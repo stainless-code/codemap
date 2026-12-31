@@ -101,6 +101,7 @@ texts!(OwnerKind {
 texts!(RuntimeMarkerKind {
     Console = "console",
     Debugger = "debugger",
+    ImportMetaEnv = "import-meta-env",
     ProcessEnv = "process-env",
     Throw = "throw",
 });
@@ -115,6 +116,7 @@ texts!(TestKind {
 
 texts!(Framework {
     BunTest = "bun-test",
+    Deno = "deno",
     Jest = "jest",
     Mocha = "mocha",
     NodeTest = "node-test",
@@ -502,4 +504,6 @@ pub struct ScriptRows<'a> {
     pub exports: Vec<ExportRow<'a>>,
     /// Only those with a plain path.
     pub dynamic_imports: Vec<DynamicImportRow<'a>>,
+    /// Only the environment variables.
+    pub runtime_markers: Vec<RuntimeMarkerRow<'a>>,
 }

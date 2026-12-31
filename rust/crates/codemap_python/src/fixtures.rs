@@ -3,10 +3,10 @@
 //! <https://docs.pytest.org/en/stable/explanation/fixtures.html>
 
 use ruff_python_ast::{Decorator, Expr, ExprCall, StmtClassDef, StmtFunctionDef};
-use ruff_text_size::{Ranged, TextRange, TextSize};
+use ruff_text_size::{Ranged, TextRange};
 
 use crate::walk::{AroundKind, Walk};
-use codemap_facts::{Call, DynamicImport};
+use codemap_facts::Call;
 
 impl<'a> Walk<'a> {
     /// The function is the innermost thing around. `is_test` is one of pytest.
@@ -34,49 +34,50 @@ impl<'a> Walk<'a> {
         for name in asked {
             self.ask_for_fixture(name);
         }
-        self.use_fixtures(decorators);
+        self.use_fixtures(decorators.iter().map(|one| &one.expression));
+    }
+
+    /// `request.getfixturevalue("db")`
+    pub(crate) fn get_fixture(&mut self, call: &'a ExprCall) {
+        if matches!(&*call.func, Expr::Attribute(method) if method.attr.id == "getfixturevalue")
+            && let Some(Expr::StringLiteral(name)) =
+                call.arguments.find_argument_value("argname", 0)
+        {
+            self.ask_for_fixture(self.place_in_quotes(name));
+        }
     }
 
     /// `@pytest.mark.usefixtures("db")` of a class counts for all its tests.
     pub(crate) fn fixtures_of_class(&mut self, class: &'a StmtClassDef) {
         self.here().given = given_names(&class.decorator_list);
-        self.use_fixtures(&class.decorator_list);
+        self.use_fixtures(class.decorator_list.iter().map(|one| &one.expression));
     }
 
     /// `pytest_plugins = ["tests.shared"]` loads modules, and gives their fixtures to
     /// all tests.
     pub(crate) fn test_plugins(&mut self, name: &str, value: &'a Expr) {
-        if name != "pytest_plugins" || self.innermost().kind != AroundKind::Module {
-            return;
-        }
         let modules = match value {
             Expr::List(list) => &*list.elts,
             Expr::Tuple(tuple) => &*tuple.elts,
             one => std::slice::from_ref(one),
         };
+        // `pytestmark = pytest.mark.usefixtures("db")` counts for the whole file or class.
+        if name == "pytestmark" {
+            self.use_fixtures(modules);
+        }
+        if name != "pytest_plugins" || self.innermost().kind != AroundKind::Module {
+            return;
+        }
         for module in modules.iter().filter(|module| module.is_string_literal_expr()) {
-            self.facts.dynamic_imports.push(DynamicImport {
-                at: self.columns(module.range()).0,
-                source: self.inside_quotes(module.range()),
-                is_literal: true,
-                in_async: false,
-                scope: 0,
-            });
+            self.load(module.range(), self.inside_quotes(module.range()).into(), true);
         }
     }
 
-    fn use_fixtures(&mut self, decorators: &'a [Decorator]) {
-        for call in decorators.iter().filter_map(|one| one.expression.as_call_expr()) {
+    fn use_fixtures(&mut self, marks: impl IntoIterator<Item = &'a Expr>) {
+        for call in marks.into_iter().filter_map(Expr::as_call_expr) {
             if last_name(&call.func) == "usefixtures" {
-                for name in &call.arguments.args {
-                    if name.is_string_literal_expr() {
-                        let quoted = name.range();
-                        let written = self.text(quoted);
-                        let text = self.inside_quotes(quoted);
-                        let start = written.find(text).unwrap_or_default();
-                        let start = quoted.start() + TextSize::of(&written[..start]);
-                        self.ask_for_fixture(TextRange::at(start, TextSize::of(text)));
-                    }
+                for name in call.arguments.args.iter().filter_map(Expr::as_string_literal_expr) {
+                    self.ask_for_fixture(self.place_in_quotes(name));
                 }
             }
         }
@@ -89,7 +90,7 @@ impl<'a> Walk<'a> {
         let around = self.innermost();
         let call = Call {
             caller: around.symbol,
-            caller_name: around.name,
+            caller_name: around.symbol.map_or("<module>", |_| around.name),
             caller_path: self.path(),
             callee: self.text(name).to_owned(),
             own_class,

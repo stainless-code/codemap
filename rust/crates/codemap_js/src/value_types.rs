@@ -200,11 +200,17 @@ fn value_type<'a>(
         Expression::NewExpression(node) => inner(&node.callee)?.step(Step::New, cx.arena),
         Expression::AwaitExpression(node) => inner(&node.argument)?.step(Step::Await, cx.arena),
         Expression::ImportExpression(node) => {
-            let Expression::StringLiteral(path) = &node.source else { return None };
-            ValueType::root(Root::Import(cx.string(path.value)), cx.arena)
-                .step(Step::Promise, cx.arena)
+            let path = match &node.source {
+                Expression::StringLiteral(path) => Some(cx.string(path.value)),
+                _ => None,
+            };
+            ValueType::root(Root::Import(path), cx.arena).step(Step::Promise, cx.arena)
         }
         Expression::CallExpression(call) => call_value_type(cx, call, names, depth),
+        // The template is what the function gets.
+        Expression::TaggedTemplateExpression(node) => {
+            inner(&node.tag)?.step(Step::Call(None), cx.arena)
+        }
         Expression::ObjectExpression(object) => {
             let after_spread = object
                 .properties
@@ -267,7 +273,7 @@ fn call_value_type<'a>(
 ) -> Option<ValueType<'a>> {
     let inner = |part: &'a Expression<'a>| value_type(cx, part, names, depth + 1);
     if let Some(load) = cx.test_load_of(call, names.knows_mocks) {
-        let module = ValueType::root(Root::Import(load.path), cx.arena);
+        let module = ValueType::root(Root::Import(Some(load.path)), cx.arena);
         return if load.is_promise { module.step(Step::Promise, cx.arena) } else { Some(module) };
     }
     let argument = first_argument(&call.arguments);

@@ -18,7 +18,7 @@ pub struct Insert<'db> {
 impl<'db> Insert<'db> {
     /// `columns` as in SQL, with commas between them.
     pub fn new(db: &'db Connection, table: &str, columns: &str) -> rusqlite::Result<Self> {
-        let head = format!("INSERT INTO \"{table}\" ({columns}) VALUES ");
+        let head = format!("INSERT INTO main.\"{table}\" ({columns}) VALUES ");
         let columns = columns.split(',').count();
         let row = format!("({})", vec!["?"; columns].join(","));
         let last_id = db
@@ -89,6 +89,8 @@ impl<'db> Insert<'db> {
 /// The ids that the rows of the current file have.
 #[derive(Default)]
 pub(crate) struct Ids {
+    /// The number of the file itself.
+    pub(crate) file: i64,
     /// By number of the table: that of the first row. The others follow.
     pub(crate) first: Vec<i64>,
     /// Those of the symbols, if some of them have kept theirs.
@@ -118,6 +120,7 @@ pub(crate) fn bind(
         Cell::Text(start, end) => {
             statement.raw_bind_parameter(place, &texts[start as usize..end as usize])
         }
+        Cell::File => statement.raw_bind_parameter(place, ids.file),
         Cell::Id(table, index) => statement.raw_bind_parameter(place, ids.of(table, index)),
     }
 }

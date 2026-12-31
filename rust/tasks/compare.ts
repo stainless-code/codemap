@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { openCodemapDatabase } from "../../src/sqlite-db";
 import type { CodemapDatabase } from "../../src/sqlite-db";
+import { VIEWS } from "./file-numbers";
 import { ScopeNames } from "./scope-names";
 import { Findings, inOrderOfRules, KEYS, show } from "./wanted";
 import type { Row } from "./wanted";
@@ -17,6 +18,7 @@ const SHOWN = Number(process.env["SHOWN"] ?? 3);
 /** What a run records about itself, and what isn't from the files. */
 const NOT_COMPARED = new Set([
   "coverage",
+  "file_numbers",
   "meta",
   "query_baselines",
   "recipe_recency",
@@ -45,8 +47,15 @@ class Index {
 
   constructor(path: string) {
     this.#db = openCodemapDatabase(path, true);
+    if (this.#hasNumbers()) this.#db.run(VIEWS);
     const scopes = "SELECT * FROM scopes ORDER BY file_path, local_id";
     this.#scopes = new ScopeNames(this.#db.query<Row>(scopes).all());
+  }
+
+  /** Only Rust has them. */
+  #hasNumbers(): boolean {
+    const sql = "SELECT 1 FROM sqlite_master WHERE name = 'file_numbers'";
+    return this.#db.query(sql).get() != null;
   }
 
   tables(): string[] {
@@ -86,7 +95,8 @@ class Index {
     const links = new Map(
       this.#db
         .query<{ from: string; table: string }>(
-          `SELECT "from", "table" FROM pragma_foreign_key_list(?) WHERE "table" <> 'files'`,
+          `SELECT "from", "table" FROM pragma_foreign_key_list(?, 'main')
+           WHERE "table" NOT IN ('files', 'file_numbers')`,
         )
         .all(table)
         .map((link) => [link.from, link.table]),

@@ -27,16 +27,31 @@ use rusqlite::{
 };
 pub use store::FileStore;
 
-/// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files.
+/// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files,
+/// only `file_numbers.sql` and `views.sql`.
 const TABLES: &str = include_str!("schema/tables.sql");
+/// What `src/db.ts` doesn't have.
+const FILE_NUMBERS: &str = include_str!("schema/file_numbers.sql");
+const VIEWS: &str = include_str!("schema/views.sql");
 const INDEXES: &str = include_str!("schema/indexes.sql");
 const LINK_INDEXES: &str = include_str!("schema/link_indexes.sql");
 /// Tables that exist for one query only, and only if it reads them.
 pub const HITS: &str = include_str!("schema/query/hits.sql");
 pub const FILE_MENTIONS: &str = include_str!("schema/query/file_mentions.sql");
+pub const ENV_FILE_VARIABLES: &str = include_str!("schema/query/env_file_variables.sql");
 pub const UNCERTAIN_USES: &str = include_str!("schema/query/uncertain_uses.sql");
 pub const MODULE_OBJECT_USES: &str = include_str!("schema/query/module_object_uses.sql");
 pub const SCHEMA_VERSION: &str = include_str!("schema/version.txt");
+
+/// Each `package.json`, `deno.json` and `deno.jsonc` that nobody could read. Deno
+/// takes no `.jsonc` beside a `.json`.
+pub const UNREAD_MANIFESTS: &str = "
+    SELECT path FROM files f
+    WHERE ('/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json'
+        OR '/' || path GLOB '*/deno.jsonc' AND NOT EXISTS (
+          SELECT 1 FROM files beside WHERE beside.path = substr(f.path, 1, length(f.path) - 1)))
+      AND path NOT IN (SELECT declared_in FROM package_entries)
+    ORDER BY path";
 
 const SETTINGS: &str = "
     PRAGMA foreign_keys = ON;
@@ -59,7 +74,29 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     if let Some(folder) = database.parent().and_then(Path::to_str) {
         db.pragma_update(None, "temp_store_directory", folder)?;
     }
-    db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
+    db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")?;
+    show_paths(db)
+}
+
+/// Runs `change` where nothing may be written, also for tables that only this
+/// connection sees.
+pub fn while_writable<T, E: From<rusqlite::Error>>(
+    db: &Connection,
+    change: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
+    db.pragma_update(None, "query_only", false)?;
+    let changed = change();
+    db.pragma_update(None, "query_only", before)?;
+    changed
+}
+
+/// Whether this connection has one of the tables that exist for a query only.
+pub fn has_query_table(db: &Connection, table: &str) -> rusqlite::Result<bool> {
+    let found = db
+        .query_row("SELECT 1 FROM temp.sqlite_schema WHERE name = ?", [table], |_| Ok(()))
+        .optional()?;
+    Ok(found.is_some())
 }
 
 const UNFINISHED: &str = ".codemap-new";
@@ -75,11 +112,22 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Creates a file that is missing. One that isn't an index stays as it is: even
 /// these settings would change it.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default())
+}
+
+/// For an index that is there. If somebody has deleted it meanwhile, maybe with its
+/// whole project, no empty one takes its place.
+pub fn open_existing(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)
+}
+
+fn open_with(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     own::refuse_foreign(path)?;
-    let db = Connection::open(path)?;
+    let db = Connection::open_with_flags(path, flags)?;
     db.busy_timeout(BUSY)?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     db.execute_batch(SETTINGS)?;
+    show_paths(&db)?;
     Ok(db)
 }
 
@@ -97,6 +145,7 @@ pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
         db.busy_timeout(PATIENCE)?;
     }
     db.execute_batch(SETTINGS)?;
+    show_paths(&db)?;
     Ok(db)
 }
 
@@ -130,7 +179,7 @@ pub fn drop_index(db: &Connection) -> rusqlite::Result<()> {
     let saved = saved::TABLES.map(|table| format!("'{table}'")).join(", ");
     let drops: Vec<String> = db
         .prepare(&format!(
-            "SELECT format('DROP %s \"%w\"', type, name) FROM sqlite_schema
+            "SELECT format('DROP %s main.\"%w\"', type, name) FROM sqlite_schema
              WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
                AND name NOT IN ({saved})
              ORDER BY type DESC"
@@ -175,9 +224,17 @@ pub fn words_of(error: &rusqlite::Error) -> String {
     }
 }
 
+/// Lets this connection read the calls and references with the paths of their
+/// files. Whatever changes `temp_store` deletes these views again.
+pub fn show_paths(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(VIEWS)
+}
+
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {
     own::mark(db)?;
-    db.execute_batch(TABLES)
+    db.execute_batch(TABLES)?;
+    db.execute_batch(FILE_NUMBERS)?;
+    show_paths(db)
 }
 
 /// After all rows of the files: sorting once is faster than keeping them up to date.
@@ -222,6 +279,7 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;
          PRAGMA ignore_check_constraints = OFF;",
     )?;
+    show_paths(db)?;
     result
 }
 

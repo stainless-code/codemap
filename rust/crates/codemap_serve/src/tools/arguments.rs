@@ -370,9 +370,11 @@ mod tests {
     #[test]
     fn says_the_same_as_the_typescript_version() {
         for case in serde_json::from_str::<Vec<Case>>(CASES).unwrap() {
-            let schema = Tool::find(&case.tool).unwrap().schema();
+            let mut schema = Tool::find(&case.tool).unwrap().schema().clone();
+            // Only this version has it.
+            schema["properties"].as_object_mut().unwrap().shift_remove("root").unwrap();
             let shown = format!("{} {}", case.tool, case.args);
-            match check(&case.tool, schema, case.args, &|_| Vec::new()) {
+            match check(&case.tool, &schema, case.args, &|_| Vec::new()) {
                 Ok(value) => assert_eq!(Some(value), case.value, "{shown}"),
                 Err(issues) => {
                     assert_eq!(Some(issues.for_mcp()), case.mcp, "{shown}");

@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use codemap_text::js;
+use codemap_disk::Kind;
+use codemap_text::{DENO_CONFIGS, js};
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
@@ -9,12 +10,18 @@ use crate::disk_spelling::DiskSpelling;
 use crate::disk_state::hash;
 use crate::json::{self, Object, is_truthy};
 use crate::manifest::dependency_in;
-use crate::paths::folder_of;
+use crate::paths::{folder_of, name_of};
 use crate::suffixes::REACT_NATIVE;
 
 /// What the resolver reads of a manifest. A new field has to be added here.
 const FIELDS: [&str; 8] =
     ["name", "main", "module", "types", "typings", "exports", "imports", "workspaces"];
+
+const NAMES: [&str; 4] = [MANIFEST, TSCONFIG, DENO_CONFIGS[0], DENO_CONFIGS[1]];
+
+fn is_manifest(name: &str) -> bool {
+    NAMES.contains(&name)
+}
 
 pub(super) struct ProjectManifest {
     pub(super) folder: String,
@@ -55,7 +62,7 @@ pub(super) fn read_manifest(path: &Path) -> (Option<String>, Option<Object>) {
     (Some(hash(&js::stringify(&counted.collect::<Value>()))), fields)
 }
 
-/// All manifests and tsconfigs, in no particular order.
+/// All manifests, configs of Deno and tsconfigs, in no particular order.
 pub(super) fn find_manifests(
     root: &Path,
     project: &Project,
@@ -63,11 +70,20 @@ pub(super) fn find_manifests(
 ) -> Vec<String> {
     let mut paths = tracked_exceptions(root, project, git_files);
     let mut open = vec![String::new()];
+    // In there, only what Git lists counts. `tree.rs` in `codemap_project` has to
+    // find the same.
+    let mut caches: Vec<String> = Vec::new();
     while let Some(folder) = open.pop() {
         let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else {
             continue;
         };
-        for entry in entries.flatten() {
+        let entries: Vec<_> = entries.flatten().collect();
+        let is_marked = entries.iter().any(|entry| entry.file_name() == "CACHEDIR.TAG");
+        if is_marked && !folder.is_empty() && codemap_disk::is_cache(&root.join(&folder)) {
+            caches.push(folder + "/");
+            continue;
+        }
+        for entry in entries {
             let (Ok(kind), name) = (entry.file_type(), entry.file_name()) else {
                 continue;
             };
@@ -80,12 +96,21 @@ pub(super) fn find_manifests(
                     open.push(path);
                 }
             } else if !kind.is_symlink()
-                && (matches!(name, MANIFEST | TSCONFIG)
-                    || project.python && codemap_text::is_python_manifest(name))
+                && (is_manifest(name) || project.python && codemap_text::is_python_manifest(name))
             {
                 paths.push(path);
             }
         }
+    }
+    let is_listed = |path: &&String| {
+        is_manifest(name_of(path))
+            && caches.iter().any(|cache| path.starts_with(cache))
+            && !has_part(path, project.exclude_dir_names)
+            && !has_part(path, &["node_modules".to_owned()])
+            && is_file_without_links(root, path)
+    };
+    if !caches.is_empty() {
+        paths.extend(git_files.iter().filter(is_listed).cloned());
     }
     paths
 }
@@ -98,7 +123,7 @@ fn tracked_exceptions(
 ) -> Vec<String> {
     let is_exception = |path: &&String| {
         let lower = path.to_lowercase();
-        (lower.ends_with(MANIFEST) || lower.ends_with(TSCONFIG))
+        NAMES.iter().any(|name| lower.ends_with(name))
             && has_part(&lower, project.exclude_dir_names)
             && !has_part(path, project.exclude_tracked_dir_names)
     };
@@ -111,10 +136,7 @@ fn tracked_exceptions(
             *path = spelling.spell(path);
         }
     }
-    paths.retain(|path| {
-        let name = path.rsplit('/').next();
-        matches!(name, Some(MANIFEST | TSCONFIG)) && is_file_without_links(root, path)
-    });
+    paths.retain(|path| is_manifest(name_of(path)) && is_file_without_links(root, path));
     paths
 }
 
@@ -136,16 +158,14 @@ pub(super) fn beside_tracked_files(
             folder = folder_of(folder);
         }
     }
-    let paths = left_out
-        .iter()
-        .flat_map(|folder| [MANIFEST, TSCONFIG].map(|name| format!("{folder}/{name}")));
+    let paths = left_out.iter().flat_map(|folder| NAMES.map(|name| format!("{folder}/{name}")));
     paths.filter(|path| is_file_without_links(root, path)).collect()
 }
 
 fn is_file_without_links(root: &Path, path: &str) -> bool {
     let ends = path.match_indices('/').map(|(at, _)| at).chain([path.len()]);
-    ends.map(|end| codemap_disk::symlink_metadata(&root.join(&path[..end])))
-        .all(|found| found.is_ok_and(|found| !found.is_symlink()))
+    ends.map(|end| codemap_disk::own_kind(&root.join(&path[..end])))
+        .all(|kind| kind.is_ok_and(|kind| kind != Kind::Link))
         && codemap_disk::is_file(&root.join(path))
 }
 

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use codemap_db::rows::{Cell, Rows, Table};
+use codemap_disk::Unwritten;
 use codemap_project::{Config, Included, Previews};
 use codemap_text::{CloneTokens, hash, markers, suppressions};
 
@@ -46,6 +47,8 @@ pub(crate) struct Files {
     pub(crate) root: PathBuf,
     pub(crate) paths: Vec<String>,
     pub(crate) wants: Wants,
+    /// Those of a commit that aren't on the disk.
+    pub(crate) unwritten: Option<Arc<Unwritten>>,
 }
 
 /// What the settings ask for.
@@ -68,7 +71,11 @@ impl Work for Files {
     }
 
     fn read(&self, index: usize) -> Self::Output {
-        read(&self.root, &self.paths[index], Attempt::First, &self.wants)
+        let read = || read(&self.root, &self.paths[index], Attempt::First, &self.wants);
+        match &self.unwritten {
+            Some(files) => codemap_disk::beside(Arc::clone(files), read),
+            None => read(),
+        }
     }
 }
 
@@ -157,9 +164,7 @@ pub(crate) fn read_text(path: &Path) -> io::Result<(String, Metadata)> {
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    let text = String::from_utf8(bytes)
-        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
-    Ok((text, found))
+    Ok((codemap_text::text_of(bytes), found))
 }
 
 /// As `Math.floor(stat.mtimeMs)`, with the rounding of its fractions.

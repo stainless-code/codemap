@@ -1,5 +1,5 @@
-WITH params(min_tokens, min_count, path_prefix, include_tests, group_limit) AS (
-  SELECT ?, ?, ?, ?, ?
+WITH params(min_tokens, min_count, path_prefix, include_tests, include_imports, group_limit) AS (
+  SELECT ?, ?, ?, ?, ?, ?
 ),
 filtered AS (
   SELECT
@@ -13,6 +13,7 @@ filtered AS (
   JOIN clone_instances i ON i.group_id = g.id
   CROSS JOIN params p
   WHERE g.token_length >= p.min_tokens
+    AND (p.include_imports OR NOT g.is_imports)
     AND (p.path_prefix = '' OR substr(i.file_path, 1, length(p.path_prefix)) = p.path_prefix)
     AND (p.include_tests OR i.file_path NOT IN (SELECT path FROM test_files))
 ),

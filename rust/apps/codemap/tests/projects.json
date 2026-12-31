@@ -155,7 +155,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -312,7 +312,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -379,7 +379,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -484,7 +484,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -583,7 +583,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -684,7 +684,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -754,7 +754,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -969,7 +969,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -1231,7 +1231,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -1476,7 +1476,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -1557,7 +1557,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -1626,7 +1626,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -1724,7 +1724,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -1888,7 +1888,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2003,7 +2003,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2103,7 +2103,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2174,7 +2174,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2266,7 +2266,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2371,7 +2371,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2451,7 +2451,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2562,7 +2562,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -2586,7 +2586,11 @@
         }
       ],
       "answers": []
-    }
+    },
+    "alsoSays": [
+      "The banned-call rule \"no\" can't find anything: its \"from\" pattern \"src/*\" matches no indexed file. The boundary rule \"ui\" can't find anything: its \"from_glob\" pattern \"ui/*\" matches no indexed file. And its \"to_glob\" pattern \"db/*\" matches no indexed file. Fix or remove them in the Codemap config.",
+      "The \"entryFiles\" pattern \"jobs/*\" matches no indexed file. Fix or remove it in the Codemap config."
+    ]
   },
   {
     "name": "a repository in a repository",
@@ -2672,7 +2676,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -3610,7 +3614,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -4706,6 +4710,26 @@
       },
       {
         "before": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",0,\"export\",\".\",\"packages/app/src/main.ts\"]"
+        },
+        "after": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",1,\"export\",\".\",\"packages/app/src/main.ts\"]"
+        }
+      },
+      {
+        "before": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",0,\"package\",null,null]"
+        },
+        "after": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",1,\"package\",null,null]"
+        }
+      },
+      {
+        "before": {
           "table": "symbols",
           "row": "[13,\"packages/app/src/tools.ts\",\"work\",\"param\",2,2,\"work\",0,0,null,null,null,\"run\",null,null,null,2,23,27,1,null,null,null,null,0,0,null,null,null,null]"
         },
@@ -5171,7 +5195,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -5465,7 +5489,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -6018,7 +6042,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -6549,7 +6573,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -6793,7 +6817,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -7191,7 +7215,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -7778,7 +7802,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -8422,7 +8446,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -9045,11 +9069,11 @@
         },
         {
           "table": "clone_groups",
-          "row": "[1,\"strict\",51,3]"
+          "row": "[1,\"strict\",51,3,0]"
         },
         {
           "table": "clone_groups",
-          "row": "[2,\"strict\",47,4]"
+          "row": "[2,\"strict\",47,4,0]"
         },
         {
           "table": "clone_instances",
@@ -9241,7 +9265,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -9722,7 +9746,7 @@
         },
         {
           "table": "clone_groups",
-          "row": "[1,\"strict\",3,2]"
+          "row": "[1,\"strict\",3,2,0]"
         },
         {
           "table": "clone_instances",
@@ -9794,7 +9818,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -9916,7 +9940,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -10135,7 +10159,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",
@@ -11027,7 +11051,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"56\"]"
+          "row": "[\"schema_version\",\"63\"]"
         },
         {
           "table": "meta",

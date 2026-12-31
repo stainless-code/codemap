@@ -35,13 +35,7 @@ pub(crate) fn settings(config: &Config) -> String {
 }
 
 fn without_inputs(config: &Config, commit: &str) -> Fingerprint {
-    let nothing = ResolverInputs {
-        fingerprint: String::new(),
-        installed: String::new(),
-        tsconfig_files: Vec::new(),
-        tracked_manifests: Vec::new(),
-        python_manifests: Vec::new(),
-    };
+    let nothing = ResolverInputs::default();
     with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
 }
 
@@ -57,12 +51,12 @@ pub(crate) fn modules_with(config: &Config, python: Option<&Arc<PythonProject>>)
 
 /// For whoever has no list of the manifests. Finding them reads all folders.
 pub(crate) fn python_of(config: &Config) -> Option<Arc<PythonProject>> {
-    if !config.previews.python {
-        return None;
-    }
-    with_settings(config, |settings| {
-        python(config, &codemap_modules::find_python_manifests(&settings.project))
-    })
+    if config.previews.python { python(config, &python_manifests(config)) } else { None }
+}
+
+/// Files that say where the packages of Python are. Finding them reads all folders.
+pub fn python_manifests(config: &Config) -> Vec<String> {
+    with_settings(config, |settings| codemap_modules::find_python_manifests(&settings.project))
 }
 
 /// To ask where a full name of Python leads. Nothing without the setting.

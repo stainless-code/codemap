@@ -18,6 +18,8 @@ impl Repository {
         fs::write(&file, settings).unwrap();
         let user = UserConfig::read(&file, &root, &mut |line| panic!("{line}")).unwrap();
         let state_dir = root.join(".codemap");
+        // As every command does when it begins.
+        drop(fs::create_dir_all(&state_dir));
         let overrides = Overrides::default();
         let config = Config::resolve(&root, &state_dir, user, &overrides, &mut |_| {}).unwrap();
         Project { config }
@@ -324,6 +326,7 @@ fn files_are_as_they_were_committed() {
     let repository = Repository::new(&files);
     let commit = repository.git(&["rev-parse", "HEAD"]);
     repository.git(&["config", "filter.lfs.smudge", "echo downloaded"]);
+    repository.git(&["config", "filter.lfs.clean", "cat"]);
     repository.git(&["config", "filter.lfs.required", "true"]);
     repository.git(&["sparse-checkout", "set", "keep"]);
     assert!(!repository.top.join("drop/d.ts").exists());
@@ -532,7 +535,12 @@ mod links {
             ("120000", "conf/config.json", elsewhere.to_str().unwrap()),
         ]);
         let state_dir = repository.top.join(".codemap");
-        let location = Location { root: &repository.top, state_dir: &state_dir, config_file: None };
+        let location = Location {
+            root: &repository.top,
+            state_dir: &state_dir,
+            config_file: None,
+            may_run: true,
+        };
         let reason = OldSettings::read(location, &commit, &mut |_| {}).unwrap_err().to_string();
         assert!(reason.contains("conf/config.json is a link that leads out"), "{reason}");
     }
@@ -561,7 +569,6 @@ mod links {
         let commit = repository.git(&["rev-parse", "HEAD"]);
         let project = repository.project("", "{}");
         let state_dir = &project.config.state_dir;
-        fs::create_dir(state_dir).unwrap();
         fs::set_permissions(state_dir, fs::Permissions::from_mode(0o555)).unwrap();
         let opened = project.base(&commit).open();
         fs::set_permissions(state_dir, fs::Permissions::from_mode(0o755)).unwrap();

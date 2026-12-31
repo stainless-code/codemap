@@ -20,19 +20,21 @@ use crate::walk::{Local, Walk};
 
 /// A longer way is not worth the space.
 const LONGEST: usize = 200;
+/// Each call of a long chain asks for its object, so none goes back to the start.
+const MOST_STEPS: u32 = 20;
 
 pub(crate) type Way = Option<Rc<str>>;
 
 impl Walk<'_> {
     pub(crate) fn way_to(&self, value: &Expression) -> Way {
-        self.way(value).filter(|way| way.len() <= LONGEST).map(Into::into)
+        self.way(value, MOST_STEPS).filter(|way| way.len() <= LONGEST).map(Into::into)
     }
 
     /// The first, second… value of `a, b := f()`.
     pub(crate) fn way_to_part(&self, value: &Expression, part: usize) -> Way {
         match value {
             Expression::Call(_) => {
-                self.way(value).map(|way| format!("{way}#{part}")).map(Into::into)
+                self.way(value, MOST_STEPS).map(|way| format!("{way}#{part}").into())
             }
             // `value, ok := all[key]`
             value if part == 0 => self.way_to(value),
@@ -44,7 +46,8 @@ impl Walk<'_> {
         self.of_type(typ).filter(|way| way.len() <= LONGEST).map(Into::into)
     }
 
-    fn way(&self, value: &Expression) -> Option<String> {
+    fn way(&self, value: &Expression, steps: u32) -> Option<String> {
+        let steps = steps.checked_sub(1)?;
         match value {
             Expression::Ident(name) => match self.local(&name.name) {
                 Some(Local::Variable(way)) => way.as_deref().map(str::to_owned),
@@ -53,17 +56,17 @@ impl Walk<'_> {
             },
             Expression::Selector(selector) => {
                 let name = &selector.sel.name;
-                Some(format!("{}.{name}", self.way(&selector.x)?))
+                Some(format!("{}.{name}", self.way(&selector.x, steps)?))
             }
-            Expression::Call(call) => self.way_of_call(call),
-            Expression::Index(index) => Some(format!("{}[]", self.way(&index.left)?)),
-            Expression::Slice(slice) => self.way(&slice.left),
-            Expression::Paren(inner) => self.way(&inner.expr),
-            Expression::Star(star) => self.way(&star.right),
+            Expression::Call(call) => self.way_of_call(call, steps),
+            Expression::Index(index) => Some(format!("{}[]", self.way(&index.left, steps)?)),
+            Expression::Slice(slice) => self.way(&slice.left, steps),
+            Expression::Paren(inner) => self.way(&inner.expr, steps),
+            Expression::Star(star) => self.way(&star.right, steps),
             Expression::CompositeLit(literal) => self.of_type(&literal.typ),
             Expression::TypeAssert(assertion) => self.of_type(assertion.right.as_deref()?),
             Expression::Operation(operation) if operation.y.is_none() => {
-                let way = self.way(&operation.x)?;
+                let way = self.way(&operation.x, steps)?;
                 match operation.op {
                     Operator::And | Operator::Star => Some(way),
                     // What comes out of a channel.
@@ -75,13 +78,13 @@ impl Walk<'_> {
         }
     }
 
-    fn way_of_call(&self, call: &Call) -> Option<String> {
+    fn way_of_call(&self, call: &Call, steps: u32) -> Option<String> {
         if let Expression::Ident(name) = &*call.func
             && self.local(&name.name).is_none()
         {
             match (&*name.name, call.args.first()) {
                 ("new" | "make", Some(typ)) => return self.of_type(typ),
-                ("append", Some(list)) => return self.way(list),
+                ("append", Some(list)) => return self.way(list, steps),
                 _ => {}
             }
         }
@@ -94,7 +97,7 @@ impl Walk<'_> {
         {
             return self.of_type(&inner.expr);
         }
-        Some(format!("{}()", self.way(&call.func)?))
+        Some(format!("{}()", self.way(&call.func, steps)?))
     }
 
     fn of_type(&self, typ: &Expression) -> Option<String> {

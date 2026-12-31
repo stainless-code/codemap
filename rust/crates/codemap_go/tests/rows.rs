@@ -297,7 +297,7 @@ fn a_call_says_what_is_known_about_its_object() {
         ("x.(*Item).M()", ":*Item"),
         ("switch a := x.(type) {\ncase *Item:\na.M()\n}", ":*Item"),
         ("New().Get(1).M()", "New().Get()"),
-        ("Default.M()", "Default"),
+        ("Shared.M()", "Shared"),
         ("(<-s.done).M()", ":*Store.done[]"),
         ("(*Item)(nil).M()", ":*Item"),
         ("many = append(many, x)\na := append(many, x)\na.M()", ":[]*Item"),

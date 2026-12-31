@@ -2,7 +2,7 @@
 //! its version and its settings count.
 
 use std::env;
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -51,6 +51,100 @@ pub fn share_repository(one: &Path, other: &Path) -> bool {
     common(one) == common(other)
 }
 
+/// How a checkout stands to the repository of a project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kinship {
+    /// `git worktree list` names it.
+    Worktree,
+    /// It says that it is one, but Git looks for it in another place.
+    Moved,
+    None,
+}
+
+/// `top` is the folder with `.git`. Anybody can write such a file that leads to any
+/// repository, so that of Git has to lead back. Git itself doesn't start for this.
+pub fn kinship(project: &Path, top: &Path) -> Kinship {
+    let git = top.join(".git");
+    let own = folder_of_repository(top).map(|folder| paths::canonical(&folder));
+    let common = common_folder(project).map(|folder| paths::canonical(&folder));
+    let (Some(own), Some(common)) = (own, common) else { return Kinship::None };
+    if codemap_disk::is_dir(&git) {
+        return if own == common && !is_bare(&common) { Kinship::Worktree } else { Kinship::None };
+    }
+    if own.parent() != Some(&common.join("worktrees")) {
+        return Kinship::None;
+    }
+    let back = codemap_disk::read_to_string(&own.join("gitdir"));
+    let leads_back = back.is_ok_and(|back| {
+        paths::canonical(&own.join(back.trim_ascii_end())) == paths::canonical(&git)
+    });
+    if leads_back { Kinship::Worktree } else { Kinship::Moved }
+}
+
+/// Tells a checkout from another one that takes its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    top: PathBuf,
+    /// Nothing if any `.git` will do.
+    state: Option<GitState>,
+}
+
+/// Of `.git`. A folder changes with everything that Git does, so only its number
+/// counts. A file has the number of an earlier one on some disks, but another time.
+#[cfg(unix)]
+type GitState = (u64, u64, Option<(i64, i64)>);
+#[cfg(not(unix))]
+type GitState = (Option<std::time::SystemTime>, Option<std::time::SystemTime>);
+
+impl Identity {
+    /// `top` is the folder with `.git`.
+    pub fn of(top: &Path) -> Option<Self> {
+        let git = top.join(".git");
+        let found = codemap_disk::metadata(&git).ok()?;
+        // If Git can't delete all files of a worktree, it still forgets it.
+        if !folder_of_repository(top).is_some_and(|folder| codemap_disk::is_dir(&folder)) {
+            return None;
+        }
+        #[cfg(unix)]
+        let state = {
+            use std::os::unix::fs::MetadataExt;
+            let time = (!found.is_dir()).then(|| (found.ctime(), found.ctime_nsec()));
+            (found.dev(), found.ino(), time)
+        };
+        #[cfg(not(unix))]
+        let state =
+            (found.created().ok(), if found.is_dir() { None } else { found.modified().ok() });
+        Some(Self { top: top.to_owned(), state: Some(state) })
+    }
+
+    /// For a project that isn't compared with another one, but can be gone: a second
+    /// worktree, whose `.git` is a file.
+    pub fn of_second_worktree(project: &Path) -> Option<Self> {
+        let top = find_top(project)?;
+        codemap_disk::is_file(&top.join(".git")).then_some(Self { top, state: None })
+    }
+
+    pub fn top(&self) -> &Path {
+        &self.top
+    }
+
+    pub fn is_there(&self) -> bool {
+        match &self.state {
+            Some(_) => Self::of(&self.top).as_ref() == Some(self),
+            None => Self::of(&self.top).is_some(),
+        }
+    }
+}
+
+/// Then the folder with `.git` has no files, only the worktrees beside it.
+fn is_bare(common: &Path) -> bool {
+    static BARE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?im)^\s*bare\s*=\s*true\b").expect("a valid pattern"));
+    ["config", "config.worktree"].iter().any(|file| {
+        codemap_disk::read_to_string(&common.join(file)).is_ok_and(|text| BARE.is_match(&text))
+    })
+}
+
 /// A repository that is only named by variables, for a folder without one.
 fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
     let read = |name| env::var_os(name).filter(|value| !value.is_empty());
@@ -58,6 +152,12 @@ fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
     find_top(folder)
         .is_none()
         .then(|| [("GIT_DIR", folder.join(git_dir)), ("GIT_WORK_TREE", folder.join(work_tree))])
+}
+
+/// Whether nothing but variables leads to the repository. Then Git reads its rules in
+/// other places than usual.
+pub(crate) fn is_only_named(folder: &Path) -> bool {
+    named_repository(folder).is_some()
 }
 
 /// If not, Git has nothing to say, and starting it takes longer than this.
@@ -335,6 +435,47 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
     let paths = output.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty());
     let paths = paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect();
     output.status.success().then_some(paths)
+}
+
+/// Those of these paths that a rule of Git ignores, also if they aren't there yet
+/// or if Git tracks them all the same. Each with the file that has the rule, if
+/// that is below `root`, which is a real path.
+pub fn ignored(root: &Path, paths: &[&str]) -> FxHashMap<String, Option<String>> {
+    ask_what_is_ignored(root, paths).unwrap_or_default()
+}
+
+fn ask_what_is_ignored(root: &Path, paths: &[&str]) -> Option<FxHashMap<String, Option<String>>> {
+    if !may_have_repository(root) {
+        return None;
+    }
+    let top = find_top(root).map(|top| paths::canonical(&top));
+    let mut git = command(root);
+    let git = git.args(["check-ignore", "--no-index", "-v", "-z", "--stdin"]);
+    let git = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut started = git.spawn().ok()?;
+    let mut stdin = started.stdin.take()?;
+    let input = paths.join("\0");
+    // Git answers while it still reads.
+    let write = move || drop(stdin.write_all(input.as_bytes()));
+    let ((), output) = codemap_disk::both(write, || started.wait_with_output());
+    let output = String::from_utf8_lossy(&output.ok()?.stdout).into_owned();
+    let parts: Vec<&str> = output.split('\0').collect();
+    let below = |file: &str| {
+        let file =
+            top.as_ref()?.join(file).strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
+        Some(file)
+    };
+    // The file with the rule, its line, the rule and the path. `!` takes one back.
+    let (ignored, _) = parts.as_chunks();
+    let ignored = ignored.iter().filter(|[_, _, rule, _]| !rule.starts_with('!'));
+    Some(ignored.map(|[file, _, _, path]| ((*path).to_owned(), below(file))).collect())
+}
+
+/// What a file below `folder` holds in a commit, as Git has stored it.
+pub fn read_at(folder: &Path, commit: &str, path: &str) -> io::Result<Vec<u8>> {
+    let output =
+        command(folder).args(["cat-file", "blob"]).arg(format!("{commit}:./{path}")).output()?;
+    if output.status.success() { Ok(output.stdout) } else { Err(ErrorKind::NotFound.into()) }
 }
 
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those

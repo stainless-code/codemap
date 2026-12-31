@@ -235,9 +235,10 @@ WHERE is_rest = 1 ORDER BY file_path;
 SELECT file_path, line_start, detail FROM runtime_markers
 WHERE kind = 'console' ORDER BY file_path, line_start;
 
--- Env vars referenced anywhere (process.env.X)
+-- Env vars by name (process.env.X, Bun.env.X, Deno.env.get). The recipe
+-- env-var-audit also follows `const env = process.env` and `loadEnv()`
 SELECT detail AS env_var, COUNT(*) AS uses
-FROM runtime_markers WHERE kind = 'process-env'
+FROM runtime_markers WHERE kind IN ('process-env', 'import-meta-env') AND detail IS NOT NULL
 GROUP BY detail ORDER BY uses DESC;
 
 -- Skipped / only / todo tests (any modifier)

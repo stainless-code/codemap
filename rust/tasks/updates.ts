@@ -12,6 +12,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -213,7 +214,11 @@ const STEPS: Record<string, () => string> = {
     );
     const base = wanted.length > 0 ? pick(wanted) : "added";
     const path = base + pick([".ts", ".tsx", ".js", ".d.ts", "/index.ts"]);
-    if (existsSync(at(path))) return `${path} (there)`;
+    // An import can name a file with its ending, and nothing can be inside of it.
+    const isInFile =
+      path.endsWith("/index.ts") &&
+      statSync(at(base), { throwIfNoEntry: false })?.isFile();
+    if (existsSync(at(path)) || isInFile) return `${path} (there)`;
     write(path, `export const made0 = 1;\nexport default 2;\n`);
     return path;
   },
@@ -424,6 +429,10 @@ try {
     if (KEEP) keepAs("before");
     history.push(`-- step ${steps + 1}`);
     for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
+      // The edit before may have deleted the last one.
+      if (codeFiles().length === 0) {
+        write("again.ts", "export const again = 1;\n");
+      }
       const name = pick(Object.keys(STEPS));
       history.push(`${name}: ${STEPS[name]!()}`);
     }

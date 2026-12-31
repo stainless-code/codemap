@@ -1,10 +1,45 @@
-//! `import_module(f"plugins.{name}")`: which modules a name can mean that Python
-//! puts together when it runs.
+//! What code in Python means to somebody who only reads it.
 
+/// Decorators that give back what they get, or another function for it, and keep
+/// nothing. Any other one may note the function somewhere.
+pub const PLAIN_DECORATORS: [&str; 25] = [
+    "abstractmethod",
+    "asynccontextmanager",
+    "cache",
+    "cached",
+    "cached_property",
+    "classmethod",
+    "contextmanager",
+    "coroutine",
+    "dataclass",
+    "define",
+    "deprecated",
+    "final",
+    "fixture",
+    "frozen",
+    "lru_cache",
+    "no_type_check",
+    "overload",
+    "override",
+    "property",
+    "runtime_checkable",
+    "singledispatch",
+    "staticmethod",
+    "total_ordering",
+    "unique",
+    "wraps",
+];
+
+/// `import_module(f"plugins.{name}")`: which modules a name can mean that Python puts
+/// together when it runs. The same for the path of a file that it loads.
+///
 /// As a pattern for `GLOB`, for paths that begin with `/` and have no ending.
 /// Nothing if the expression has no fixed name, because it can mean any module.
-pub(super) fn pattern(expression: &str, file: &str) -> Option<String> {
+pub fn load_pattern_of(expression: &str, file: &str) -> Option<String> {
     let name = with_stars(expression)?;
+    if name.contains('/') {
+        return path_pattern(&name);
+    }
     let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '*');
     if !name.chars().all(is_plain) {
         return None;
@@ -22,6 +57,14 @@ pub(super) fn pattern(expression: &str, file: &str) -> Option<String> {
         let start = if path.starts_with('*') { "" } else { "*/" };
         format!("{start}{path}")
     })
+}
+
+/// `f"{HERE}/plugins/{name}.py"`
+fn path_pattern(name: &str) -> Option<String> {
+    let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '*' | '/');
+    let path = name.strip_suffix(".py").unwrap_or(name).trim_start_matches(['*', '/', '.']);
+    let has_name = path.contains(char::is_alphanumeric);
+    (has_name && path.contains('*') && path.chars().all(is_plain)).then(|| format!("*/{path}"))
 }
 
 /// The text of the expression, with `*` for each part that isn't fixed.
@@ -103,7 +146,9 @@ mod tests {
             (r#"f"..{name}""#, Some("/shop/*")),
             (r#"f"{__name__}.{name}""#, Some("/shop/web/*")),
             (r#"__package__ + ".parts." + name"#, Some("/shop/web/parts/*")),
+            (r#"f"{HERE}/plugins/{name}.py""#, Some("*/plugins/*")),
             // Any module, or nobody knows.
+            (r#"f"{folder}/{name}.py""#, None),
             (r#""%s.%s" % (app, name)"#, None),
             ("name", None),
             ("settings.ENGINE", None),
@@ -113,9 +158,9 @@ mod tests {
             (r#""plugins.fixed""#, None),
         ];
         for (expression, expected) in cases {
-            let found = pattern(expression, "shop/web/__init__.py");
+            let found = load_pattern_of(expression, "shop/web/__init__.py");
             assert_eq!(found.as_deref(), expected, "{expression}");
         }
-        assert_eq!(pattern(r#"f".{name}""#, "main.py").as_deref(), Some("/*"));
+        assert_eq!(load_pattern_of(r#"f".{name}""#, "main.py").as_deref(), Some("/*"));
     }
 }

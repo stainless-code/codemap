@@ -19,6 +19,7 @@ fn callers_of_run(files: &[(&str, &str)]) -> Impact {
         fs::write(root.join(name), code).unwrap();
     }
     let state = root.join(".codemap");
+    fs::create_dir_all(&state).unwrap();
     let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
     let need = Need { reader: "This test", churn: false, no_update: false };
     let index = open_current(&config, &need, &mut |_| ()).unwrap();
@@ -83,4 +84,10 @@ fn a_call_stays_certain_without_a_write_to_that_property() {
     for use_of_object in ["", "api.last = 1;", "Object.assign({}, api);", "console.log(api);"] {
         assert_certain(&[("a.ts", &format!("{object}{use_of_object}{call}"))]);
     }
+}
+
+#[test]
+fn a_call_beside_the_object_is_no_call_through_it() {
+    let code = "function run() { return {}; }\nexport function go() {\n  const all = {};\n  Object.assign(all, run());\n  return all;\n}";
+    assert_certain(&[("a.ts", code)]);
 }

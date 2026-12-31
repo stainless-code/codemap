@@ -7,12 +7,23 @@
 `tools::answer` has one arm for each tool. It reads the arguments into a type of its own, opens the index with `server.index.open`, calls the function of the crate that answers, and gives back an `Answer`: the JSON or text, the notes that belong to it, and the freshness of the index. The two servers only differ in how they send it.
 
 - **The arguments were checked** against `src/tools/tools.json` before, with a message for each thing that is wrong. A tool doesn't check them again.
-- **`call.config`** are the settings as the file has them now. `Settings` reads it again if it has changed. For a question about a change it never runs the `config.ts` of the change: that is code which nobody may have read yet. It does run the one of the commit that it compares with, because that is the side that people trust.
-- **At most 8 calls at once** over MCP, the others wait in order (`turns.rs`). Only `tools/call` and `resources/read` take a turn, so a `ping` or a cancelled call is heard at once.
+- **`call.config`** are the settings as the file has them now. `Settings` goes through the door of [`codemap_disk`](../codemap_disk/README.md): it reads them again if the file, one that it imports by a relative path, or a folder in `include` has changed or come. What else a `config.ts` reads while it runs, nobody can know. For a question about a change it never runs the `config.ts` of the change: that is code which nobody may have read yet. It does run the one of the commit that it compares with, because that is the side that people trust.
+- **At most 8 calls at once** over MCP, and 200 more wait in order (`turns.rs`). Any further call gets the error `-32000` at once. Only `tools/call` and `resources/read` take a turn, so a `ping` or a cancelled call is heard at once.
 - **`call.stop`** is set when the client cancels, leaves, or the server ends. A running query ends by itself. Whatever else takes long asks `is_set()`.
 - **A tool without an arm** says that this version doesn't have it yet.
 
-`tools.json` is the answer to `tools/list`, compiled in and sent as it is. `src/serve-cases.test.ts` writes it, and the cases in `tests/`, from the TypeScript version.
+`tools.json` is the answer to `tools/list`, compiled in and sent as it is. Its texts are written there by hand. `src/serve-cases.test.ts` compares names, types and required arguments with the TypeScript version, and writes the cases in `tests/` from it. `own-tools.json` has the tools that only this version has: `move`.
+
+### The texts of the tools
+
+An agent chooses a tool by its text, and pays for the whole list in every session. So:
+
+- **The first sentence decides:** what the agent gets, in the words of a question about code. Many clients cut the rest. Then comes when to take another tool.
+- **Each argument has a sentence of its own,** with an example where the form isn't obvious. A test looks for that.
+- **No tool explains itself by a command,** which an agent over MCP doesn't know.
+- **All of it has less than 27 KB,** which the same test checks. It was 32 KB with the texts of the TypeScript version.
+
+`mcp-instructions.md` in `codemap_agents` is what the server sends at the start. It leads from a question to a tool, has at most 2,000 characters because clients cut more, and belongs together with this list.
 
 ## No MCP library, and no async
 
@@ -34,9 +45,30 @@ As long as there is no index of the whole project, a question about a name or a 
 
 If another program makes the index, the run waits for it. A call waits up to 20 seconds, then it says how far the index is.
 
+## Other worktrees
+
+An agent works in one worktree, and its server was started in another. So every tool takes `root`, the full path of a worktree, and answers from its index, settings and recipes. A server belongs to one repository, and `worktrees.rs` finds out what a call is about:
+
+- **`root`** names a worktree, or a folder in it. For a server of `packages/one`, it means `packages/one` over there.
+- **A full path in another argument** leads to its worktree by itself, also through a link. If worktrees are inside one another, the innermost counts. Paths of two worktrees in one call are refused.
+- **Without either,** the server answers for its own folder, as before.
+- **The answer says it** if it isn't about the server's own folder: `@codemap/worktree` over MCP, `X-Codemap-Worktree` over HTTP, and `worktree` in `codemap://files/…`.
+- **Only worktrees that Git lists.** The `.git` of a worktree leads to its repository, and anybody can write such a file. So the file `gitdir` in the repository has to lead back. If somebody has moved the worktree, the answer says that `git worktree repair` helps.
+- **Whatever writes needs `root`,** also into the index: `apply`, `save_baseline`, `ingest_coverage`, every tool without `readOnlyHint`. With just a path, also a relative one into a worktree inside of the project, the answer has the argument that is missing.
+- **A `config.ts` runs only with `root`,** too. If just a path leads there, what its text says counts, or else the settings from before, or else the defaults, and the answer says so. The config of a commit (`base`) doesn't run either. Values at that commit then have no settings to count with, so there are none.
+- **With a state folder outside of the project** (`--state-dir`), a server answers only for its own worktree, because the others have no place for their index there.
+
+A worktree gets its watcher with the first question, and a new index starts with a copy of the nearest one. After 10 minutes without a question, both the watcher and the memory go, and no more than 16 worktrees are kept. One that is deleted goes within 2 seconds, and the log doesn't mention it. If a run was just writing there, `git worktree remove` can end with `Directory not empty`. The run ends at once, but Git has forgotten the worktree and left its files, so somebody has to delete them. If only the state folder is left, the server deletes what codemap wrote, by the names in its `.gitignore`, and then the folder if nothing else is in it. **Nothing brings a deleted worktree back:** only a command that begins, or a question, makes a state folder (`state::prepare_in`). Every run, watcher, lock and log only writes into one that is there.
+
+**The folder in which it was started** can be deleted, also on Windows: a server goes to the top of the disk as soon as it knows its paths (`program::leave_this_folder`), and a codemap that waits for a pinned one does, too. What else stands there isn't ours: the program that started the server, Node.js if it came from npm, and `codemap.exe` itself if it is installed in that folder.
+
+**Another one in the same place** is noticed by its `.git` file: when the settings were read, during a run, before the answer goes out, and with the next question. It gets settings, index and watcher of its own.
+
+**At most two index runs at once,** for all worktrees together (`runs.rs`). A run that a question waits for begins before one from a watcher.
+
 ## The watcher
 
-`watch.rs` keeps the index up to date while nobody asks, for the servers and for `codemap watch`. It has the same run made that a question would have made, see [`codemap_watch`](../codemap_watch/README.md) for when. **No answer trusts it:** each question still looks at the files, so an answer is right however late the system reports a change.
+`watch.rs` keeps the index up to date while nobody asks, for the servers and for `codemap watch`. It has the same run made that a question would have made, see [`codemap_watch`](../codemap_watch/README.md) for when. **No answer trusts it:** each question still looks at the files, or compares their times with those of the last look (see "A question to a server" in [`codemap_index`](../codemap_index/README.md)). So an answer is right however late the system reports a change.
 
 - **`watch_active`** says that it is at work. `pending_sync`, `pending_paths` and `reindex_in_flight` are for `/health`, and for answers with `"autoIndex": false`. An answer that has looked itself has nothing pending.
 - **It never runs a `config.ts`.** Nobody has asked, and the branch that was just checked out may be somebody else's. The next question runs it, as a command would.
@@ -63,7 +95,7 @@ If another program makes the index, the run waits for it. A call waits up to 20 
 - **Calls don't wait for each other,** so answers may come in another order than the questions. MCP allows that.
 - **A script that closes the input** still gets its answers, for up to 20 seconds and with the index they wait for, as long as somebody reads the output. The TypeScript version ends without an answer if the index has to be made first. A signal, the end of the client or a closed output still ends the server at once.
 - **A client of HTTP that closes only the side on which it sends,** like `printf … | nc -N`, gets the answers that take less than half a second. The system doesn't say whether such a client is gone. Node sends it nothing.
-- **A path of another checkout** gets an error with the folder that this server answers for. An agent can move into another worktree while its server stays. The TypeScript version says `No test file imports …`, which looks like an answer.
+- **One server answers for all worktrees of its repository.** The TypeScript version knows only its own folder, and about a path in another worktree it says `No test file imports …`, which looks like an answer. A path of another repository gets an error here.
 - **An answer has at most 32 MB.** A join without a limit would fill the memory. The error says after how many rows it stopped, and what helps. The command `codemap query` has no such limit.
 - **`/health` without the token** of a server that has one says only `{"ok":true}`, and no answer without it names the version. In the TypeScript version, everybody gets the version and the state of the index.
 - **A header that comes twice,** if the server reads it, gets status 400. The TypeScript version takes the first `Authorization`.

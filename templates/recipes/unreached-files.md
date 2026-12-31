@@ -19,25 +19,33 @@ params:
     type: boolean
     required: false
     default: false
-    description: When true, also list files of which codemap can't know whether something loads them (`used` = `unknown`)
+    description: When true, also list files that something may load after all (`used` = `possibly` or `unknown`)
 actions:
   - type: review-uses
     auto_fixable: false
     description: "No entry file leads to this file, over imports or over a path in a script, config or string. `unreached_importers`: how many other files of this kind import it; they belong together. `named_in`: a comment, a document or another unreached file that names it. Before deleting it, ask whether somebody runs it by hand and whether something finds it by its folder; name such files in `entryFiles` of the Codemap config."
 ---
 
-Unused files, as far as the project shows: code files that no entry file reaches, with their size and what still names them.
+Files that no entry file reaches, with their size and what still names them.
 
 A file is reached when a chain of imports or names leads to it from a file that something loads without an import. The list says what was found, not what to delete.
 
 ## Reading the results
 
 - **`file_path`** and **`line_count`** say which file, and how much code it holds.
-- **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that `unimported-exports` explains. `unknown` are files of Python that code loads by a name that it puts together when it runs, such as `import_module(f"plugins.{name}")`, modules that others can import from an installed package, and what only these load. They are left out unless you pass `include_uncertain=1`, and the answer says how many.
+- **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that [`unimported-exports`](unimported-exports.md) explains. Only files with `used` = `no` are listed, unless you pass `include_uncertain=1`, and the answer says how many others there are. The others are:
+  - **`named_in_text`:** code has the path in a string, and nobody can tell what it does with it, such as `editFile("src/a.ts")`. Also the end of a path, as in `resolve(appDir, "plugins/router")`, and a name such as `"entry.async"` or `"dev-only"` in code that puts paths together. In another package, a file counts only if the name stands in the `join` or `resolve` itself. The same for all files in a folder that code puts together, as in `join(__dirname, "../db/migrations")`, or that an option names, as in `pagesDir: "site/pages"`, and for those that fit a pattern in a call such as `glob(["src/run/**/*.ts"])`. An alias for imports is no such folder. In a JSON, TOML or YAML file too, as in `"rulesDirectory": ["./tools/rules"]` or `email dev --dir src/emails`, but not in a `tsconfig.json`. A folder also stands for its `index` file, as in `"factory": "./src/add"` or `"@theme/ListPage"`. With ``join(base, "workers", `${name}.js`)``, files in `workers/` count if the package has only one such folder.
+  - **`import_leads_nowhere`:** an import that nobody could follow has this path at its end.
+  - **`other_condition`:** an import leads here under a condition of a `package.json`, such as `browser`, and codemap follows it to the file of another one.
+  - **`loaded_by_computed_name`:** code loads a path that is only known when it runs, as in `import(path)`, and it, or a file that it imports, looks for this file name: `name === "contract.ts"`, `".route.ts"` or `"**/*.route.ts"`. Files with an ordinary name such as `index.ts` or `types.ts` count only in a folder that the same code names.
+  - **`looks_like_config`:** the file is beside a `package.json`, or its name has `.config.` in it, and it only gives away one object, as in `export default defineConfig({ … })`. Tools look there for their config, each for its own name.
+  - **`test_data`:** the file is in a folder such as `fixtures`, `testdata` or `__mock__`, which tests read as files.
+  - **`loaded_by_computed_name`** and **`called_from_outside`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from an installed package.
+  - What only these files load.
 - **`unreached_importers`** counts the files that import it. All of them are unreached too, so a group that only imports itself is listed in full. Start with the files where it is 0: when they go, the others usually go too.
 - **`named_in`** is the first place, as `file:line`, that names the file but doesn't show that something loads it: a comment, a document such as a README, a command that only reads it, or another unreached file. Null: nothing names it.
 
-Rows come in this order: files that nothing names and nothing imports, files that only unreached files import, files that something names. The biggest file is first in each group.
+Rows come in this order, before the uncertain ones: files that nothing names and nothing imports, files that only unreached files import, files that something names. The biggest file is first in each group.
 
 If the list is cut at `row_limit`, a message names the total. When more than half of the rows are in one folder and most files there are listed, a message names the folder, unless you asked for one with `path_prefix`: something probably loads these files by their place. Other messages say that the list is unsafe when imports of the project's own packages, or through an alias such as `$lib/…`, `~/…` or `@/…`, can't be followed to their source, for example before an install, or when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files, or a sparse checkout lacks code files. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
@@ -56,19 +64,21 @@ codemap query --recipe unreached-files --params path_prefix=apps/web/,row_limit=
 
 ## Names in other files
 
-Every text file of the project is searched for names of the files that no import reaches: scripts in a `package.json`, workflows, Dockerfiles, configs and strings in code. `scripts/release.mjs`, `./worker`, `dist/main.js` for `src/main.ts`, `@site/src/components/Card` and `` `./locales/${name}.ts` `` all lead to files. When several files have the name, it counts only if exactly one of them is in the same package. A use counts wherever it is: files that `include` or `excludeDirNames` leave out of the index are searched too. Only files that Git ignores aren't, and in a project without Git the usual folders of packages and builds, such as `node_modules` and `dist`.
+Every text file of the project is searched for names of the files that no import reaches: scripts in a `package.json`, workflows, Dockerfiles, configs and strings in code. `scripts/release.mjs`, `./worker`, `dist/main.js` for `src/main.ts`, `@site/src/components/Card` and `` `./locales/${name}.ts` `` all lead to files. When several files have the name, it counts only if exactly one of them is in the same package. A path in a string of code counts if the code loads it, as in `new URL("./worker.ts", import.meta.url)`, `fork(…)`, `require.resolve(…)` or a call with `load` or `import` in its name. In a config, every path does. Any other string makes the file `possibly` used. A use counts wherever it is: files that `include` or `excludeDirNames` leave out of the index are searched too. Only files that Git ignores aren't, and in a project without Git the usual folders of packages and builds, such as `node_modules` and `dist`.
 
 Code and commands that load files by a pattern or a folder count too:
 
 - `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!`, `base` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit. With a variable in the pattern, all files below its fixed start count.
-- `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
+- `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it. Only `` `./${slug.join("/")}` `` means every file below it.
 - `join` and `resolve` of a path that starts at `__dirname` or `import.meta.dirname` and has a folder and a variable: `join(__dirname, "setups", name, "setup.mjs")`, also over a `const` or an object of paths in the same file.
 - Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing. A linter or formatter runs nothing, so neither `eslint src/a.ts` nor `tsc --noEmit src/a.ts` counts, and of `nodemon --watch "src/**" src/main.ts` only the last word does.
+- A command in a document that runs a file: `node scripts/seed.js` or `k6 run load/smoke.js` in a README.
+- A file that a page of the documentation includes: `<<< @/snippets/a.ts` of VitePress, `{{#include a.ts}}` of mdBook, `--8<-- "a.ts"` of MkDocs, `literalinclude` of Sphinx, `include::a.ts[]` of AsciiDoc, `file=a.ts` at a code block, `import` in `.md` and `.mdx`, `component: ./Example.tsx` in the front matter, and the like.
 - `handler` in the same files, with a path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
 
 - A name in an unreached file reaches nothing.
 - A path right after `!` at the start of a quoted text, such as `"!./skip.ts"`, excludes the file, so it counts for nothing.
-- A comment, also one after code, or a document (`.md`, `.mdx`, `.txt`, `.rst`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`. Where it isn't certain that a text is a comment, it counts as a use. So does a comment that loads a file, such as `/** @type {import("./a").A} */`.
+- A comment, also one after code, or a sentence in a document (`.md`, `.mdx`, `.txt`, `.rst`, `.adoc`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`. Where it isn't certain that a text is a comment, it counts as a use. So does a comment that loads a file, such as `/** @type {import("./a").A} */`.
 - Source maps, snapshots, `.tsbuildinfo` files and the saved lists of other tools (`*baseline*.json`, `*suppressions*.json`) are not searched, and no file of more than 1 MB.
 
 ## What it can't know

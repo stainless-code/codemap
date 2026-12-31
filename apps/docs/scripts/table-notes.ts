@@ -233,6 +233,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       test_files: {
         holds: "A view: files with tests, and all others in a test folder.",
       },
+      test_data_files: {
+        holds:
+          "A view: files that a test reads as data, such as those in `fixtures/`.",
+      },
       coverage: {
         holds:
           "Coverage of functions, after [`codemap ingest-coverage`](/reference/cli#ingest-coverage).",
@@ -270,10 +274,12 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         },
       },
       runtime_markers: {
-        holds: "`console` calls, `debugger`, `throw` and `process.env`.",
+        holds:
+          "`console` calls, `debugger`, `throw`, and where the code reads environment variables.",
         columns: {
-          kind: "`console`, `debugger`, `throw` or `process-env`",
-          detail: "The method, the variable, or what is thrown",
+          kind: "`console`, `debugger`, `throw`, `process-env` (also `Bun.env` and `Deno.env`) or `import-meta-env`",
+          detail:
+            "The method, the variable, or what is thrown. Empty when the code takes all variables at once",
         },
       },
       parse_errors: {
@@ -286,7 +292,7 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
     tables: {
       css_variables: {
         holds: "Custom properties such as `--blue-50`.",
-        columns: { scope: "`:root`, `@theme` or the selector" },
+        columns: { scope: "`@theme`, or `:root` for every other place" },
       },
       css_classes: {
         holds: "Class names.",
@@ -301,7 +307,11 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       clone_groups: {
         holds:
           "Blocks of code that stand in several places. Empty until the [setting `clones`](/reference/config) is on.",
-        columns: { token_length: "Length in words and signs of the code" },
+        columns: {
+          token_length: "Length in words and signs of the code",
+          is_imports:
+            "1 if the block is only a list of imports. The recipes leave these out",
+        },
       },
       clone_instances: {
         holds: "The places of each block.",
@@ -328,6 +338,21 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       },
       import_only_files: {
         holds: "A view: files of which Codemap reads only the imports.",
+      },
+      other_language_files: {
+        holds: "A view: files in Python, Go and Rust, with their language.",
+      },
+      env_file_variables: {
+        holds:
+          "The names of the variables in files such as `.env.example`, without their values. Codemap reads these files when a question asks for the table.",
+      },
+      uncertain_uses: {
+        holds:
+          "Python code that nothing uses, but that a decorator or a framework may still call, with the reason. Codemap fills it when a question reads it.",
+      },
+      structure_only_files: {
+        holds:
+          "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports. Today these are Go and Rust.",
       },
       suppressions: {
         holds: "Comments that start with `codemap-ignore`.",

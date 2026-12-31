@@ -2,26 +2,31 @@
   "tools": [
     {
       "name": "query",
-      "description": "Run one read-only SQL statement against the codemap index (default `.codemap/index.db`). Builds or refreshes the index as needed. With `texts`, it searches all files first, and the SQL reads every line from the table `hits` (file_path, line_start, column_start, text, section, symbol_name, symbol_id). Returns a row array by default, {count} under `summary` (null when the data it needs is missing, such as coverage), {group_by, groups} under `group_by`, baseline diff under `baseline` (incompatible with non-json `format` / `group_by`). Pass `format: \"sarif\"` / `\"annotations\"` / `\"mermaid\"` / `\"diff\"` / `\"diff-json\"` / `\"codeclimate\"` / `\"badge\"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`). With `format: \"badge\"`, optional `badge_style: \"markdown\"` (default) or `\"json\"` (the shields.io endpoint format plus `count`). Mermaid requires `{from, to, label?, kind?}` rows; diff requires `{file_path, line_start, before_pattern, after_pattern}` rows; codeclimate requires locatable rows (one issue each); badge counts all rows.",
+      "description": "Your own question about the code, in SQL, when no other tool answers it. Read only, on tables such as `symbols`, `calls`, `imports` and `files`; `codemap://schema` has the columns. Gives one JSON object for each row.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "sql": {
+            "description": "One SELECT, such as SELECT name, file_path FROM symbols WHERE kind = 'class' LIMIT 20.",
             "type": "string",
             "minLength": 1
           },
           "summary": {
+            "description": "Only the number of rows. null means that the data is missing, not 0.",
             "type": "boolean"
           },
           "changed_since": {
+            "description": "Only rows about files that changed since this Git ref, such as origin/main.",
             "type": "string"
           },
           "group_by": {
+            "description": "Counts and rows by owner (CODEOWNERS), first folder, or workspace package.",
             "type": "string",
             "enum": ["owner", "directory", "package"]
           },
           "format": {
+            "description": "Default json. sarif, annotations and codeclimate need file_path; mermaid needs from and to; diff needs file_path, line_start, before_pattern and after_pattern. Not with summary, group_by or baseline.",
             "type": "string",
             "enum": [
               "json",
@@ -35,15 +40,17 @@
             ]
           },
           "badge_style": {
+            "description": "For format badge.",
             "type": "string",
             "enum": ["markdown", "json"]
           },
           "baseline": {
+            "description": "Name of a saved baseline: gives only the rows that came or went since.",
             "type": "string",
             "minLength": 1
           },
           "texts": {
-            "description": "Searches all files for these texts, as `search` does, and gives the SQL every place as the table `hits`, for this one query.",
+            "description": "Finds these texts in all files first, and puts every place into the table `hits` (file_path, line_start, text, section, symbol_name, symbol_id).",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -51,19 +58,24 @@
             }
           },
           "regex": {
-            "description": "The `texts` are JavaScript regular expressions.",
+            "description": "`texts` are JavaScript regular expressions.",
             "type": "boolean"
           },
           "ignore_case": {
-            "description": "Any case, for `texts`.",
+            "description": "Finds `texts` in upper and lower case.",
             "type": "boolean"
           },
           "whole_word": {
-            "description": "Whole words, for `texts`.",
+            "description": "Finds `texts` only as whole words.",
             "type": "boolean"
           },
           "in": {
-            "description": "Where to look for `texts`: a folder, a file or a pattern.",
+            "description": "Where to look for `texts`: a folder, a file, or a pattern such as *.vue.",
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
             "type": "string",
             "minLength": 1
           }
@@ -82,12 +94,13 @@
     },
     {
       "name": "query_batch",
-      "description": "Run N read-only SQL statements in one round-trip. Each item is either a bare SQL string (inherits batch-wide flags) or an object {sql, summary?, changed_since?, group_by?} overriding batch-wide flags per-key. Returns an N-element array; per-element shape mirrors single `query`'s output for that statement's effective flag set.",
+      "description": "Several SQL questions in one call, with one answer for each in the same order.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "statements": {
+            "description": "SELECT texts, or objects {sql, summary, changed_since, group_by} with settings of their own.",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -121,14 +134,22 @@
             }
           },
           "summary": {
+            "description": "For all statements: only the number of rows.",
             "type": "boolean"
           },
           "changed_since": {
+            "description": "For all statements: only files that changed since this Git ref.",
             "type": "string"
           },
           "group_by": {
+            "description": "For all statements: by owner, first folder or package.",
             "type": "string",
             "enum": ["owner", "directory", "package"]
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["statements"],
@@ -145,26 +166,31 @@
     },
     {
       "name": "query_recipe",
-      "description": "Run a recipe by id (bundled or project-local). What to do with a row comes once, in a block `@codemap/actions` after the rows (recipe-only — `query` never adds it; under `group_by` / `baseline` it is the key `actions`). Parametrised recipes accept `params: {key: value}` validated against recipe frontmatter. Compose with `summary` / `changed_since` / `group_by` / `baseline` exactly like `query` (`baseline`: `actions` are for the `added` rows). Pass `format: \"sarif\"` / `\"annotations\"` / `\"mermaid\"` / `\"diff\"` / `\"diff-json\"` / `\"codeclimate\"` / `\"badge\"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`); SARIF rule id derives from the recipe id (`codemap.<recipe>`). With `format: \"badge\"`, optional `badge_style: \"markdown\"` (default) or `\"json\"` (the shields.io endpoint format plus `count`). codeclimate requires locatable rows (one issue each); badge counts all rows. For recipes that measure something (`measure` in the catalog), `position: true` adds where each number stands in the project (tests and other code apart; null with fewer than 20 things or without a measured value) and `base: \"<ref>\"` its value at the merge base (null when the thing is new or its file has two of that name); incompatible with `summary` / `baseline`. List available recipes via the `codemap://recipes` resource.",
+      "description": "Ready questions about the whole project: unused exports, import cycles, complex or large functions, copied code, coverage, use of packages, all uses of a name, renames. `context` lists the ids. After the rows, `@codemap/actions` says what to do with one.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "recipe": {
+            "description": "Id, such as unimported-exports, circular-imports, functions-by-cognitive-complexity, find-symbol-references or rename-preview.",
             "type": "string",
             "minLength": 1
           },
           "summary": {
+            "description": "Only the number of findings. null means not measured, not 0.",
             "type": "boolean"
           },
           "changed_since": {
+            "description": "Only findings in files that changed since this Git ref.",
             "type": "string"
           },
           "group_by": {
+            "description": "Findings by owner (CODEOWNERS), first folder, or workspace package.",
             "type": "string",
             "enum": ["owner", "directory", "package"]
           },
           "format": {
+            "description": "Default json. sarif, annotations and codeclimate are for CI, diff for recipes that change code. Not with summary, group_by or baseline.",
             "type": "string",
             "enum": [
               "json",
@@ -178,14 +204,17 @@
             ]
           },
           "badge_style": {
+            "description": "For format badge.",
             "type": "string",
             "enum": ["markdown", "json"]
           },
           "baseline": {
+            "description": "Name of a saved baseline: gives only findings that are new or gone.",
             "type": "string",
             "minLength": 1
           },
           "params": {
+            "description": "The parameters of the recipe, such as {\"path_prefix\": \"src/\", \"row_limit\": -1}. `codemap://recipes` lists them.",
             "type": "object",
             "propertyNames": {
               "type": "string"
@@ -195,11 +224,16 @@
             }
           },
           "position": {
-            "description": "For recipes that measure something. Adds `measured` (the name of the measured column), `position_pct` (things in this project with a smaller value / all compared x 100, rounded down; equal values share it) and `compared_with` (what was compared). Tests and other code are compared apart; params that only shorten the list don't change what is compared. `position_pct` is null with fewer than 20 things to compare, and for a value that wasn't measured.",
+            "description": "For recipes that measure: adds `position_pct`, how many percent of the project have a smaller value. Tests are compared apart. null with fewer than 20 to compare.",
             "type": "boolean"
           },
           "base": {
-            "description": "Git ref, for recipes that measure something. Adds `measured` and `base_value`, the value at the merge base of this ref and HEAD. `base_value` is null when the thing is new, moved or renamed, wasn't measured there, or when the file has two of that name, now or there. Refused for recipes that read coverage or Git history, and when the merge base has other settings that decide what is counted.",
+            "description": "Git ref, for recipes that measure: adds `base_value`, the value where this branch began. null when the thing is new, moved or not measured there.",
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
             "type": "string",
             "minLength": 1
           }
@@ -218,20 +252,25 @@
     },
     {
       "name": "gate",
-      "description": "Evaluate gates defined in project config. Builds or refreshes the index as needed (respects autoIndex: false). Accepts an optional git base and output format. With `base`, the gates and limits are those of the merge base, so a change can't loosen its own. JSON matches codemap gate --json. To cite a row, make the `decision_surface` before any file changes and check that the row's `evidence_hash` is in it: a later surface can call an outdated finding `valid`.",
+      "description": "Checks the limits that this project has set for itself, such as no new import cycles. Read the warning, too: a project without limits gets `pass`, and then nothing was checked.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "base": {
-            "description": "Git ref. The gates, limits and project recipes then come from its merge base with HEAD, and the answer says what this change does to them. Needed for introduced or changed scopes.",
+            "description": "Git ref, such as origin/main. The limits of that side count, so a change can't loosen its own. Needed when a limit is about new problems only.",
             "type": "string",
             "minLength": 1
           },
           "format": {
-            "description": "Output format. Defaults to JSON.",
+            "description": "Default json. The others are for CI and pull requests.",
             "type": "string",
             "enum": ["json", "sarif", "annotations", "markdown"]
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -247,22 +286,31 @@
     },
     {
       "name": "context",
-      "description": "Project bootstrap snapshot — returns the same envelope `codemap context` prints (project root, schema version, file count, start_here shortcuts, map_id + codebase_map routing card, recipe catalog, index_freshness). Pass include_snippets for one-line export previews on hub leaders (ignored when compact: true). Omit map fields with compact: true or include_codebase_map: false.",
+      "description": "A first look at a project that you don't know: its size, the files that most others import, and the ids of all recipes.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "compact": {
+            "description": "Only the project and the recipes.",
             "type": "boolean"
           },
           "intent": {
+            "description": "What you are about to do, in a few words. Adds recipes that fit.",
             "type": "string"
           },
           "include_snippets": {
+            "description": "Adds a line of code for the exports of the most imported files.",
             "type": "boolean"
           },
           "include_codebase_map": {
+            "description": "false leaves out the map of the project.",
             "type": "boolean"
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -278,22 +326,26 @@
     },
     {
       "name": "save_baseline",
-      "description": "Snapshot the rows of a SQL or recipe under `name` in query_baselines. Polymorphic input: pass exactly one of `sql` (ad-hoc SELECT) or `recipe` (catalog recipe id, with its `params`). Mirrors `codemap query --save-baseline=<name>`'s single-verb shape; the runtime check that exactly one is set keeps the agent from accidentally saving an unintended source.",
+      "description": "Remembers what a recipe or a SELECT finds now, so that you can see later what is new. Give either `recipe` or `sql`. To compare, pass the name as `baseline` to `query` or `query_recipe`.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "name": {
+            "description": "Your name for it. The same name replaces the old one.",
             "type": "string",
             "minLength": 1
           },
           "sql": {
+            "description": "The SELECT to remember.",
             "type": "string"
           },
           "recipe": {
+            "description": "The recipe to remember.",
             "type": "string"
           },
           "params": {
+            "description": "Parameters for that recipe.",
             "type": "object",
             "propertyNames": {
               "type": "string"
@@ -301,6 +353,11 @@
             "additionalProperties": {
               "type": ["string", "number", "boolean"]
             }
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["name"],
@@ -317,11 +374,17 @@
     },
     {
       "name": "list_baselines",
-      "description": "List all saved baselines (no rows_json payload — pass `baseline` to query or query_recipe to compare with the current rows). Returns the same array `codemap query --baselines --json` prints.",
+      "description": "The saved baselines, with their names, dates and number of rows.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
-        "properties": {},
+        "properties": {
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "additionalProperties": false
       },
       "annotations": {
@@ -335,12 +398,18 @@
     },
     {
       "name": "drop_baseline",
-      "description": "Delete the named baseline. Returns {dropped: <name>} on success or {error} if the name doesn't exist.",
+      "description": "Deletes a saved baseline.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "name": {
+            "description": "As `list_baselines` shows it.",
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
             "type": "string",
             "minLength": 1
           }
@@ -359,17 +428,29 @@
     },
     {
       "name": "ingest_coverage",
-      "description": "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`exports-by-coverage`, `files-by-coverage`, `exported-functions-without-callers`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
+      "description": "Reads a coverage report of your tests, so that recipes such as files-by-coverage and exports-by-coverage have numbers.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "path": {
+            "description": "The report in the project: Istanbul JSON, LCOV, or a folder of NODE_V8_COVERAGE.",
             "type": "string",
             "minLength": 1
           },
           "runtime": {
+            "description": "true for a folder of NODE_V8_COVERAGE.",
             "type": "boolean"
+          },
+          "strip_prefix": {
+            "description": "The folder that paths in the report begin with, if it was made elsewhere, such as in CI. Usually found by itself.",
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["path"],
@@ -386,27 +467,37 @@
     },
     {
       "name": "show",
-      "description": "Look up symbol(s) by exact name, also `Class.method`, or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?, note?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no % wildcard, no other query fields) uses equality index (`name = ?`). Slow tier: `name:` with `%` as wildcard (`name:Auth%`, `name:%Auth`, `name:%Auth%`; `_` is itself), multi-field query, or free text (names only, use `search` to find a text in the files). `source: true` adds to each match its code from disk (`source`), `stale` (the file changed since it was indexed, so the lines may have moved) and `missing` (the file is gone).",
+      "description": "Where a function, class, type or component is defined: file, lines and signature, and its code with `source`. For who uses it, take `impact`; for a text that isn't a name, `search`.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "name": {
+            "description": "Exact name, or Class.method.",
             "type": "string",
             "minLength": 1
           },
           "kind": {
+            "description": "Only this kind, such as function, class, interface, type, const or method.",
             "type": "string"
           },
           "in": {
+            "description": "Only in this file or folder, when several have the name.",
             "type": "string"
           },
           "query": {
+            "description": "Instead of `name`, for a part of it: name:Auth% begins with Auth, name:%Auth% contains it. Add kind:function or path:src/ to narrow it.",
             "type": "string",
             "minLength": 1
           },
           "source": {
+            "description": "Adds the code. `stale` means that the file changed meanwhile, `missing` that it is gone.",
             "type": "boolean"
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -422,46 +513,60 @@
     },
     {
       "name": "impact",
-      "description": "Who calls or uses a function, method, property or component, which classes extend or implement a type, which files import a file, and what is behind them. The answer is text: how many, how sure and where, then each direct caller and each use without a call (`<Save />`, `list.map(save)`, `lazy(() => import(…))`) with file, line and code. Args: target (symbol name, `Class.method` or file path), direction (up = callers and importers, down = what it calls or imports, both = default), in (file or folder of the definition, when several files define the name; a plain file name is enough when one of them has it; no match is an error that names the files), depth (steps, default 3, 0 = no end), limit (rows to show, default 50, nearest first; the counts are of all), via (dependencies|calls|imports|all; a symbol has calls, a file the others), skip_via_base (leaves out the callers that only call an interface or base class of the method), summary (no rows), format (`json` for scripts, says the same). `codemap knows of no missing one` is about direct callers: no second search needed; codemap only doesn't see `any[key]()`. Otherwise the answer names the places to look at. Marks of a row: `via base` = calls an interface or base class, another class may run; `by name` = only the name fits, may be another one; `not followed` = the walk ends there, run impact for it; `creates it` = creates the object that holds it. JSON: {answer, warning?, note?, folders?, more_folders?, target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?, call_lines?, calls?, call?, code?, via_base?, by_name?, not_followed?}], summary: {nodes, uses_without_call?, uses?, uses_by_name?, max_depth_reached, by_kind, terminated_by}, base_members?, possible_calls?, not_checked?}. `line_start` is the definition of the row (with `used_by` the line of the use), `call_lines` its calls.",
+      "description": "Who calls or uses a function, method, property or component, who extends a type, which files import a file, what uses a package, and what is behind them: all that a change can break. Each caller comes with its line of code. The answer begins with how many and how sure. If it says that codemap knows of no missing one, you need no second search; otherwise it names where to look. Marks: `via base` calls an interface or base class, so another class may run; `by name` only has the same name; `not followed` means ask again for that one; `creates it` makes the object.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "target": {
+            "description": "Name, Class.method, Class.property, Enum.Member, the path of a file, or a package such as zod. npm:zod if something else has the name.",
             "type": "string",
             "minLength": 1
           },
           "direction": {
+            "description": "up: who uses it. down: what it uses. Default both.",
             "type": "string",
             "enum": ["up", "down", "both"]
           },
           "via": {
+            "description": "Default: calls for a name, imports and dependencies for a file.",
             "type": "string",
             "enum": ["dependencies", "calls", "imports", "all"]
           },
           "depth": {
+            "description": "Steps to follow, default 3. 1 is only the direct callers, 0 has no end.",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
           },
           "limit": {
+            "description": "Rows to list, default 50, nearest first. The counts are always of all.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
           "in": {
+            "description": "File or folder of the definition, when several have the name.",
             "type": "string",
             "minLength": 1
           },
           "skip_via_base": {
+            "description": "Leaves out who only calls an interface or base class of the method.",
             "type": "boolean"
           },
           "summary": {
+            "description": "Only the counts, no rows.",
             "type": "boolean"
           },
           "format": {
+            "description": "json has the same in fields, for a script.",
             "type": "string",
             "enum": ["text", "json"]
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["target"],
@@ -478,25 +583,31 @@
     },
     {
       "name": "changes",
-      "description": "Facts about a change, from the merge base with `base` to the working tree, for whoever reviews or continues it. For each function, method, class, component and type that was added, changed, removed or moved: where it is used and how many of those files the change doesn't touch, lines and cognitive complexity before and after with their position in the project, tests that use it or the nearest one, package entries that export it. Also: exports of packages that came or went, removed exports that are still imported, new import cycles, and under `Unknown` what Codemap can't know: read that before you conclude anything from a zero. No judgement. `format`: \"markdown\" (default, short) or \"json\" (every place of use). The first call for a base commit builds its index; later calls reuse it.",
+      "description": "What a change does, for a review or to go on with it: each function, class and type that was added, changed, removed or moved, where it is used outside of the change, how its size and complexity moved, and which tests reach it. Also new import cycles and removed exports that somebody still imports. Facts without a verdict. Read `Unknown` before you conclude anything from a zero.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "base": {
-            "description": "Git ref. The change starts at the merge base of this ref and HEAD (default HEAD: uncommitted work) and ends at the working tree.",
+            "description": "Git ref where the change begins, such as origin/main. Default HEAD: your uncommitted work.",
             "type": "string",
             "minLength": 1
           },
           "limit": {
-            "description": "Declarations to list (default 30, -1 for all).",
+            "description": "Definitions to list, default 30, -1 for all.",
             "type": "integer",
             "minimum": -1,
             "maximum": 9007199254740991
           },
           "format": {
+            "description": "markdown is short, json has every place.",
             "type": "string",
             "enum": ["markdown", "json"]
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -512,30 +623,47 @@
     },
     {
       "name": "affected",
-      "description": "Which test files import a changed file, directly or through other files. It doesn't say which of them run a certain function, codemap doesn't know that: `impact` for the function lists its callers. Same as `codemap affected`. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), test_glob_only (when true, return only glob-matched files, excluding test_suites-only files), max_depth (non-negative integer BFS cap). The first content block says in words what the list is, the second is the JSON array of {test_path, impact_depth, package_fallback?}. `package_fallback` names an import of an own package that leads to a build or nowhere, so the test counts as dependent on that package as a whole, or on its entry files if all are TypeScript. The last content block, `@codemap/affected_summary`, says whether every import was followed: `terminated_by` is `depth` when max_depth left files unvisited, `unresolved` when an import could not be checked against a deleted file or a package.json could not be read, else `exhausted`.",
+      "description": "Which tests to run after a change: the test files that import a changed file, directly or through others. It can't say which of them run a certain function; for that, ask `impact`. The end of the answer says whether every import was followed.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "paths": {
+            "description": "The changed files. Without them, Git says what changed. [] means none.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "packages": {
+            "description": "Packages from outside, such as one that you update: the tests that reach an import of it.",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "changed_since": {
+            "description": "Git ref to compare with when there are no `paths`. Default HEAD.",
             "type": "string"
           },
           "test_glob": {
+            "description": "What counts as a test, such as src/**/*.check.ts, instead of the usual names.",
             "type": "string"
           },
           "max_depth": {
+            "description": "Follow so many imports at most.",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
           },
           "test_glob_only": {
+            "description": "Only files whose name says that they are tests.",
             "type": "boolean"
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -551,32 +679,42 @@
     },
     {
       "name": "trace",
-      "description": "Shortest call path between two symbols plus budget-capped snippets. Composes `call-path` recipe + disk reads (cross-file callee lookup). Args: from, to, max_depth? (default 10), via (calls|dependencies|all, default calls), budget_chars (adaptive default 15k/10k/6k when omitted; snippet source text only). Returns {from, to, via?, path, snippets, truncated, truncation?, snippets_skipped_reason?, note?}. A name that isn't in the index is an error. `Class.method` works when nothing else has the name of the method. With an empty `path`, `note` says what was looked for, or what is in the way: a longer path than `max_depth`, or a call of an interface or base class, which `impact` follows. `truncated` is true when snippet budget hit (`truncation.snippets`); dependency hops omit auto-snippets (`snippets_skipped_reason`). Fall back to `query_recipe` call-path when unsure.",
+      "description": "How one function reaches another: the shortest chain of calls between them, with code. With an empty `path`, `note` says what is in the way.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "from": {
+            "description": "Name of the function where it starts, or Class.method.",
             "type": "string",
             "minLength": 1
           },
           "to": {
+            "description": "Name of the function that it reaches.",
             "type": "string",
             "minLength": 1
           },
           "max_depth": {
+            "description": "Longest chain, default 10.",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
           },
           "via": {
+            "description": "calls (default), dependencies for imports between files, or all.",
             "type": "string",
             "enum": ["calls", "dependencies", "all"]
           },
           "budget_chars": {
+            "description": "Most characters of code in the answer.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["from", "to"],
@@ -593,12 +731,13 @@
     },
     {
       "name": "explore",
-      "description": "One or more symbols with their source, callers, callees and neighbouring files. Same walk as `impact`. Args: names (non-empty array, also `Class.method`), in? (file or folder of the definitions), depth? (default 1, 0 = unbounded), kind? (of the neighbours), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {names, rows: [{symbol, name, edge, depth, kind, file_path, line_start, line_end, signature, via_base?, by_name?, not_followed?}], snippets, truncated, truncation?, warning?}. Without a definition in the index a row has no kind and names the file of the call. When the answer is cut, `truncation.message` says how much is missing; `impact` counts all callers and lists them with a higher `limit`.",
+      "description": "Read one or more functions together with the code around them: what they call and who calls them. Saves opening the files one by one. For a full list of callers, take `impact`.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "names": {
+            "description": "Exact names, or Class.method.",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -607,20 +746,29 @@
             }
           },
           "in": {
+            "description": "File or folder of the definitions, when several have the name.",
             "type": "string"
           },
           "depth": {
+            "description": "Steps around them, default 1.",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
           },
           "kind": {
+            "description": "Only neighbours of this kind, such as function.",
             "type": "string"
           },
           "budget_chars": {
+            "description": "Most characters of the whole answer. If it is cut, `truncation` says what is missing.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["names"],
@@ -637,16 +785,18 @@
     },
     {
       "name": "apply",
-      "description": "Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to disk, either those a recipe describes (one per row) or your own. Args: recipe (id) or rows (array of hunks, plus optional if_hash, and signal_id + evidence_hash to anchor a row to a decision surface — an anchored row is refused when its evidence no longer matches the index), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run). With recipe only: params (k=v map for parametrised recipes), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. All-or-nothing: a conflict stops the whole run before any file is touched. The one exception is a file that is saved while others are being written: it stays as it is, and the envelope has `applied: true` with the written `files` and its `conflicts`.",
+      "description": "Changes many places at once, all of them or none: a rename or another recipe that edits code, or your own list of edits. Look first with `dry_run`, then write with `yes`; one of them is required. A line that is not as expected stops everything, and `conflicts` names it.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "recipe": {
+            "description": "A recipe that edits code, such as rename-preview.",
             "type": "string",
             "minLength": 1
           },
           "rows": {
+            "description": "Your own edits instead of a recipe: before_pattern in the line line_start becomes after_pattern. if_hash refuses a file that has changed, signal_id with evidence_hash a finding that no longer holds.",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -691,6 +841,7 @@
             }
           },
           "params": {
+            "description": "Parameters for that recipe, such as {\"old\": \"getUser\", \"new\": \"loadUser\"}.",
             "type": "object",
             "propertyNames": {
               "type": "string"
@@ -700,23 +851,34 @@
             }
           },
           "dry_run": {
+            "description": "Shows what would change and writes nothing.",
             "type": "boolean"
           },
           "yes": {
+            "description": "Writes the files.",
             "type": "boolean"
           },
           "force": {
+            "description": "Also runs a recipe that isn't marked as safe to apply.",
             "type": "boolean"
           },
           "until_empty": {
+            "description": "Repeats the recipe until it finds nothing more.",
             "type": "boolean"
           },
           "max_passes": {
+            "description": "Most repeats for `until_empty`, default 10.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
           "commit_message": {
+            "description": "Commits the changed files with this message. Refused if one of them had other changes.",
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
             "type": "string",
             "minLength": 1
           }
@@ -734,22 +896,23 @@
     },
     {
       "name": "decision_surface",
-      "description": "Build a decision surface inline — the same document `codemap query --surface <file>` writes, returned as a response instead of a file. Pass exactly one of `recipe` (+ optional `params`) or `sql`, plus optional `changed_since`. Every row carries a stable `signal_id` and an `evidence_hash`: cite findings by `signal_id`, and check them with `verify` before posting.",
+      "description": "Findings that a review can cite: the rows of a recipe or a SELECT, each with a `signal_id`. Write that id next to your claim, and `verify` tells later whether it still holds. Give either `recipe` or `sql`.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "recipe": {
-            "description": "Recipe id (bundled or project-local). Exactly one of `recipe` / `sql`.",
+            "description": "Id of a recipe, such as circular-imports.",
             "type": "string",
             "minLength": 1
           },
           "sql": {
-            "description": "Ad-hoc read-only SQL. Exactly one of `recipe` / `sql`.",
+            "description": "A SELECT instead.",
             "type": "string",
             "minLength": 1
           },
           "params": {
+            "description": "Parameters for that recipe.",
             "type": "object",
             "propertyNames": {
               "type": "string"
@@ -759,7 +922,13 @@
             }
           },
           "changed_since": {
+            "description": "Only rows about files that changed since this Git ref.",
             "type": "string"
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -775,29 +944,34 @@
     },
     {
       "name": "verify",
-      "description": "Check citations against a decision surface from `decision_surface`. Pass the surface inline (`surface`), plus `cite` (`signal_id` values) and/or `text` (scanned for `sig_` tokens, the `--doc` twin). Returns the same report `codemap verify --json` prints: each citation `valid` (row present, evidence unchanged), `stale` (row present, evidence changed) or `unknown` (id not in the surface, row gone, or a broken id in `text`). Stale or unknown citations are a result, not an error: make a new surface with the same recipe and params, read the row again, and verify against the new one. Bad input returns a clear error naming `cite`/`text`. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
+      "description": "Whether findings that a review cites still hold. Each id is `valid`, `stale` when the code has changed since, or `unknown`. After a stale one, make a new `decision_surface` and read the row again.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "surface": {
+            "description": "The whole answer of `decision_surface`.",
             "type": "object",
             "propertyNames": {
               "type": "string"
             },
-            "additionalProperties": {},
-            "description": "Decision surface document (as returned by the `decision_surface` tool). Inline — no path. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB."
+            "additionalProperties": {}
           },
           "cite": {
-            "description": "`signal_id` values to check.",
+            "description": "The ids to check, such as sig_1a2b.",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "text": {
-            "description": "Text scanned for `sig_` citation tokens (the `--doc` twin).",
+            "description": "A text with such ids in it, such as your review.",
             "type": "string"
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["surface"],
@@ -814,12 +988,13 @@
     },
     {
       "name": "search",
-      "description": "Find a text in every file of the project, and the function around each hit: an error message, a setting, an environment variable, a storage key, a CSS class, a comment. Use it when you need that function next, for example for `impact`. For the lines alone, your own search is as good. Reads the files as they are now, also `.env`, `.vue`, `.html`, `.md`. Not for a name: `show` finds where it is defined, `impact` who calls it. Several `texts` find the lines with any of them; `regex: true` makes them JavaScript regular expressions. `in` takes a folder, a file or a pattern such as `*.vue`. Leave `limit` out: the answer is a short text, code first, with the full number of lines and files in its first line, and counts by folder what it doesn't show. `limit: -1` lists every line, at most 10,000: only when you have to go through all of them, for example to change each one. `format: \"json\"` gives rows.",
+      "description": "Find a text in every file, and the function around each hit: an error message, a setting, a CSS class, a comment. Reads the files as they are now, also .env, .vue, .html and .md. For where a name is defined, take `show`; for who calls it, `impact`.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "texts": {
+            "description": "Finds lines with any of them.",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -827,35 +1002,48 @@
             }
           },
           "regex": {
+            "description": "`texts` are JavaScript regular expressions.",
             "type": "boolean"
           },
           "ignore_case": {
+            "description": "Upper and lower case are the same.",
             "type": "boolean"
           },
           "whole_word": {
+            "description": "Only whole words.",
             "type": "boolean"
           },
           "in": {
+            "description": "A folder, a file, or a pattern such as *.vue.",
             "type": "string",
             "minLength": 1
           },
           "only": {
+            "description": "code, tests, or other files such as docs.",
             "type": "string",
             "enum": ["code", "tests", "other"]
           },
           "context": {
+            "description": "Lines to show before and after each hit.",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
           },
           "limit": {
+            "description": "Best left out: then code comes first, and the rest is counted by folder. -1 lists all lines, at most 10,000.",
             "type": "integer",
             "minimum": -1,
             "maximum": 9007199254740991
           },
           "format": {
+            "description": "json gives rows, for a script.",
             "type": "string",
             "enum": ["text", "json"]
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["texts"],

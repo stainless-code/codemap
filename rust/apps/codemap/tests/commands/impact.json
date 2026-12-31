@@ -176,7 +176,21 @@
               "code": 0,
               "out": "{\"answer\":\"`a` has no direct caller. codemap knows of no place that may call it. It calls 2 functions.\",\"target\":{\"kind\":\"symbol\",\"name\":\"a\",\"matched_in\":[\"src/a.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":3,\"max_depth_reached\":2,\"by_kind\":{\"symbol\":3},\"terminated_by\":\"exhausted\"}}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": " codemap knows of no place that may call it.",
+                "after": ""
+              },
+              {
+                "before": "\"target\":{\"kind\"",
+                "after": "\"note\":\"No missing caller was found, but nothing that codemap reads imports `src/a.ts`, and what else loads it may call `a` (`not_checked`).\",\"target\":{\"kind\""
+              },
+              {
+                "before": "\"terminated_by\":\"exhausted\"}",
+                "after": "\"terminated_by\":\"not_everything_checked\"},\"not_checked\":{\"outside_callers\":[{\"name\":\"a\",\"by\":\"file_not_imported\",\"who\":\"src/a.ts\"}]}"
+              }
+            ]
           },
           {
             "args": ["impact", "same", "--direction", "down", "--json"],
@@ -341,7 +355,17 @@
               "code": 0,
               "out": "`root` has no certain direct caller. 1 caller calls something with that name that codemap can't resolve, so it may be something else (`by_name`).\nA caller may be missing: 6 imports of the project lead to no file in the index, such as `./gone0`.\n\nOnly the name fits, may call something else:\nsrc/caller.ts\n  7 caller: function caller() { root(); }\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "A caller may be missing: 6",
+                "after": "No missing caller was found, but nothing that codemap reads imports `src/root.ts`, and what else loads it may call `root` (`not_checked`). A caller may be missing: 6"
+              },
+              {
+                "before": "  7 caller: function caller() { root(); }\n",
+                "after": "  7 caller: function caller() { root(); }\n\nNot checked:\nroot: nothing that codemap reads imports `src/root.ts`, and what else loads it may call `root`\n"
+              }
+            ]
           },
           {
             "args": ["impact", "src/root.ts", "--direction", "up"],
@@ -415,7 +439,17 @@
               "code": 0,
               "out": "`one` has no direct caller. It is used without a call in 1 line of 1 file.\nNo missing caller was found, but 1 use of the name `one` is on objects codemap doesn't know (`not_checked`).\n\nUsed without a call:\nnames.ts\n  2: export default { one, two, many };\n\nNot checked:\none: 1 use of this name on objects codemap doesn't know\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "on objects codemap doesn't know (`not_checked`)",
+                "after": "on objects codemap doesn't know, in names.ts:4 (`not_checked`)"
+              },
+              {
+                "before": "one: 1 use of this name on objects codemap doesn't know\n",
+                "after": "one: 1 use of this name on objects codemap doesn't know: names.ts:4\n"
+              }
+            ]
           },
           {
             "args": ["impact", "two"],
@@ -423,7 +457,17 @@
               "code": 0,
               "out": "`two` has no direct caller. It is used without a call in 1 line of 1 file.\nNo missing caller was found, but 2 uses of the name `two` are on objects codemap doesn't know (`not_checked`).\n\nUsed without a call:\nnames.ts\n  2: export default { one, two, many };\n\nNot checked:\ntwo: 2 uses of this name on objects codemap doesn't know\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "on objects codemap doesn't know (`not_checked`)",
+                "after": "on objects codemap doesn't know, in names.ts:5 (`not_checked`)"
+              },
+              {
+                "before": "two: 2 uses of this name on objects codemap doesn't know\n",
+                "after": "two: 2 uses of this name on objects codemap doesn't know: names.ts:5\n"
+              }
+            ]
           },
           {
             "args": ["impact", "many"],
@@ -655,7 +699,21 @@
               "code": 0,
               "out": "{\"answer\":\"`x` has no direct caller. codemap knows of no place that may call it.\",\"target\":{\"kind\":\"symbol\",\"name\":\"x\",\"matched_in\":[\"a.ts\"]},\"direction\":\"up\",\"via\":[\"calls\"],\"depth_limit\":5,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": " codemap knows of no place that may call it.",
+                "after": ""
+              },
+              {
+                "before": "\"target\":{\"kind\"",
+                "after": "\"note\":\"No missing caller was found, but nothing that codemap reads imports `a.ts`, and what else loads it may call `x` (`not_checked`).\",\"target\":{\"kind\""
+              },
+              {
+                "before": "\"terminated_by\":\"exhausted\"}",
+                "after": "\"terminated_by\":\"not_everything_checked\"},\"not_checked\":{\"outside_callers\":[{\"name\":\"x\",\"by\":\"file_not_imported\",\"who\":\"a.ts\"}]}"
+              }
+            ]
           }
         ]
       }

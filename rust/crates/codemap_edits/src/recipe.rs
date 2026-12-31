@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use codemap_answers::{Rows, errors, sql};
-use codemap_modules::{Modules, Tsconfig};
+use codemap_modules::{Modules, Planned, Tsconfig};
 use codemap_project::{Config, config, find_files, paths};
 use indexmap::IndexMap;
 use rusqlite::Connection;
@@ -14,15 +14,17 @@ use rusqlite::types::Value;
 use rustc_hash::FxHashSet;
 
 use crate::answer::{Answer, Mode};
-use crate::apply::apply;
+use crate::apply::{NewPlaces, apply};
 use crate::ask::Ask;
 use crate::commit::check_is_clean;
 use crate::imports::{self, Fill, For};
 use crate::migrate::Migration;
 use crate::rename::skipped::Unseen;
 use crate::rename::{Project, RECIPE as RENAME, Rename, Renamed};
+use crate::replacement::{RECIPE as REPLACED, Replaced, Replacement, module_in};
 use crate::rows::{Row, text};
 use crate::target::Root;
+use crate::unexport::{RECIPE as UNEXPORT, Unexport, Unexported};
 use crate::{Place, Problem};
 
 /// What has to be known of a recipe.
@@ -97,12 +99,18 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
     let mut not_edited = None;
     let (rows, skipped) = if known == RENAME {
         project.rename(db, recipe.sql, values, !pass.written.is_empty())?
+    } else if known == UNEXPORT {
+        let Unexported { rows, left_alone } =
+            project.unexport(db, &read_rows(db, recipe.sql, values)?)?;
+        (rows, left_alone)
+    } else if let Some(from) = module_in(known, values) {
+        project.replace(db, recipe.sql, values, &from)?
     } else {
         let rows = read_rows(db, recipe.sql, values)?;
         if imports::RECIPES.contains(&known) {
             not_edited = about_other_languages(db, &rows)?;
         }
-        let rows = project.fill(db, known, rows, For::Applying)?;
+        let rows = project.fill(db, known, values, rows, For::Applying)?;
         let modules = || project.modules();
         let unseen = || find_unseen(db, config);
         let skipped =
@@ -110,7 +118,8 @@ pub(crate) fn run_pass(db: &Connection, request: &Request, pass: &Pass) -> Resul
         let skipped = skipped.check(known, &rows)?;
         (rows, skipped)
     };
-    let mut answer = apply(Some(db), &config.root, &rows, pass.mode, &before_write)?;
+    let places = NewPlaces::default();
+    let mut answer = apply(Some(db), &config.root, &rows, places, pass.mode, &before_write)?;
     answer.skipped_uses = skipped;
     answer.hint = answer.hint.or(not_edited);
     Ok(answer)
@@ -195,9 +204,16 @@ impl<'a> LazyProject<'a> {
         &self,
         db: &Connection,
         recipe: &str,
+        values: &[Value],
         rows: Vec<Row>,
         reader: For,
     ) -> Result<Vec<Row>, Problem> {
+        if let Some(from) = module_in(recipe, values) {
+            return Ok(self.with_imports(db, values, &from, rows)?.0);
+        }
+        if recipe == UNEXPORT {
+            return Ok(self.unexport(db, &rows)?.rows);
+        }
         if !imports::RECIPES.contains(&recipe) {
             return Ok(rows);
         }
@@ -209,7 +225,50 @@ impl<'a> LazyProject<'a> {
             Fill { ask: &ask, root: Root { named: root, real: &real }, modules: &modules, reader };
         let rows = fill.rows(recipe, rows);
         ask.finish()?;
-        Ok(rows)
+        rows
+    }
+
+    /// All rows, and what is known about them.
+    fn with_imports(
+        &self,
+        db: &Connection,
+        values: &[Value],
+        from: &str,
+        rows: Vec<Row>,
+    ) -> Result<(Vec<Row>, Replaced), Problem> {
+        let ask = Ask::new(db);
+        let replacement = Replacement::of(&ask, self.config, self.modules(), values, from)?;
+        let replaced = replacement.run(rows);
+        ask.finish()?;
+        let mut all = [&*replaced.uses, &*replaced.imports].concat();
+        all.sort_by(|a, b| text(a, "file_path").cmp(&text(b, "file_path")));
+        Ok((all, replaced))
+    }
+
+    fn replace(
+        &self,
+        db: &Connection,
+        sql: &str,
+        values: &[Value],
+        from: &str,
+    ) -> Result<(Vec<Row>, Vec<Place>), Problem> {
+        let rows = read_rows(db, sql, values)?;
+        let (all, replaced) = self.with_imports(db, values, from, rows)?;
+        let Replaced { uses, mut left_alone, old_imports: mut named, .. } = replaced;
+        let modules = || self.modules();
+        let unseen = || find_unseen(db, self.config);
+        let root = &self.config.root;
+        let migration = Migration { db, root, modules: &modules, unseen: &unseen, values };
+        named.extend(left_alone.iter().map(|place| (place.file_path.clone(), place.line_start)));
+        let mut skipped = migration.check(REPLACED, &uses)?;
+        skipped.retain(|it| !named.contains(&(it.file_path.clone(), it.line_start)));
+        left_alone.extend(skipped);
+        Ok((all, left_alone))
+    }
+
+    fn unexport(&self, db: &Connection, rows: &[Row]) -> Result<Unexported, Problem> {
+        let modules = || self.modules();
+        Unexport { db, root: &self.config.root, modules: &modules }.run(rows)
     }
 
     fn rename(
@@ -222,7 +281,10 @@ impl<'a> LazyProject<'a> {
         let values = with_project_paths(self.config, values)?;
         let rename = Rename::of(&values);
         let rows = read_rows(db, sql, &values)?;
-        let rows_for = |values: &[Value]| read_rows(db, sql, values);
+        let rows_for = |changed: &[Value]| {
+            let rest = values.get(changed.len()..).unwrap_or_default();
+            read_rows(db, sql, &[changed, rest].concat())
+        };
         let unseen = || find_unseen(db, self.config);
         match self.open(db).rename(&rename, &rows, rows_for, unseen) {
             Ok(Renamed { rows, skipped }) => Ok((rows, skipped)),
@@ -235,8 +297,13 @@ impl<'a> LazyProject<'a> {
     }
 }
 
-/// Fills the rows of `unused-imports` and `migrate-import-source` with what
-/// stands in the files.
+/// Whether [`fill_rows`] completes the rows of a recipe that came with codemap.
+pub fn is_filled(recipe: &str, values: &[Value]) -> bool {
+    imports::RECIPES.contains(&recipe) || recipe == UNEXPORT || module_in(recipe, values).is_some()
+}
+
+/// Completes the rows of `unused-imports` and some others with what stands in the
+/// files.
 ///
 /// Whoever shows rows of a recipe that came with codemap calls this. The rows of
 /// all others stay as they are.
@@ -244,10 +311,11 @@ pub fn fill_rows(
     db: &Connection,
     config: &Config,
     recipe: &str,
+    values: &[Value],
     rows: Vec<Row>,
     reader: For,
 ) -> Result<Vec<Row>, Problem> {
-    LazyProject::new(config).fill(db, recipe, rows, reader)
+    LazyProject::new(config).fill(db, recipe, values, rows, reader)
 }
 
 /// Why `codemap rename` would refuse, for those who only look at the rows of
@@ -260,13 +328,20 @@ pub fn rename_refusal(
     LazyProject::new(config).open(db).refusal(&Rename::of(values))
 }
 
-fn modules_of(config: &Config) -> Modules {
-    let tsconfig = match &config.tsconfig {
+pub(crate) fn modules_of(config: &Config) -> Modules {
+    Modules::new(&config.root, tsconfig_of(config))
+}
+
+pub(crate) fn modules_after(config: &Config, planned: Planned) -> Modules {
+    Modules::after_move(&config.root, tsconfig_of(config), planned)
+}
+
+fn tsconfig_of(config: &Config) -> Tsconfig {
+    match &config.tsconfig {
         config::Tsconfig::Nearest => Tsconfig::Nearest,
         config::Tsconfig::One(path) => Tsconfig::File(path.clone()),
         config::Tsconfig::Off => Tsconfig::None,
-    };
-    Modules::new(&config.root, tsconfig)
+    }
 }
 
 /// `in_file` and `define_in` as the index writes them. A path outside of the

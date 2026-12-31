@@ -126,7 +126,7 @@ impl<'a> SymbolReader<'a> {
         let place = paths::canonical(&self.root.join(path));
         let is_inside = place.starts_with(&self.root) && place.is_file();
         let bytes = is_inside.then(|| fs::read(place).ok()).flatten()?;
-        Some(String::from_utf8_lossy(&bytes).into_owned())
+        Some(codemap_text::text_of(bytes))
     }
 
     fn has_changed(&self, path: &str, text: &str) -> rusqlite::Result<bool> {

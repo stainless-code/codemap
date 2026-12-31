@@ -2,20 +2,23 @@
 //! for each call.
 
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
-    AutoIndexed, Choose, Freshness, Need, Opened, Part, Problem, Running, has_index,
-    has_whole_index, open_current, open_if_current, open_only_imports, open_part,
+    AutoIndexed, Choose, Freshness, KnownFiles, Memory, Need, Opened, Part, Problem, Running,
+    has_index, has_whole_index, open_current, open_if_current, open_only_imports, open_part,
 };
+use codemap_project::git::Identity;
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
 use crate::answer::Failure;
+use crate::checkout::Call;
 use crate::helper::{Done, Helper, Work};
-use crate::server::Call;
+use crate::runs::Runs;
 use crate::watch::Watch;
 
 /// Clients of MCP often give up after 60 s.
@@ -33,6 +36,7 @@ pub(crate) struct Open {
     pub(crate) freshness: Freshness,
     /// Whether the freshness says more than that all is well.
     pub(crate) has_news: bool,
+    pub(crate) files: KnownFiles,
 }
 
 impl Open {
@@ -49,27 +53,32 @@ pub(crate) struct Index {
     /// For the index of another commit
     base_run: Helper,
     pub(crate) watch: Watch,
+    memory: Arc<Memory>,
+    last_question: Mutex<Option<Instant>>,
 }
 
 impl Index {
-    pub(crate) fn new() -> Self {
-        Self { run: Helper::new(), base_run: Helper::new(), watch: Watch::default() }
+    /// Runs end without `needs`.
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<Identity>) -> Self {
+        let memory = Arc::new(Memory::default());
+        Self {
+            run: Helper::new(runs, needs.clone(), Some(Arc::clone(&memory))),
+            base_run: Helper::new(runs, needs, None),
+            watch: Watch::default(),
+            memory,
+            last_question: Mutex::default(),
+        }
     }
 
     /// The index for an answer, up to date unless the config forbids that.
-    pub(crate) fn open(
-        &'static self,
-        config: &Config,
-        need: &Need,
-        call: &Call,
-    ) -> Refusable<Open> {
+    pub(crate) fn open(&self, config: &Config, need: &Need, call: &Call) -> Refusable<Open> {
         self.open_with(config, need, None, call)
     }
 
     /// As [`Self::open`], for a question that needs only some files as long as
     /// there is no index of all. If a run for all is going on, it waits for that.
     pub(crate) fn open_part(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         choose: Choose,
@@ -85,7 +94,7 @@ impl Index {
     /// Nothing of that is left for the next call. So if it takes too long, a run
     /// for the whole index begins, which goes on after this call.
     pub(crate) fn open_imports(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         call: &Call,
@@ -98,7 +107,8 @@ impl Index {
                 let broken = |error: rusqlite::Error| failure_of(&error.into());
                 call.stop.ends_queries_of(&mut db).map_err(broken)?;
                 self.watch.describe(&mut freshness, config.auto_index);
-                return Ok(Open { db, freshness, has_news: true });
+                let files = KnownFiles::default();
+                return Ok(Open { db, freshness, has_news: true, files });
             }
             if call.stop.is_set() {
                 return Err(Failure::cancelled());
@@ -108,12 +118,13 @@ impl Index {
     }
 
     fn open_with(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         choose: Option<Choose>,
         call: &Call,
     ) -> Refusable<Open> {
+        *self.last_question.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         let mut auto_indexed = None;
         let mut need = *need;
         let mut part: Option<Part> = None;
@@ -121,10 +132,15 @@ impl Index {
             if let Some(newer) = newer_version(config) {
                 return Err(newer);
             }
+            let (mut commit, mut files) = (None, KnownFiles::default());
             let opened = if config.auto_index && !need.no_update {
-                let db = open_if_current(config, &need)
+                self.run.wait_for_what_it_saw(call);
+                let current = open_if_current(config, &need, &self.memory)
                     .map_err(|problem| why_unreadable(config, need, &problem))?;
-                db.map(|db| Opened { db, freshness: None })
+                current.map(|current| {
+                    (commit, files) = (Some(current.commit), current.files);
+                    Opened { db: current.db, freshness: None }
+                })
             } else {
                 // A run of this call has stored what was chosen for it.
                 let chosen = || Ok(part.clone());
@@ -141,11 +157,15 @@ impl Index {
                 let has_news = freshness.is_some() || auto_indexed.is_some();
                 let freshness = match freshness {
                     Some(freshness) => freshness,
-                    None => Freshness::read(&db, config).map_err(broken)?,
+                    None => match commit {
+                        Some(commit) => Freshness::read_at(&db, commit),
+                        None => Freshness::read(&db, config),
+                    }
+                    .map_err(broken)?,
                 };
                 let mut freshness = Freshness { auto_indexed, ..freshness };
                 self.watch.describe(&mut freshness, config.auto_index);
-                return Ok(Open { db, freshness, has_news });
+                return Ok(Open { db, freshness, has_news, files });
             }
             let started = Instant::now();
             if part.is_none()
@@ -154,13 +174,14 @@ impl Index {
             {
                 part = choose().map_err(|refusal| failure_of(&refusal.into()))?;
             }
-            let work = Work { command: &[INDEX], config, part: part.as_ref() };
-            let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
-            // A run that was going on may have read a file before its last edit,
-            // or work with other settings, or have failed because of them.
-            need.no_update = is_own;
+            let hands_over = part.is_none();
+            let work = Work { command: &[INDEX], config, part: part.as_ref(), hands_over };
+            let Done { said, is_enough } = self.run.run(work, call, || not_yet(config))?;
+            // Another run may have read a file before its last edit, or work with
+            // other settings, or have failed because of them.
+            need.no_update = is_enough;
             let said = match said {
-                Err(reason) if is_own => return Err(Failure::new(500, reason)),
+                Err(reason) if is_enough => return Err(Failure::new(500, reason)),
                 said => said.unwrap_or_default(),
             };
             auto_indexed = read_report(&said)
@@ -170,12 +191,7 @@ impl Index {
 
     /// The index as it is, for what doesn't depend on the files. Makes one only
     /// if there is none that can be read.
-    pub(crate) fn open_any(
-        &'static self,
-        config: &Config,
-        reader: &str,
-        call: &Call,
-    ) -> Refusable<Open> {
+    pub(crate) fn open_any(&self, config: &Config, reader: &str, call: &Call) -> Refusable<Open> {
         if let Some(newer) = newer_version(config) {
             return Err(newer);
         }
@@ -185,7 +201,7 @@ impl Index {
                 let freshness = freshness.map_or_else(|| Freshness::read(&db, config), Ok);
                 let mut freshness = freshness.map_err(|error| failure_of(&error.into()))?;
                 self.watch.describe(&mut freshness, false);
-                Ok(Open { db, freshness, has_news: false })
+                Ok(Open { db, freshness, has_news: false, files: KnownFiles::default() })
             }
             Err(Problem::Refusal(_)) if config.auto_index => {
                 self.open(config, &Need { no_update: false, ..need }, call)
@@ -194,23 +210,53 @@ impl Index {
         }
     }
 
+    /// What a watcher does after a change. While somebody asks, it looks by itself, so
+    /// that the next question only compares times, and a question that comes meanwhile
+    /// doesn't look once more. Otherwise it leaves that to the run: people edit for
+    /// hours beside a server that they don't use.
+    pub(crate) fn follow_files(&self, config: &Config) -> Refusable<Option<AutoIndexed>> {
+        if self.is_in_use() && self.is_current(config) {
+            return Ok(None);
+        }
+        let done = self.update(config)?;
+        if self.is_in_use() {
+            self.is_current(config);
+        }
+        Ok(done)
+    }
+
+    fn is_in_use(&self) -> bool {
+        const IN_USE: Duration = Duration::from_mins(10);
+        let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
+        last.is_some_and(|last| last.elapsed() < IN_USE)
+    }
+
+    /// Whether there is nothing to do. The next question remembers what this saw.
+    fn is_current(&self, config: &Config) -> bool {
+        self.run.wait_for_rest();
+        let need = Need { reader: "codemap", churn: true, no_update: false };
+        // If it fails, the run or the next question says why.
+        config.auto_index
+            && open_if_current(config, &need, &self.memory).is_ok_and(|current| current.is_some())
+    }
+
     /// Brings the index up to date, also if questions don't. Gives what the run
     /// did, if there was anything to do.
-    pub(crate) fn update(&'static self, config: &Config) -> Refusable<Option<AutoIndexed>> {
+    pub(crate) fn update(&self, config: &Config) -> Refusable<Option<AutoIndexed>> {
         if let Some(newer) = newer_version(config) {
             return Err(newer);
         }
         if !config.auto_index && !has_index(&config.database) {
             return Ok(None);
         }
-        let user = config.user.clone().with_auto_index();
-        let config = &Config { user, ..config.clone() };
-        let work = Work { command: &[INDEX], config, part: None };
+        let config = &with_auto_index(config);
+        let hands_over = self.is_in_use();
+        let work = Work { command: &[INDEX], config, part: None, hands_over };
         loop {
-            let Done { said, is_own } =
+            let Done { said, is_enough } =
                 self.run.run(work, &Call::without_end(config), String::new)?;
             // Another run may have begun before the change.
-            if is_own {
+            if is_enough {
                 return said
                     .map(|report| read_report(&report))
                     .map_err(|reason| Failure::new(500, reason));
@@ -220,15 +266,16 @@ impl Index {
 
     /// Makes the index of another commit, unless it is there. If that is not
     /// possible, whoever opens it gets the reason.
-    pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
-        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config, part: None };
+    pub(crate) fn prepare_base(&self, base: &Base, call: &Call) -> Refusable<()> {
+        let command = &[BASE_INDEX, base.commit];
+        let work = Work { command, config: base.config, part: None, hands_over: false };
         let not_yet = || {
             "The index of the base commit is being built. Repeat the same call in a few seconds."
                 .to_owned()
         };
         while !base.is_there() {
-            let Done { is_own, .. } = self.base_run.run(work, call, not_yet)?;
-            if is_own {
+            let Done { is_enough, .. } = self.base_run.run(work, call, not_yet)?;
+            if is_enough {
                 break;
             }
         }
@@ -242,6 +289,16 @@ impl Index {
         }
         self.base_run.stop();
     }
+}
+
+/// The settings for a run that nobody has asked for. They stay the same if they allow it
+/// already: a question knows by them that the run is enough for it.
+fn with_auto_index(config: &Config) -> Config {
+    let mut config = config.clone();
+    if !config.auto_index {
+        config.user = config.user.with_auto_index();
+    }
+    config
 }
 
 /// A run says on stdout what it did, or nothing if there was nothing to do.
@@ -282,7 +339,7 @@ pub(crate) fn to_write(config: &Config) -> Refusable<Connection> {
         return Err(newer);
     }
     let open = || {
-        let db = codemap_db::open(&config.database)?;
+        let db = codemap_db::open_existing(&config.database)?;
         db.busy_timeout(WRITE_PATIENCE)?;
         Ok(db)
     };
@@ -315,13 +372,31 @@ mod tests {
 
     use super::*;
 
+    fn config(folder: &Path, user: UserConfig) -> Config {
+        Config::resolve(folder, folder, user, &Overrides::default(), &mut |_| {}).unwrap()
+    }
+
+    /// Otherwise a question that joins a run of the watcher looks once more.
+    #[test]
+    fn a_run_of_the_watcher_has_the_settings_of_a_question() {
+        let folder = tempdir().unwrap();
+        let settings = |auto_index: Value| {
+            let user = serde_json::from_value(serde_json::json!({ "autoIndex": auto_index }));
+            let config = config(folder.path(), user.unwrap());
+            (format!("{:?}", config.user), format!("{:?}", with_auto_index(&config).user))
+        };
+        for allowed in [Value::Null, Value::Bool(true)] {
+            let (of_question, of_watcher) = settings(allowed);
+            assert_eq!(of_question, of_watcher);
+        }
+        let (of_question, of_watcher) = settings(Value::Bool(false));
+        assert_ne!(of_question, of_watcher);
+    }
+
     #[test]
     fn a_call_that_waited_too_long_hears_how_far_the_index_is() {
         let folder = tempdir().unwrap();
-        let user = UserConfig::default();
-        let config =
-            Config::resolve(folder.path(), folder.path(), user, &Overrides::default(), &mut |_| {});
-        let config = config.unwrap();
+        let config = config(folder.path(), UserConfig::default());
         assert_eq!(
             not_yet(&config),
             "The index is being built. Repeat the same call in a few seconds."

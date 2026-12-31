@@ -1,32 +1,45 @@
 //! The one door to the disk for everything that decides whether an index is up
 //! to date. See `README.md`.
 
+mod planned;
 mod state;
+mod threads;
+mod unwritten;
 
 use std::cell::RefCell;
-use std::fs::{self, File, Metadata, ReadDir};
-use std::io::{self, Read};
+use std::ffi::OsString;
+use std::fs::{self, DirEntry, File, FileType, Metadata, ReadDir};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 
+pub use planned::{Planned, is_planned};
 pub use state::{Clock, Remembered};
+pub use threads::{both, map};
+pub use unwritten::{Unwritten, beside, unwritten_here, unwritten_path};
 
 thread_local! {
     static OPEN: RefCell<Option<Notes>> = const { RefCell::new(None) };
 }
 
 /// What somebody looked at.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Notes {
     paths: FxHashMap<PathBuf, Was>,
     is_doubtful: bool,
+    has_left_out: bool,
+    /// Folders that nobody may have changed during the look.
+    still: Vec<PathBuf>,
 }
 
 /// Whether something was there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 enum Was {
     There,
+    /// A folder, and nobody has read the names in it. So they may change.
+    Folder,
     Missing,
     /// It came or went during the look.
     Both,
@@ -49,11 +62,7 @@ pub fn is_noting() -> bool {
 pub fn add(notes: Notes) {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
-            open.is_doubtful |= notes.is_doubtful;
-            #[expect(clippy::iter_over_hash_type, reason = "the order doesn't matter")]
-            for (path, was) in notes.paths {
-                open.note(path, was);
-            }
+            open.add(notes);
         }
     });
 }
@@ -68,75 +77,134 @@ pub fn doubt() {
     });
 }
 
+/// No name in the folder may come or go during the look. Whatever happens in it later
+/// doesn't matter. Gives whether there is one.
+pub fn stays_still(folder: &Path) -> bool {
+    let is_there = fs::metadata(folder).is_ok_and(|found| found.is_dir());
+    OPEN.with_borrow_mut(|open| {
+        if let Some(open) = open.as_mut().filter(|_| is_there) {
+            open.still.push(folder.to_owned());
+        }
+    });
+    is_there
+}
+
+/// There are files that the look doesn't depend on, but maybe somebody else. See
+/// [`Remembered::has_left_out`].
+pub fn leave_out() {
+    OPEN.with_borrow_mut(|open| {
+        if let Some(open) = open {
+            open.has_left_out = true;
+        }
+    });
+}
+
 impl Notes {
+    /// Those of a look that belongs to the same one.
+    pub fn add(&mut self, notes: Self) {
+        self.is_doubtful |= notes.is_doubtful;
+        self.has_left_out |= notes.has_left_out;
+        self.still.extend(notes.still);
+        #[expect(clippy::iter_over_hash_type, reason = "the order doesn't matter")]
+        for (path, was) in notes.paths {
+            self.note(path, was);
+        }
+    }
+
     /// A path that counts in another way.
     pub fn forget(&mut self, path: &Path) {
         self.paths.remove(path);
     }
 
     fn note(&mut self, path: PathBuf, was: Was) {
-        self.paths
-            .entry(path)
-            .and_modify(|before| {
-                if *before != was {
-                    *before = Was::Both;
-                }
-            })
-            .or_insert(was);
+        self.paths.entry(path).and_modify(|before| *before = before.and(was)).or_insert(was);
+    }
+}
+
+impl Was {
+    fn and(self, later: Self) -> Self {
+        match (self, later) {
+            (one, other) if one == other => one,
+            (Self::There, Self::Folder) | (Self::Folder, Self::There) => Self::There,
+            _ => Self::Both,
+        }
     }
 }
 
 fn note<T>(path: &Path, found: io::Result<T>) -> io::Result<T> {
+    note_as(path, found, |_| Was::There)
+}
+
+fn note_as<T>(path: &Path, found: io::Result<T>, was: impl FnOnce(&T) -> Was) -> io::Result<T> {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
-            // A file that can't be read is there too.
-            let is_there = found.is_ok() || fs::symlink_metadata(path).is_ok();
-            open.note(path.to_owned(), if is_there { Was::There } else { Was::Missing });
+            let was = match &found {
+                Ok(found) => was(found),
+                // A file that can't be read is there too.
+                Err(_) if fs::symlink_metadata(path).is_ok() => Was::There,
+                Err(_) => Was::Missing,
+            };
+            open.note(path.to_owned(), was);
         }
     });
     found
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    note(path, fs::read(path))
+    or_unwritten(path, note(path, planned::at(path).and_then(fs::read)))
+}
+
+fn or_unwritten(path: &Path, found: io::Result<Vec<u8>>) -> io::Result<Vec<u8>> {
+    found.or_else(|error| unwritten::read(path).unwrap_or(Err(error)))
 }
 
 /// Nothing but text.
 pub fn read_to_string(path: &Path) -> io::Result<String> {
-    note(path, fs::read_to_string(path))
+    String::from_utf8(read(path)?).map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
 }
 
 /// The first bytes, at most so many.
 pub fn read_start(path: &Path, most: u64) -> io::Result<Vec<u8>> {
     let mut start = Vec::new();
-    let read = File::open(path).and_then(|file| file.take(most).read_to_end(&mut start));
-    note(path, read.map(|_| start))
+    let read = planned::at(path)
+        .and_then(File::open)
+        .and_then(|file| file.take(most).read_to_end(&mut start));
+    let mut start = or_unwritten(path, note(path, read.map(|_| start)))?;
+    start.truncate(usize::try_from(most).unwrap_or(usize::MAX));
+    Ok(start)
 }
 
 pub fn open(path: &Path) -> io::Result<File> {
-    note(path, File::open(path))
+    note(path, planned::at(path).and_then(File::open))
 }
 
 /// Follows links.
 pub fn metadata(path: &Path) -> io::Result<Metadata> {
-    note(path, fs::metadata(path))
+    note(path, planned::at(path).and_then(fs::metadata))
 }
 
 pub fn symlink_metadata(path: &Path) -> io::Result<Metadata> {
-    note(path, fs::symlink_metadata(path))
+    note(path, planned::at_itself(path).and_then(fs::symlink_metadata))
 }
 
+/// The disk as it is, also while a move is planned. [`entries`] knows better.
 pub fn read_dir(path: &Path) -> io::Result<ReadDir> {
     note(path, fs::read_dir(path))
 }
 
 pub fn read_link(path: &Path) -> io::Result<PathBuf> {
-    note(path, fs::read_link(path))
+    note(path, planned::at_itself(path).and_then(fs::read_link))
 }
 
 /// Without the `\\?\` that Windows puts in front.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    note(path, dunce::canonicalize(path))
+    if let Some(real) = unwritten_path(path) {
+        return Ok(real);
+    }
+    note_as(path, planned::real(path), |found| match fs::symlink_metadata(found) {
+        Ok(found) if found.is_dir() => Was::Folder,
+        _ => Was::There,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,16 +219,25 @@ pub enum Kind {
 /// What is there, behind a link too. Whoever only asks whether something is there
 /// asks this: a file that counts without being on the disk needs only one place.
 pub fn kind(path: &Path) -> io::Result<Kind> {
-    metadata(path).map(|found| Kind::of(&found))
+    if let Some(kind) = unwritten::kind(path) {
+        return Ok(kind);
+    }
+    let found = planned::at(path).and_then(fs::metadata);
+    note_as(path, found.map(|found| Kind::from(found.file_type())), |kind| kind.was())
 }
 
 /// The same for a link itself.
 pub fn own_kind(path: &Path) -> io::Result<Kind> {
-    symlink_metadata(path).map(|found| Kind::of(&found))
+    if let Some(kind) = unwritten::kind(path) {
+        return Ok(kind);
+    }
+    let found = planned::at_itself(path).and_then(fs::symlink_metadata);
+    note_as(path, found.map(|found| Kind::from(found.file_type())), |kind| kind.was())
 }
 
-impl Kind {
-    fn of(found: &Metadata) -> Self {
+impl From<FileType> for Kind {
+    #[expect(clippy::filetype_is_file, reason = "a pipe is something else")]
+    fn from(found: FileType) -> Self {
         if found.is_file() {
             Self::File
         } else if found.is_dir() {
@@ -170,6 +247,12 @@ impl Kind {
         } else {
             Self::Other
         }
+    }
+}
+
+impl Kind {
+    fn was(self) -> Was {
+        if self == Self::Folder { Was::Folder } else { Was::There }
     }
 }
 
@@ -185,8 +268,44 @@ pub fn is_dir(path: &Path) -> bool {
     kind(path).is_ok_and(|kind| kind == Kind::Folder)
 }
 
+/// What a folder has, as the disk spells it, in no particular order. A link is
+/// a link. Nothing for a folder that can't be read.
+pub fn entries(folder: &Path) -> Vec<(String, Kind)> {
+    let text = |name: OsString| name.to_string_lossy().into_owned();
+    let kind_of = |name: &String| own_kind(&folder.join(name)).unwrap_or(Kind::Other);
+    if let Some(names) = planned::names(folder) {
+        let names = note(folder, names).unwrap_or_default();
+        return names.into_iter().map(text).map(|name| (name.clone(), kind_of(&name))).collect();
+    }
+    let on_disk = read_dir(folder).into_iter().flatten().flatten();
+    let entry =
+        |entry: DirEntry| Some((text(entry.file_name()), Kind::from(entry.file_type().ok()?)));
+    let mut entries: FxHashMap<String, Kind> = on_disk.filter_map(entry).collect();
+    for name in unwritten::names(folder) {
+        entries.entry(name).or_insert_with_key(kind_of);
+    }
+    entries.into_iter().collect()
+}
+
+/// Whether it is a name of the null device on Windows. The disk says nothing about it
+/// there, and a folder in front of it changes the name. Elsewhere it is a path like any
+/// other.
+pub fn is_null_on_windows(path: &Path) -> bool {
+    // Git for Windows knows the last one, too.
+    let names = ["NUL", r"\\.\NUL", "/dev/null"];
+    cfg!(windows) && names.iter().any(|name| path.as_os_str().eq_ignore_ascii_case(name))
+}
+
+/// Whether a program has marked the folder as its cache, as Cargo does with `target`.
+/// Nothing in it says anything about the project.
+/// <https://bford.info/cachedir/>
+pub fn is_cache(folder: &Path) -> bool {
+    const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+    let tag = read_start(&folder.join("CACHEDIR.TAG"), SIGNATURE.len() as u64);
+    tag.is_ok_and(|tag| tag == SIGNATURE)
+}
+
 /// The names in a folder as the disk spells them, in no particular order.
 pub fn names(folder: &Path) -> Vec<String> {
-    let entries = read_dir(folder).into_iter().flatten().flatten();
-    entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+    entries(folder).into_iter().map(|(name, _)| name).collect()
 }

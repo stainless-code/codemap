@@ -224,7 +224,8 @@ impl<'a> Run<'a> {
             search_bounds: self.limits.search_bounds.as_ref(),
             ..Question::default()
         };
-        let Found { rows, warnings, grown } = self.find(question, scope)?.map_err(from_source)?;
+        let Found { rows, warnings, grown } =
+            self.find(gate, question, scope)?.map_err(from_source)?;
         let rows = self.with_signals(rows, question, &values).map_err(from_source)?;
 
         let group = recipe.and_then(|recipe| recipe.group.as_ref());
@@ -248,7 +249,12 @@ impl<'a> Run<'a> {
     }
 
     /// The outer error is about the scope, the inner one about the query.
-    fn find(&self, question: Question, scope: Scope) -> Result<Result<Found, String>, String> {
+    fn find(
+        &self,
+        gate: &Gate,
+        question: Question,
+        scope: Scope,
+    ) -> Result<Result<Found, String>, String> {
         if let Scope::Introduced(_) = scope
             && let Some(reason) = why_no_base(question.sql)
         {
@@ -256,16 +262,28 @@ impl<'a> Run<'a> {
                 "scope \"introduced\": {reason}, so there is nothing to compare with. Use scope \"changed\" or \"all\"."
             ));
         }
-        Ok(self.find_rows(question, scope))
+        Ok(self.find_rows(gate, question, scope))
     }
 
-    fn find_rows(&self, question: Question, scope: Scope) -> Result<Found, String> {
+    /// Whether the change also changes the setting that is wrong. The new one
+    /// counts after the merge, so whoever renames a folder and the pattern for
+    /// it together isn't stopped by the old pattern.
+    fn is_repaired(&self, gate: &Gate, setting: &str) -> bool {
+        let Some(base) = &self.limits.base else { return false };
+        let GateChanges::Read { gates, settings } = &base.changes else { return false };
+        settings.iter().any(|changed| changed == setting)
+            || setting == "params" && gates.iter().any(|changed| changed.name == gate.name)
+    }
+
+    fn find_rows(&self, gate: &Gate, question: Question, scope: Scope) -> Result<Found, String> {
         // Without a file to search, there is nothing to complain about.
         let question = Question { may_have_no_files: true, ..question };
         let now = question.prepare(&self.db, self.config)?;
         let mut rows = now.rows()?.into_objects();
-        let notices = now.notices_without_cut()?;
-        if let Some(reason) = notices.not_measured {
+        let mut notices = now.notices_without_cut()?;
+        let is_repaired =
+            notices.wrong_setting.is_some_and(|setting| self.is_repaired(gate, setting));
+        if let Some(reason) = notices.not_measured.take().filter(|_| !is_repaired) {
             return Err(reason);
         }
         let mut warnings = notices.in_words();
@@ -277,8 +295,8 @@ impl<'a> Run<'a> {
                 now.only(files).cut_notice(Some(&rows))
             }
             Scope::Introduced(base) => {
-                let Then { index, files } = base;
-                let then = Question { files: files.as_deref(), ..question }
+                let Then { index, files, .. } = base;
+                let then = Question { files: files.as_deref(), texts: Some(base), ..question }
                     .prepare(&index.db, &index.config)?;
                 if let Some(reason) = then.why_not_measured()? {
                     return Err(format!(

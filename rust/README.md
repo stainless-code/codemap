@@ -18,6 +18,7 @@ crates/codemap_glob     finds files by patterns
 crates/codemap_impact   who calls what, the way from one function to another, what is around a symbol
 crates/codemap_index    a full run: reads all files and fills the index
 crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelte, Astro and MDX
+crates/codemap_lockfiles which packages differ between two lock files
 crates/codemap_mentions which texts name a file that nothing imports
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
@@ -36,7 +37,10 @@ tasks/compare.ts        compares two indexes row by row
 tasks/compare-impact.ts compares the answers of impact in both versions
 tasks/extract           prints what single files hold, for the comparison
 tasks/modules           fills the part of codemap_modules in an index again
+tasks/moves.ts          moves files and folders of a project at random and back, with `tsc` as the judge
 tasks/names             runs codemap_names on an index, and on shaken ones
+tasks/renames-checked.ts
+                        renames random things in a project and back, with `tsc` as the judge
 tasks/updates.ts        edits a project at random; an updated index has to equal a new one
 ../npm                  the list of platforms, the npm packages, archives and the formula
 ```

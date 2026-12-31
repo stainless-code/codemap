@@ -44,40 +44,41 @@ Most arguments are the options of the command with the same name, written with `
 
 | Tool | Gives you | Arguments |
 | --- | --- | --- |
-| `context` | An overview of the project, to start with | `compact`, `intent`, `include_snippets`, `include_codebase_map` |
-| `show` | Where a name is defined, with `source` also the code | `name`, `kind`, `in`, `query`, `source` |
-| `impact` | Who uses a function, class or file, and what it uses | `target` (required), `direction`, `via`, `depth`, `limit`, `in`, `skip_via_base`, `summary`, `format` |
-| `trace` | The shortest way from one function to another | `from` (required), `to` (required), `max_depth`, `via`, `budget_chars` |
-| `explore` | A function with its callers and what it calls, with their code | `names` (required), `in`, `depth`, `kind`, `budget_chars` |
-| `search` | Lines with a text in any file, and the function around each | `texts` (required), `regex`, `ignore_case`, `whole_word`, `in`, `only`, `context`, `limit`, `format` |
+| `context` | An overview of the project, to start with | `compact`, `intent`, `include_snippets`, `include_codebase_map`, `root` |
+| `show` | Where a name is defined, with `source` also the code | `name`, `kind`, `in`, `query`, `source`, `root` |
+| `impact` | Who uses a function, class or file, and what it uses | `target` (required), `direction`, `via`, `depth`, `limit`, `in`, `skip_via_base`, `summary`, `format`, `root` |
+| `trace` | The shortest way from one function to another | `from` (required), `to` (required), `max_depth`, `via`, `budget_chars`, `root` |
+| `explore` | A function with its callers and what it calls, with their code | `names` (required), `in`, `depth`, `kind`, `budget_chars`, `root` |
+| `search` | Lines with a text in any file, and the function around each | `texts` (required), `regex`, `ignore_case`, `whole_word`, `in`, `only`, `context`, `limit`, `format`, `root` |
 
 ### Ask with recipes and SQL
 
 | Tool | Gives you | Arguments |
 | --- | --- | --- |
-| `query_recipe` | One of the [recipes](/recipes) | `recipe` (required), `summary`, `changed_since`, `group_by`, `format`, `badge_style`, `baseline`, `params`, `position`, `base` |
-| `query` | Your own [SQL](/concepts/schema-overview) | `sql` (required), `summary`, `changed_since`, `group_by`, `format`, `badge_style`, `baseline`, `texts`, `regex`, `ignore_case`, `whole_word`, `in` |
-| `query_batch` | Several queries at once | `statements` (required), `summary`, `changed_since`, `group_by` |
+| `query_recipe` | One of the [recipes](/recipes) | `recipe` (required), `summary`, `changed_since`, `group_by`, `format`, `badge_style`, `baseline`, `params`, `position`, `base`, `root` |
+| `query` | Your own [SQL](/concepts/schema-overview) | `sql` (required), `summary`, `changed_since`, `group_by`, `format`, `badge_style`, `baseline`, `texts`, `regex`, `ignore_case`, `whole_word`, `in`, `root` |
+| `query_batch` | Several queries at once | `statements` (required), `summary`, `changed_since`, `group_by`, `root` |
 
 ### Check a change
 
 | Tool | Gives you | Arguments |
 | --- | --- | --- |
-| `changes` | What a branch changed, and who uses that | `base`, `limit`, `format` |
-| `affected` | The tests to run | `paths`, `changed_since`, `test_glob`, `max_depth`, `test_glob_only` |
-| `gate` | Whether the [gates](#gate-evaluation) are within their limits | `base`, `format` |
-| `decision_surface` | Rows with ids that a review [can cite](#citing-findings) | `recipe`, `sql`, `params`, `changed_since` |
-| `verify` | Whether cited rows are still true | `surface` (required), `cite`, `text` |
+| `changes` | What a branch changed, and who uses that | `base`, `limit`, `format`, `root` |
+| `affected` | The tests to run | `paths`, `packages`, `changed_since`, `test_glob`, `max_depth`, `test_glob_only`, `root` |
+| `gate` | Whether the [gates](#gate-evaluation) are within their limits | `base`, `format`, `root` |
+| `decision_surface` | Rows with ids that a review [can cite](#citing-findings) | `recipe`, `sql`, `params`, `changed_since`, `root` |
+| `verify` | Whether cited rows are still true | `surface` (required), `cite`, `text`, `root` |
 
 ### Write something
 
 | Tool | Gives you | Arguments |
 | --- | --- | --- |
-| `apply` | Writes edits into your files, from a recipe or your own `rows`. [Apply edits](/reference/apply) | `recipe`, `rows`, `params`, `dry_run`, `yes`, `force`, `until_empty`, `max_passes`, `commit_message` |
-| `ingest_coverage` | Loads a [coverage report](/guides/coverage-churn) | `path` (required), `runtime` |
-| `save_baseline` | Saves the rows of a query as a [list](/reference/cli#saved-lists) | `name` (required), `sql`, `recipe`, `params` |
-| `list_baselines` | Names the saved lists |  |
-| `drop_baseline` | Deletes one | `name` (required) |
+| `apply` | Writes edits into your files, from a recipe or your own `rows`. [Apply edits](/reference/apply) | `recipe`, `rows`, `params`, `dry_run`, `yes`, `force`, `until_empty`, `max_passes`, `commit_message`, `root` |
+| `move` | [Moves a file or a folder](/guides/move) and corrects the imports | `from` (required), `to` (required), `dry_run`, `yes`, `commit_message`, `root` |
+| `ingest_coverage` | Loads a [coverage report](/guides/coverage-churn) | `path` (required), `runtime`, `strip_prefix`, `root` |
+| `save_baseline` | Saves the rows of a query as a [list](/reference/cli#saved-lists) | `name` (required), `sql`, `recipe`, `params`, `root` |
+| `list_baselines` | Names the saved lists | `root` |
+| `drop_baseline` | Deletes one | `name` (required), `root` |
 
 {/* end */}
 

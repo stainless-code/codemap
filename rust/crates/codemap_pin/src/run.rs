@@ -125,7 +125,10 @@ fn replace_with(mut command: Command) -> std::io::Error {
     // The console tells both, and the other program decides what it means.
     let ignored = Arc::new(AtomicBool::new(false));
     drop(signal_hook::flag::register(signal_hook::consts::SIGINT, ignored));
-    match command.status() {
+    let running = command.spawn();
+    // The other one has its own, and decides itself how long it stays there.
+    program::leave_this_folder();
+    match running.and_then(|mut running| running.wait()) {
         #[expect(clippy::exit, reason = "the other program did all the work")]
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(error) => error,

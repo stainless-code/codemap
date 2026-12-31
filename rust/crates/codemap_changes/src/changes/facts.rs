@@ -21,6 +21,7 @@ use super::exports::{
 use super::files::{find_files_without_change, sort_files};
 use super::lost_uses::find_lost_uses;
 use super::nearest_test::{NearestTests, Packages};
+use super::open_aliases::OpenAliases;
 use super::packages::find_changed_packages;
 use super::positions::{Measure, Positions};
 use super::unread::Unread;
@@ -135,6 +136,10 @@ pub struct Complexity {
 pub struct PossibleUses {
     pub count: usize,
     pub first: Vec<Place>,
+    /// Imports such as `$lib/api` that lead to no file. The uses are there if they
+    /// mean this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub through_unresolved: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
@@ -154,7 +159,11 @@ pub struct Unknown {
     pub not_parsed: Vec<String>,
     pub not_in_base_index: Vec<String>,
     pub outside_project: usize,
+    /// In the changed files.
     pub unresolved_imports: Vec<UnresolvedImport>,
+    /// In other files, and they may mean a changed one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub may_import_change: Vec<UnresolvedImport>,
     pub is_coverage_measured: bool,
 }
 
@@ -186,7 +195,15 @@ pub(super) fn describe_change(
         packages.iter().flat_map(|one| &one.package_files).map(|file| &*file.file_path).collect();
     let sorted = sort_files(&before, &now, files, &compared_manifests)?;
     let Changes { changes, only_comments } = compare_declarations(&before, &now, &sorted.compared)?;
-    let ranked = rank(&before, &now, &changes, &paths)?;
+    let modules = Modules::new(&config.root, codemap_index::tsconfig(config));
+    let aliases = OpenAliases::read(now.db, &modules, &paths)?;
+    let ranked = rank(
+        &before,
+        &now,
+        &changes,
+        &paths,
+        [&OpenAliases::read(before.db, &modules, &paths)?, &aliases],
+    )?;
     let removed_in_use = find_removed_exports_in_use(before.db, now.db, &paths)?;
     let settled = find_settled(before.db, &ranked, &removed_in_use, &paths)?;
     let (settled, worth_listing): (Vec<_>, Vec<_>) =
@@ -201,7 +218,6 @@ pub(super) fn describe_change(
         all.filter(|change| change.kind == kind).count()
     };
     let (import_cycles, grown_cycles) = compare_import_cycles(before.db, now.db, files)?;
-    let modules = Modules::new(&config.root, codemap_index::tsconfig(config));
 
     Ok(ChangeFacts {
         files: Files {
@@ -223,7 +239,7 @@ pub(super) fn describe_change(
         import_cycles,
         grown_cycles,
         lost_last_use: find_lost_uses(&before, &now, &modules, files, &changes, &mut unread)?,
-        list: describe_listed(now.db, config, listed, &paths)?,
+        list: describe_listed(now.db, config, listed, &paths, &aliases)?,
         left_out: left_out.iter().map(|ranked| 1 + ranked.methods().len()).sum(),
         removed_without_use_outside: settled
             .into_iter()
@@ -238,6 +254,7 @@ pub(super) fn describe_change(
         unknown: Unknown {
             settings: settings.unknown,
             unresolved_imports: read_unresolved_imports(now.db, &modules, &sorted.compared)?,
+            may_import_change: aliases.imports(),
             is_coverage_measured: now.db.prepare("SELECT 1 FROM coverage LIMIT 1")?.exists([])?,
             without_code: sorted.without_code,
             not_indexed: sorted.not_indexed,
@@ -308,6 +325,7 @@ fn rank(
     now: &Side,
     changes: &[Change],
     paths: &IndexSet<String>,
+    [aliases_before, aliases_now]: [&OpenAliases; 2],
 ) -> Result<Vec<Ranked>, Problem> {
     let all: Vec<&Change> = changes
         .iter()
@@ -315,14 +333,14 @@ fn rank(
         .collect();
     let mut uses: FxHashMap<*const Declaration, FoundUses> = FxHashMap::default();
     let mut present = Vec::new();
-    for (side, is_gone) in [(before, true), (now, false)] {
+    for (side, is_gone, aliases) in [(before, true, aliases_before), (now, false, aliases_now)] {
         let declarations: Vec<&Rc<Declaration>> = all
             .iter()
             .filter(|change| (change.kind == Kind::Removed) == is_gone)
             .map(|change| change.declaration())
             .collect();
         let used: Vec<&dyn Used> = declarations.iter().map(|one| &***one as &dyn Used).collect();
-        let found = find_uses(side, &used, paths)?;
+        let found = find_uses(side, &used, paths, aliases)?;
         uses.extend(declarations.iter().map(|one| Rc::as_ptr(one)).zip(found));
         present = declarations;
     }
@@ -425,6 +443,7 @@ fn read_unresolved_imports(
 struct Listing<'a> {
     positions: Positions,
     nearest: NearestTests<'a>,
+    aliases: &'a OpenAliases,
     coverage: FxHashMap<i64, Option<f64>>,
 }
 
@@ -433,6 +452,7 @@ fn describe_listed(
     config: &Config,
     listed: &[&Ranked],
     paths: &IndexSet<String>,
+    aliases: &OpenAliases,
 ) -> rusqlite::Result<Vec<DeclarationFacts>> {
     let ids = listed
         .iter()
@@ -444,6 +464,7 @@ fn describe_listed(
     let mut listing = Listing {
         positions: Positions::read(db)?,
         nearest: NearestTests::new(db, packages, paths)?,
+        aliases,
         coverage: read_coverage(db, list(ids))?,
     };
     listed.iter().map(|ranked| listing.describe(ranked)).collect()
@@ -471,7 +492,12 @@ impl Listing<'_> {
         let (before, after) = (before.as_deref(), after.as_deref());
         let nearest_test = match after {
             Some(after) if found.uses.test_files.is_empty() && !is_type(&after.kind) => {
-                self.nearest.of(&after.file_path)?.map_or(Nearest::None, Nearest::Test)
+                match self.nearest.of(&after.file_path)? {
+                    Some(nearest) => Nearest::Test(nearest),
+                    // A test may reach it through one of them.
+                    None if self.aliases.may_lead_to(&after.file_path) => Nearest::Unasked,
+                    None => Nearest::None,
+                }
             }
             _ => Nearest::Unasked,
         };
@@ -524,6 +550,7 @@ impl Listing<'_> {
             possible_uses: PossibleUses {
                 count: found.possible_uses.len(),
                 first: found.possible_uses.iter().take(3).cloned().collect(),
+                through_unresolved: found.open_aliases.iter().cloned().collect(),
             },
             nearest_test,
             coverage_pct: after.and_then(|after| {

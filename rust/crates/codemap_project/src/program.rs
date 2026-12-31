@@ -28,6 +28,17 @@ fn open_no_window(command: &mut Command) {
 #[cfg(not(windows))]
 const fn open_no_window(_: &mut Command) {}
 
+/// Goes to the top of the disk, for a server that needs no relative path any more.
+///
+/// As long as a program works in a folder, Windows lets nobody delete or rename it, and
+/// a server is often started in a worktree. Elsewhere a program may work in a folder
+/// that is gone, and on macOS `env::current_exe` can be a path from there.
+pub fn leave_this_folder() {
+    if cfg!(windows) {
+        drop(std::env::set_current_dir(r"\"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

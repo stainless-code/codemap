@@ -129,6 +129,7 @@ fn run(args: &Args) -> Result<ExitCode, Refusal> {
             }
         }
         Some("apply" | "rename") => return apply::run(&project),
+        Some("move") => return apply::run_move(&project),
         _ => return index::run(&project),
     }
     Ok(ExitCode::SUCCESS)

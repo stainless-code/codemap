@@ -14,7 +14,7 @@ let tests = affected(&db, &project, &AffectedQuestion { changed: &changed, ..Def
 
 One function for each question. It takes the open index and gives data for `serde`. As JSON, the data is what `--json` and the servers give today; `Impact` also has a `Display`, the text of the command. `Problem::Refused` is a question that can't be answered as it is asked.
 
-Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `ClassMembers`, `find_symbols`, `untied_uses` (what the list of `find-symbol-references` can miss), `walk_with_packages` and the shared conditions in `sql`.
+Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `lost_imports` (which export an import means whose file isn't there), `ClassMembers`, `find_symbols`, `untied_uses` (what the list of `find-symbol-references` can miss), `walk_with_packages` and the shared conditions in `sql`.
 
 ## How it works
 
@@ -24,6 +24,20 @@ Other crates also use `find_module_object_uses`, `all_module_object_uses` (the r
 4. **`answer`** puts it together, sorts the near rows first and says in words how many, how sure and where.
 
 **`affected`** follows the imports from the changed files up to the tests. Two ways don't go through the index: a deleted file, whose importers are found by where their imports could have led (`GonePaths` in `codemap_modules`), and a package of the project that is only imported as a whole, because the import ends at its build (`PackageDependents`, also there).
+
+A test can need a file that it doesn't import. Each kind has its place, and all of them give more edges for the walk or more tests at its end:
+
+| Module       | Who loads the file                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| `loaded`     | pytest and Python: `conftest.py`, `__init__.py`                                                    |
+| `setups`     | the test runner: its config, and what the config or a test script names                            |
+| `by_path`    | code that has its path: workers, child processes, `require.resolve`, and mocks in `__mocks__`      |
+| `conditions` | whoever runs with another condition of `imports` or `exports`, or with an alias of the test runner |
+| `named`      | code that has the name of a package as a text, such as `loadPackage("mqtt")`                       |
+
+They choose too many tests rather than too few, and what they can't read leaves the answer open. `setups`, `by_path` and `named` read texts and no syntax tree, and only of files that can matter: the index knows who uses names such as `Worker`.
+
+A changed lock file or `package.json` stands for the packages that differ (`updates.rs`): whoever imports one of them comes first on the way to the tests. `codemap_lockfiles` compares, the tables `package_imports` and `declared_packages` say who imports. What nobody can know, such as what a plugin of a config reaches, is a warning, and the answer stays open (`"unresolved"`).
 
 The longer queries are `.sql` files beside the code that asks them, with shared conditions in `{braces}`. Rows without an `ORDER BY` come in the order of the joins, which `CROSS JOIN` fixes.
 
@@ -70,6 +84,22 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 
+- **`impact` on a constant, a type or an enum says which imports it can't follow,** as it does for a function: `Uses may be missing: 3 files import its name from a path that leads to no file, first …`. The TypeScript version says only `codemap knows of no use of it`.
+- **`affected` names imports through an alias that nobody can follow,** if they may mean a file that the change reaches. SvelteKit and Nuxt write the tsconfig with `$lib` or `~` when somebody installs the dependencies. In a fresh checkout of huggingface/chat-ui, 2,510 imports lead nowhere, and for `src/lib/APIClient.ts` the TypeScript version just says that no test file imports it. Here `summary.terminated_by` is `unresolved`, and the answer adds:
+
+  ```text
+  codemap affected: `$lib/APIClient` in src/lib/components/NavMenu.svelte and 14 more imports lead to no file, and may mean ones that this change reaches, so tests may be missing.
+  ```
+
+- **`impact` names an import that leads to the target only under a condition.** With `"#state": { "browser": "./client.js", "default": "./server.js" }` in a `package.json`, the index follows an import of `#state` to `server.js`. For `update` in `client.js`, the TypeScript version says that nobody may call it. Here follows ``1 file imports it only under the condition `browser`, first src/index.js:1``, in JSON as `conditional_imports` in `not_checked`. It reads only the `package.json` files above the target. `uses_under_conditions` gives all of these uses for the lists of unused code.
+- **`affected` counts files that no test imports:** setup files, configs of a test runner, workers, child processes, mocks and all conditions of a package (see above). `a.test.mjs`, `.mts`, `.cjs` and `.cts` are tests too. The TypeScript version says "No test file imports" them.
+
+  Compared with the files that each test really loads in Vitest, in three projects: all pairs of file and test are in the lists for nest (48,549) and hono (2,469). In xstate 22 of 13,588 are missing, and those answers are `unresolved`.
+
+- **`affected` on a lock file answers for its packages, and `--package` asks for one by name (#839).** The TypeScript version says "No test file imports `pnpm-lock.yaml`", which looks like an answer.
+
+- **`affected` knows every test by its name,** also `a.test.mjs`, `.cjs`, `.mts` and `.cts`. The TypeScript version takes these only if they have a `describe`, `it` or `test`. So for a test that only has `assert(…)`, it says `No test file imports …`. rolldown has hundreds of them, called `_test.mjs`.
+
 - **`affected` refuses a path that was never there.** `codemap affected src/nope.ts` ends with 1:
 
   ```text
@@ -92,13 +122,33 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   `call-path`. TypeScript prints every column of that recipe, which no published
   type could name.
 
-## Not better yet
+- **A list is only called complete if nobody else can hold the function (#779, #817).** The TypeScript version says "codemap knows of no place that may call it" for all of these:
+  - an object that no name leads to: `register({ save() {} })`, `return { save() {} }`, `export default { save() {} }`, `self.onmessage = …`. Whoever gets it can call the function.
+  - a default export or a part of an object that is handed on: `register(handlers.part)`. The answer names that line.
+  - `const { save } = await import(path)`: the answer names the line. For `default`, only lines in the package of the file count.
+  - `(x as any)[Keys.Run]()` with `const Keys = { Run: "save" }`: the call is possible.
 
-The rare shapes of #779 and #817 get the same answers as from the TypeScript version. They don't name the place that may call the function:
+  - what code outside of the index calls. For certain: `toJSON`, `then` and the like by JavaScript, and a function with a decorator (`@Get() list() {}`). If no certain caller is known, also:
+    - a member of a class that has a decorator, or that extends or implements something from a package (`componentDidMount`)
+    - a class that a decorator gets as a type: `add(@Body() dto: OrderDto)`
+    - what a published package offers, and the exports of a file that a framework or a tool finds by its name, such as `GET` in `route.ts`
+    - an export of a file that nothing imports: a migration, or a setup file that a config names
 
-- `const s = hooks.save; s()`, and a local `let save` that `hooks.save` replaces later.
-- `(x as any)[Keys.Run]()` with a key from an object, on an object of unknown class.
-- A default export or a part of an object that is handed on: `register(handlers.part)`.
-- `const { save } = require(path)` with a path of the run time.
+    With a certain caller, nobody takes the function for unused, and most answers in a NestJS project would have such a sentence.
 
-`(Dialog as any).Root = 1` gets a hint that nobody needs, because the index doesn't know the cast.
+  `tests/never_complete.rs` combines 19 ways to hand out a function with 10 to get it and 23 to use it. In six projects, 274 of 14,898 answers are no longer called complete. Up to five uses of the name on unknown objects are named with their lines.
+
+- **An answer without a caller and without a use names the lines that break when somebody deletes the thing.** With `export { f } from "./a"` in `index.ts`, and an import in `b.ts` that nothing uses, the TypeScript version ends after `codemap knows of no place that may call it.` Here follows `2 lines in 2 files still import it or pass it on, and break without it, first b.ts:1.` In JSON it's `still_named`. That goes for functions, classes, constants, types and enums, also through several files. `export * from "./a"` still works without `f`, so it isn't named.
+
+- **`new Store()` calls the constructor of `Store`.** `impact Store.constructor` lists who creates the class or one below without a constructor of its own, and the steps behind a function go on through the constructors that call it. The TypeScript version ends there.
+
+- **A place that may call the function is named, also if its function is in the list already.** In `entry() { helper(); api.save(); }`, `helper` leads to `save` for certain, and `api.save()` may be another call of it. The TypeScript version leaves the second one out and calls the list complete.
+
+- **`const { save: a, open: b } = require("./api")` uses both.** The TypeScript version only sees the last one, also with `await import("./api")`, so `save` seems unused. `tests/taken_by_loads.rs` has 74 ways to take something out of a loaded module.
+
+- **A constant is not called unused if something gets its whole module,** as in `register(require("./config"))`. The answer names the place.
+
+## Known limits
+
+- **`x[key]()` with an unknown key on an unknown object** can be any function in any object. An answer doesn't mention it, or every answer would.
+- **`use((await import(path)).api)`**: that a whole object is taken out of an unknown file and handed on is only seen if it gets a name.

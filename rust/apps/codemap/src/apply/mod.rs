@@ -1,6 +1,7 @@
 //! `codemap apply` and `codemap rename`: change files.
 
 mod args;
+mod moving;
 mod print;
 mod rename;
 
@@ -27,6 +28,8 @@ use args::{Options, Source};
 const HELP: &str = include_str!("help.txt");
 const RENAME_HELP: &str = include_str!("rename-help.txt");
 const READER: &str = "This apply";
+
+pub(crate) use moving::run as run_move;
 
 pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
     let (command, args) = project.args.rest.split_first().expect("the command itself");
@@ -85,7 +88,8 @@ fn run_recipe(config: &Config, options: &Options, id: &str) -> Result<Option<Ans
     let Some(recipe) = catalog.find(id) else {
         return Err(Problem::Refused(catalog.unknown(id, "codemap apply")));
     };
-    let values = recipe.resolve(&options.params, Some(&config.root)).map_err(Problem::Refused)?.0;
+    let values =
+        recipe.resolve_edits(&options.params, Some(&config.root)).map_err(Problem::Refused)?.0;
     let actions = recipe.actions.as_ref().filter(|actions| !actions.is_empty());
     let is_fixable = |action: &Action| action.get("auto_fixable") == Some(&true.into());
     let is_settled = options.is_dry_run || options.is_agreed;

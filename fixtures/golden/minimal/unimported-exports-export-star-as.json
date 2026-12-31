@@ -3,16 +3,12 @@
     "name": "OldGroup",
     "kind": "value",
     "file_path": "packages/kit/src/radio-old.ts",
+    "line_start": 1,
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "is_default": 0,
-    "re_export_source": null,
-    "used_in_file": 0,
     "exported_by": null,
-    "is_entry_file": 0,
-    "entry_rule": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
+    "is_default": 0,
+    "re_export_source": null
   }
 ]

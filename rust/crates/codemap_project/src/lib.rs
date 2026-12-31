@@ -26,7 +26,7 @@ pub use files::{
     pick_files,
 };
 pub use folders::look_at_folders;
-pub use git_rules::look_at_rules_of_git;
+pub use git_rules::{look_at_files_of_git, look_at_settings_of_git};
 pub use repositories::repositories_left_out;
 pub use root::{ProjectRoot, choose_root};
 pub use spelling::{DiskSpelling, fold};

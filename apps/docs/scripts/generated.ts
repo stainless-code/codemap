@@ -3,9 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { MCP_TOOL_NAMES } from "../../../src/application/mcp-tool-allowlist";
 import { loadAllRecipes } from "../../../src/application/recipes-loader";
-import * as handlers from "../../../src/application/tool-handlers";
 import { createTables } from "../../../src/db";
 import { recipeGroups } from "./recipe-questions";
 import { tableGroups } from "./table-notes";
@@ -193,34 +191,38 @@ function compareNames(file: string, there: string[], named: string[]): void {
   }
 }
 
-function argumentsOfTool(tool: string): string {
-  const name = `${tool.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())}ArgsSchema`;
-  const schema = (handlers as Record<string, unknown>)[name] as {
-    shape: Record<
-      string,
-      { safeParse: (value: unknown) => { success: boolean } }
-    >;
-  };
-  return Object.entries(schema.shape)
-    .map(([argument, type]) =>
-      type.safeParse(undefined).success
-        ? `\`${argument}\``
-        : `\`${argument}\` (required)`,
+interface Tool {
+  name: string;
+  inputSchema: { properties: Record<string, unknown>; required?: string[] };
+}
+
+function argumentsOfTool({ inputSchema }: Tool): string {
+  return Object.keys(inputSchema.properties)
+    .map((argument) =>
+      inputSchema.required?.includes(argument)
+        ? `\`${argument}\` (required)`
+        : `\`${argument}\``,
     )
     .join(", ");
 }
 
 function tools(): string {
+  const folder = join(root, "rust/crates/codemap_serve/src/tools");
+  const list = ["tools.json", "own-tools.json"].flatMap((file) => {
+    const text = readFileSync(join(folder, file), "utf8");
+    return (JSON.parse(text) as { tools: Tool[] }).tools;
+  });
+  const toolsByName = new Map(list.map((tool) => [tool.name, tool]));
   compareNames(
     "tool-notes.ts",
-    [...MCP_TOOL_NAMES],
+    [...toolsByName.keys()],
     toolGroups.flatMap((group) => Object.keys(group.tools)),
   );
   return toolGroups
     .map(({ title, tools: entries }) => {
       const rows = Object.entries(entries).map(
         ([name, text]) =>
-          `| \`${name}\` | ${text} | ${argumentsOfTool(name)} |`,
+          `| \`${name}\` | ${text} | ${argumentsOfTool(toolsByName.get(name)!)} |`,
       );
       return `### ${title}\n\n| Tool | Gives you | Arguments |\n| --- | --- | --- |\n${rows.join("\n")}`;
     })

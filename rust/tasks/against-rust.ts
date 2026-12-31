@@ -4,10 +4,13 @@ import * as childProcess from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { noteEachTest, noteStart } from "./note-start";
+import { noteEachTest } from "./note-start";
+import { giveToRust, giveToTest, PlainDatabase } from "./one-index";
 import { useServersOf } from "./servers-in-rust";
 
-const ENTRY = resolve(import.meta.dirname, "../../src/index.ts");
+const ENTRIES = ["index.ts", "cli-entry.ts"].map((name) =>
+  resolve(import.meta.dirname, "../../src", name),
+);
 const program = resolve(
   process.env["CODEMAP_PROGRAM"] ??
     resolve(import.meta.dirname, "../target/fast/codemap"),
@@ -30,9 +33,9 @@ const isBun = (path: string): boolean =>
 
 /** Another program, such as `sandbox-exec`, may stand before codemap. */
 function toRust(command: Command): string[] {
-  const at = command.indexOf(ENTRY) - 1;
+  const at = command.findIndex((part) => ENTRIES.includes(part)) - 1;
   if (at < 0 || !isBun(command[at]!)) return [...command];
-  noteStart();
+  giveToRust();
   return command.toSpliced(at, 2, program);
 }
 
@@ -67,24 +70,56 @@ for (const name of ["spawn", "spawnSync"] as const) {
   Object.defineProperty(Bun, name, { value: redirected });
 }
 
+/** Who lists the tables may ask each of them. */
+const NAMES_NUMBERED = /\bcalls\b|"references"|\bsqlite_master\b/;
+
 /**
  * Bun takes the SQLite of macOS. That one leaves the files `-wal` and `-shm`
  * beside an index, and can't open one without them if it may only read.
  */
 class Database extends sqlite.Database {
+  readonly #path: string | undefined;
+
   constructor(...args: ConstructorParameters<typeof sqlite.Database>) {
     const [path, options] = args;
+    const isFile = path !== undefined && existsSync(path);
     const mayOnlyRead = typeof options === "object" && options.readonly;
-    if (mayOnlyRead && path !== undefined && existsSync(path)) {
-      const db = new sqlite.Database(path);
+    if (mayOnlyRead && isFile && process.platform === "darwin") {
+      const db = new PlainDatabase(path);
       db.query("SELECT 1 FROM sqlite_schema").get();
       db.close();
     }
     super(...args);
+    this.#path = path;
+  }
+
+  /** The Rust program may have had the index since the test opened it. */
+  #turn(sql: string): void {
+    if (this.#path === undefined || !NAMES_NUMBERED.test(sql)) return;
+    giveToTest(this.#path, this.inTransaction);
+  }
+
+  override transaction(...args: Parameters<sqlite.Database["transaction"]>) {
+    if (this.#path !== undefined) giveToTest(this.#path, this.inTransaction);
+    return super.transaction(...args) as never;
+  }
+
+  override run(...args: Parameters<sqlite.Database["run"]>) {
+    this.#turn(args[0]);
+    return super.run(...args);
+  }
+
+  // The types of Bun leave no room for the types of the rows here.
+  override query(sql: string): never {
+    this.#turn(sql);
+    return super.query(sql) as never;
+  }
+
+  override prepare(sql: string, ...rest: never[]): never {
+    this.#turn(sql);
+    return super.prepare(sql, ...rest) as never;
   }
 }
-if (process.platform === "darwin") {
-  // `require` gets the default export, and looks for the others in it.
-  Object.assign(Database, { ...sqlite, Database, default: Database });
-  mock.module("bun:sqlite", () => ({ ...sqlite, Database, default: Database }));
-}
+// `require` gets the default export, and looks for the others in it.
+Object.assign(Database, { ...sqlite, Database, default: Database });
+mock.module("bun:sqlite", () => ({ ...sqlite, Database, default: Database }));

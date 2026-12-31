@@ -77,6 +77,18 @@ async function codemap(...args: string[]): Promise<string> {
   return await text(child.stdout);
 }
 
+/** The help of a command in the Rust version, which has options of its own. */
+function rustSource(command: string): string {
+  const folder = "rust/apps/codemap/src";
+  return [
+    `${folder}/${command.replaceAll("-", "_")}.rs`,
+    `${folder}/apply/${command}-help.txt`,
+  ]
+    .filter((file) => existsSync(join(root, file)))
+    .map(read)
+    .join("");
+}
+
 async function readCli(): Promise<Cli> {
   const [help, catalog] = await Promise.all([
     codemap("--help"),
@@ -84,6 +96,7 @@ async function readCli(): Promise<Cli> {
   ]);
   const names = new Set([
     "query batch",
+    "move",
     ...[...help.matchAll(/\bcodemap ([a-z][a-z-]*)/g)].map(
       (match) => match[1]!,
     ),
@@ -91,7 +104,10 @@ async function readCli(): Promise<Cli> {
   const commands = await Promise.all(
     [...names].map(
       async (name) =>
-        [name, await codemap(...name.split(" "), "--help")] as const,
+        [
+          name,
+          (await codemap(...name.split(" "), "--help")) + rustSource(name),
+        ] as const,
     ),
   );
   const recipes = JSON.parse(catalog) as {

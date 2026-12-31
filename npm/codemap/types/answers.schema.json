@@ -55,6 +55,10 @@
       "$ref": "#/$defs/IngestCoverageAnswer",
       "description": "How much of a coverage report went into the index."
     },
+    "move": {
+      "$ref": "#/$defs/MoveAnswer",
+      "description": "What a move changed, or would change with `--dry-run`."
+    },
     "pr-comment": {
       "$ref": "#/$defs/PrCommentAnswer",
       "description": "The comment for a pull request."
@@ -179,6 +183,7 @@
     "gate --list",
     "impact",
     "ingest-coverage",
+    "move",
     "pr-comment",
     "query",
     "query --baseline",
@@ -225,7 +230,7 @@
         },
         "loaded_through": {
           "type": "string",
-          "description": "The `conftest.py` or `__init__.py` on the way that pytest or Python loads by\nitself. No import leads to the test."
+          "description": "What is loaded for the test without an import that leads to it: a setup file\nor the config of the test runner, a `conftest.py`, or an `__init__.py`."
         }
       },
       "required": [
@@ -296,6 +301,13 @@
         "coverage": {
           "$ref": "#/$defs/AffectedCoverage"
         },
+        "package_updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageUpdate"
+          },
+          "description": "What a changed lock file or `package.json` brings, or who asks for the\npackages of the question."
+        },
         "warnings": {
           "type": "array",
           "items": {
@@ -326,7 +338,7 @@
         {
           "type": "string",
           "const": "unresolved",
-          "description": "An import or a `package.json` couldn't be read."
+          "description": "An import, a `package.json` or a lock file couldn't be read, or nobody\nknows what an updated package reaches."
         }
       ]
     },
@@ -360,6 +372,56 @@
         "anchor_count"
       ],
       "description": "How much of the project the index holds."
+    },
+    "PackageUpdate": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "As the `package.json` calls it."
+        },
+        "folder": {
+          "type": "string",
+          "description": "The folder of that `package.json`, `.` for the project itself."
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        },
+        "through": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The nearest packages behind it that are different."
+        },
+        "through_more": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "How many more of them there are."
+        },
+        "import_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "named_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The first scripts and configs that name it. Nobody knows what they reach."
+        }
+      },
+      "required": [
+        "package",
+        "folder",
+        "import_files"
+      ],
+      "description": "A package that is there in another version now, or that somebody asks about."
     },
     "ApplyAnswer": {
       "type": "object",
@@ -477,6 +539,7 @@
         "path escapes project root",
         "path is a symlink",
         "path targets Git metadata",
+        "path belongs to another worktree or repository",
         "file content changed since rows were computed",
         "file is not valid UTF-8",
         "invalid if_hash",
@@ -484,7 +547,8 @@
         "duplicate edit on same line",
         "evidence stale",
         "evidence unverifiable",
-        "invalid evidence_hash"
+        "invalid evidence_hash",
+        "new place is taken"
       ],
       "description": "Why a row can't be applied."
     },
@@ -1287,6 +1351,13 @@
           "items": {
             "$ref": "#/$defs/Place"
           }
+        },
+        "through_unresolved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Imports such as `$lib/api` that lead to no file. The uses are there if they\nmean this one."
         }
       },
       "required": [
@@ -1390,7 +1461,15 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/UnresolvedImport"
-          }
+          },
+          "description": "In the changed files."
+        },
+        "may_import_change": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnresolvedImport"
+          },
+          "description": "In other files, and they may mean a changed one."
         },
         "is_coverage_measured": {
           "type": "boolean"
@@ -3126,6 +3205,10 @@
         },
         "not_checked": {
           "$ref": "#/$defs/NotChecked"
+        },
+        "still_named": {
+          "description": "Only if nothing calls or uses the target.",
+          "$ref": "#/$defs/StillNamed"
         }
       },
       "required": [
@@ -3230,7 +3313,8 @@
       "type": "string",
       "enum": [
         "symbol",
-        "file"
+        "file",
+        "package"
       ]
     },
     "PropertyKind": {
@@ -3239,7 +3323,8 @@
         "property",
         "getter",
         "setter",
-        "getter and setter"
+        "getter and setter",
+        "enum_member"
       ]
     },
     "Directions": {
@@ -3389,6 +3474,11 @@
           "additionalProperties": false,
           "properties": {
             "file": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "package": {
               "type": "integer",
               "format": "uint",
               "minimum": 0
@@ -3546,6 +3636,39 @@
           "format": "uint",
           "minimum": 0
         },
+        "in_unnamed_objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          }
+        },
+        "more_in_unnamed_objects": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "taken_from_unknown_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          }
+        },
+        "more_taken_from_unknown_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "outside_callers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OutsideCaller"
+          }
+        },
+        "more_outside_callers": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
         "creators": {
           "type": "array",
           "items": {
@@ -3589,6 +3712,17 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "conditional_imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConditionalImports"
+          }
+        },
+        "more_conditional_imports": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
         }
       },
       "description": "Where a caller could hide, each list with the names of the target first."
@@ -3606,6 +3740,13 @@
         },
         "more_uses": {
           "type": "boolean"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only for a few."
         }
       },
       "required": [
@@ -3670,7 +3811,75 @@
         "uses",
         "places"
       ],
-      "description": "The object of its file is handed on, or the object that holds it."
+      "description": "Places where something gets the function together with others: its file, or\nthe object that holds it."
+    },
+    "OutsideCaller": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/Outsider"
+        },
+        "who": {
+          "type": "string",
+          "description": "The code that makes the language call it, the decorator, or the class above."
+        },
+        "class": {
+          "type": "string",
+          "description": "The class that has the decorator or the class above."
+        },
+        "place": {
+          "type": "string"
+        },
+        "more": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Other functions of the name that something calls as well."
+        }
+      },
+      "required": [
+        "name",
+        "by",
+        "who"
+      ],
+      "description": "Who may call a function from outside of the project."
+    },
+    "Outsider": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "language",
+            "decorator",
+            "class_decorator",
+            "extends",
+            "implements"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "decorated_type",
+          "description": "It gets the class as the type of a parameter or a property."
+        },
+        {
+          "type": "string",
+          "const": "package",
+          "description": "A published package offers it."
+        },
+        {
+          "type": "string",
+          "const": "entry_file",
+          "description": "A framework or a tool finds its file by the name, or a person starts it."
+        },
+        {
+          "type": "string",
+          "const": "file_not_imported",
+          "description": "Nothing in the index imports its file, so something else may load it."
+        }
+      ]
     },
     "Creator": {
       "type": "object",
@@ -3747,6 +3956,66 @@
         "files"
       ]
     },
+    "ConditionalImports": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "condition": {
+          "type": "string",
+          "description": "Such as `browser`."
+        },
+        "first_import": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "condition",
+        "first_import",
+        "files"
+      ],
+      "description": "Imports that lead to the file only under a condition of a `package.json`."
+    },
+    "StillNamed": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The first ones, such as `src/index.ts:3`."
+        },
+        "more_places": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "lines",
+        "files",
+        "places"
+      ],
+      "description": "Lines that import the target or pass it on, although nothing uses it."
+    },
     "IngestCoverageAnswer": {
       "type": "object",
       "properties": {
@@ -3768,6 +4037,21 @@
           "format": "uint",
           "minimum": 0,
           "description": "Rows of files that aren't in the index any more."
+        },
+        "counted_from": {
+          "type": "string",
+          "description": "The folder of the project that relative paths count from, because the\nreport of a package lies there."
+        },
+        "stripped_prefix": {
+          "type": "string",
+          "description": "The folder that was dropped from the start of the paths, because the\nreport comes from a checkout elsewhere."
+        },
+        "possible_prefixes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CoveragePrefix"
+          },
+          "description": "Folders that somebody can pass as the prefix to strip, when it isn't clear\nwhich one is right."
         },
         "format": {
           "$ref": "#/$defs/CoverageFormat"
@@ -3825,12 +4109,185 @@
         "outside_root"
       ]
     },
+    "CoveragePrefix": {
+      "type": "object",
+      "properties": {
+        "prefix": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files of the report are in the index without it."
+        }
+      },
+      "required": [
+        "prefix",
+        "files"
+      ],
+      "description": "A folder that isn't here, at the start of the paths in a report."
+    },
     "CoverageFormat": {
       "type": "string",
       "enum": [
         "istanbul",
         "lcov",
         "v8"
+      ]
+    },
+    "MoveAnswer": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ApplyMode"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MovedFile"
+          }
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangedName"
+          },
+          "description": "Imports that lead to the same files as before. All paths here are those\nafter the move, in a dry run too."
+        },
+        "left_alone": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LeftAlone"
+          },
+          "description": "Places that may need a change, and that codemap left alone."
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApplyConflict"
+          },
+          "description": "Why nothing was written: files that changed in the meantime."
+        },
+        "summary": {
+          "$ref": "#/$defs/MoveSummary"
+        }
+      },
+      "required": [
+        "mode",
+        "applied",
+        "moved",
+        "changed",
+        "left_alone",
+        "conflicts",
+        "summary"
+      ]
+    },
+    "MovedFile": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "ChangedName": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start",
+        "before",
+        "after"
+      ]
+    },
+    "LeftAlone": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string",
+          "description": "What stands there."
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start",
+        "text",
+        "reason"
+      ]
+    },
+    "MoveSummary": {
+      "type": "object",
+      "properties": {
+        "files_moved": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files_changed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Files with a changed import, also those that moved."
+        },
+        "names_changed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "left_alone": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "conflicts": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files_moved",
+        "files_changed",
+        "names_changed",
+        "left_alone",
+        "conflicts"
       ]
     },
     "PrCommentAnswer": {

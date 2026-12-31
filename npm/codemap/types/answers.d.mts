@@ -42,6 +42,8 @@ export interface Answers {
   impact: ImpactAnswer;
   /** How much of a coverage report went into the index. */
   "ingest-coverage": IngestCoverageAnswer;
+  /** What a move changed, or would change with `--dry-run`. */
+  move: MoveAnswer;
   /** The comment for a pull request. */
   "pr-comment": PrCommentAnswer;
   /** The rows of your SQL or of a recipe. */
@@ -97,8 +99,8 @@ interface AffectedTest {
   /** The import that only says which package the test needs. */
   package_fallback?: string;
   /**
-   * The `conftest.py` or `__init__.py` on the way that pytest or Python loads by
-   * itself. No import leads to the test.
+   * What is loaded for the test without an import that leads to it: a setup file
+   * or the config of the test runner, a `conftest.py`, or an `__init__.py`.
    */
   loaded_through?: string;
 }
@@ -121,6 +123,11 @@ interface AffectedSummary {
   max_depth_reached: number;
   terminated_by: AffectedEnd;
   coverage: AffectedCoverage;
+  /**
+   * What a changed lock file or `package.json` brings, or who asks for the
+   * packages of the question.
+   */
+  package_updates?: PackageUpdate[];
   warnings?: string[];
 }
 
@@ -133,6 +140,23 @@ interface AffectedCoverage {
   indexed_files: number;
   include_set_files: number;
   anchor_count: number;
+}
+
+/** A package that is there in another version now, or that somebody asks about. */
+interface PackageUpdate {
+  /** As the `package.json` calls it. */
+  package: string;
+  /** The folder of that `package.json`, `.` for the project itself. */
+  folder: string;
+  before?: string;
+  after?: string;
+  /** The nearest packages behind it that are different. */
+  through?: string[];
+  /** How many more of them there are. */
+  through_more?: number;
+  import_files: number;
+  /** The first scripts and configs that name it. Nobody knows what they reach. */
+  named_in?: string[];
 }
 
 interface ApplyAnswer {
@@ -165,7 +189,7 @@ interface ApplyConflict {
 }
 
 /** Why a row can't be applied. */
-type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash";
+type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "path belongs to another worktree or repository" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash" | "new place is taken";
 
 interface ApplySummary {
   files: number;
@@ -357,6 +381,11 @@ interface Uses {
 interface PossibleUses {
   count: number;
   first: Place[];
+  /**
+   * Imports such as `$lib/api` that lead to no file. The uses are there if they
+   * mean this one.
+   */
+  through_unresolved?: string[];
 }
 
 /** Which test comes next to code that no test uses. */
@@ -382,7 +411,10 @@ interface UnknownFacts {
   not_parsed: string[];
   not_in_base_index: string[];
   outside_project: number;
+  /** In the changed files. */
   unresolved_imports: UnresolvedImport[];
+  /** In other files, and they may mean a changed one. */
+  may_import_change?: UnresolvedImport[];
   is_coverage_measured: boolean;
 }
 
@@ -868,6 +900,8 @@ interface ImpactAnswer {
   summary: ImpactSummary;
   possible_calls?: PossibleCalls;
   not_checked?: NotChecked;
+  /** Only if nothing calls or uses the target. */
+  still_named?: StillNamed;
 }
 
 /** A folder with direct callers. */
@@ -897,9 +931,9 @@ interface ImpactTarget {
   also_private_in?: string[];
 }
 
-type NodeKind = "symbol" | "file";
+type NodeKind = "symbol" | "file" | "package";
 
-type PropertyKind = "property" | "getter" | "setter" | "getter and setter";
+type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
 
 type Directions = "up" | "down" | "both";
 
@@ -945,6 +979,7 @@ interface ImpactSummary {
   max_depth_reached: number;
   by_kind: {
     file?: number;
+    package?: number;
     symbol?: number;
   };
   terminated_by: ImpactEnd;
@@ -983,6 +1018,12 @@ interface NotChecked {
   more_passed_on?: number;
   module_passed_on?: ModulePassedOn[];
   more_module_passed_on?: number;
+  in_unnamed_objects?: ModulePassedOn[];
+  more_in_unnamed_objects?: number;
+  taken_from_unknown_files?: ModulePassedOn[];
+  more_taken_from_unknown_files?: number;
+  outside_callers?: OutsideCaller[];
+  more_outside_callers?: number;
   creators?: Creator[];
   more_creators?: number;
   own_versions?: OwnVersion[];
@@ -991,6 +1032,8 @@ interface NotChecked {
   more_in_components?: number;
   imports_to_no_file?: UncheckedImports[];
   more_imports_to_no_file?: number;
+  conditional_imports?: ConditionalImports[];
+  more_conditional_imports?: number;
 }
 
 /** `.save` on something whose type nobody knows. */
@@ -998,6 +1041,8 @@ interface SameName {
   name: string;
   uses: number;
   more_uses?: boolean;
+  /** Only for a few. */
+  places?: string[];
 }
 
 /** The function itself is handed on. */
@@ -1008,7 +1053,10 @@ interface PassedOn {
   uses: number;
 }
 
-/** The object of its file is handed on, or the object that holds it. */
+/**
+ * Places where something gets the function together with others: its file, or
+ * the object that holds it.
+ */
 interface ModulePassedOn {
   name: string;
   only_tests?: boolean;
@@ -1016,6 +1064,21 @@ interface ModulePassedOn {
   places: string[];
   more_uses?: number;
 }
+
+/** Who may call a function from outside of the project. */
+interface OutsideCaller {
+  name: string;
+  by: Outsider;
+  /** The code that makes the language call it, the decorator, or the class above. */
+  who: string;
+  /** The class that has the decorator or the class above. */
+  class?: string;
+  place?: string;
+  /** Other functions of the name that something calls as well. */
+  more?: number;
+}
+
+type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements" | "decorated_type" | "package" | "entry_file" | "file_not_imported";
 
 /** A function that makes the function. */
 interface Creator {
@@ -1039,6 +1102,24 @@ interface UncheckedImports {
   files: number;
 }
 
+/** Imports that lead to the file only under a condition of a `package.json`. */
+interface ConditionalImports {
+  name: string;
+  /** Such as `browser`. */
+  condition: string;
+  first_import: string;
+  files: number;
+}
+
+/** Lines that import the target or pass it on, although nothing uses it. */
+interface StillNamed {
+  lines: number;
+  files: number;
+  /** The first ones, such as `src/index.ts:3`. */
+  places: string[];
+  more_places?: number;
+}
+
 interface IngestCoverageAnswer {
   ingested: IngestedCoverage;
   skipped: SkippedCoverage;
@@ -1049,6 +1130,21 @@ interface IngestCoverageAnswer {
   changed_files?: string[];
   /** Rows of files that aren't in the index any more. */
   pruned_orphans: number;
+  /**
+   * The folder of the project that relative paths count from, because the
+   * report of a package lies there.
+   */
+  counted_from?: string;
+  /**
+   * The folder that was dropped from the start of the paths, because the
+   * report comes from a checkout elsewhere.
+   */
+  stripped_prefix?: string;
+  /**
+   * Folders that somebody can pass as the prefix to strip, when it isn't clear
+   * which one is right.
+   */
+  possible_prefixes?: CoveragePrefix[];
   format: CoverageFormat;
 }
 
@@ -1065,7 +1161,59 @@ interface SkippedCoverage {
   compiled_files?: number;
 }
 
+/** A folder that isn't here, at the start of the paths in a report. */
+interface CoveragePrefix {
+  prefix: string;
+  /** How many files of the report are in the index without it. */
+  files: number;
+}
+
 type CoverageFormat = "istanbul" | "lcov" | "v8";
+
+interface MoveAnswer {
+  mode: ApplyMode;
+  applied: boolean;
+  moved: MovedFile[];
+  /**
+   * Imports that lead to the same files as before. All paths here are those
+   * after the move, in a dry run too.
+   */
+  changed: ChangedName[];
+  /** Places that may need a change, and that codemap left alone. */
+  left_alone: LeftAlone[];
+  /** Why nothing was written: files that changed in the meantime. */
+  conflicts: ApplyConflict[];
+  summary: MoveSummary;
+}
+
+interface MovedFile {
+  from: string;
+  to: string;
+}
+
+interface ChangedName {
+  file_path: string;
+  line_start: number;
+  before: string;
+  after: string;
+}
+
+interface LeftAlone {
+  file_path: string;
+  line_start: number;
+  /** What stands there. */
+  text: string;
+  reason: string;
+}
+
+interface MoveSummary {
+  files_moved: number;
+  /** Files with a changed import, also those that moved. */
+  files_changed: number;
+  names_changed: number;
+  left_alone: number;
+  conflicts: number;
+}
 
 interface PrCommentAnswer {
   markdown: string;

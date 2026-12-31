@@ -414,9 +414,10 @@ describe("gate transports take their limits from the base", () => {
 
   it("MCP, HTTP, and API count all rows, and say when a limit cuts them", async () => {
     const recipe = { recipe: "unimported-exports", level: "note" };
+    const params = { include_uncertain: true };
     const gates = [
-      { ...recipe, name: "all" },
-      { ...recipe, name: "cut", params: { row_limit: 60 } },
+      { ...recipe, name: "all", params },
+      { ...recipe, name: "cut", params: { ...params, row_limit: 60 } },
     ];
     const source = Array.from(
       { length: 80 },

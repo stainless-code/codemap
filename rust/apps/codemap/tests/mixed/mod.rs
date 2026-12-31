@@ -37,25 +37,25 @@ const GATES: &str = r#"[
 ]"#;
 
 /// What the tests need to know about the other language.
-pub struct Mixed {
+pub(crate) struct Mixed {
     /// `python` in the config.
-    pub setting: &'static str,
+    pub(crate) setting: &'static str,
     /// `Python`
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// `.py`
-    pub ending: &'static str,
-    pub files: &'static [(&'static str, &'static str)],
+    pub(crate) ending: &'static str,
+    pub(crate) files: &'static [(&'static str, &'static str)],
 }
 
 impl Mixed {
-    pub fn project(&self, is_on: bool) -> (TempDir, PathBuf) {
+    pub(crate) fn project(&self, is_on: bool) -> (TempDir, PathBuf) {
         let (folder, root) = self.without_index(is_on);
         let run = codemap(&root, &["--full"]);
         assert_eq!(run.code, Some(0), "{}", run.err);
         (folder, root)
     }
 
-    pub fn without_index(&self, is_on: bool) -> (TempDir, PathBuf) {
+    pub(crate) fn without_index(&self, is_on: bool) -> (TempDir, PathBuf) {
         let (folder, root) = project::make(false);
         let setting = if is_on { format!("\"{}\":true,", self.setting) } else { String::new() };
         let config = format!("{{{setting}\"gates\":{GATES}}}");
@@ -87,8 +87,13 @@ impl Mixed {
     fn without_own(&self, value: Value) -> Value {
         match value {
             Value::Array(rows) => {
-                let ending = format!("{}\"", self.ending);
-                let others = rows.into_iter().filter(|row| !row.to_string().contains(&ending));
+                // `app/save.py` and `app/save.py:3`
+                let ends = ["\"", ":"].map(|end| format!("{}{end}", self.ending));
+                let is_own = |row: &Value| {
+                    let row = row.to_string();
+                    ends.iter().any(|end| row.contains(end))
+                };
+                let others = rows.into_iter().filter(|row| !is_own(row));
                 others.map(|row| self.without_own(row)).collect()
             }
             Value::Object(fields) => {
@@ -104,7 +109,7 @@ impl Mixed {
         }
     }
 
-    pub fn assert_that_answers_about_typescript_stay(&self) {
+    pub(crate) fn assert_that_answers_about_typescript_stay(&self) {
         let (without, with) = (self.project(false), self.project(true));
         let mut wrong = Vec::new();
         for question in questions() {
@@ -125,7 +130,7 @@ impl Mixed {
 
     /// `not_followed` answers may say that nobody follows the files. Nothing if the
     /// language is followed.
-    pub fn assert_that_recipes_for_scripts_say_so(&self) {
+    pub(crate) fn assert_that_recipes_for_scripts_say_so(&self) {
         let (_folder, root) = self.project(true);
         let only_for_scripts = [
             "migrate-deprecated",

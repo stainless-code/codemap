@@ -8,6 +8,7 @@ mod coverage;
 mod elsewhere;
 mod gate;
 mod graph;
+mod moving;
 mod query;
 mod rows;
 mod search;
@@ -17,32 +18,39 @@ mod verify;
 use std::env;
 use std::sync::LazyLock;
 
-pub(crate) use arguments::check;
+pub(crate) use arguments::{Issues, check};
 use codemap_db::rusqlite::Connection;
 use codemap_index::Freshness;
 use codemap_project::Refusal;
 use codemap_text::{js, removed_message};
+pub(crate) use elsewhere::named_paths;
 pub use query::read_batch;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Failure};
+use crate::checkout::{Call, Checkout};
 use crate::index::Open;
 use crate::log;
-use crate::server::{Call, Server};
 
-/// The answer to `tools/list`. Written by `src/serve-cases.test.ts`, as long as
-/// the TypeScript version decides.
+/// The answer to `tools/list`. Its texts are written here. Names, types and what is
+/// required are those of the TypeScript version, see `src/serve-cases.test.ts`.
 const TOOLS: &str = include_str!("tools.json");
 
+/// Those that the TypeScript version doesn't have.
+const OWN_TOOLS: &str = include_str!("own-tools.json");
+
 static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
-    let Ok(Value::Object(mut list)) = serde_json::from_str(TOOLS) else {
-        unreachable!("a test reads the list")
+    let read = |list| {
+        let Ok(Value::Object(mut list)) = serde_json::from_str(list) else {
+            unreachable!("a test reads the list")
+        };
+        let Some(Value::Array(tools)) = list.shift_remove("tools") else {
+            unreachable!("a test reads the list")
+        };
+        tools.into_iter().map(Tool)
     };
-    let Some(Value::Array(tools)) = list.shift_remove("tools") else {
-        unreachable!("a test reads the list")
-    };
-    tools.into_iter().map(Tool).collect()
+    read(TOOLS).chain(read(OWN_TOOLS)).collect()
 });
 
 /// A tool as MCP lists it.
@@ -92,6 +100,12 @@ impl Tool {
         }
     }
 
+    /// Whether it changes files of the project, or what somebody has saved in the
+    /// index.
+    pub(crate) fn writes(&self) -> bool {
+        self.0["annotations"]["readOnlyHint"] != true
+    }
+
     pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
 
     /// Surfaces are large, so `verify` takes more over HTTP.
@@ -119,32 +133,33 @@ pub(crate) fn chosen() -> Vec<&'static Tool> {
 }
 
 pub(crate) fn answer(
-    server: &'static Server,
+    checkout: &Checkout,
     tool: &Tool,
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
     elsewhere::refuse(&call.config, &args)?;
     match tool.name() {
-        "affected" => graph::answer_affected(server, args, call),
-        "apply" => apply::answer(server, args, call),
-        "changes" => changes::answer(server, args, call),
-        "context" => context::answer(server, args, call),
-        "decision_surface" => rows::decision_surface(server, args, call),
-        "drop_baseline" => rows::drop(server, args, call),
-        "explore" => graph::answer_explore(server, args, call),
-        "gate" => gate::answer(server, args, call),
-        "impact" => graph::answer_impact(server, args, call),
-        "ingest_coverage" => coverage::answer(server, args, call),
-        "list_baselines" => rows::list(server, call),
-        "query" => query::one(server, args, call),
-        "query_batch" => query::batch(server, args, call),
-        "query_recipe" => query::recipe(server, args, call),
-        "save_baseline" => rows::save(server, args, call),
+        "affected" => graph::answer_affected(checkout, args, call),
+        "apply" => apply::answer(checkout, args, call),
+        "changes" => changes::answer(checkout, args, call),
+        "context" => context::answer(checkout, args, call),
+        "decision_surface" => rows::decision_surface(checkout, args, call),
+        "drop_baseline" => rows::drop(checkout, args, call),
+        "explore" => graph::answer_explore(checkout, args, call),
+        "gate" => gate::answer(checkout, args, call),
+        "impact" => graph::answer_impact(checkout, args, call),
+        "ingest_coverage" => coverage::answer(checkout, args, call),
+        "list_baselines" => rows::list(checkout, call),
+        "move" => moving::answer(checkout, args, call),
+        "query" => query::one(checkout, args, call),
+        "query_batch" => query::batch(checkout, args, call),
+        "query_recipe" => query::recipe(checkout, args, call),
+        "save_baseline" => rows::save(checkout, args, call),
         "search" => search::answer(args, call),
-        "show" => show::answer(server, args, call),
-        "trace" => graph::answer_trace(server, args, call),
-        "verify" => verify::answer(server, args, call),
+        "show" => show::answer(checkout, args, call),
+        "trace" => graph::answer_trace(checkout, args, call),
+        "verify" => verify::answer(checkout, args, call),
         name => Err(Failure::new(500, format!("nothing answers the tool `{name}`."))),
     }
 }
@@ -168,7 +183,7 @@ struct Opened {
 impl Opened {
     fn take(&mut self, opened: Result<Open, Failure>) -> Result<Connection, Refusal> {
         match opened {
-            Ok(Open { db, freshness, has_news }) => {
+            Ok(Open { db, freshness, has_news, .. }) => {
                 self.freshness = Some((freshness, has_news));
                 Ok(db)
             }
@@ -211,7 +226,7 @@ fn read<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, Failure> {
 mod tests {
     use super::*;
 
-    /// One tool that a client doesn't take can cost it all tools of a server, and
+    /// One tool that a client doesn't take can cost it all tools of a checkout, and
     /// each client pays for the whole list in every conversation.
     #[test]
     fn every_client_takes_every_tool() {
@@ -225,7 +240,11 @@ mod tests {
             assert!(name.len() <= 40, "{name}");
             assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{name}");
             size += tool.definition().to_string().len();
+            for (parameter, schema) in schema["properties"].as_object().unwrap() {
+                let text = schema["description"].as_str().unwrap_or_default();
+                assert!(text.ends_with('.'), "{name}, {parameter}: {text}");
+            }
         }
-        assert!(size < 32 * 1024, "{size}");
+        assert!(size < 27 * 1024, "{size}");
     }
 }

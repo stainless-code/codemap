@@ -19,7 +19,7 @@ related:
 | Ask about your code | [`impact`](#impact), [`show`](#show), [`search`](#search), [`trace`](#trace), [`explore`](#explore), [`file`](#file) |
 | Check a change | [`affected`](#affected), [`changes`](#changes), [`gate`](#gate), [`pr-comment`](#pr-comment) |
 | Ask in SQL or with a recipe | [`query`](#query), [`recipes`](#recipes), [`schema`](#schema), [short names](#short-names-of-recipes) |
-| Change code | [`rename`](#rename), [`apply`](#apply) |
+| Change code | [`rename`](#rename), [`move`](#move), [`apply`](#apply) |
 | Load coverage | [`ingest-coverage`](#ingest-coverage) |
 | Connect agents and programs | [`agents`](#agents), [`mcp`](#mcp), [`serve`](#serve), [`context`](#context), [`skill` and `rule`](#skill), [`verify`](#verify) |
 | Look after the index | [`codemap`](#codemap), [`watch`](#watch), [`unlock`](#unlock) |
@@ -86,9 +86,10 @@ Only one process writes to the index at a time. When it was killed, its lock can
 ```bash
 codemap impact mutateElement --in packages/element/src/mutateElement.ts --direction up --depth 1
 codemap impact src/cache.ts
+codemap impact zod
 ```
 
-Who uses a function, class or file, and what it uses itself. Guide: [Who uses this, and what breaks if I change it?](/guides/who-uses-this).
+Who uses a function, class, file or package, and what it uses itself. Guide: [Who uses this, and what breaks if I change it?](/guides/who-uses-this).
 
 | Option | Meaning |
 | --- | --- |
@@ -112,6 +113,8 @@ The first lines say how many callers there are, how sure that is, and where they
 - **In JSON,** `target.property_kind` says what a property is, and `target.is_private` marks a `#name`. `summary.uses` counts the lines, and `summary.uses_by_name` those where only the name fits.
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
 - **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
+- **Nothing calls or uses it, but a line still names it:** an import that nothing uses, or `export { save } from "./save"`. The answer counts these lines, because they break when you delete the thing. In JSON they are in `still_named`.
+- **A package** such as `zod` or `@scope/name` has one row for each function, class, type or constant that uses it, and one for each file that only imports it. When something in your code has the same name, `npm:zod` means the package. For the tests to run before an update, see [`affected`](#affected).
 - **An old index** is named in the answer, and then no list is called complete.
 
 ### Is the list complete? \{#lookups--graphs\}
@@ -288,6 +291,7 @@ What is in one file, as JSON: its functions and types, imports, exports and cove
 ```bash
 codemap affected --changed-since origin/main
 codemap affected src/lib/cache.ts --json
+codemap affected --package react
 git diff --name-only origin/main | codemap affected --stdin --json
 ```
 
@@ -300,6 +304,7 @@ Without a path, `--stdin` or `--changed-since`, it takes what you haven't commit
 | `<path>…` | `paths` | | The changed files |
 | `--stdin` | | | Read their paths from a pipe, one per line |
 | `--changed-since <ref>` | `changed_since` | `HEAD` | What changed since the branch left this commit, and what you haven't committed |
+| `--package <name>` | `packages` | | The tests that import this package from outside of your project, or one that needs it. Repeatable, and an array over MCP and HTTP. Alone, it looks at no changed files |
 | `--params test_glob=<glob>` | `test_glob` | | Which files are tests, in place of `*.test.*` and `*.spec.*`. Files that the index knows as tests count too |
 | `--test-glob-only` | `test_glob_only` | off | Only files that match the glob |
 | `--params max_depth=<n>` | `max_depth` | 50 | How many imports to follow. 0 gives only test files that changed |
@@ -307,17 +312,18 @@ Without a path, `--stdin` or `--changed-since`, it takes what you haven't commit
 
 The answer starts with a sentence that says what the list is, for example "2 test files import `src/lib/cache.ts`, directly or through other files". Codemap doesn't know which of them run a certain function. For that, `codemap impact <function>` lists its callers, also those in tests. In the terminal, the sentence goes to stderr and the list to stdout, which stays empty when there is no such test.
 
-`--json` prints one row per test: `test_path`, `impact_depth` (0 when the test file itself changed), and sometimes [`package_fallback`](#packages-that-export-a-build). With `--with-summary` it prints `{answer, actions?, matches, summary}`:
+`--json` prints one row per test: `test_path`, `impact_depth` (0 when the test file itself changed), and sometimes [`package_fallback`](#packages-that-export-a-build) or [`loaded_through`](#files-that-no-test-imports). With `--with-summary` it prints `{answer, actions?, matches, summary}`:
 
 | Field of `summary` | Meaning |
 | --- | --- |
 | `tests` | Number of rows in `matches` |
 | `max_depth_reached` | The longest way that was followed, counting every file |
-| `terminated_by` | `exhausted`: every import was followed. `depth`: `max_depth` left files unvisited. `unresolved`: an import couldn't be checked against a deleted file, or a `package.json` couldn't be read |
+| `terminated_by` | `exhausted`: every import was followed. `depth`: `max_depth` left files unvisited. `unresolved`: an import couldn't be checked against a deleted file, a `package.json` or a lock file couldn't be read, or nobody can know [what an updated package reaches](#updates-of-packages) |
+| `package_updates` | Only when there are any: the packages that a lock file or `package.json` changes, or that `--package` finds |
 | `coverage.coverage` | `full`, or `partial` when only some files are in the index. Without an index, Codemap reads only the changed files and what imports them |
 | `warnings` | Only when a path or an entry of `testReads` leads nowhere |
 
-`answer` is the sentence. Over MCP it is the first content block, the array is the second, and the summary is the last, with `@codemap/affected_summary` in front. Over HTTP the array is the body, the sentence is the header `X-Codemap-Answer`, and the summary is `X-Codemap-Affected-Summary`.
+`answer` is the sentence. Over MCP it is the first content block, the array is the second, and the summary is the last, with `@codemap/affected_summary` in front. Over HTTP the array is the body, the sentence is the header `X-Codemap-Answer`, and the summary is `X-Codemap-Affected-Summary`, without `package_updates` if they make it longer than 4 KB.
 
 These cases can miss a test, although the summary says `exhausted`:
 
@@ -327,6 +333,39 @@ These cases can miss a test, although the summary says `exhausted`:
 - `--no-auto-index` or `autoIndex: false`, and the index is older than the files.
 
 Don't pipe `git diff` into `--stdin` in a script that relies on the summary. When `git diff` fails, Codemap reads an empty list and says `exhausted`.
+
+### Files that no test imports
+
+A test can need a file without an import that leads to it. These count too:
+
+- **The config of Vitest, Jest, Mocha, AVA or Karma, and the setup files that it names,** such as `setupFiles` and `globalSetup`. The same goes for a file that a test script loads first, as in `node --test --import ./setup.mjs`. A change in one, or in what it imports, gives all tests of its `package.json`, with the file in `loaded_through`. When only running the config tells which files it names, the answer is `unresolved`.
+- **A `conftest.py`** for the tests below it, and the `__init__.py` of a package in Python.
+- **A path in the code:** `new Worker(new URL("./work.js", import.meta.url))`, `fork("./child.js")`, `require.resolve("./x")`, `path.join(__dirname, "x.js")`, or a file that `child_process` starts.
+- **A mock in `__mocks__`** for the tests that ask for it with `vi.mock` or `jest.mock`, and for all that import the package that it replaces.
+- **Every condition** in the `imports` and `exports` of a `package.json`, such as `development` and `default`.
+
+### Updates of packages
+
+No file imports `pnpm-lock.yaml`, but whoever imports a package that it changes depends on it. So Codemap compares the lock file with the one of `--changed-since`. Without that it takes the last commit, and if nothing has changed since then, the commit before the last change of the file.
+
+```bash
+codemap affected package-lock.json
+```
+
+```text title="Answer"
+`package-lock.json` changes 1 package compared with 916bf6b^: `eventsource` 5.1.7 → 5.1.9. 5 test files import it, directly or through other files.
+```
+
+- **Files:** `package-lock.json` and `npm-shrinkwrap.json` from npm 7 on, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. When only a `package.json` or `deno.json` has changed, its ranges are compared.
+- **A package that others need** counts for those that your `package.json` names. The answer says through which: `express` counts when it gets another `path-to-regexp`.
+- **In a monorepo,** the nearest `package.json` that asks for the package decides which version a file gets.
+
+`terminated_by` is `unresolved`, and stderr has the reason, when nobody can know the tests:
+
+- A script, a config or a text in the code names the package, such as a build tool or a plugin. Code that hands the name to something like `loadPackage("mqtt")` counts as an import.
+- Nothing imports or names it. It can still bring types, or belong to a plugin.
+- Something else in a `package.json` has changed, such as `scripts` or `engines`, or in a `deno.json`, such as `tasks`.
+- The lock file can't be read, for example `bun.lockb`, one that Codemap doesn't know such as `deno.lock` or `uv.lock`, or one with the conflicts of a merge.
 
 ### Packages that export a build
 
@@ -375,7 +414,7 @@ With `--json`, the entries are in `list`. `left_out` says how many `--limit` cut
 | Renamed | `renamed_from` | Only for a class with methods. A function with another name is one removed and one added |
 | Other signature | `signature_changed` | Parameters, return type, type parameters or base class differ |
 | Uses | `used_in` | `places` has each place that calls or names it, with `file_path` and `line_start`, without tests and imports. `files_outside_change` counts the files that the change doesn't touch. `through` names the base class or interface whose uses count too |
-| Possible uses | `possible_uses` | Calls of that name on an unknown class, or files that take the whole module. `count` says how many, and `first` has some of the places |
+| Possible uses | `possible_uses` | Calls of that name on an unknown class, files that take the whole module, or imports that lead to no file and may mean this one. `count` says how many, and `first` has some of the places. `through_unresolved` has the texts of those imports, such as `$lib/api` before an install |
 | Size | `lines`, `cognitive_complexity` | `base` and `now`. `position_pct` is the [part of the functions](#numbers-with-context) outside of tests with a smaller value |
 | Tests | `used_in.test_files`, `nearest_test` | Tests that use it, or else the test with the shortest way of imports to its file: its `file_path`, and how many `imports` away it is |
 | Coverage | `coverage_pct` | From a [coverage report](/guides/coverage-churn), else `null` |
@@ -394,10 +433,10 @@ Beside the list, JSON has:
 | `removed_without_use_outside` | Declarations that are gone, and that nothing outside the change used |
 | `import_cycles` | New import cycles, by the same rule as [the gate](/reference/gates#one-cycle-is-one-finding). Imports that bring only types don't count |
 | `grown_cycles` | Old import cycles with more files: `files_before`, `files`, and `joined`, the files that were in no cycle before |
-| `declared_packages` | Packages that a `package.json` gained or lost |
+| `declared_packages` | Packages that a `package.json`, or the `imports` of a `deno.json`, gained or lost |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
 | `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |
-| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
+| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, imports that lead to no file and `may_import_change`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
 
 ### Which settings count
 
@@ -407,7 +446,7 @@ Both sides are read with the settings of your working tree. So a changed `includ
 
 ### Packages that came or went
 
-Each package has one entry, however many `package.json` files change it. A changed version isn't listed.
+Each package has one entry, however many `package.json` files change it. A changed version isn't listed. A `deno.json` or `deno.jsonc` counts like a `package.json`.
 
 | JSON | Meaning |
 | --- | --- |
@@ -531,7 +570,7 @@ It works with these recipes:
 
 {/* generated: measured */}
 
-[`churn-complexity`](/recipes#churn-complexity), [`exports-by-coverage`](/recipes#exports-by-coverage), [`fan-in`](/recipes#fan-in), [`fan-out`](/recipes#fan-out), [`files-by-coverage`](/recipes#files-by-coverage), [`files-by-duplicated-tokens`](/recipes#files-by-duplicated-tokens), [`files-largest`](/recipes#files-largest), [`functions-by-cognitive-complexity`](/recipes#functions-by-cognitive-complexity), [`large-functions`](/recipes#large-functions), [`symbols-by-crap-score`](/recipes#symbols-by-crap-score)
+[`churn-complexity`](/recipes#churn-complexity), [`exports-by-coverage`](/recipes#exports-by-coverage), [`fan-in`](/recipes#fan-in), [`fan-out`](/recipes#fan-out), [`files-by-coverage`](/recipes#files-by-coverage), [`files-by-duplicated-tokens`](/recipes#files-by-duplicated-tokens), [`files-by-untested-churn`](/recipes#files-by-untested-churn), [`files-largest`](/recipes#files-largest), [`functions-by-cognitive-complexity`](/recipes#functions-by-cognitive-complexity), [`large-functions`](/recipes#large-functions), [`symbols-by-crap-score`](/recipes#symbols-by-crap-score)
 
 {/* end */}
 
@@ -668,7 +707,7 @@ Checks that a finding in a review exists and is still true. `--surface` of `quer
 
 The exit code is 0 when all are valid, 1 when one isn't, and 2 when the check itself couldn't run.
 
-An id is `sig_` and 32 characters. Copy it whole: Codemap reports most broken ones as `unknown`, but it can't tell a very short rest from an ordinary word.
+An id is `sig_` and 32 characters. Copy it whole: Codemap reports most broken ones as `unknown`, but it can't tell a very short rest from an ordinary word. An id right after other letters, such as `xsig_…`, isn't read as one.
 
 ### The file of `--surface`
 
@@ -676,7 +715,7 @@ It is JSON with `version`, `recipe`, `params`, `param_order`, `index`, `row_coun
 
 | Field | Meaning |
 | --- | --- |
-| `row` | The row itself, with the columns of the recipe, such as `path` |
+| `row` | The row itself, with the columns of the recipe, such as `file_path` |
 | `signal_id` | Made of the recipe, its parameters and [what makes the row the same](/reference/own-recipes#which-rows-are-the-same). It stays the same when only the line moves |
 | `evidence_hash` | Made of the row's values and the content of the files it names. It changes with every edit of these files |
 | `row_key` | What makes the row the same, as text |
@@ -702,6 +741,24 @@ Renames a function, class, type or constant in the whole project. Guide: [Rename
 | `--params <name>=<value>` | The parameters of [`rename-preview`](/recipes#rename-preview), such as `include_tests=false` |
 
 It is a short form of `codemap apply rename-preview` and takes the options of `apply`.
+
+## move
+
+```bash
+codemap move src/a.ts src/lib/a.ts --dry-run
+codemap move src/old src/new --yes
+```
+
+Gives a file or a folder a new place, and corrects the imports. Guide: [Move a file and correct its imports](/guides/move).
+
+| Option | Meaning |
+| --- | --- |
+| `--dry-run` | Only say what would change |
+| `--yes` | Do it without a question |
+| `--commit <msg>` | Commit the files of the move, and nothing else. Refused if one of them has uncommitted changes |
+| `--json` | Answer as JSON, with `moved`, `changed` and `left_alone` |
+
+Without `--yes` it asks in a terminal, and writes nothing anywhere else. A new path that ends with `/` is a folder for the file.
 
 ## apply
 
@@ -734,6 +791,10 @@ codemap ingest-coverage coverage/coverage-final.json
 Loads a coverage report into the index. The index has to exist. Guide: [Find complex code that no test reaches](/guides/coverage-churn).
 
 It reads Istanbul JSON (`coverage-final.json`), LCOV (`lcov.info`), a folder with one of them, and with `--runtime` a folder of `NODE_V8_COVERAGE`. `--json` prints in `ingested` how many `files` and `symbols` it loaded. `skipped.unmatched_files` counts files of the report that aren't in the index. When none belongs to the project, nothing is loaded.
+
+In the report of one package, paths may count from its folder. `counted_from` says which folder that is.
+
+`--strip-prefix <folder>` is for a report of [a checkout elsewhere](/guides/coverage-churn#a-report-from-github-actions). It names the folder that the paths start with, such as `/home/runner/work/app/app`. When only one folder fits, Codemap finds it without the option. In the JSON, `stripped_prefix` is the folder that was dropped, and `possible_prefixes` lists those to choose from.
 
 ## agents
 

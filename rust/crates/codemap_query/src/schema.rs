@@ -1,5 +1,5 @@
 use codemap_db::rusqlite::{self, Connection};
-use codemap_db::{FILE_MENTIONS, HITS, MODULE_OBJECT_USES, UNCERTAIN_USES};
+use codemap_db::{ENV_FILE_VARIABLES, FILE_MENTIONS, HITS, MODULE_OBJECT_USES, UNCERTAIN_USES};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -14,9 +14,12 @@ pub struct TableDefinition {
 pub fn read_schema(db: &Connection) -> rusqlite::Result<Vec<TableDefinition>> {
     let mut tables: Vec<TableDefinition> = db
         .prepare(
-            "SELECT name, sql FROM sqlite_schema
-             WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL
-             ORDER BY name",
+            // Queries read `calls` through a view. Its table says what can be in it.
+            "SELECT t.name, concat_ws(';\n\n-- `main.' || t.name || '` has its rows:\n', v.sql, t.sql)
+             FROM sqlite_schema t
+             LEFT JOIN temp.sqlite_schema v ON v.name = t.name AND v.type = 'view'
+             WHERE t.type IN ('table', 'view') AND t.name NOT LIKE 'sqlite_%' AND t.sql IS NOT NULL
+             ORDER BY t.name",
         )?
         .query_map([], |row| Ok(TableDefinition { name: row.get(0)?, ddl: row.get(1)? }))?
         .collect::<Result<_, _>>()?;
@@ -24,6 +27,7 @@ pub fn read_schema(db: &Connection) -> rusqlite::Result<Vec<TableDefinition>> {
         ("hits", HITS),
         ("file_mentions", FILE_MENTIONS),
         ("uncertain_uses", UNCERTAIN_USES),
+        ("env_file_variables", ENV_FILE_VARIABLES),
         ("module_object_uses", MODULE_OBJECT_USES),
     ];
     tables.extend(

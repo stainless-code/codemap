@@ -38,19 +38,35 @@ fn insert(
     columns: Vec<&str>,
     rows: &[Value],
 ) -> rusqlite::Result<()> {
+    let has_numbers = ["calls", "references"].contains(&table);
+    if has_numbers {
+        let place = columns.iter().position(|name| *name == "file_path").expect("a path");
+        for row in rows {
+            let number = "INSERT OR IGNORE INTO file_numbers (path) VALUES (?)";
+            db.execute(number, [text(&row[place])])?;
+        }
+    }
     let required: Vec<(String, String)> = db
         .prepare(
-            "SELECT name, type FROM pragma_table_info(?)
+            "SELECT name, type FROM pragma_table_info(?, 'main')
              WHERE \"notnull\" = 1 AND dflt_value IS NULL AND pk = 0",
         )?
         .query_map([table], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    let unread: Vec<_> =
-        required.iter().filter(|(name, _)| !columns.contains(&name.as_str())).collect();
+    let unread: Vec<_> = required
+        .iter()
+        .filter(|(name, _)| !columns.contains(&name.as_str()) && name != "file")
+        .collect();
     let mut names = columns;
     names.extend(unread.iter().map(|(name, _)| name.as_str()));
-    let marks = vec!["?"; names.len()].join(", ");
-    let sql = format!("INSERT INTO \"{table}\" ({}) VALUES ({marks})", names.join(", "));
+    let mut marks = vec!["?"; names.len()];
+    if has_numbers {
+        let place = names.iter().position(|name| *name == "file_path").expect("a path");
+        names[place] = "file";
+        marks[place] = "(SELECT id FROM file_numbers WHERE path = ?)";
+    }
+    let (names, marks) = (names.join(", "), marks.join(", "));
+    let sql = format!("INSERT INTO main.\"{table}\" ({names}) VALUES ({marks})");
     let mut insert = db.prepare(&sql)?;
     for row in rows {
         let unread = unread.iter().map(|(_, column_type)| match column_type.as_str() {

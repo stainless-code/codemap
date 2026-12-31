@@ -3,12 +3,15 @@
 //! a stylesheet of Sass, the output of a build, an ignored file.
 
 use std::path::Path;
+use std::rc::Rc;
 
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
+use crate::deno::Mapped;
 use crate::disk_state::{CHANGED_SINCE_READ, hash, state_before, state_of};
+use crate::framework_names;
 use crate::json;
 use crate::memo::Memo;
 use crate::paths::{existing_real_path, folder_of, join, relative, resolve, text};
@@ -17,6 +20,7 @@ use crate::resolver::Resolver;
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, package_name, without_query,
 };
+use crate::tsconfig::Mapping;
 
 const IMPORTS: &str = "
     SELECT i.file_path, i.source, i.resolved_path
@@ -205,11 +209,18 @@ pub(crate) struct Finder<'a> {
     resolver: &'a Resolver,
     folders_at: Memo<String, Vec<String>>,
     nearest: Memo<String, String>,
+    /// By file.
+    mappings: Memo<String, Rc<[Rc<Mapping>]>>,
 }
 
 impl<'a> Finder<'a> {
     pub(crate) fn new(resolver: &'a Resolver) -> Self {
-        Self { resolver, folders_at: Memo::default(), nearest: Memo::default() }
+        Self {
+            resolver,
+            folders_at: Memo::default(),
+            nearest: Memo::default(),
+            mappings: Memo::default(),
+        }
     }
 
     pub(crate) fn add_folders_of(
@@ -241,7 +252,8 @@ impl<'a> Finder<'a> {
             folders.extend(self.folders_at.get(&place, || self.find_folders_at(&place)));
         }
         if let Some(target) = target.filter(|target| !is_indexed && !is_in_node_modules(target)) {
-            folders.insert(folder_of(target).to_owned());
+            // One that isn't there would look changed with each question.
+            folders.insert(self.nearest_folder(folder_of(target)));
         }
     }
 
@@ -264,11 +276,17 @@ impl<'a> Finder<'a> {
         if Path::new(source).has_root() {
             return (vec![self.relative(Path::new(source))], Vec::new());
         }
-        let path = self.resolver.root().join(file);
-        let mappings = self.resolver.tsconfigs().all_mappings_for(&path);
+        let by_deno = self.resolver.packages().mapped_by_deno(file, source);
+        let source = match &by_deno {
+            Some(Mapped::Place(place)) => return (vec![place.clone()], Vec::new()),
+            Some(Mapped::Package(name)) => name,
+            Some(Mapped::Elsewhere) | None => source,
+        };
+        let mappings = self.mappings_for(file);
         let mapped = mappings.iter().flat_map(|mapping| mapping.targets(source));
         let mut places: Vec<String> =
             mapped.map(|target| self.relative(Path::new(&target))).collect();
+        places.extend(framework_names::places_of(self.resolver.packages(), file, source));
         let mut sources = Vec::new();
         if source.starts_with('#') {
             places.extend(self.resolver.packages().private_import_places(folder, source));
@@ -279,6 +297,13 @@ impl<'a> Finder<'a> {
             sources = self.resolver.sources().places_of(&package, &subpath);
         }
         (places, sources)
+    }
+
+    fn mappings_for(&self, file: &str) -> Rc<[Rc<Mapping>]> {
+        self.mappings.get(file, || {
+            let path = self.resolver.root().join(file);
+            self.resolver.tsconfigs().all_mappings_for(&path).into()
+        })
     }
 
     /// The folder in which the place is, and what a folder itself names.

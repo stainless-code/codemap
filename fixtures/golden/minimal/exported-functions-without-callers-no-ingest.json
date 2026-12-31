@@ -6,20 +6,16 @@
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "coverage_pct": null
   },
   {
     "name": "unusedCallFixture",
     "file_path": "src/bench/call-attribution/exports.tsx",
     "line_start": 9,
     "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "why": "imported_not_called",
+    "seen_at": "src/bench/call-attribution/usage.tsx:5",
+    "coverage_pct": null
   },
   {
     "name": "summariseOrders",
@@ -28,152 +24,25 @@
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "summariseOrdersWithAudit",
-    "file_path": "src/bench/clone-block-b.ts",
-    "line_start": 7,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "clampPercent",
-    "file_path": "src/bench/clone-under-threshold.ts",
-    "line_start": 5,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "describePercent",
-    "file_path": "src/bench/clone-under-threshold.ts",
-    "line_start": 10,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "duplicateAlpha",
-    "file_path": "src/bench/duplicate-body-a.ts",
-    "line_start": 1,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "duplicateBeta",
-    "file_path": "src/bench/duplicate-body-b.ts",
-    "line_start": 1,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "useHelperA",
-    "file_path": "src/bench/homonym-consumer-a.ts",
-    "line_start": 3,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "useHelperB",
-    "file_path": "src/bench/homonym-consumer-b.ts",
-    "line_start": 3,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "MemberHost",
-    "file_path": "src/bench/jsx-member-gap.tsx",
-    "line_start": 3,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "PageShell",
-    "file_path": "src/bench/jsx-nesting/PageShell.tsx",
-    "line_start": 3,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "coverage_pct": null
   },
   {
     "name": "dropMe",
     "file_path": "src/bench/stale-multi-helpers.ts",
     "line_start": 5,
     "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "why": "imported_not_called",
+    "seen_at": "src/bench/stale-multi-import.ts:1",
+    "coverage_pct": null
   },
   {
     "name": "FormatPrice",
     "file_path": "src/components/shop/ShopButton.tsx",
     "line_start": 4,
     "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "prefetch",
-    "file_path": "src/consumer.ts",
-    "line_start": 15,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "run",
-    "file_path": "src/consumer.ts",
-    "line_start": 22,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "why": "imported_not_called",
+    "seen_at": "src/components/shop/index.ts:3",
+    "coverage_pct": null
   },
   {
     "name": "catchInnerArrowRethrow",
@@ -182,9 +51,7 @@
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "coverage_pct": null
   },
   {
     "name": "catchDirectRethrow",
@@ -193,31 +60,7 @@
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "ignoredExport",
-    "file_path": "src/orphan.ts",
-    "line_start": 2,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "orphanHelper",
-    "file_path": "src/orphan.ts",
-    "line_start": 7,
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "coverage_pct": null
   },
   {
     "name": "_epochSeconds",
@@ -226,9 +69,7 @@
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "coverage_pct": null
   },
   {
     "name": "nanoseconds",
@@ -237,9 +78,7 @@
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
+    "coverage_pct": null
   },
   {
     "name": "_hiResEpoch",
@@ -248,19 +87,6 @@
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
-    "name": "runNightly",
-    "file_path": "src/jobs/nightly.ts",
-    "line_start": 2,
-    "used": "unknown",
-    "why": "called_from_outside",
-    "seen_at": null,
-    "coverage_pct": null,
-    "is_entry_file": 1,
-    "entry_rule": "setting"
+    "coverage_pct": null
   }
 ]

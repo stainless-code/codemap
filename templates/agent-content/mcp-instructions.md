@@ -17,8 +17,8 @@ An index of this project's code: symbols, calls, types, components, CSS, tests. 
 - Read the messages with an answer (`warning`, `@codemap/…`, `truncation`): the list may be cut, the index outdated or data missing. An empty list then proves nothing.
 - A `null` number means not measured. Say that, don't report 0 or leave the row out.
 - `impact` says first whether a direct caller may be missing, and where to look.
-- The recipes named here show the first rows. `params: {row_limit: -1}` gives all. Pass `path_prefix` with it.
-- "No use found" isn't "unused". Check with `exported-functions-without-callers`, `unimported-exports` or, for files, `unreached-files`. `is_entry_file` = 1: loaded without an import.
+- Recipes show the first rows. `params: {row_limit: -1}` gives all. Pass `path_prefix` with it.
+- "No use found" isn't "unused". Check with `exported-functions-without-callers`, `unimported-exports` or, for files, `unreached-files`. `@codemap/left-out` counts what may be used.
 - Names repeat. Choose the definition with `in`, in recipes with `file_path` or `define_in`.
 - Cite findings in a review: get the rows from `decision_surface`, put their `signal_id` next to the claim, run `verify`. Never make up an id.
 

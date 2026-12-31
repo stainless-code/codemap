@@ -187,9 +187,9 @@ impl Language for Python {
     }
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
-        (file.add_to)(rows, false);
-        let SourceFile { source, path, wants_clone_tokens, .. } = *file;
-        codemap_python::extract(source, path, rows, wants_clone_tokens, &file.modules()).into()
+        let SourceFile { source, path, wants_clone_tokens, add_to, .. } = *file;
+        codemap_python::extract(source, path, rows, add_to, wants_clone_tokens, &file.modules())
+            .into()
     }
 
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
@@ -256,7 +256,7 @@ fn text_format(path: &str) -> &'static str {
         "toml" => "toml",
         "prisma" => "prisma",
         "txt" => "txt",
-        "json" => "json",
+        "json" | "jsonc" => "json",
         "sh" => "sh",
         _ => "text",
     }

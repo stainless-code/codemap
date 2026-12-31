@@ -58,6 +58,11 @@ struct Project {
 
 impl Project {
     fn empty() -> Self {
+        // So few that there are copies in files this small.
+        Self::with_settings(r#"{"python":true,"clones":{"enabled":true,"minTokens":4}}"#)
+    }
+
+    fn with_settings(settings: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let top = dunce::canonicalize(folder.path()).unwrap();
         let root = top.join("project");
@@ -65,9 +70,7 @@ impl Project {
         let config = |name: &str| {
             let state_dir = top.join(name);
             fs::create_dir(&state_dir).unwrap();
-            // So few that there are copies in files this small.
-            let copies = r#"{"python":true,"clones":{"enabled":true,"minTokens":4}}"#;
-            fs::write(state_dir.join("config.json"), copies).unwrap();
+            fs::write(state_dir.join("config.json"), settings).unwrap();
             Config::load(&root, &state_dir, None, &Overrides::default(), &mut |_| ()).unwrap()
         };
         Self { updated: config("updated"), new: config("new"), root, _folder: folder }
@@ -510,6 +513,59 @@ fn an_import_of_an_own_package_leads_to_its_source() {
     follow(&OWN_SOURCE, Way::Update);
 }
 
+const PAGE: &str = "export interface Page {}\n";
+
+/// `import type`, and the three other ways to write the same.
+#[test]
+fn a_type_in_an_import_leads_where_an_import_of_types_leads() {
+    let project = Project::new();
+    let users = [
+        ("src/plain.ts", "import type { Page } from \"./page\";\nexport type A = Page;"),
+        ("src/quoted.ts", "export type A = import(\"./page\").Page;"),
+        ("src/whole.ts", "export type A = typeof import(\"./page\");\nexport const b = 1;"),
+        ("src/doc.js", "/** @type {import(\"./page\").Page} */\nexport let a;"),
+        // Together with one that loads the file, it counts as `import type` does.
+        (
+            "src/late.ts",
+            "export const a = () => import(\"./page\");\nexport type A = import(\"./page\").Page;",
+        ),
+        // Nothing leads to itself.
+        ("src/page/index.ts", "export type Page = 1;\nexport type A = import(\"./index\").Page;"),
+    ];
+    for (path, text) in users {
+        project.write(path, text);
+    }
+    project.update(&users.map(|(path, _)| path));
+
+    let steps: [(&str, Step); 6] = [
+        ("a folder", (|_| (), Some("src/page/index.ts"))),
+        ("gone", (|project| project.remove("src/page"), None)),
+        ("a declaration", (|project| project.write("src/page.d.ts", PAGE), Some("src/page.d.ts"))),
+        ("a source", (|project| project.write("src/page.ts", PAGE), Some("src/page.ts"))),
+        ("the declaration again", (|project| project.remove("src/page.ts"), Some("src/page.d.ts"))),
+        ("gone again", (|project| project.remove("src/page.d.ts"), None)),
+    ];
+    for (after, (go, target)) in steps {
+        go(&project);
+        project.run(Way::Update);
+        let edges: String = project.ask(
+            "SELECT ifnull(group_concat(from_path || ' ' || to_path || ' ' || kind, ', ' ORDER BY 1), '')
+             FROM dependencies WHERE from_path GLOB 'src/*'",
+        );
+        let expected = target.map_or_else(String::new, |target| {
+            let mut users: Vec<&str> = users[..5].iter().map(|(path, _)| *path).collect();
+            users.sort_unstable();
+            users
+                .iter()
+                .map(|user| format!("{user} {target} static"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+        assert_eq!(edges, expected, "{after}");
+        project.assert_is_like_new(after);
+    }
+}
+
 #[test]
 fn a_re_export_and_a_dynamic_import_lead_to_another_file() {
     for way in WAYS {
@@ -611,6 +667,49 @@ fn the_class_of_an_export_comes() {
     project.write("core/store.ts", "export class Store { engine!: Engine; }");
     project.run(Way::Update);
     project.assert_is_like_new("the class is there");
+}
+
+/// It says what is a package for others, also where the index doesn't hold it.
+#[test]
+fn the_list_of_the_packages_comes_and_goes() {
+    const LIST: &str = "pnpm-workspace.yaml";
+    let without_list = r#"{"include":["**/*.{ts,json}"]}"#;
+    let settings = ["{}", without_list];
+    each_at_once(
+        settings.into_iter().flat_map(|one| WAYS.map(|way| (one, way))),
+        |(settings, way)| {
+            let project = Project::with_settings(settings);
+            project.write("package.json", r#"{"name":"all","private":true}"#);
+            project.write("packages/ui/package.json", r#"{"name":"@w/ui","main":"./index.ts"}"#);
+            project.write("packages/ui/index.ts", "export const menu = 1;\n");
+            run_full(&project.updated, false, &mut |_| ()).unwrap();
+            let update = || match way {
+                Way::Update => project.run(way),
+                Way::Files if settings == without_list => project.update(&[]),
+                Way::Files => project.update(&[LIST]),
+            };
+            let is_private = || {
+                let sql = "SELECT is_private FROM package_entries WHERE package_name = '@w/ui'";
+                project.ask::<bool>(sql)
+            };
+            assert!(!is_private());
+
+            project.write(LIST, "onlyBuiltDependencies:\n  - esbuild\n");
+            update();
+            assert!(!is_private(), "it names no packages");
+            project.assert_is_like_new("a list of something else");
+
+            project.write(LIST, "packages:\n  - packages/*\n");
+            update();
+            assert!(is_private());
+            project.assert_is_like_new("a list of packages");
+
+            project.remove(LIST);
+            update();
+            assert!(!is_private());
+            project.assert_is_like_new("the list is gone");
+        },
+    );
 }
 
 #[test]
@@ -818,6 +917,26 @@ fn a_copy_has_an_ending_that_does_not_fit() {
     project.remove("c.tsx");
     project.run(Way::Update);
     project.assert_is_like_new("only the wrong ending is left");
+}
+
+/// pnpm does that for a package at the top of a repository.
+#[cfg(unix)]
+#[test]
+fn a_file_comes_that_an_import_of_the_own_package_means() {
+    let project = Project::empty();
+    project.write("package.json", r#"{ "name": "lib", "exports": { "./*": "./src/*.ts" } }"#);
+    project.write("src/a.ts", "export const a = 1;");
+    project.write("use/package.json", r#"{ "name": "use" }"#);
+    project.write("use/main.ts", "import { late } from \"lib/late\";\nlate;");
+    fs::create_dir_all(project.root.join("use/node_modules")).unwrap();
+    std::os::unix::fs::symlink("../..", project.root.join("use/node_modules/lib")).unwrap();
+    project.run(Way::Update);
+    project.write("src/late.ts", "export const late = 1;");
+    project.run(Way::Update);
+    let leads: Option<String> =
+        project.ask("SELECT resolved_path FROM imports WHERE file_path = 'use/main.ts'");
+    assert_eq!(leads.as_deref(), Some("src/late.ts"));
+    project.assert_is_like_new("the file came");
 }
 
 /// Code that a tool wrote is left out, although it is still there.

@@ -38,7 +38,8 @@ const SQL = `
   UNION ALL SELECT file_path, 'exported', COALESCE(parent_name || '.', '') || name, line_start, line_start
   FROM symbols WHERE scope_local_id = 0 AND is_exported AND body_line_count IS NOT NULL
   UNION ALL SELECT file_path, 'import', source, line_number, line_number FROM imports
-  UNION ALL SELECT file_path, 'call', callee_name, line_start, line_start FROM calls
+  UNION ALL SELECT n.path, 'call', c.callee_name, c.line_start, c.line_start
+  FROM calls c JOIN file_numbers n ON n.id = c.file
   UNION ALL SELECT file_path, 'parameter', owner_name || ' ' || name, line_start, line_start
   FROM function_params p WHERE EXISTS (
     SELECT 1 FROM symbols s

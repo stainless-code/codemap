@@ -60,6 +60,8 @@ pub struct Facts<'a> {
     pub dynamic_imports: Vec<DynamicImport<'a>>,
     pub suites: Vec<Suite<'a>>,
     pub metrics: Metrics,
+    /// Importing the file does more than to give names to things.
+    pub has_side_effects: bool,
 }
 
 impl Facts<'_> {
@@ -302,7 +304,8 @@ pub struct Reference<'a> {
 #[derive(Debug)]
 pub struct DynamicImport<'a> {
     pub at: Position,
-    pub source: &'a str,
+    /// The name of a module, or `/tools/run.py` for a file from the root.
+    pub source: Cow<'a, str>,
     pub is_literal: bool,
     pub in_async: bool,
     pub scope: u32,

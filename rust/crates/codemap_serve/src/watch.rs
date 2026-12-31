@@ -4,15 +4,18 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_index::{AutoIndexed, Freshness};
-use codemap_project::{Refusal, git};
-use codemap_watch::{Bell, Pace, Watcher};
+use codemap_index::{AutoIndexed, Freshness, has_index};
+use codemap_project::git::{self, Identity};
+use codemap_project::{Refusal, program, state};
+use codemap_watch::{Bell, End, Pace, Watcher};
 
 use crate::index::Index;
 use crate::life;
 use crate::log;
+use crate::runs::Runs;
 use crate::settings::{Place, Settings};
 
 /// After a look that found nothing, the pause is this many times as long.
@@ -21,8 +24,28 @@ const LONGEST_REST: Duration = Duration::from_secs(5);
 /// After a look that failed. It doubles each time, for what stays broken.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE: Duration = Duration::from_mins(5);
+/// A client often asks as soon as the server has started. Then only the question looks.
+const TIME_TO_ASK: Duration = Duration::from_millis(250);
+/// The watcher can notice that somebody deletes a folder before it is gone.
+const TIME_TO_DELETE: Duration = Duration::from_secs(1);
 
-/// What the watcher of a program does right now.
+/// How somebody follows the files.
+#[derive(Clone, Debug)]
+pub(crate) struct Follow {
+    /// Waits this long until the files are quiet.
+    pub(crate) quiet: Duration,
+    /// What the lines in the log begin with.
+    pub(crate) label: String,
+    /// Only failures are in the log.
+    pub(crate) is_silent: bool,
+    /// Once this isn't there any more, it ends and says nothing.
+    pub(crate) ends_without: Option<Identity>,
+    /// Somebody has started it only for the index, so it may make the state folder
+    /// again. Otherwise that waits for the next question.
+    pub(crate) makes_folder: bool,
+}
+
+/// What the watcher of a working tree does right now.
 #[derive(Debug, Default)]
 pub(crate) struct Watch {
     bell: Arc<Bell>,
@@ -47,30 +70,50 @@ impl Watch {
         }
     }
 
-    /// Goes on until the program ends, or nobody can watch any more.
-    pub(crate) fn follow(
-        &self,
-        index: &'static Index,
-        settings: &Settings,
-        quiet: Duration,
-        label: &str,
-        is_silent: bool,
-    ) {
+    /// Nobody needs it any more.
+    pub(crate) fn end(&self) {
+        self.bell.close();
+    }
+
+    pub(crate) fn has_ended(&self) -> bool {
+        self.bell.is_closed()
+    }
+
+    /// Goes on until somebody ends it, or nobody can watch any more.
+    pub(crate) fn follow(&self, index: &Index, settings: &Settings, follow: &Follow) {
+        let Follow { quiet, label, is_silent, ends_without, makes_folder } = follow;
+        let is_over = || {
+            self.bell.is_closed()
+                || ends_without.as_ref().is_some_and(|checkout| !checkout.is_there())
+        };
         let say = |line: String| {
-            if !is_silent {
+            if !*is_silent {
                 log(format!("{label}: {line}"));
             }
         };
+        // One that is about to be deleted fails too, but only once.
+        let patience = u32::from(ends_without.is_some());
         let mut problem = None;
+        let mut failures = 0;
         let mut pause = FIRST_PAUSE;
         let mut update = |watcher: Option<&Watcher>, first: bool| {
             let started = Instant::now();
             // Nobody has asked, so the config of a new branch doesn't run.
-            let done = settings
-                .without_running()
-                .map_err(|Refusal(reason)| reason)
-                .and_then(|config| index.update(&config).map_err(|failure| failure.message));
+            let done =
+                settings.without_running().map_err(|Refusal(reason)| reason).and_then(|config| {
+                    if *makes_folder && !config.state_dir.is_dir() && !is_over() {
+                        state::prepare_in(&config.root, &config.state_dir)
+                            .map_err(|Refusal(reason)| reason)?;
+                    }
+                    if !config.state_dir.is_dir() {
+                        return Ok(None);
+                    }
+                    index.follow_files(&config).map_err(|failure| failure.message)
+                });
             let took = started.elapsed();
+            if is_over() {
+                return self.end();
+            }
             match done {
                 Ok(done) => {
                     problem = None;
@@ -79,8 +122,8 @@ impl Watch {
                         _ if first => {
                             say(format!("prime catch-up indexed in {}ms", took.as_millis()));
                         }
-                        Some(AutoIndexed { files, .. }) => {
-                            say(format!("reindex {files} file(s) in {}ms", took.as_millis()));
+                        Some(AutoIndexed { files, elapsed_ms, .. }) => {
+                            say(format!("reindex {files} file(s) in {elapsed_ms}ms"));
                         }
                         None => {
                             if let Some(watcher) = watcher {
@@ -92,7 +135,8 @@ impl Watch {
                 }
                 Err(reason) => {
                     // It stays the same until somebody does something about it.
-                    if problem.as_ref() != Some(&reason) {
+                    failures = if problem.as_ref() == Some(&reason) { failures + 1 } else { 0 };
+                    if failures == patience {
                         log(format!("{label}: reindex failed — {reason}"));
                     }
                     problem = Some(reason);
@@ -108,25 +152,36 @@ impl Watch {
             Err(Refusal(reason)) => return log(format!("{label}: {reason}")),
         };
         let watching = codemap_watch::watch(&config, &self.bell);
+        if has_index(&config.database) {
+            thread::sleep(TIME_TO_ASK);
+        }
         self.update_with(|| update(watching.as_ref().ok(), true));
         let lock = git::folder_of_repository(&config.root).map(|folder| folder.join("index.lock"));
         let is_git_at_work = || lock.as_ref().is_some_and(|lock| lock.exists());
-        let reason = watching.map_or_else(
-            |reason| reason,
-            |watcher| {
-                self.is_active.store(true, Ordering::Release);
-                loop {
-                    if let Err(reason) = self.bell.wait(Pace::after(quiet), is_git_at_work) {
-                        break reason;
-                    }
-                    self.update_with(|| update(Some(&watcher), false));
+        let end = watching.map_or_else(End::Failed, |watcher| {
+            self.is_active.store(true, Ordering::Release);
+            loop {
+                if let Err(end) = self.bell.wait(Pace::after(*quiet), is_git_at_work) {
+                    break end;
                 }
-            },
-        );
+                if is_over() {
+                    break End::Closed;
+                }
+                self.update_with(|| update(Some(&watcher), false));
+            }
+        });
         self.is_active.store(false, Ordering::Release);
-        log(format!(
-            "{label}: the file watcher failed: {reason}. Changes may no longer be picked up in the background, as with --no-watch. Restart codemap to watch again."
-        ));
+        if let End::Failed(reason) = end {
+            if ends_without.is_some() {
+                thread::sleep(TIME_TO_DELETE);
+            }
+            if is_over() {
+                return;
+            }
+            log(format!(
+                "{label}: the file watcher failed: {reason}. Changes may no longer be picked up in the background, as with --no-watch. Restart codemap to watch again."
+            ));
+        }
     }
 
     fn update_with(&self, update: impl FnOnce()) {
@@ -147,13 +202,16 @@ pub struct WatchOptions {
 pub fn run(place: Place, options: WatchOptions) -> Result<(), Refusal> {
     const LABEL: &str = "codemap watch";
     let WatchOptions { quiet, is_silent } = options;
+    program::leave_this_folder();
     let settings = Settings::load(place)?;
-    let index: &'static Index = Box::leak(Box::new(Index::new()));
+    let project = Identity::of_second_worktree(&settings.place.root);
+    let index = Arc::new(Index::new(&Arc::new(Runs::default()), project.clone()));
     if !is_silent {
         let root = settings.place.root.display();
         log(format!("{LABEL}: watching {root} (debounce {}ms)", quiet.as_millis()));
     }
     let state_dir = settings.place.state_dir.clone();
+    let watched = Arc::clone(&index);
     life::on_signal(move |signal| {
         if !is_silent {
             log(format!("{LABEL}: {signal} received, shutting down..."));
@@ -162,6 +220,13 @@ pub fn run(place: Place, options: WatchOptions) -> Result<(), Refusal> {
         index.stop(&state_dir);
         life::leave();
     });
-    index.watch.follow(index, &settings, quiet, LABEL, is_silent);
+    let follow = Follow {
+        quiet,
+        label: LABEL.to_owned(),
+        is_silent,
+        ends_without: project,
+        makes_folder: true,
+    };
+    watched.watch.follow(&watched, &settings, &follow);
     Err(Refusal(format!("{LABEL}: nothing is watched any more.")))
 }

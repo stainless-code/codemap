@@ -1,11 +1,15 @@
+use codemap_project::Config;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::importables::{
+    Importable, find_conditional_imports, find_imports_in_components, find_imports_to_no_file,
+};
 use super::places::name_places;
-use super::{StepUse, WalkStep};
+use super::{OutsideCaller, StepUse, WalkStep};
 use crate::place::Place;
 use crate::sql::is_false;
 use crate::sql::is_zero;
@@ -29,6 +33,18 @@ pub struct NotChecked {
     #[serde(skip_serializing_if = "is_zero")]
     pub more_module_passed_on: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub in_unnamed_objects: Vec<ModulePassedOn>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_in_unnamed_objects: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub taken_from_unknown_files: Vec<ModulePassedOn>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_taken_from_unknown_files: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outside_callers: Vec<OutsideCaller>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_outside_callers: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub creators: Vec<Creator>,
     #[serde(skip_serializing_if = "is_zero")]
     pub more_creators: usize,
@@ -44,6 +60,10 @@ pub struct NotChecked {
     pub imports_to_no_file: Vec<Imports>,
     #[serde(skip_serializing_if = "is_zero")]
     pub more_imports_to_no_file: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conditional_imports: Vec<ConditionalImports>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_conditional_imports: usize,
 }
 
 /// `.save` on something whose type nobody knows.
@@ -53,6 +73,9 @@ pub struct SameName {
     pub uses: usize,
     #[serde(skip_serializing_if = "is_false")]
     pub more_uses: bool,
+    /// Only for a few.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<String>,
 }
 
 /// The function itself is handed on.
@@ -65,7 +88,8 @@ pub struct PassedOn {
     pub uses: usize,
 }
 
-/// The object of its file is handed on, or the object that holds it.
+/// Places where something gets the function together with others: its file, or
+/// the object that holds it.
 #[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct ModulePassedOn {
     pub name: String,
@@ -103,6 +127,16 @@ pub struct Imports {
     pub files: usize,
 }
 
+/// Imports that lead to the file only under a condition of a `package.json`.
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+pub struct ConditionalImports {
+    pub name: String,
+    /// Such as `browser`.
+    pub condition: String,
+    pub first_import: String,
+    pub files: usize,
+}
+
 trait Named {
     fn name(&self) -> &str;
 }
@@ -116,7 +150,16 @@ macro_rules! named {
         })+
     };
 }
-named!(SameName, PassedOn, ModulePassedOn, Creator, OwnVersion, Imports);
+named!(
+    SameName,
+    PassedOn,
+    ModulePassedOn,
+    OutsideCaller,
+    Creator,
+    OwnVersion,
+    Imports,
+    ConditionalImports
+);
 
 /// Puts together what goes into the answer.
 pub(super) struct List<'a> {
@@ -136,19 +179,30 @@ impl<'a> List<'a> {
     }
 
     pub(super) fn finish(self) -> Option<NotChecked> {
-        let found = self.found;
-        let is_empty = found.same_name.is_empty()
+        (!self.is_empty()).then_some(self.found)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        let found = &self.found;
+        found.same_name.is_empty()
             && found.passed_on.is_empty()
             && found.module_passed_on.is_empty()
+            && found.in_unnamed_objects.is_empty()
+            && found.taken_from_unknown_files.is_empty()
+            && found.outside_callers.is_empty()
             && found.creators.is_empty()
             && found.own_versions.is_empty()
             && found.in_components.is_empty()
-            && found.imports_to_no_file.is_empty();
-        (!is_empty).then_some(found)
+            && found.imports_to_no_file.is_empty()
+            && found.conditional_imports.is_empty()
     }
 
     pub(super) fn same_name(&mut self, items: Vec<SameName>) {
         (self.found.same_name, self.found.more_same_name) = self.first_of(items);
+    }
+
+    pub(super) fn outside_callers(&mut self, items: Vec<OutsideCaller>) {
+        (self.found.outside_callers, self.found.more_outside_callers) = self.first_of(items);
     }
 
     pub(super) fn creators(&mut self, items: Vec<Creator>) {
@@ -172,6 +226,23 @@ impl<'a> List<'a> {
     }
 
     pub(super) fn module_passed_on(&mut self, uses: &[StepUse]) -> rusqlite::Result<()> {
+        (self.found.module_passed_on, self.found.more_module_passed_on) = self.places_of(uses)?;
+        Ok(())
+    }
+
+    pub(super) fn in_unnamed_objects(&mut self, uses: &[StepUse]) -> rusqlite::Result<()> {
+        (self.found.in_unnamed_objects, self.found.more_in_unnamed_objects) =
+            self.places_of(uses)?;
+        Ok(())
+    }
+
+    pub(super) fn taken_from_unknown_files(&mut self, uses: &[StepUse]) -> rusqlite::Result<()> {
+        (self.found.taken_from_unknown_files, self.found.more_taken_from_unknown_files) =
+            self.places_of(uses)?;
+        Ok(())
+    }
+
+    fn places_of(&self, uses: &[StepUse]) -> rusqlite::Result<(Vec<ModulePassedOn>, usize)> {
         let tests = self.tests_among(uses)?;
         let items = self.by_name(uses).into_iter().map(|(name, places)| {
             let (named, more_uses) = name_places(places.iter());
@@ -183,19 +254,44 @@ impl<'a> List<'a> {
                 more_uses,
             }
         });
-        (self.found.module_passed_on, self.found.more_module_passed_on) =
-            self.first_of(items.collect());
+        Ok(self.first_of(items.collect()))
+    }
+
+    /// Those behind which codemap sees no use. With `with_types`, also those that
+    /// only a type needs.
+    pub(super) fn unread_imports(
+        &mut self,
+        project: Option<&Config>,
+        importables: &[Importable],
+        with_types: bool,
+    ) -> rusqlite::Result<()> {
+        let in_components = find_imports_in_components(self.db, importables)?;
+        (self.found.in_components, self.found.more_in_components) =
+            self.first_of(self.imports_by_name(&in_components));
+        let to_no_file = find_imports_to_no_file(self.db, importables, with_types)?;
+        (self.found.imports_to_no_file, self.found.more_imports_to_no_file) =
+            self.first_of(self.imports_by_name(&to_no_file));
+        if let Some(project) = project {
+            let imports = find_conditional_imports(self.db, &project.root, importables)?;
+            self.conditional_imports(imports);
+        }
         Ok(())
     }
 
-    pub(super) fn in_components(&mut self, imports: &[StepUse]) {
-        (self.found.in_components, self.found.more_in_components) =
-            self.first_of(self.imports_by_name(imports));
-    }
-
-    pub(super) fn imports_to_no_file(&mut self, imports: &[StepUse]) {
-        (self.found.imports_to_no_file, self.found.more_imports_to_no_file) =
-            self.first_of(self.imports_by_name(imports));
+    fn conditional_imports(&mut self, imports: Vec<(String, StepUse)>) {
+        let mut by_condition: IndexMap<String, Vec<StepUse>> = IndexMap::new();
+        for (condition, import) in imports {
+            by_condition.entry(condition).or_default().push(import);
+        }
+        let mut items = Vec::new();
+        for (condition, imports) in by_condition {
+            items.extend(self.imports_by_name(&imports).into_iter().map(|found| {
+                let Imports { name, first_import, files } = found;
+                ConditionalImports { name, condition: condition.clone(), first_import, files }
+            }));
+        }
+        (self.found.conditional_imports, self.found.more_conditional_imports) =
+            self.first_of(items);
     }
 
     fn first_of<T: Named>(&self, mut items: Vec<T>) -> (Vec<T>, usize) {

@@ -97,8 +97,7 @@ impl Installs {
             for (name, owners) in &owners {
                 let first = name.split('/').next().unwrap_or(name);
                 let path = path.join(name);
-                if !names.iter().any(|name| name == first)
-                    || codemap_disk::symlink_metadata(&path).is_err()
+                if !names.iter().any(|name| name == first) || codemap_disk::own_kind(&path).is_err()
                 {
                     continue;
                 }
@@ -149,7 +148,7 @@ pub(super) fn npm_copies(manifests: &[ProjectManifest]) -> Vec<NpmCopy<'_>> {
             declared.flat_map(Map::iter).map(|(name, range)| (name.as_str(), range)).collect();
         for (name, range) in declared {
             let mut own = versions.get(name).into_iter().flatten();
-            if own.any(|version| !links_own_package(Some(range), *version)) {
+            if own.any(|version| !links_own_package(name, Some(range), *version)) {
                 copies.push((folder.as_str(), name));
             }
         }

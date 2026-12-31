@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use codemap_project::paths;
 use tempfile::TempDir;
@@ -25,6 +25,8 @@ impl Repository {
         let top = paths::canonical(folder.path());
         let repository = Self { _folder: folder, top };
         repository.git(&["init", "-q", "-b", "main"]);
+        // Git for Windows asks the settings of the computer, which have no say here.
+        repository.git(&["config", "core.symlinks", "true"]);
         repository.write(files);
         repository.commit();
         repository
@@ -48,21 +50,35 @@ impl Repository {
         self.git_with(args, "")
     }
 
+    pub(crate) fn try_git<A: AsRef<OsStr>>(&self, args: &[A]) -> bool {
+        self.run_git(args, "").status.success()
+    }
+
+    pub(crate) fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.top.join(path)).unwrap()
+    }
+
     fn git_with<A: AsRef<OsStr>>(&self, args: &[A], input: &str) -> String {
+        let output = self.run_git(args, input);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().trim_ascii().to_owned()
+    }
+
+    fn run_git<A: AsRef<OsStr>>(&self, args: &[A], input: &str) -> Output {
         let mut git = Command::new("git");
         for (name, _) in std::env::vars_os() {
             if name.to_string_lossy().starts_with("GIT_") {
                 git.env_remove(name);
             }
         }
+        // The settings of this computer have no say, for example its git-lfs.
+        git.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", self.top.join("none"));
         git.args(["-c", "user.name=Test", "-c", "user.email=test@example.com"]);
         git.args(["-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"]);
         git.args(args).current_dir(&self.top).stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut started = git.stderr(Stdio::piped()).spawn().unwrap();
         started.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        let output = started.wait_with_output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        String::from_utf8(output.stdout).unwrap().trim_ascii().to_owned()
+        started.wait_with_output().unwrap()
     }
 
     /// A commit with one file in a folder, whose name nobody checks.

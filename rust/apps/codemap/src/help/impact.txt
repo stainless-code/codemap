@@ -8,7 +8,8 @@ callers by name.
 
 Args:
   <target>            Symbol name (exact, case-sensitive), Class.method,
-                      Class.property, OR file path, from the current folder or
+                      Class.property, a package such as zod (npm:zod when
+                      something else has the name), OR file path, from the current folder or
                       the project (auto-detected by '/' or by matching an
                       indexed files.path row). Symbol homonyms (same name in
                       multiple files): unscoped walks union per-defining-file
@@ -56,14 +57,21 @@ Output with --json:
       "places": [ {caller_name, callee_name, file_path, line_start, calls, may_call}, ... ],
       "more_places"?: [ "src/a.ts:12,45", ... ] },
     "not_checked"?: {
-      "same_name"?: [ {name, uses, more_uses?}, ... ],
+      "same_name"?: [ {name, uses, more_uses?, places?}, ... ],
       "passed_on"?: [ {name, first_use, uses, only_tests?}, ... ],
       "module_passed_on"?: [ {name, uses, places: [ "src/a.ts:12,45", ... ],
                               more_uses?, only_tests?}, ... ],
+      "in_unnamed_objects"?: [ {name, uses, places}, ... ],
+      "taken_from_unknown_files"?: [ {name, uses, places}, ... ],
+      "outside_callers"?: [ {name, by: "language|decorator|class_decorator|decorated_type|
+                                       extends|implements|package|entry_file|
+                                       file_not_imported",
+                              who, class?, place?, more?}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
       "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
       "in_components"?: [ {name, first_import, files}, ... ],
-      "imports_to_no_file"?: [ {name, first_import, files}, ... ] } }
+      "imports_to_no_file"?: [ {name, first_import, files}, ... ] },
+    "still_named"?: {lines, files, places: [ "src/index.ts:3", ... ], more_places?} }
 
 "line_start" is where the row itself is defined. "call_lines" are the lines where
 a direct caller calls, up to 5 of them, and "calls" is the number of its calls
@@ -73,6 +81,11 @@ file. "folders" counts the direct callers by folder when there are more than 10,
 "more_folders" those of the folders it doesn't name. "uncertain" are callers that
 only call an interface or a base class, or that were found by name only.
 "summary.nodes" counts all rows, also those that --limit leaves out.
+
+For a package, there is one row for each function, class, type or constant that
+uses it, with "used_by" and the lines of the uses in "call_lines", and one with
+"imported_by" for each file that only imports it. "<module>" is code outside of
+all of them.
 
 "used_by" is a use without a call, one row for each line: <Save />, a function
 that is passed on (list.map(save)), or a component that lazy(), dynamic() or
@@ -109,6 +122,11 @@ const { save } = useStore(). That call has the edge "called_by_name" and may cal
 something else. In each step, rows without a mark come first, and those with
 "by_name" last.
 
+"still_named" is there only when nothing calls or uses the target: lines that
+import it without using it, or that pass it on (export { save } from "./save").
+They break when the target is deleted. A line of a package that others can
+install is in "not_checked.outside_callers" instead.
+
 "codemap knows of no missing one" is about the direct callers. "terminated_by" is
 about the whole list:
   exhausted               Codemap knows of no missing call. It doesn't see a
@@ -125,8 +143,11 @@ about the whole list:
                           could hide one: the same name on unknown objects or
                           on an interface that an object may stand in for, a
                           function, its whole module or its object passed on
-                          without a call, a function or class that creates an
-                          object with a function of the list, a .vue, .svelte,
+                          without a call, an object without a name that holds
+                          the target, code that takes its name out of a file
+                          whose path is only known when it runs, a function or
+                          class that creates an object with a function of the
+                          list, a .vue, .svelte,
                           .astro or .mdx file that imports one, whose calls
                           codemap doesn't read, or an import of the name whose
                           path leads to no file. The note says so when
@@ -145,5 +166,6 @@ Examples:
   codemap impact handleQuery
   codemap impact dup --in src/a.ts --via calls
   codemap impact src/db.ts --direction up
+  codemap impact zod
   codemap impact handleGate --depth 1 --via calls
   codemap impact runWatchLoop --json --summary

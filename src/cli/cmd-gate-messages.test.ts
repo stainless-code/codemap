@@ -61,8 +61,15 @@ const gatesOn = (recipes: string[], settings: object = {}) => ({
 
 function messagesOfQuery(root: string, recipe: string): string[] {
   const { err } = run(root, "query", "--json", "--recipe", recipe);
-  return err.split("\n").filter((line) => !line.startsWith("@codemap/actions"));
+  return err
+    .split("\n")
+    .filter((line) => !/^@codemap\/(actions|left-out)/.test(line));
 }
+
+const withoutCountOfLeftOut = (messages: string[] | undefined) =>
+  messages?.filter(
+    (message) => !message.includes("in a way that codemap can't follow"),
+  );
 
 it("shows the messages of query in every format", async () => {
   const root = project(gatesOn(DEAD_CODE, { include: ["**/*.{ts,js,json}"] }));
@@ -70,22 +77,24 @@ it("shows the messages of query in every format", async () => {
   const [ofExports, ofFunctions] = DEAD_CODE.map((id) =>
     messagesOfQuery(root, id),
   );
-  expect(ofExports).toEqual([
+  expect(ofExports!.toSorted()).toEqual([
     expect.stringContaining("1 file exports with `module.exports`"),
-    expect.stringContaining("1 import of the project's own packages"),
     expect.stringContaining("1 .vue file isn't read"),
+    expect.stringContaining("1 import of the project's own packages"),
   ]);
-  expect(ofFunctions).toEqual([
+  const onlyFunctions = ofFunctions!.filter(
+    (message) => !ofExports!.includes(message),
+  );
+  expect(onlyFunctions).toEqual([
     expect.stringContaining("No coverage data is loaded"),
-    ...ofExports!,
     expect.stringContaining('the old name "untested-and-dead"'),
   ]);
+  expect(ofFunctions).toHaveLength(ofExports!.length + onlyFunctions.length);
 
   const { gates } = JSON.parse(run(root, "gate", "--json").out);
-  expect(gates.map(({ warnings }: Gate) => warnings)).toEqual([
-    ofExports,
-    ofFunctions,
-  ]);
+  expect(
+    gates.map(({ warnings }: Gate) => withoutCountOfLeftOut(warnings)),
+  ).toEqual([ofExports, ofFunctions]);
 
   const terminal = run(root, "gate").out;
   for (const message of ofFunctions!) {
@@ -96,7 +105,7 @@ it("shows the messages of query in every format", async () => {
     'Gates "unimported-exports", "exported-functions-without-callers"';
   const notices = [
     ...ofExports!.map((message) => `${both}: ${message}`),
-    ...[ofFunctions![0], ofFunctions!.at(-1)].map(
+    ...onlyFunctions.map(
       (message) => `Gate "exported-functions-without-callers": ${message}`,
     ),
   ];
@@ -107,7 +116,8 @@ it("shows the messages of query in every format", async () => {
     text
       .split("\n")
       .filter(isNotice)
-      .map((line) => line.replace(/^(- (`+) ?|::notice::)|\s?`+$/g, ""));
+      .map((line) => line.replace(/^(- (`+) ?|::notice::)|\s?`+$/g, ""))
+      .filter((line) => !line.includes("in a way that codemap can't follow"));
   expect(noticesIn(as("annotations"))).toEqual(notices);
   expect(noticesIn(as("markdown"))).toEqual(notices);
   const sarif = join(makeDir("codemap-gate-sarif-"), "gate.sarif");
@@ -115,9 +125,11 @@ it("shows the messages of query in every format", async () => {
   expect(noticesIn(run(root, "pr-comment", sarif).out)).toEqual(notices);
 
   const [overMcp] = await askMcp(root, "gate", {});
-  expect(JSON.parse(overMcp!).gates).toMatchObject(
-    [ofExports, ofFunctions].map((warnings) => ({ warnings })),
-  );
+  expect(
+    JSON.parse(overMcp!).gates.map(({ warnings }: Gate) =>
+      withoutCountOfLeftOut(warnings),
+    ),
+  ).toEqual([ofExports, ofFunctions]);
   const overHttp = await askHttp(root, "gate", { format: "markdown" });
   expect(noticesIn(overHttp.body)).toEqual(notices);
 });
@@ -209,11 +221,12 @@ it("shows them for a new gate and for the scopes with a base", () => {
   const { gates, changes } = JSON.parse(
     run(root, "gate", "--json", "--base", "HEAD").out,
   );
-  expect(gates.map(({ warnings }: Gate) => warnings)).toEqual([
-    messages,
-    messages,
-  ]);
-  expect(changes.gates.at(-1).after_merge.warnings).toEqual(messages);
+  expect(
+    gates.map(({ warnings }: Gate) => withoutCountOfLeftOut(warnings)),
+  ).toEqual([messages, messages]);
+  expect(
+    withoutCountOfLeftOut(changes.gates.at(-1).after_merge.warnings),
+  ).toEqual(messages);
 });
 
 it("doesn't let a message change the result", () => {

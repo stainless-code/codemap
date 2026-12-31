@@ -226,7 +226,14 @@ describe("export declarations in the no-caller recipes", () => {
 
   it("reports only declaration-only exports in exported-functions-without-callers", () => {
     const rows: { name: string; coverage_pct: number }[] = JSON.parse(
-      run("query", "--recipe", "exported-functions-without-callers", "--json"),
+      run(
+        "query",
+        "--recipe",
+        "exported-functions-without-callers",
+        "--params",
+        "include_uncertain=1",
+        "--json",
+      ),
     );
     expect(rows.map(({ name }) => name)).toEqual(
       unused.map(([, name]) => name),

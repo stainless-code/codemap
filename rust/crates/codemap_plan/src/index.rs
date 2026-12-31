@@ -31,7 +31,7 @@ fn look(config: &Config, tables: &[&str]) -> rusqlite::Result<Result<Connection,
     let db = codemap_db::open_read_only(&config.database)?;
     db.execute_batch("BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
     for table in tables {
-        if !db.table_exists(None, *table)? {
+        if !db.table_exists(Some("main"), *table)? {
             return Ok(Err(Unusable::Incomplete));
         }
     }

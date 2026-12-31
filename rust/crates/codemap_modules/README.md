@@ -68,6 +68,21 @@ Seven hashes with `:` between them. The next run compares them with its own.
 
 **The version of the program isn't in it,** only `SCHEMA_VERSION`. Both versions accept each other's index as long as they share that number.
 
+## How a file names a module
+
+`resolve` says where a name leads. `name_like` is the way back: how `file` names `target`, written like an import that is there.
+
+```rust
+let example = Example { file: "src/main.ts", specifier: "@/old/a.js", target: "src/old/a.ts" };
+modules.name_like(example, "src/main.ts", "src/new/a.ts", ImportKind::Import)?; // "@/new/a.js"
+```
+
+- **The style is that of the example:** relative, by the same alias, `#name` or package; with the ending of the file, with the one that a compiler gives it (`.js` for `a.ts`), or without one; a folder for its `index`, or `index` written out, as `./a` becomes `./index` and not `.`; `../lib/b` beside `b.ts` still goes through the folder; `?raw` stays.
+- **The resolver decides.** Of all names that come into question, the first one counts that it leads to the target. So `./lib/index` comes out if a `lib.ts` stands in front of `./lib`.
+- **`Unnamed::Fixed`** if a `package.json`, a `deno.json` or a tsconfig has a line for this very name: that line has to change, not the imports. **`Unnamed::NoName`** if nothing leads there. A file never names another package by a way through the folders, except where the example does.
+
+`Modules::after_move` answers for a project as it will be after a move, see `Planned` in `codemap_disk`.
+
 ## How it works
 
 - **`resolver.rs`** asks oxc-resolver, and then what that doesn't know: `paths` for files that no tsconfig includes, `customConditions`, the source behind a build, declarations. One oxc-resolver for each set of options, as in the TypeScript version. Those without a tsconfig share what they know of the disk.
@@ -82,7 +97,11 @@ Seven hashes with `:` between them. The next run compares them with its own.
 
 Better than the TypeScript version. None of the six projects has it, so a comparison reports it. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_modules --test cases` writes it.
 
+- **A query begins at the first `?`,** also if a line break such as U+2028 comes after it: `./loader.js?a\u2028b!./a.js` leads to `loader.js`. The TypeScript version keeps the whole text as the path of the file, and then the index of webpack is never up to date: each question starts a run.
 - **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
+- **The source behind an entry is found in more cases:** behind `dist/production/` and `dist/development/`, next to the `package.json` behind any folder for a format, and by its name if it lies elsewhere, as `src/runner/index.ts` for `dist/node/runner.js`. An entry whose source nobody can find has a row in `package_entries` without a file.
+- **A package with `"private": true` and a `publishConfig` counts as published:** its build has a folder and a `package.json` of its own. So what it exports is offered to others.
+- **A package of a private workspace that nobody can install counts as private,** also without `"private": true`: its entries are TypeScript sources, which Node doesn't run below `node_modules`, and it has neither `files` nor `publishConfig` nor `bin`. There, all it exports counts as offered to others.
 - **A list in brackets in `pnpm-workspace.yaml` is read,** as in `packages: ["packages/*"]`, also over many lines. There, the packages of the project aren't found.
 - **A workflow may have Windows line ends.** There, no line with `run:` in it is read as a command, so each package in it is only a possible mention.
 - **Every script has its line,** also beside one with a number as its name. There, `{ "dev": "vite", "1": "tsx" }` gives `vite` no line: JavaScript lists `"1"` first, and the search in the text only goes forward.
@@ -106,7 +125,9 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 
   `beside_tracked_files` adds these files to the fingerprint.
 
-- **A type in `import()` closes a cycle.** With `import("./b").B` in `a.ts` and `import type { A } from "./a"` in `b.ts`, both are in `module_cycles` as `type`. There, only `import type` counts.
+- **An import that only `typeof` in a type uses closes no cycle at run time.** After `import { b } from "./b"; type B = typeof b;`, TypeScript writes no import, unless `verbatimModuleSyntax` is on. The cycle is `type` here, and `static` there.
+- **A type in `import()` counts like `import type`.** `declare const page: typeof import("./page")` in TypeScript and `@type {import("./types").Doc}` in JavaScript have a `static` row in `dependencies`. There, they have none, so `impact page.ts` says that no file imports it, and `affected page.ts` finds no test.
+- **Such a type closes a cycle.** With `import("./b").B` in `a.ts` and `import type { A } from "./a"` in `b.ts`, both are in `module_cycles` as `type`. There, only `import type` counts.
 
 ## Known differences
 
@@ -116,6 +137,12 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 - **An import without an ending never leads to a stylesheet, and to JSON last,** after a folder with code: `./Widget` leads to `Widget/index.tsx`, not to `Widget.css` or `Widget.json` beside it. The TypeScript version takes both before the folder. Only `require` in JavaScript takes `Widget.json` first, as Node does.
 - **With React Native, an import reaches the files of all platforms.** If a `package.json` around the importer names `react-native`, `expo`, `metro` or `react-native-web`, `./Menu` leads to `Menu.tsx` in `resolved_path`, or to the first of `.native`, `.ios`, `.android`, `.web`, `.windows` and `.macos` if there is no plain file. The others are only in `dependencies`. `importers-of-file` and `unimported-exports` look there too. `suffixes.rs` has the list.
 - **`moduleSuffixes` of a tsconfig count,** in the order of TypeScript: for each ending all suffixes.
+- **An ending leads to all that TypeScript allows:** `./Button.jsx` to `Button.tsx` or `Button.ts`, `./a.mjs` to `a.mts`, and each also to its `.d.ts`. The TypeScript version knows only `.js`, `.mjs` and `.cjs`.
+- **`import type` and `export type` of a relative path prefer `helper.d.ts` to `helper.js`.** Any other import leads to the `.js`, which is what runs. The names that only the `.d.ts` has are found in `codemap_names`.
+- **`$lib` of SvelteKit and `~/`, `@/`, `~~/`, `@@/`, `#shared/` and `#server/` of Nuxt, and `@site/` of Docusaurus have their folder without an install,** see `framework_names.rs`. Only the generated `.svelte-kit/tsconfig.json` or `.nuxt/tsconfig.json` names them, so before the first build they lead nowhere in the TypeScript version.
+- **`npm:@w/core`, `npm:@w/core@^1.0.0` and Yarn's `npm:^1.0.0` can mean the package of the workspace,** as pnpm and Yarn link it. There, none of them does.
+- **`deno.json` and `deno.jsonc` count as manifests,** see `deno.rs`. `workspace` and `links` name the packages of the project, `name` and `exports` say what each offers, and `imports`, `scopes` and the file behind `importMap` say where other names lead. `jsr:@own/core@^1.0.0` is the package of the workspace if its version is in the range, as in Deno. There, 758 of 837 imports of denoland/std that lead nowhere are of its own packages. `declared_packages` and `package_entries` have rows of both, so a `deno.jsonc` is in the index by default. `links` counts for folders in the project.
+- **A build folder for one format, such as `build/modern/` or `dist/esm/`, stands for `src/`,** see `FORMAT_FOLDERS` in `own_source.rs`.
 - **`import type` from an own package leads to a declaration that somebody wrote,** if `types` names one. The source behind the build may lack these types. Every other import leads to the source.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.
 

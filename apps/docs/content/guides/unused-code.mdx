@@ -17,34 +17,32 @@ Start with the exports that nobody imports:
 codemap query --recipe unimported-exports
 ```
 
-In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, these are four of the rows, with four of the columns:
+In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49` it lists 24. These are three of them, with five of the columns:
 
-| `name` | `file_path` | `used_in_file` | `exported_by` |
-| --- | --- | --- | --- |
-| `debounce` | `examples/with-script-in-browser/utils.ts` | 0 | |
-| `EncryptedData` | `excalidraw-app/data/index.ts` | 0 | |
-| `libraryItems` | `dev-docs/src/initialData.js` | 1 | |
-| `ForwardRef` | `packages/common/src/utility-types.ts` | 0 | public package |
+| `name` | `file_path` | `line_start` | `used` | `why` |
+| --- | --- | --- | --- | --- |
+| `debounce` | `examples/with-script-in-browser/utils.ts` | 58 | `no` | `no_use_found` |
+| `EncryptedData` | `excalidraw-app/data/index.ts` | 47 | `no` | `no_use_found` |
+| `COOKIES` | `excalidraw-app/app_constants.ts` | 66 | `in_own_file` | `only_in_own_file` |
 
-- **`used_in_file` is 0:** nothing uses it, not even its own file. Look at these first.
-- **`used_in_file` is 1:** its own file still needs the code. You can remove the word `export`, but not the code.
-- **`exported_by` says "public package":** other projects can import it from your package.
+- **`no`:** nothing uses it, not even its own file. Look at these first.
+- **`in_own_file`:** its own file still needs the code. You can remove the word `export`, but not the code. `seen_at` is the line that uses it.
 
-To see only what has no use at all, and that no package offers to others:
+The first line says how many exports nobody seems to import, and how many more something may use, and why:
 
-```bash
-codemap query --recipe unimported-exports --params include_known_uses=false
+```text
+Nobody seems to import 24 exports. 17 of them are used in their own file: only their `export` can go. 492 more may be used in a way that codemap can't follow: 479 that a public package, a framework or a command offers to others, 10 whose whole module the code hands on, 2 in files that nobody imports, which `unreached-files` may list, 1 that a file passes on to nobody. `include_uncertain=1` lists them.
 ```
 
-For excalidraw, that leaves 8 of 404 rows.
+A package without `"private": true` counts as published, so other projects can use what it exports. Is yours not? Add that line to its `package.json`, and its unused exports are listed.
 
 ## Before you delete
 
 Three checks:
 
-1. **Read the messages below the list.** They say when the list is unsafe, for example because imports of your own packages couldn't be followed. Installing the dependencies often helps. They also count the exports that Codemap left out, because the code passes the whole module on as an object (`use(api)`), so it can't tell what is used. It names them when they are at most 10, or when you ask for one file with `--params file_path=src/api.ts`.
+1. **Read the messages below the list.** They say when the list is unsafe, for example because imports of your own packages couldn't be followed. Installing the dependencies often helps.
 2. **Search for the name:** `codemap search EncryptedData`. This also finds it in strings, templates and settings.
-3. **Think of what loads files by itself:** a framework, a migration tool, a plugin. Codemap knows [some frameworks and tools](/reference/config#files-that-something-loads-without-an-import). Name the others in `.codemap/config.json`, and their rows go to the end of the list:
+3. **Think of what loads files by itself:** a framework, a migration tool, a plugin. Codemap knows [some frameworks and tools](/reference/config#files-that-something-loads-without-an-import). Name the others in `.codemap/config.json`, and what they export is left out:
 
 ```json
 { "entryFiles": ["db/migrations/**"] }
@@ -70,6 +68,16 @@ This lists code files that no entry file leads to: not over imports, and not ove
 - **`named_in`** is a comment, a document or an unused file that still names it.
 
 Codemap can't know about a script that people start by hand, or about a folder that a program reads. Name such files or their folder in [`entryFiles`](/reference/config#files-that-something-loads-without-an-import), or write `// codemap-ignore-file unreached-files` into the file.
+
+## Members of an enum
+
+```bash
+codemap query --recipe unread-enum-members
+```
+
+This lists `State.Gone` when no code reads it by name. If code uses the whole enum, as in `Object.values(State)`, its members aren't listed, and a message says how many there are. The number or the text of a member can also come from a database or an API, which Codemap can't see. So look at `value` first.
+
+`codemap impact State.Open` names the lines that read one member.
 
 ## Other leftovers
 
@@ -111,6 +119,6 @@ This gate fails a pull request that adds an unused export. Old ones don't count.
 }
 ```
 
-For files, take `unreached-files` as the `recipe`. It reports a new file that nothing uses, and a file that lost its last use.
+It looks at files that somebody imports. Add a second gate with `unreached-files` as the `recipe`: it reports a new file that nothing uses, and a file that lost its last use.
 
 Then run `codemap gate --base origin/main` in CI, or use the [GitHub Action](/guides/github-action). Gates count from the moment they are on the base branch, so the pull request that adds this one isn't checked by it. [More about gates](/guides/gates).

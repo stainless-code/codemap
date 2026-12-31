@@ -3,16 +3,12 @@
     "name": "Primary",
     "kind": "value",
     "file_path": "packages/kit/src/Button.stories.ts",
+    "line_start": 1,
     "used": "unknown",
     "why": "called_from_outside",
     "seen_at": null,
-    "is_default": 0,
-    "re_export_source": null,
-    "used_in_file": 0,
     "exported_by": "entry file",
-    "is_entry_file": 1,
-    "entry_rule": "built-in",
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
+    "is_default": 0,
+    "re_export_source": null
   }
 ]

@@ -1,4 +1,4 @@
-SELECT s.name, COUNT(DISTINCT r.id) AS uses
+SELECT DISTINCT s.name, r.id, r.file_path, r.line_start
 FROM json_each(?) wanted
 CROSS JOIN symbols s ON s.name = wanted.value AND s.signature = s.name
   AND s.kind IN ('const', 'let', 'var', 'param')
@@ -10,4 +10,3 @@ WHERE (r.line_start, r.column_start) != (s.name_line, s.name_column_start)
     SELECT 1 FROM calls c
     WHERE c.file_path = r.file_path AND c.line_start = r.line_start
       AND c.column_start = r.column_start)
-GROUP BY s.name

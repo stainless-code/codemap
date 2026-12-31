@@ -24,6 +24,8 @@ struct Repository {
 }
 
 fn config_at(root: &Path, state_dir: &Path) -> Config {
+    // As every command does when it begins.
+    drop(fs::create_dir_all(state_dir));
     Config::load(root, state_dir, None, &Overrides::default(), &mut |_| ()).unwrap()
 }
 

@@ -1,21 +1,35 @@
-# Builds everything that a release of the Rust version needs (docs/packaging.md § The Rust version).
-# It publishes nothing: the packages and archives stay with the run, for a week.
-name: Rust release build
+# Builds everything that a release of the Rust version needs, and tries to install it
+# (docs/packaging.md § The Rust version). Started by hand, with a tick at "publish", it
+# also publishes a preview: docs/plans/preview.md says what to press.
+name: Rust release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version of the packages. Empty takes the one of package.json.
+        description: Version of the packages, such as 0.19.0-next.0
         type: string
-        default: ""
+        required: true
+      publish:
+        description: "Publish it to npm as `next`, and here as a pre-release. Without this tick, nothing leaves the run."
+        type: boolean
+        default: false
+      every-platform:
+        description: Also those that are optional. Each needs a package on npm first (npm/claim-names.ts --others).
+        type: boolean
+        default: false
+  # Only a trial: a workflow can be started by hand once it is on `main`.
+  push:
+    branches:
+      - rust/release-dry-run
 
 permissions:
   contents: read
 
 concurrency:
   group: rust-release-${{ github.ref }}
-  cancel-in-progress: true
+  # Half of the packages would be out.
+  cancel-in-progress: ${{ !inputs.publish }}
 
 defaults:
   run:
@@ -26,6 +40,10 @@ jobs:
     name: Read the list of platforms
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read the rules of an environment.
+      actions: read
     outputs:
       list: ${{ steps.read.outputs.list }}
       version: ${{ steps.read.outputs.version }}
@@ -35,22 +53,42 @@ jobs:
         with:
           persist-credentials: false
 
+      # GitHub makes a missing environment by itself, and that one asks nobody.
+      - name: Is there somebody who approves?
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/npm" --jq '[.protection_rules[].type] | join(" ")' || true)"
+          if [[ " $rules " != *" required_reviewers "* ]]; then
+            echo "::error::The environment npm has no required reviewers: docs/plans/preview.md, step 2"; exit 1
+          fi
+
       - name: Read it
         id: read
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.19.0-next.0' }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-next\.[0-9]+)?$ ]]; then
+            echo "::error::$VERSION is no version such as 0.19.0-next.0"; exit 1
+          fi
+          if [ "$PUBLISH" = true ] && [[ "$VERSION" != *-next.* ]]; then
+            echo "::error::Only a preview is published from here, such as $VERSION-next.0"; exit 1
+          fi
           {
             echo "list=$(jq -c . npm/platforms.json)"
-            echo "version=${VERSION:-$(jq -r .version package.json)}"
+            echo "version=$VERSION"
           } | tee -a "$GITHUB_OUTPUT"
 
   # Without a cache: what is published comes from the sources alone.
   build:
     name: Build ${{ matrix.platform.target }}
     needs: platforms
+    # GitHub is often short of Macs with Apple Silicon, and gives up after 15 minutes.
+    # So Intel Macs build for both. They take longer.
     runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     continue-on-error: ${{ !matrix.platform.required }}
     strategy:
       fail-fast: false
@@ -95,9 +133,8 @@ jobs:
           OHOS_SDK_NATIVE: ${{ steps.ohos.outputs.ohos_sdk_native }}
         run: npm/build.sh "$TARGET"
 
-      # A Mac with Apple Silicon runs only signed programs. The compiler does
-      # that for its own kind, this one is for the other.
-      - name: Sign it for this machine
+      # A Mac with Apple Silicon runs only signed programs.
+      - name: Sign it
         if: matrix.platform.os == 'darwin'
         run: codesign --force --sign - "rust/target/$TARGET/release/codemap"
 
@@ -123,8 +160,9 @@ jobs:
           container="$(docker create --platform "linux/$CPU" "$IMAGE" true)"
           docker cp "$container:$FROM" "target-system/$TO"
 
+      # An Intel Mac can't start the one for Apple Silicon. The trial install does.
       - name: Start it
-        if: matrix.platform.os != 'freebsd'
+        if: matrix.platform.os != 'freebsd' && matrix.platform.target != 'aarch64-apple-darwin'
         env:
           EMULATOR: ${{ matrix.platform.emulator }}
           FILE: ${{ matrix.platform.os == 'win32' && 'codemap.exe' || 'codemap' }}
@@ -174,11 +212,13 @@ jobs:
       - name: Pack them
         env:
           VERSION: ${{ needs.platforms.outputs.version }}
+          SMALL: ${{ !inputs.every-platform && '--small' || '' }}
         run: |
           cd "$RUNNER_TEMP/programs"
           for folder in program-*; do mv "$folder" "${folder#program-}"; done
           cd "$GITHUB_WORKSPACE"
-          bun npm/pack.ts "$RUNNER_TEMP/programs" "$RUNNER_TEMP/release" --version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          bun npm/pack.ts "$RUNNER_TEMP/programs" "$RUNNER_TEMP/release" --version "$VERSION" ${SMALL:+"$SMALL"} | tee -a "$GITHUB_STEP_SUMMARY"
+          bun npm/publish.ts "$RUNNER_TEMP/release" --tag "$([[ "$VERSION" = *-* ]] && echo next || echo latest)"
           tar -cf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP" release
 
       # As one tar, because an artifact loses the right to run a file.
@@ -194,6 +234,195 @@ jobs:
   install:
     name: Install it on ${{ matrix.runner }}
     needs: [platforms, pack]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          [
+            ubuntu-latest,
+            ubuntu-24.04-arm,
+            macos-latest,
+            macos-26-intel,
+            windows-latest,
+            windows-11-arm,
+          ]
+    env:
+      VERSION: ${{ needs.platforms.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      # These scripts need no packages, and `actions/setup` doesn't run on Windows on ARM.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+
+      - name: Download everything
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - name: npm, pnpm, yarn and bun, from a registry on this machine that has it as `next`
+        run: |
+          tar -xf release.tar
+          echo "RELEASE=$GITHUB_WORKSPACE/release" >> "$GITHUB_ENV"
+          npm install --global pnpm@12.30.1 yarn@1.22.22
+          bun npm/try-install.ts release
+
+      # From here on, a failed step doesn't hide what the next ones would show.
+      - name: The archive with install.sh
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: |
+          export HOME="$RUNNER_TEMP/installer-home" SHELL=/bin/bash
+          mkdir -p "$HOME"
+          case "$(uname -sm)" in
+            "Darwin arm64") name=darwin_arm64 ;;
+            "Darwin x86_64") name=darwin_amd64 ;;
+            "Linux x86_64") name=linux_amd64 ;;
+            *) name=linux_arm64 ;;
+          esac
+          sh scripts/install.sh "$RELEASE/archives/codemap_${VERSION}_$name.tar.gz"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin npm/smoke.sh "$VERSION" "$HOME/.codemap-cli/codemap"
+          sh scripts/install.sh --uninstall
+          test ! -e "$HOME/.codemap-cli/codemap"
+
+      - name: The archive with install.ps1
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        env:
+          CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli
+        run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/standalone" | Out-Null
+          Copy-Item "$env:RELEASE/archives/*" "$env:RUNNER_TEMP/standalone"
+          scripts/standalone/install-smoke.ps1
+
+      - name: install.ps1 takes the program for this processor
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: npm/install-for-processor.ps1 -Release $env:RELEASE -Version $env:VERSION
+
+      - name: The formula with Homebrew
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew tap-new --no-git codemap/trial
+          tap="$(brew --repository codemap/trial)/Formula"
+          sed -E "s#url \"https://[^\"]*/([^/\"]+)\"#url \"file://$RELEASE/archives/\1\"#" "$RELEASE/codemap.rb" > "$tap/codemap.rb"
+          brew install codemap/trial/codemap
+          brew test codemap/trial/codemap
+          npm/smoke.sh "$VERSION" "$(brew --prefix)/bin/codemap"
+          brew uninstall codemap
+
+      - name: A registry for the Action
+        if: ${{ !cancelled() }}
+        run: |
+          bun npm/local-registry.ts "$RELEASE" 4873 > "$RUNNER_TEMP/registry.txt" 2>&1 &
+          for _ in {1..60}; do ! grep -q http "$RUNNER_TEMP/registry.txt" || break; sleep 1; done
+          cat "$RUNNER_TEMP/registry.txt"
+          echo "npm_config_registry=http://127.0.0.1:4873" >> "$GITHUB_ENV"
+
+      - name: The Action
+        id: action
+        if: ${{ !cancelled() }}
+        uses: ./
+        with:
+          version: ${{ needs.platforms.outputs.version }}
+          package-manager: npm
+          mode: recipe
+          recipe: fan-in
+          format: json
+          output-path: ${{ runner.temp }}/fan-in.json
+          upload-sarif: "false"
+
+      - name: Its report
+        env:
+          REPORT: ${{ steps.action.outputs.output-file }}
+        run: jq -e 'length > 0' "$REPORT"
+
+  publish:
+    name: Publish it to npm as `next`
+    needs: [platforms, install]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # A person can be asked here. `release` is used on every push to `main`.
+    environment: npm
+    permissions:
+      contents: read
+      # npm knows this workflow by it, and gives every package a proof of origin.
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      # No packages are installed in this job: what runs here could publish.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Setup Node and npm
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Download what was tried
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - name: Publish the platforms, then the main package
+        run: |
+          tar -xf release.tar -C "$RUNNER_TEMP"
+          bun npm/publish.ts "$RUNNER_TEMP/release" --tag next --for-real | tee -a "$GITHUB_STEP_SUMMARY"
+
+  prerelease:
+    name: Pre-release on GitHub
+    needs: [platforms, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download what was tried
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      # The installers follow the latest release, and a pre-release never is.
+      - name: Make it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.platforms.outputs.version }}
+        run: |
+          tar -xf release.tar
+          gh release create "$(jq -r .tagPrefix release/contract.json)$VERSION" \
+            release/archives/* scripts/install.sh scripts/install.ps1 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "codemap $VERSION (preview)" \
+            --prerelease --latest=false --notes-file npm/preview-notes.md
+
+  look:
+    name: Install the preview from npm on ${{ matrix.runner }}
+    needs: [platforms, prerelease]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -216,48 +445,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup
-        uses: ./.github/actions/setup
-
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
 
-      - name: Download everything
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
-
-      - name: npm, pnpm, yarn and bun, from a registry on this machine
+      - name: From npm, for the whole machine
         run: |
-          tar -xf release.tar -C "$RUNNER_TEMP"
-          echo "RELEASE=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
-          npm install --global pnpm@12.30.1 yarn@1.22.22
-          bun npm/try-install.ts "$RUNNER_TEMP/release"
+          npm install --global @stainless-code/codemap@next
+          npm/smoke.sh "$VERSION" codemap
 
-      - name: The archive with install.sh
+      - name: With install.sh
         if: runner.os != 'Windows'
         run: |
           export HOME="$RUNNER_TEMP/installer-home" SHELL=/bin/bash
           mkdir -p "$HOME"
-          case "$(uname -sm)" in
-            "Darwin arm64") name=darwin_arm64 ;;
-            "Darwin x86_64") name=darwin_amd64 ;;
-            "Linux x86_64") name=linux_amd64 ;;
-            *) name=linux_arm64 ;;
-          esac
-          sh scripts/install.sh "$RELEASE/archives/codemap_${VERSION}_$name.tar.gz"
+          CODEMAP_VERSION="$VERSION" sh scripts/install.sh
           npm/smoke.sh "$VERSION" "$HOME/.codemap-cli/codemap"
-          sh scripts/install.sh --uninstall
-          test ! -e "$HOME/.codemap-cli/codemap"
 
-      - name: The archive with install.ps1
+      - name: With install.ps1, in Windows PowerShell 5.1
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         env:
-          CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli
+          CODEMAP_INSTALL: ${{ runner.temp }}\codemap-cli
+          CODEMAP_VERSION: ${{ needs.platforms.outputs.version }}
         run: |
-          New-Item -ItemType Directory "$env:RUNNER_TEMP/standalone" | Out-Null
-          Copy-Item "$env:RELEASE/archives/*" "$env:RUNNER_TEMP/standalone"
-          scripts/standalone/install-smoke.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "the installer failed: $LASTEXITCODE" }
+          $said = (& "$env:CODEMAP_INSTALL\codemap.cmd" --version) -join ''
+          if ($said -ne $env:CODEMAP_VERSION) { throw "it said $said" }

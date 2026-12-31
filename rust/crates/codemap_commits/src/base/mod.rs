@@ -18,13 +18,16 @@ use std::path::{Path, PathBuf};
 
 use codemap_db::is_damage;
 use codemap_db::rusqlite::Connection;
-use codemap_index::{CommitToIndex, create_base_folder, index_commit, remove_base, settings_of};
+use codemap_index::{
+    CommitToIndex, Start, create_base_folder, index_commit, remove_base, settings_of,
+};
 use codemap_modules::Moved;
 use codemap_project::config::{Overrides, UserConfig};
 use codemap_project::{Config, Refusal, git, paths, state};
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 
-use crate::commit::{Commit, CommitFile, FolderMaker, Written, write_empty_files};
+use crate::commit::{Commit, CommitFile, FileKind, FolderMaker, Written, write_empty_files};
 use crate::git::{project_folder, top_of};
 use crate::links;
 use crate::names::{count, name_paths};
@@ -82,25 +85,48 @@ impl Base<'_> {
         let entry = self.entry();
         let found = match self.find(&entry) {
             Some(found) => found,
-            None => self.build(&entry)?,
+            None => self.build(&entry, None)?,
         };
         self.read(found)
     }
 
+    /// Makes the index if it isn't there. `open` brings that of the project up to
+    /// date, if it is no start for this one as it is. The inner result is about
+    /// this one.
+    pub fn make<T>(
+        &self,
+        open: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<Result<(), Refusal>, Refusal> {
+        self.find_or_make(open).map(|made| made.map(drop))
+    }
+
+    fn find_or_make<T>(
+        &self,
+        mut open: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<Result<Found, Refusal>, Refusal> {
+        let entry = self.entry();
+        if let Some(found) = self.find(&entry) {
+            return Ok(Ok(found));
+        }
+        let mut problem = None;
+        let mut open = || {
+            let opened = open();
+            let is_open = opened.is_ok();
+            problem = opened.err();
+            is_open
+        };
+        let made = self.build(&entry, Some(&mut open));
+        problem.map_or(Ok(made), Err)
+    }
+
     /// The index of the project, and this one. `open` opens the first one and
-    /// brings it up to date. A new base starts with a copy of it, so then it runs
-    /// before, and again after that: files may have changed meanwhile.
+    /// brings it up to date. It comes last, because files may change while a new
+    /// base is made.
     pub fn open_with<T>(
         &self,
         mut open: impl FnMut() -> Result<T, Refusal>,
     ) -> Result<(T, Result<BaseIndex, Refusal>), Refusal> {
-        let entry = self.entry();
-        let base = if let Some(found) = self.find(&entry) {
-            self.read(found)
-        } else {
-            drop(open()?);
-            self.build(&entry).and_then(|found| self.read(found))
-        };
+        let base = self.find_or_make(&mut open)?.and_then(|found| self.read(found));
         Ok((open()?, base))
     }
 
@@ -140,15 +166,40 @@ impl Base<'_> {
         is_same.then(|| Found { entry: entry.to_owned(), unwritten })
     }
 
-    fn build(&self, entry: &Path) -> Result<Found, Refusal> {
+    /// `open` says whether the index of the project is up to date now.
+    fn build(
+        &self,
+        entry: &Path,
+        open: Option<&mut dyn FnMut() -> bool>,
+    ) -> Result<Found, Refusal> {
         let state_dir = &self.config.state_dir;
         create_base_folder(state_dir).map_err(|error| state::cannot_write(state_dir, &error))?;
         let mut unfinished = Unfinished::new(state_dir, self.commit);
         let cannot_write = |error: std::io::Error| state::cannot_write(state_dir, &error);
         fs::create_dir(&unfinished.path).map_err(cannot_write)?;
-        let (record, moved) = self.write_files(&unfinished.path.join(FILES))?;
-        self.index(&unfinished.path, &moved)
-            .map_err(|reason| Refusal(format!("indexing the base commit failed ({reason}).")))?;
+        let top = top_of(&self.config.root);
+        let commit = Commit::read(&top, self.commit)?;
+        let mut start = self.start(&unfinished.path, &commit);
+        if start.is_none()
+            && let Some(open) = open
+        {
+            if !open() {
+                return Err(Refusal("the index of the project can't be opened.".to_owned()));
+            }
+            start = self.start(&unfinished.path, &commit);
+        }
+        let folder = unfinished.path.join(FILES);
+        let record = loop {
+            let (record, moved) = self.write_files(&folder, &top, &commit, start.as_ref())?;
+            if self
+                .index(&unfinished.path, &top, &moved, start.take())
+                .map_err(|reason| Refusal(format!("indexing the base commit failed ({reason}).")))?
+            {
+                break record;
+            }
+            // It takes all files.
+            remove_base(&folder);
+        };
         if self.with_all_files && record.unwritten.is_empty() {
             fs::write(unfinished.path.join(WHOLE), "").map_err(cannot_write)?;
         }
@@ -172,14 +223,28 @@ impl Base<'_> {
         Ok(Found { entry: entry.to_owned(), unwritten: record.unwritten })
     }
 
-    fn write_files(&self, folder: &Path) -> Result<(Record, Vec<Moved>), Refusal> {
+    /// The files alone have all that it takes, whatever is wrong with the index
+    /// of the project.
+    fn start(&self, entry: &Path, commit: &Commit) -> Option<Start> {
+        let project = project_folder(&self.config.root);
+        let files = commit.below(&project).into_iter();
+        let files = files.map(|(path, file)| (path.to_owned(), file.kind == FileKind::File));
+        let database = entry.join(state::DATABASE);
+        Start::copied(self.config, &database, self.commit, files).ok().flatten()
+    }
+
+    fn write_files(
+        &self,
+        folder: &Path,
+        top: &Path,
+        commit: &Commit,
+        start: Option<&Start>,
+    ) -> Result<(Record, Vec<Moved>), Refusal> {
         let cannot_write =
             |error: std::io::Error| state::cannot_write(&self.config.state_dir, &error);
         fs::create_dir(folder).map_err(cannot_write)?;
-        let top = top_of(&self.config.root);
-        let commit = Commit::read(&top, self.commit)?;
         let project = &project_folder(&self.config.root);
-        let mut files = BaseFiles::new(&commit, project, folder, self.user);
+        let mut files = BaseFiles::new(commit, project, folder, self.user, start);
         files.write_known(self.with_all_files)?;
         let root = folder.join(project);
         if root.exists() && !root.is_dir() {
@@ -188,10 +253,10 @@ impl Base<'_> {
         }
         fs::create_dir_all(&root).map_err(cannot_write)?;
 
-        let places = installed::places(&commit, project);
-        let installed = installed::Installed::read(&top, &places);
-        installed::link(&top, folder, &commit, &installed)?;
-        let moved = installed::moved(&top, folder, &places);
+        let places = installed::places(commit, project);
+        let installed = installed::Installed::read(top, &places);
+        installed::link(top, folder, commit, &installed)?;
+        let moved = installed::moved(top, folder, &places);
         files.write_named_by_others(&moved)?;
         let record = Record {
             installed: installed::stamp(&places, &installed),
@@ -201,10 +266,17 @@ impl Base<'_> {
         Ok((record, moved))
     }
 
-    fn index(&self, entry: &Path, moved: &[Moved]) -> Result<(), Refusal> {
+    fn index(
+        &self,
+        entry: &Path,
+        top: &Path,
+        moved: &[Moved],
+        start: Option<Start>,
+    ) -> Result<bool, Refusal> {
         let config = self.config_in(entry)?;
-        let target = CommitToIndex { config: &config, commit: self.commit, moved };
-        index_commit(target, self.config).map_err(|problem| Refusal(problem.to_string()))
+        let tops = [top, &paths::canonical(&entry.join(FILES))];
+        let target = CommitToIndex { config: &config, commit: self.commit, moved, tops };
+        index_commit(target, start).map_err(|problem| Refusal(problem.to_string()))
     }
 
     /// The folder of the project among the files of the commit.
@@ -252,27 +324,58 @@ impl BaseIndex {
         commit: &str,
     ) -> Result<Vec<String>, Refusal> {
         let commit = Commit::read(&top_of(&config.root), commit)?;
-        let project = project_folder(&config.root);
-        let own = commit.below(&project);
+        let own = commit.below(&project_folder(&config.root));
         let paths = own.iter().map(|(path, _)| (*path).to_owned()).collect();
         let marker = self.config.state_dir.join(WHOLE);
         if marker.exists() {
             return Ok(paths);
         }
+        self.unwritten = self.write_missing(config, &commit, own)?;
+        if self.unwritten.is_empty() {
+            fs::write(marker, "")
+                .map_err(|error| state::cannot_write(&config.state_dir, &error))?;
+        }
+        Ok(paths)
+    }
+
+    /// Gives these files their contents, if the commit has them. An index that
+    /// began with the one of the project left out those that were the same then.
+    pub fn write_files<'a>(
+        &self,
+        config: &Config,
+        commit: &str,
+        paths: impl Iterator<Item = &'a str>,
+    ) -> Result<(), Refusal> {
+        let missing: FxHashSet<&str> = paths.filter(|path| self.lacks(path)).collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let commit = Commit::read(&top_of(&config.root), commit)?;
+        let mut own = commit.below(&project_folder(&config.root));
+        own.retain(|(path, _)| missing.contains(path));
+        self.write_missing(config, &commit, own).map(drop)
+    }
+
+    fn lacks(&self, path: &str) -> bool {
+        fs::symlink_metadata(self.config.root.join(path))
+            .map_or(true, |found| found.is_file() && found.len() == 0)
+    }
+
+    /// Gives back those that the system doesn't allow to write.
+    fn write_missing(
+        &self,
+        config: &Config,
+        commit: &Commit,
+        mut files: Vec<(&str, &CommitFile)>,
+    ) -> Result<Vec<String>, Refusal> {
         let cannot_write = |error: std::io::Error| state::cannot_write(&config.state_dir, &error);
-        let missing: Vec<(&str, &CommitFile)> = own
-            .into_iter()
-            .filter(|(path, _)| {
-                fs::symlink_metadata(self.config.root.join(path))
-                    .map_or(true, |found| found.is_file() && found.len() == 0)
-            })
-            .collect();
+        files.retain(|(path, _)| self.lacks(path));
         let scratch = Unfinished::new(&config.state_dir, &commit.sha);
         fs::create_dir(&scratch.path).map_err(cannot_write)?;
-        let files: Vec<&CommitFile> = missing.iter().map(|(_, file)| *file).collect();
-        let Written { forbidden, mut links } = commit.write(&files, &scratch.path)?;
+        let whole: Vec<&CommitFile> = files.iter().map(|(_, file)| *file).collect();
+        let Written { forbidden, mut links } = commit.write(&whole, &scratch.path)?;
         let mut folders = FolderMaker::default();
-        for (path, file) in &missing {
+        for (path, file) in &files {
             let source = scratch.path.join(&file.path);
             if fs::symlink_metadata(&source).is_ok()
                 && folders.make_for(&self.config.root, path).map_err(cannot_write)?
@@ -281,14 +384,7 @@ impl BaseIndex {
             }
         }
         links::make(&mut links, &self.config.state_dir.join(FILES)).map_err(cannot_write)?;
-        if forbidden.is_empty() {
-            fs::write(marker, "").map_err(cannot_write)?;
-        }
-        self.unwritten = missing
-            .iter()
-            .filter(|(_, file)| forbidden.contains(file))
-            .map(|(path, _)| (*path).to_owned())
-            .collect();
-        Ok(paths)
+        files.retain(|(_, file)| forbidden.contains(file));
+        Ok(files.into_iter().map(|(path, _)| path.to_owned()).collect())
     }
 }

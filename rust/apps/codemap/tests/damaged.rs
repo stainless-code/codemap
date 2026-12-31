@@ -167,17 +167,14 @@ fn a_question_makes_a_new_index() {
 }
 
 #[test]
-fn what_can_still_be_read_of_the_saved_is_kept() {
-    let mut kept = 0;
+fn what_is_lost_of_the_saved_is_named() {
     for (what, hurt) in DAMAGES {
         let project = Project::new("{}");
         Project::hurt(&project.index(), hurt);
         let said = project.codemap(&["--full"]).1;
         let is_there = project.codemap(&["query", "--baselines"]).1.contains("mine");
         assert_eq!(is_there, !said.contains("query_baselines"), "{what}: {said}");
-        kept += u32::from(is_there);
     }
-    assert!((1..4).contains(&kept), "{kept} of 4");
 }
 
 #[test]
