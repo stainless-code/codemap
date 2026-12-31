@@ -227,13 +227,13 @@ const CASES: &[Sure] = &[
         ("app/codes/base.py", "def load(): pass\ndef lost(): pass\n"), ("app/codes/plain.py", "def load(): pass\n"), ("test_all.py", "from app.codes import base, plain\nfrom app import words\nimport tests.helpers\nwords.Locale()\n"),
         ("tests/helpers.py", "class Upper: pass\nclass Lower: pass\n"), ("tests/config/a.yaml", "x:\n  class: helpers.Upper\n"),
         ("app/clean.zcml", "<subscriber handler=\".tidy._sweep\" />\n"), ("app/tidy.py", "def _sweep(event): pass\ndef _swept(event): pass\n"), ("app/__init__.py", ""),
-        ("tests/__init__.py", ""), ("tests/spaces.py", "class InShapes:\n    Circle = 1\nclass Listener: pass\nfind('InShapes.Circle', 'spaces.Listener')\n"), ("tests/test_b.py", "import app.tidy\nfrom tests import spaces\n"),
+        ("tests/__init__.py", ""), ("tests/spaces.py", "class InShapes:\n    Circle = 1\nclass Listener: pass\nfind('InShapes.Circle', 'spaces.Listener')\nclass Holder: pass\nstart('tests.spaces:Holder.server')\nimport cProfile\ndef _work(): pass\ndef _idle(): pass\ncProfile.run('_work()')\n"), ("tests/test_b.py", "import app.tidy\nfrom tests import spaces\n"),
         ("docs/how.rst", "Call :func:`app.words.told`.\n"), ("CHANGES.md", "- `app.words.untold` is new\n"),
         ("tests/test_types.py", "from typing import assert_type\ndef _loads(a: int) -> None:\n    assert_type(a, int)\ndef test_c(): pass\n"), ("tests/conftest.py", "pytest_collect_file = Sybil()\n"),
         ("app/words.py", "def told(): pass\ndef untold(): pass\nclass Many(list): pass\nclass Locale:\n    Many = Many\n"),
     ], uses: &[
         ("load", &["possibly same_name_in_folder"]), ("lost", UNUSED), ("Upper", &["possibly named_in_text"]), ("Lower", UNUSED), ("Many", OWN),
-        ("_sweep", &["possibly named_in_text"]), ("_swept", UNUSED), ("InShapes", &["possibly named_in_text"]), ("Listener", &["possibly named_in_text"]),
+        ("_sweep", &["possibly named_in_text"]), ("_swept", UNUSED), ("InShapes", &["possibly named_in_text"]), ("Listener", &["possibly named_in_text"]), ("Holder", &["possibly named_in_text"]), ("_work", &[]), ("_idle", UNUSED),
         ("told", &["possibly named_in_text"]), ("untold", UNUSED), ("_loads", &["possibly called_by_test_tool"]), ("pytest_collect_file", &["unknown called_by_test_tool"]),
     ] },
     Sure { what: "a text in the file that has the name", files: &[

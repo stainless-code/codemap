@@ -332,7 +332,12 @@ fn script_of(
 /// in `dynamic_imports`.
 fn stands_alone(text: &str, found: std::ops::Range<usize>, is_python: bool) -> bool {
     let before = text[..found.start].chars().next_back();
-    let after = text[found.end..].chars().next();
+    let mut rest = &text[found.end..];
+    if is_python && text[found.clone()].contains(':') {
+        // `"app.main:Shop.server"`
+        rest = rest.trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.'));
+    }
+    let after = rest.chars().next();
     let is_quote = |one: Option<char>| matches!(one, Some('"' | '\''));
     if is_python {
         let is_package = |before: &str| before.trim_end_matches(['"', '\'']).ends_with("package=");

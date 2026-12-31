@@ -119,7 +119,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn names_in_text(&mut self, text: &ExprStringLiteral) {
+    pub(crate) fn names_in_text(&mut self, text: &ExprStringLiteral) {
         let place = self.place_in_quotes(text);
         let code = self.text(place).trim_ascii_start();
         // As much in front as in the file, so that all places fit.

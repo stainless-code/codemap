@@ -182,6 +182,14 @@ impl<'a> Walk<'a> {
                 self.load(call.range(), source, is_literal);
             }
             "exec" | "eval" => self.run_text(call),
+            // `cProfile.run("work()")` runs its text in the file that starts it.
+            "cProfile.run" | "profile.run" => {
+                if let Some(Expr::StringLiteral(text)) = call.arguments.args.first()
+                    && text.value.iter().count() == 1
+                {
+                    self.names_in_text(text);
+                }
+            }
             // `cast("Store", value)` names a type.
             "cast" | "typing.cast" | "t.cast" => {
                 call.arguments.args.first().into_iter().for_each(|one| self.quoted_types(one));
