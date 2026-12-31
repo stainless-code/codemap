@@ -177,6 +177,6 @@ mod tests {
             ["codemap_1.2.3_windows_arm64.zip", "codemap_1.2.3_windows_amd64.zip"]
         );
         assert_eq!(of("darwin", "arm64"), ["codemap_1.2.3_darwin_arm64.tar.gz"]);
-        assert!(of("freebsd", "amd64").is_empty());
+        assert_eq!(of("freebsd", "amd64"), Vec::<String>::new());
     }
 }
