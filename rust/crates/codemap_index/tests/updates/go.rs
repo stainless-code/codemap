@@ -173,3 +173,25 @@ fn an_update_beside_git_needs_no_new_index() {
     run_update(&project.updated, false, &mut |line| said.extend([format!("{line:?}\n")])).unwrap();
     assert!(said.contains(&Mode::Incremental.to_string()), "{said}");
 }
+
+/// One that isn't there would look changed with each question.
+#[test]
+fn only_folders_that_are_there_are_remembered() {
+    let project = Project::with_settings(SETTINGS);
+    project.write(MODULE.0, MODULE.1);
+    project.write("store/store.go", "package store\n");
+    let user = "package main\n\nimport \"a.b/shop/store/gone\"\n\nfunc f() { gone.Run() }\n";
+    project.write("main.go", user);
+    project.run(Way::Update);
+    let sql = "SELECT value FROM meta WHERE key = 'import_folders'";
+    let folders: String = project.ask(sql);
+    let folders: Vec<[String; 3]> = serde_json::from_str(&folders).unwrap();
+    let names: Vec<&str> = folders.iter().map(|[folder, ..]| folder.as_str()).collect();
+    assert_eq!(names, ["store"]);
+    // And the package is found once it is there.
+    project.write("store/gone/gone.go", "package gone\n\nfunc Run() {}\n");
+    project.run(Way::Update);
+    project.assert_is_like_new("the package is there");
+    let found: String = project.ask("SELECT coalesce(max(to_path), '') FROM dependencies");
+    assert_eq!(found, "store/gone/gone.go");
+}

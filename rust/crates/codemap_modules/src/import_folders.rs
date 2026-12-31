@@ -234,7 +234,9 @@ impl<'a> Finder<'a> {
         if let Some(modules) = self.resolver.language_of(file) {
             if !is_indexed {
                 let looked_in = modules.folders_of(file, source);
-                folders.extend(looked_in.iter().map(|folder| join(".", folder)));
+                // One that isn't there would look changed with each question.
+                let there = looked_in.iter().map(|folder| self.nearest_folder(&join(".", folder)));
+                folders.extend(there);
             }
             return;
         }
@@ -251,7 +253,7 @@ impl<'a> Finder<'a> {
             folders.extend(self.folders_at.get(&place, || self.find_folders_at(&place)));
         }
         if let Some(target) = target.filter(|target| !is_indexed && !is_in_node_modules(target)) {
-            // One that isn't there would look changed with each question.
+            // For the same reason.
             folders.insert(self.nearest_folder(folder_of(target)));
         }
     }
