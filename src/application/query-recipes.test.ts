@@ -86,6 +86,7 @@ const ROW_IDENTITIES = {
   "fan-out": "from_path",
   "files-by-coverage": "file_path",
   "files-by-duplicated-tokens": "file_path",
+  "files-by-untested-churn": "file_path",
   "files-largest": "path",
   "find-await-in-loop": "file_path caller_scope awaited_expression",
   "find-barrel-files": "path",

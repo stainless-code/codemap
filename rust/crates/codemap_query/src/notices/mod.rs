@@ -8,6 +8,7 @@ mod missing;
 mod uncertain;
 mod unclear;
 mod unfollowed;
+mod unmeasured;
 mod unread;
 mod unsafe_list;
 mod untied;
@@ -87,6 +88,7 @@ impl Prepared<'_> {
         messages.extend(unclear::exports(question, db)?);
         messages.extend(untied::uses(question, db)?);
         messages.extend(copied_imports::find(question, db)?);
+        messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);

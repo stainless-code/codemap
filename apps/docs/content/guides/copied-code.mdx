@@ -84,4 +84,10 @@ This gate fails a pull request that copies a function. Old copies don't count. P
 }
 ```
 
-For copied blocks, take `clones` as the `recipe`, with the setting above. [Fail a pull request](/guides/gates) says how to run it.
+A new copy fails it, and so does a third copy of a function that was there twice. Renaming or moving a file, fixing one of two copies and shortening one don't.
+
+It sees whole functions with the same structure. It misses a copy that somebody changed at once, such as with one more line.
+
+For copied blocks, take `clones` as the `recipe`, with the setting above. That gate has one false alarm: when you change a few lines in one of two old copies, the blocks before and after them count as new. The pull request that turns the setting on passes, because there is nothing to compare with yet.
+
+[Fail a pull request](/guides/gates) says how to run it.

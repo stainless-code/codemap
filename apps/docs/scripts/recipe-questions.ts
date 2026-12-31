@@ -137,6 +137,10 @@ export const recipeGroups: Group[] = [
         question: "Which files do the tests reach least?",
         note: NEEDS_COVERAGE,
       },
+      "files-by-untested-churn": {
+        question: "Which files change often and are badly tested?",
+        note: `It reads the Git history. ${NEEDS_COVERAGE}`,
+      },
       "tests-by-file": { question: "How many tests does each file have?" },
       "find-skipped-tests": {
         question: "Which tests are skipped, or run alone with `.only`?",

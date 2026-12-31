@@ -735,6 +735,26 @@ codemap query --recipe files-by-coverage
 
 Load a [coverage report](/guides/coverage-churn) first. [All about `files-by-coverage`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-coverage.md)
 
+### Which files change often and are badly tested? \{#files-by-untested-churn\}
+
+```bash
+codemap query --recipe files-by-untested-churn
+```
+
+```json
+{ "file_path": "src/lib/complexity-fixture.ts", "weighted_commits": 22.5,
+ "commit_count": 28, "max_complexity": 19, "coverage_pct": 57.14,
+ "hit_statements": 4, "total_statements": 7,
+ "untested_churn_score": 183.21 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `row_limit` | Maximum rows to return (default 20; -1 for all) |
+| `path_prefix` | Only files whose path starts with this, for example a folder such as src/lib/ (a literal prefix, not a LIKE pattern) |
+
+It reads the Git history. Load a [coverage report](/guides/coverage-churn) first. [All about `files-by-untested-churn`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-untested-churn.md)
+
 ### How many tests does each file have? \{#tests-by-file\}
 
 ```bash

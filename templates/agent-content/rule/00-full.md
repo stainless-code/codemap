@@ -78,6 +78,7 @@ The index has an answer for these questions:
 | "What's cognitively complex (nesting-heavy)?"                | `--recipe functions-by-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                              |
 | "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; read a body with `codemap show <name> --source`)                                                                |
 | "What files churn often AND are complex?"                    | `--recipe churn-complexity` (or `--params by_symbol=true`; without Git: `churn.file` in the config; alias `most-imported` → `fan-in`)                                  |
+| "Which files change often and are badly tested?"             | `--recipe files-by-untested-churn` (needs `ingest-coverage`)                                                                                                           |
 
 ## Quick reference queries
 
