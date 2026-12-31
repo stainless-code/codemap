@@ -447,3 +447,17 @@ fn a_file_with_only_init_concerns_who_loads_the_package() {
     let said = format!("{}{}", found.out, found.err);
     assert!(said.contains("can't tell which tests concern `go.mod`"), "{said}");
 }
+
+/// `close(done)` is Go's own function, not the method `close` of a type.
+#[test]
+fn a_function_of_go_is_no_method() {
+    let (_folder, root) = project(&[(
+        "box/box.go",
+        "package box\n\ntype Box struct{}\n\nfunc (b *Box) close() {}\n\nfunc stop(done chan int, any interface{ close() }) {\n\tclose(done)\n}\n\nfunc end(b *Box) { b.close() }\n",
+    )]);
+    let found = ask(&root, "impact Box.close --direction up --json");
+    let names: Vec<_> =
+        found["matches"].as_array().unwrap().iter().map(|one| &one["name"]).collect();
+    assert_eq!(names, ["end"], "{found:#}");
+    assert!(found.get("possible_calls").is_none(), "{found:#}");
+}

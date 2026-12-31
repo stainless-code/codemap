@@ -106,4 +106,43 @@ Set `GOPATH`, `GOCACHE` and `GOFLAGS=-mod=mod` to folders of your own before: th
 
 The two wrong ones in gin are a type and an interface that exclude each other by a build tag. In OpenTelemetry, the judge sees each of its modules alone, so types that fit an interface of another module aren't in the table.
 
-**Next:** `unimported-exports` and `unreached-files` leave Go out and say so. Methods that nobody calls are in no list. `move` and `rename` don't know Go.
+## How far it is
+
+By [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done), 31 December 2026.
+
+|     | What it asks for                       | Holds         | Measured                                                                                                                                                                                                                                                                         |
+| --- | -------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | No wrong answer is stated as certain   | Nearly        | No wrong link in 206,000 calls. But build tags aren't read: with a function in two files that exclude each other, `impact` counts the callers of both                                                                                                                            |
+| 2   | Known answers by another judge hold    | Nearly        | 104 of 126 exactly. The others: see below                                                                                                                                                                                                                                        |
+| 3   | An outside check, `impact` 98 %        | Yes           | 8,985 of 9,012 calls right (99.7 %) and none made up, 961 of 961 uses found, in lib/pq, validator, sqlboiler and client_golang. It found two wrong answers, about `//go:embed` and names in templates, which are corrected. A second round with `go.work`, cgo and edits is open |
+|     | `affected` misses no test silently     | Yes           | The files that known answers miss have no test: benchmarks, helpers, or only a `TestMain`                                                                                                                                                                                        |
+|     | Lists of unused code 95 % right        | **Not shown** | 11 of 15 functions right, none missed, in seven projects. The four wrong ones are in etcd, which uses them through symbolic links. So few say little about a percentage. `unimported-exports` and `unreached-files` leave Go out, and methods that nobody calls are in no list   |
+| 4   | An update gives what a new index gives | Yes           | About 940 random steps in a small workspace, cobra, gin and hugo. The two that failed are corrected                                                                                                                                                                              |
+| 5   | What people do most, works first       | Yes           | The most frequent cases are tests of the program: `apps/codemap/tests/go_links.rs`                                                                                                                                                                                               |
+| 6   | It costs nothing where it isn't used   | Yes           | See below                                                                                                                                                                                                                                                                        |
+| 7   | Each answer says its level             | Yes           | The lists without Go say that they leave it out                                                                                                                                                                                                                                  |
+
+**The other 22 known answers:**
+
+- **6 about tests:** they name files that a change reaches, but that have no test, as above.
+- **4 about callers through an interface:** codemap lists them too, marked as "may run another". 1 more lists a caller as possible, not as certain.
+- **4 about who implements an interface:** in 3, the recipe also lists an interface that embeds it. The rest are types in a module or for a system that the judge didn't load, and one that a build tag excludes.
+- **2 because of build tags,** as in row 1.
+- **4 about files for systems** that the judge wasn't asked for, or that have a function of the same name each. One of them also listed `close(ch)` for a method `close`, which is corrected.
+- **1 about unused functions:** two that only Windows doesn't use. codemap counts the versions for all systems as one.
+
+### What it costs
+
+In billions of instructions, because the machine was busy, and the peak of memory. One billion is about 0.1 s.
+
+|                     | etcd (1,295 files) | cli (1,445) | Prometheus (1,631) | opentelemetry-go (1,688) |
+| ------------------- | -----------------: | ----------: | -----------------: | -----------------------: |
+| New index           |        26 / 131 MB | 33 / 149 MB |        46 / 279 MB |              86 / 556 MB |
+| Nothing has changed |         0.5 / 9 MB |  0.7 / 9 MB |         0.5 / 9 MB |               0.6 / 9 MB |
+| A comment more      |        2.2 / 43 MB | 1.1 / 22 MB |        1.3 / 27 MB |               11 / 72 MB |
+| A function more     |        2.7 / 41 MB | 1.3 / 24 MB |        6.6 / 46 MB |               12 / 78 MB |
+| Size of the index   |              54 MB |       73 MB |             106 MB |                   237 MB |
+
+**In a project without Go** (codemap itself, 691 files), the setting makes no difference: 2.7 billion and 34 MB for a new index, 0.4 billion and 9 MB if nothing has changed. **In a project that has Go beside other code,** the setting makes the index larger: etcd without it has 1 MB and takes 1.6 billion.
+
+An edit in opentelemetry-go costs more because 22,000 pairs of a type and an interface are compared again: its generated types fit many.
