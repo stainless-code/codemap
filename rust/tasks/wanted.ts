@@ -317,6 +317,16 @@ const leadsToWrittenTypes: Column = (before, after, row) => {
   return isWanted;
 };
 
+/** `import("own-package").Name` in a type. */
+const leadsToTypes: Column = (before, after, { source_kind }) =>
+  source_kind === "type" &&
+  before !== null &&
+  /\.d\.[cm]?ts$/.test(String(after));
+
+/** A name of such an import, which now has the declaration of that file. */
+const isInWrittenTypes: Column = (_, after, row) =>
+  linksNow.has(inFileOf(row, String(after).split(" ")[0]));
+
 /**
  * Without what it didn't know, colors as JSON or `rgb()`, `10%` as 0.1. This
  * can't see whether the new value is right. All 1,316 in the six projects were
@@ -681,7 +691,11 @@ export const WANTED: readonly Wanted[] = [
       dependencies: ({ from_path, to_path }) =>
         linksBefore.has(`${from_path} ${to_path}`),
     },
-    columns: { "imports.resolved_path": leadsToWrittenTypes },
+    columns: {
+      "bindings.resolved_symbol_id": isInWrittenTypes,
+      "dynamic_imports.resolved_path": leadsToTypes,
+      "imports.resolved_path": leadsToWrittenTypes,
+    },
   },
   {
     name: "With `export = name`, what the namespace `name` has is exported",
@@ -759,6 +773,15 @@ export const WANTED: readonly Wanted[] = [
           (rest === before || isCompleteType(before, rest, row, old))
         );
       },
+    },
+  },
+  {
+    name: "With React Native, an import reaches the files of all platforms",
+    added: {
+      dependencies: ({ to_path }) =>
+        /\.(?:native|ios|android|web|windows|macos)\.\w+$/.test(
+          String(to_path),
+        ),
     },
   },
   {

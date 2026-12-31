@@ -373,6 +373,9 @@ function largeProject(): Files {
   const files: Files = {
     "package.json": "{}",
     "src/index.ts": unusedExports(501),
+    "src/states.ts": `export enum State { ${numbers(60)
+      .map((i) => `State${i}`)
+      .join(", ")} }\n`,
     "src/target.ts": `export const target = 1;\nexport function same() ${COPIED}\n`,
   };
   for (const i of numbers(201)) {

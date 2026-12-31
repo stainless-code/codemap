@@ -385,6 +385,32 @@ fn unchecked_facts(
     names.iter().flat_map(facts).collect::<IndexSet<_>>().into_iter().collect()
 }
 
+/// For a constant, a type or an enum, which has no callers.
+fn check_uses(
+    db: &Connection,
+    walk: &WalkedImpact,
+    callers: &CallerWalk,
+    gaps: Vec<String>,
+) -> rusqlite::Result<Doubts> {
+    let WalkedImpact { target, terminated_by, .. } = walk;
+    let ids: Vec<_> = callers.file_of_target.keys().copied().collect();
+    let not_checked = find_unread_imports(db, &target.name, &ids)?;
+    let unread = not_checked.as_ref().map(|found| notes::unread_uses_note(&target.name, found));
+    Ok(Doubts {
+        uses: Vec::new(),
+        of_target: Vec::new(),
+        warnings: Vec::new(),
+        notes: unread.into_iter().chain(gaps).collect(),
+        terminated_by: if not_checked.is_some() && *terminated_by == Termination::Exhausted {
+            Termination::NotEverythingChecked
+        } else {
+            *terminated_by
+        },
+        possible_calls: None,
+        not_checked,
+    })
+}
+
 fn check_callers(
     db: &Connection,
     walk: &WalkedImpact,
@@ -395,22 +421,7 @@ fn check_callers(
     let WalkedImpact { target, terminated_by, .. } = walk;
     let terminated_by = *terminated_by;
     if no_function.as_ref().is_some_and(|found| !found.may_hold_function) {
-        let ids: Vec<_> = callers.file_of_target.keys().copied().collect();
-        let not_checked = find_unread_imports(db, &target.name, &ids)?;
-        let unread = not_checked.as_ref().map(|found| notes::unread_uses_note(&target.name, found));
-        return Ok(Doubts {
-            uses: Vec::new(),
-            of_target: Vec::new(),
-            warnings: Vec::new(),
-            notes: unread.into_iter().chain(gaps).collect(),
-            terminated_by: if not_checked.is_some() && terminated_by == Termination::Exhausted {
-                Termination::NotEverythingChecked
-            } else {
-                terminated_by
-            },
-            possible_calls: None,
-            not_checked,
-        });
+        return Ok(check_uses(db, walk, callers, gaps)?);
     }
     let name = &target.name;
     let is_open = terminated_by == Termination::Exhausted;

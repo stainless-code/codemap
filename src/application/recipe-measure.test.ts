@@ -451,7 +451,7 @@ describe("bundled recipes that measure", () => {
       closeDb(db);
     }
     const recipes = measuring();
-    expect(recipes).toHaveLength(10);
+    expect(recipes).toHaveLength(11);
     for (const { id: recipe, params: declared = [] } of recipes) {
       const params = Object.fromEntries(
         declared.flatMap(({ name, no_limit }) =>
