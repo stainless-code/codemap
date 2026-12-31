@@ -20,6 +20,20 @@ unread_files AS MATERIALIZED (
     AND f.path NOT IN (SELECT module FROM module_object_uses WHERE file_path != module)
     AND f.language NOT IN ('python', 'go', 'rust')
 ),
+platforms(ending) AS (
+  VALUES ('.native.'), ('.ios.'), ('.android.'), ('.web.'), ('.windows.'), ('.macos.')
+),
+-- With React Native, `./menu` also means `menu.ios.ts`, which only `dependencies` has.
+platform_files AS MATERIALIZED (
+  SELECT d.from_path AS file_path, f.path,
+    substr(f.path, 1, instr(f.path, p.ending) - 1) AS stem
+  FROM platforms p
+  CROSS JOIN files f ON instr(f.path, p.ending) > 0
+  CROSS JOIN dependencies d ON d.to_path = f.path
+  WHERE NOT EXISTS (
+    SELECT 1 FROM imports i WHERE i.file_path = d.from_path AND i.resolved_path = f.path
+  )
+),
 -- What takes a function from its module without a call. Where nobody can tell
 -- which one, `why` says so.
 taken(module, name, why, place) AS MATERIALIZED (
@@ -39,6 +53,12 @@ taken(module, name, why, place) AS MATERIALIZED (
   SELECT i.resolved_path, p.imported_name, NULL, NULL
   FROM import_only_files f
   CROSS JOIN imports i ON i.file_path = f.path AND i.resolved_path IS NOT NULL
+  CROSS JOIN import_specifiers p ON p.import_id = i.id AND p.kind IN ('named', 'default')
+  UNION
+  SELECT f.path, p.imported_name, NULL, NULL
+  FROM platform_files f
+  CROSS JOIN imports i ON i.file_path = f.file_path
+   AND substr(i.resolved_path, 1, length(f.stem) + 1) IN (f.stem || '.', f.stem || '/')
   CROSS JOIN import_specifiers p ON p.import_id = i.id AND p.kind IN ('named', 'default')
   UNION
   SELECT file_path, '*', 'called_from_outside', NULL

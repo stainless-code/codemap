@@ -198,8 +198,9 @@ fn without_index(path: &str) -> &str {
     path.strip_suffix("/index").filter(|path| !path.is_empty()).unwrap_or(path)
 }
 
+/// `a/b` also for `a/b.svelte.ts`, which `import "./b.svelte"` means.
 fn without_ending(path: &str) -> &str {
-    ending_of(path, |ending| is_code_ending(ending) || SCRIPT_PARTS.contains(&ending))
+    ending_of(without_code_ending(path), |ending| SCRIPT_PARTS.contains(&ending))
 }
 
 /// `a/b` for `a/b.ts` and `a/b.d.ts`.
@@ -236,6 +237,7 @@ mod tests {
             assert_eq!(without_code_ending(path), stem);
         }
         assert!(is_named_like_file("@/ui/button/index.vue", "src/button.ts"));
+        assert!(is_named_like_file("$lib/stores.svelte", "src/lib/stores.svelte.ts"));
     }
 
     #[test]

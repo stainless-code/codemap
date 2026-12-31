@@ -13,6 +13,10 @@ use super::{computed, is_there};
 
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
+/// Files that something may load, whatever they are called in: one row for each.
+const FILES: &str = "
+    DROP TABLE IF EXISTS temp.uncertain_files;
+    CREATE TEMP TABLE uncertain_files (path PRIMARY KEY, used, why, seen_at)";
 const MODULES: &str = "
     DROP TABLE IF EXISTS temp.installed_modules;
     CREATE TEMP TABLE installed_modules (path);
@@ -25,6 +29,8 @@ pub(super) fn fill(
     files: Option<&[String]>,
 ) -> Result<(), Problem> {
     db.execute_batch(UNCERTAIN_USES)?;
+    db.execute_batch(FILES)?;
+    db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_lost_imports(db, config)?;
     if !config.python {
         return Ok(());
@@ -40,7 +46,7 @@ pub(super) fn fill(
 
 fn add_lost_imports(db: &Connection, config: &Config) -> rusqlite::Result<()> {
     let mut insert = db.prepare(
-        "INSERT INTO temp.uncertain_uses VALUES (?, ?, 'possibly', 'import_leads_nowhere', ?)",
+        "INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?, ?, 'possibly', 'import_leads_nowhere', ?)",
     )?;
     for AskedFor { path, name, seen_at } in lost_imports(db, &codemap_index::modules(config))? {
         insert.execute((path, name, seen_at))?;

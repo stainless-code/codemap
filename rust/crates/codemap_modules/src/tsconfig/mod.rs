@@ -215,6 +215,11 @@ impl Tsconfigs {
             .is_some_and(|merged| merged.options.keep_type_imports())
     }
 
+    /// Without a tsconfig, nobody knows how the file gets to run.
+    pub(crate) fn drop_unused_imports(&self, file: &Path) -> bool {
+        !self.configs_for(file).is_empty() && !self.keeps_type_imports(file)
+    }
+
     /// Whether a tsconfig for files in this folder has `moduleSuffixes`.
     pub(crate) fn has_suffixes(&self, folder: &Path) -> bool {
         let nearest = match &self.setting {

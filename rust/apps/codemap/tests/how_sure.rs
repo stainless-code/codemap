@@ -206,3 +206,31 @@ test(\"a\", async () => { (await import(process.argv[2])).serve(a, b, c); });
         assert!(answer.err.contains(load), "{}", answer.err);
     }
 }
+
+#[test]
+fn what_may_be_a_script_or_is_broken_is_not_certain() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"dependencies":{"react-native":"1.0.0"}}"#,
+        "src/main.test.ts": "import { test } from \"vitest\";\nimport \"./app\";\ntest(\"a\", () => {});\n",
+        "src/app.ts": "import { Menu } from \"./Menu\";\nMenu();\n",
+        "src/Menu.ts": "export function Menu() {}\n",
+        "src/Menu.web.ts": "export function Menu() {}\nexport function idle() {}\n",
+        "src/seed.ts": "import { run } from \"./run\";\nrun();\n",
+        "src/run.ts": "export function run() {}\n",
+        "src/broken.ts": "export function half() {}\nexport const = ;\n",
+    }));
+    let columns = ["file_path", "used", "why", "seen_at"];
+    assert_eq!(
+        list(&root, "unreached-files", "include_uncertain=1", &columns),
+        [
+            "src/broken.ts unknown syntax_error src/broken.ts:2",
+            "src/run.ts possibly does_something_itself -",
+            "src/seed.ts possibly does_something_itself -",
+        ]
+    );
+    // `./Menu` also means `Menu.web.ts`.
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let certain = ["src/Menu.web.ts idle no no_use_found -"];
+        assert_eq!(list(&root, recipe, "", &WORDS), certain, "{recipe}");
+    }
+}

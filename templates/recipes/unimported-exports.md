@@ -79,6 +79,8 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 | `possibly` | `import_leads_nowhere`     | An import asks for this name, and its file isn't there. The path of the import fits this file                                           |
 | `possibly` | `named_in_text`            | A string or a config names it, such as `"app.tasks.clean"`                                                                              |
 | `possibly` | `called_on_unknown_object` | A call of this name leads nowhere, or is on an object of which nobody knows the class                                                   |
+| `possibly` | `does_something_itself`    | Only for files: nobody imports it, it exports nothing, and it does something when it runs, so it may be a script                        |
+| `unknown`  | `syntax_error`             | Its file is broken, so codemap knows only a part of it. `seen_at` is the first error                                                    |
 | `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code. `possibly` in a Python module whose name begins with `_` |
 | `unknown`  | `handed_on`                | The code hands on the whole module, as in `use(radio)`, so nobody can tell what it takes                                                |
 | `unknown`  | `loaded_by_computed_name`  | Code loads the file by a name that it puts together when it runs, such as ``import(`./pages/${name}.ts`)``                              |

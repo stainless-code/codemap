@@ -28,13 +28,14 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 12] = [
+const REASONS: [(&str, &str); 14] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that something outside of the code calls or may call"),
     (
         "called_on_unknown_object",
         "that a call names which leads nowhere, or an object of which nobody knows the class",
     ),
+    ("does_something_itself", "that nobody imports, and that do something when they run"),
     ("file_not_imported", "in files that nobody imports, which `unreached-files` may list"),
     ("handed_on", "whose whole module the code hands on"),
     ("has_decorator", "that a decorator gets and may keep"),
@@ -47,6 +48,7 @@ const REASONS: [(&str, &str); 12] = [
         "in a language, or behind a component file, whose names codemap doesn't follow",
     ),
     ("passed_on", "that a file passes on to nobody"),
+    ("syntax_error", "in a file with a syntax error"),
 ];
 
 impl LeftOut {

@@ -96,7 +96,8 @@ impl Prepared<'_> {
             notices.messages.push(missing.message);
         }
         let messages = &mut notices.messages;
-        messages.extend(UnsafeLists::new(db, config).notices(question.recipe_id())?);
+        // What makes the whole list wrong comes before what it doesn't have.
+        messages.splice(0..0, UnsafeLists::new(db, config).notices(question.recipe_id())?);
         messages.extend(unread::crowded_folder(question, db)?);
         if notices.wrong_setting != Some("params") {
             messages.extend(untied::uses(question, db)?);

@@ -396,7 +396,7 @@
       {
         "recipe": "unreached-files",
         "columns": ["file_path"],
-        "is": ["src/calls.ts", "src/exports.ts", "src/value.ts"]
+        "is": ["src/exports.ts", "src/value.ts"]
       }
     ]
   },
