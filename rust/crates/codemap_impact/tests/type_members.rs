@@ -14,9 +14,10 @@ const TYPES: &str = "\
 export type Shape = { width: number; draw(): void };
 export type Card = Shape & { title: string };
 export interface Face { width: number }
+export type Mode = { kind: 'a'; run: string } | { kind: 'b' };
 ";
 const USES: &str = "\
-import type { Card, Face, Shape } from './types';
+import type { Card, Face, Mode, Shape } from './types';
 export const wide = (shape: Shape) => shape.width;
 export const taken = ({ width }: Shape) => width;
 export const drawn = (shape: Shape) => shape.draw();
@@ -24,6 +25,7 @@ export const other = (it: any) => it.width;
 export const title = (card: Card) => card.title;
 export const face = (it: Face) => it.width;
 export const also = ({ width }: Face) => width;
+export const mode = (it: Mode) => it.kind === 'a' && it.run;
 ";
 
 fn ask(target: &str) -> Result<Impact, String> {
@@ -65,6 +67,8 @@ fn a_member_of_a_type_has_its_uses() {
     assert_eq!(uses_of("Face.width"), [&["uses.ts:7"][..], &rest].concat());
     assert_eq!(uses_of("Shape.draw"), ["uses.ts:4"]);
     assert_eq!(uses_of("Card.title"), ["uses.ts:6"]);
+    assert_eq!(uses_of("Mode.kind"), ["uses.ts:9"]);
+    assert_eq!(uses_of("Mode.run"), ["uses.ts:9"]);
     let answer = ask("Shape.width").unwrap().to_string();
     for expected in [
         "`Shape.width` is a member of a type. The name is used in 6 lines of 2 files.",

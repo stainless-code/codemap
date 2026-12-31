@@ -381,6 +381,8 @@ impl<'a> Symbols<'a> {
         let whole = std::slice::from_ref(&alias.type_annotation);
         let parts = match &alias.type_annotation {
             TSType::TSIntersectionType(intersection) => &intersection.types[..],
+            // `{ kind: "a" } | { kind: "b" }`
+            TSType::TSUnionType(union) => &union.types[..],
             _ => whole,
         };
         for part in parts {
