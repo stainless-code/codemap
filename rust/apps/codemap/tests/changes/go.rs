@@ -10,7 +10,6 @@ const NEW: &str = "func New(n int) *Box { return &Box{n: n} }\n";
 
 fn project() -> Project {
     Project::new(&[
-        (".codemap/config.json", "{ \"go\": true }"),
         ("go.mod", "module ex.com/a\n\ngo 1.22\n"),
         ("store/box.go", BOX),
         (
