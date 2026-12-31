@@ -6,7 +6,7 @@ base_symbols AS (
   SELECT s.id, s.name, s.file_path
   FROM params p
   CROSS JOIN symbols s
-  WHERE s.kind IN ('class', 'interface', 'type')
+  WHERE s.kind IN ('class', 'interface', 'type', 'trait')
     AND s.name = p.symbol_name
     AND (p.file_path IS NULL OR p.file_path = '' OR s.file_path = p.file_path)
     AND s.scope_local_id = (
@@ -14,7 +14,7 @@ base_symbols AS (
       FROM symbols s2
       WHERE s2.name = s.name
         AND s2.file_path = s.file_path
-        AND s2.kind IN ('class', 'interface', 'type')
+        AND s2.kind IN ('class', 'interface', 'type', 'trait')
       ORDER BY CASE WHEN s2.scope_local_id = 0 THEN 0 ELSE 1 END, s2.id
       LIMIT 1
     )
@@ -63,7 +63,7 @@ descendants(
           FROM symbols s2
           WHERE s2.name = bs.name
             AND s2.file_path = bs.file_path
-            AND s2.kind IN ('class', 'interface', 'type')
+            AND s2.kind IN ('class', 'interface', 'type', 'trait')
           ORDER BY CASE WHEN s2.scope_local_id = 0 THEN 0 ELSE 1 END, s2.id
           LIMIT 1
         )

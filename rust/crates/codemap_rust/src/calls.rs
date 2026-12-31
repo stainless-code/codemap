@@ -35,8 +35,15 @@ impl<'a> Walk<'a> {
         let caller = self.caller();
         let (caller, caller_path) = (caller.map(|(symbol, _)| symbol), self.path_of_caller());
         let first = callee.split(['.', ':']).next().unwrap_or_default();
-        let is_variable = !is_method && self.is_variable(first);
-        let own_class = (first == "Self" || first == "self").then(|| self.own_type()).flatten();
+        let is_local = !is_method
+            && if callee.contains("::") {
+                self.is_type_parameter(first)
+            } else {
+                self.local(first).is_some()
+            };
+        let is_of_pin = self.is_pinned && callee.strip_prefix("self.").is_some_and(is_of_pin);
+        let is_own = first == "Self" || first == "self" && !is_of_pin;
+        let own_class = is_own.then(|| self.own_type()).flatten();
         self.facts.calls.push(Call {
             caller,
             caller_name: caller.map_or("<module>", |symbol| self.facts.symbols[symbol].name),
@@ -46,7 +53,7 @@ impl<'a> Walk<'a> {
             end,
             args,
             is_method,
-            scope: (!is_variable).then_some(self.innermost().scope),
+            scope: (!is_local).then_some(self.innermost().scope),
             receiver: None,
             callee,
             is_fixture: false,
@@ -161,6 +168,14 @@ impl<'a> Walk<'a> {
             self.mark("process-env", call.syntax().text_range(), Some(name));
         }
     }
+}
+
+/// With `self: Pin<&mut Self>`, these are methods of `Pin`, whatever the type has.
+fn is_of_pin(method: &str) -> bool {
+    matches!(
+        method,
+        "as_mut" | "as_ref" | "get_mut" | "get_ref" | "get_unchecked_mut" | "into_ref" | "set"
+    )
 }
 
 /// What stands between the quotes of a plain text.

@@ -1,0 +1,30 @@
+{
+  "Cargo.toml": ["[workspace]\nmembers = [\"app\", \"libs/store\"]\n"],
+  "app/Cargo.toml": [
+    "[package]\nname = \"app\"\nedition = \"2024\"\n\n[dependencies]\nstore = { path = \"../libs/store\" }\n"
+  ],
+  "app/src/main.rs": [
+    "mod save;\nmod load;\n\nuse store::{Store, Kind as K};\n\nfn main() {\n    Store::new();\n    save::save(1);\n    let _ = K::Small;\n}\n"
+  ],
+  "app/src/save.rs": [
+    "use super::load::*;\nuse store::prelude::Store;\n\npub fn save(x: u8) -> u8 {\n    Store::new();\n    load(x)\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn saves() {\n        assert_eq!(save(1), 1);\n        self::super::load(2);\n    }\n}\n"
+  ],
+  "app/src/load.rs": [
+    "pub fn load(x: u8) -> u8 {\n    x\n}\n\npub use crate::save::save as again;\n"
+  ],
+  "app/tests/it.rs": [
+    "mod common;\n\n#[test]\nfn works() {\n    common::help();\n    store::Store::new();\n}\n"
+  ],
+  "app/tests/common/mod.rs": ["pub fn help() {}\n"],
+  "libs/store/Cargo.toml": [
+    "[package]\nname = \"store\"\nedition = \"2024\"\n"
+  ],
+  "libs/store/src/lib.rs": [
+    "#[macro_use]\nmod macros;\nmod far;\npub mod prelude;\n\npub use self::far::Kind;\n\npub struct Store;\n\nimpl Store {\n    pub fn new() -> Self {\n        warn!();\n        Self::own();\n        Store\n    }\n}\n"
+  ],
+  "libs/store/src/macros.rs": ["macro_rules! warn { () => { run() } }\n"],
+  "libs/store/src/far.rs": [
+    "use crate::Store;\n\npub enum Kind { Small }\n\npub trait Runs {\n    fn run() {}\n}\n\nimpl Store {\n    pub(crate) fn own() {}\n}\n\nimpl Runs for Store {}\n\nfn go() {\n    Store::run();\n    Kind::Small;\n}\n"
+  ],
+  "libs/store/src/prelude.rs": ["pub use crate::*;\n"]
+}

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
     Boundary, ChurnSettings, Fingerprint, GO, Language, Modules, PYTHON, Project, PythonModules,
-    ResolverInputs, Rule, Settings, Tsconfig,
+    RUST, ResolverInputs, Rule, Settings, Tsconfig,
 };
 use codemap_project::config;
 use codemap_project::{Config, Previews};
@@ -85,8 +85,9 @@ pub(crate) fn read(
 
 fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     let Previews { python, go, rust, more } = config.previews;
-    let languages = python.then_some(&PYTHON).into_iter().chain(go.then_some(&GO));
-    let languages: Vec<&'static Language> = languages.collect();
+    let languages = [(python, &PYTHON), (go, &GO), (rust, &RUST)].into_iter();
+    let languages: Vec<&'static Language> =
+        languages.filter_map(|(is_wanted, language)| is_wanted.then_some(language)).collect();
     let project = Project {
         root: &config.root,
         tsconfig: &tsconfig(config),
@@ -99,7 +100,6 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     let names: Vec<&str> = languages
         .iter()
         .map(|language| language.name)
-        .chain(rust.then_some(codemap_rust::LANGUAGE))
         .chain(
             more.then_some(codemap_structure::Language::ALL.map(codemap_structure::Language::name))
                 .into_iter()

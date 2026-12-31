@@ -61,6 +61,7 @@ def pkg(f):
         if not x: return None
         x=os.path.dirname(x)
 same=lambda f,g:os.path.dirname(f)
+own={str(v).split('/')[0] for v in pk.values() if v}
 hard=[];clear=0
 for r in rows:
     f=r['file'];nm=r.get('name'); s=stem(f); P=pkg(f); why=[]
@@ -79,20 +80,13 @@ for r in rows:
                 elif not g.endswith(('.md','.mdx','.txt')) and re.search(r'(?<![\w$])'+re.escape(nm)+r'(?![\w$])',t): why.append(('config',g))
             for a in star.get(s,[]):
                 if a[2]=='ns' and re.search(r'\.'+re.escape(nm)+r'\b|\b'+re.escape(nm)+r'\b.*=\s*',text.get(a[0],'')): why.append(('namespace',)+a)
+    if not why and r['list']!='unreached-files' and nm!='default':
+        w=[x for x in by.get(nm,[]) if x[0]!=f and not fits(x[1]) and (x[1].startswith(('.','@/','~','#','src/')) or x[1].split('/')[0] in own)]
+        if w:
+            defs=[g for g in code if g!=f and nm in text.get(g,'') and re.search(r'(?:const|function|class|type|interface|enum|let|var)\s+'+re.escape(nm)+r'\b',text[g])]
+            w=[x for x in w if not any(stem(g)==last(x[1]) for g in defs)]
+            why=[('elsewhere',)+x for x in w]
     if why: hard.append((r,why))
     else: clear+=1
-
 print('####',p,'rows',len(rows),'nothing speaks against',clear,'to read',len(hard))
 for r,w in hard: print(r['list'][:4],r['file'],r.get('name',''),'|',' ; '.join(' '.join(map(str,x)) for x in list(dict.fromkeys(w))[:3]))
-
-loose=[]
-hardk={(r['list'],r['file'],r.get('name')) for r,_ in hard}
-for r in rows:
-    if r['list']=='unreached-files' or r.get('name')=='default': continue
-    w=[x for x in by.get(r['name'],[]) if x[0]!=r['file'] and not (last(x[1])==stem(r['file'])) and (x[1].startswith(('.','@/','~','#','src/')) or x[1].split('/')[0] in {str(v).split('/')[0] for v in pk.values()})]
-    # another file that defines the same name and fits the path
-    defs=[g for g in code if g!=r['file'] and re.search(r'(?:const|function|class|type|interface|enum|let|var)\s+'+re.escape(r['name'])+r'\b',text.get(g,''))]
-    w=[x for x in w if not any(stem(g)==last(x[1]) for g in defs)]
-    if w: loose.append((r,w,defs))
-print('####',p,'through another path',len(loose))
-for r,w,defs in loose: print(r['list'][:4],r['file'],r['name'],'|',' ; '.join(' '.join(x) for x in w[:3]),'| defined too in',defs[:2])
