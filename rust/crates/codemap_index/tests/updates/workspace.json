@@ -227,5 +227,12 @@
   ],
   "app/use-rules.ts": [
     "import type { Docs, Inner } from \"./typings/rules\";\nexport class Rule implements Docs, Inner {}"
+  ],
+  "app/keys.ts": [
+    "export enum Key { Go = \"go\", Stop = \"stop\" }\nexport const other = 1;",
+    "export enum Key { Go = \"stop\", Stop = \"go\" }\nexport const other = 1;"
+  ],
+  "app/robot.ts": [
+    "import { Key } from \"./keys\";\nexport class Robot { go() {} stop() {} }\nexport function start(robot: Robot) { robot[Key.Go](); }"
   ]
 }
