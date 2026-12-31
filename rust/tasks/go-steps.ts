@@ -131,6 +131,7 @@ export function goSteps(project: Project): Record<string, () => string> {
       const text = pick([
         `func use${n}() {\n\t${use}()\n}`,
         `func use${n}(x ${use}) {\n\tx.Run()\n}`,
+        `func use${n}(x ${use}) {\n\tprintln(x.Run)\n}`,
         `type Use${n} struct {\n\t${use}\n}\n\nfunc (u Use${n}) Go() {\n\tu.Run()\n}`,
         `var use${n} = ${use}`,
       ]);
@@ -149,6 +150,7 @@ export function goSteps(project: Project): Record<string, () => string> {
         pick([
           `func near${n}() {\n\t${name}()\n}`,
           `func near${n}(x ${name}) {\n\tx.Run()\n}`,
+          `func near${n}(x ${name}) {\n\tprintln(x.Run)\n}`,
           `func (d ${name}) Near${n}() {}`,
         ]),
       );
