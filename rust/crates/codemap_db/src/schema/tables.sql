@@ -678,11 +678,10 @@ framework_folders(framework, folder, stems, below) AS (
     ('remix', 'app/routes/', NULL, 'all'),
     ('solid-start', 'src/', ' app entry-client entry-server ', 'top'),
     ('solid-start', 'src/routes/', NULL, 'all'),
-    ('tanstack-router', 'src/', ' routeTree ', 'top'),
     ('tanstack-router', 'src/routes/', NULL, 'all'),
     ('tanstack-start', 'app/', ' client router server ssr start ', 'top'),
     ('tanstack-start', 'app/routes/', NULL, 'all'),
-    ('tanstack-start', 'src/', ' client router routeTree server ssr start ', 'top'),
+    ('tanstack-start', 'src/', ' client router server ssr start ', 'top'),
     ('tanstack-start', 'src/routes/', NULL, 'all')
 ),
 code_files AS MATERIALIZED (
@@ -894,7 +893,10 @@ built_in(path) AS (
       UNION
       SELECT path FROM test_files
       UNION
-      SELECT file_path FROM package_entries WHERE kind = 'export'
+      -- Only code of the project itself can import "./button" of a private package.
+      -- The one at the top may stand in a larger repository.
+      SELECT file_path FROM package_entries
+      WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in = 'package.json')
       UNION
       SELECT path FROM import_only_files
       UNION

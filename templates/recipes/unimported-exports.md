@@ -84,7 +84,7 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 | `possibly` | `does_something_itself`    | Only for files: nobody imports it, it exports nothing, and it does something when it runs, so it may be a script                                              |
 | `possibly` | `loaded_by_framework`      | Nuxt offers it to all files by its name, without an import. `seen_at` is what says that this is Nuxt                                                          |
 | `possibly` | `test_data`                | Its file is in a folder such as `fixtures` or `__testfixtures__`, and no other code imports it                                                                |
-| `possibly` | `package_without_start`    | codemap knows nothing that starts this package, not even a test. `seen_at` is its `package.json`                                                              |
+| `possibly` | `package_without_start`    | Only for files: codemap knows nothing that starts this package, not even a test. `seen_at` is its `package.json`                                              |
 | `unknown`  | `syntax_error`             | Its file is broken, so codemap knows only a part of it. `seen_at` is the first error                                                                          |
 | `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code. `possibly` in a Python module whose name begins with `_`                       |
 | `unknown`  | `handed_on`                | The code hands on the whole module, as in `use(radio)`, so nobody can tell what it takes                                                                      |
@@ -94,7 +94,7 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 | `unknown`  | `member`                   | It is a member, and codemap doesn't follow the uses of members                                                                                                |
 | `unknown`  | `not_followed`             | It is in a language, or taken by a part of a file, whose names codemap doesn't follow, such as the template of a `.vue` file                                  |
 
-`loaded_by_computed_name` is `possibly` if the path is not known at all, as in `import(path)`. Then it counts only for a name that the file with this `import()` takes from some object, as in `loaded.serve`, or that three or more files of the same name export, such as `serve` in each `serve.ts`.
+`loaded_by_computed_name` is `possibly` if the path is not known at all, as in `import(path)`. Then it counts only for values, not for types, below the `package.json` of the file with this `import()`: for a name that this file takes from some object, as in `loaded.serve`, and for one that three or more files of the same name export, such as `serve` in each `serve.ts`.
 
 The recipes `exported-functions-without-callers` and `unreached-files` have the same three columns, but never `only_in_own_file`: a function that its own file calls is used.
 
@@ -147,7 +147,7 @@ An entry file is one that something loads without an import: in the places below
   | React Router, Remix    | `app/root`, `app/routes`, `app/routes/`, `app/entry.*`                                                                                              |
   | SolidStart             | `src/app`, `src/entry-client`, `src/entry-server`, `src/routes/`                                                                                    |
   | SvelteKit              | `src/hooks.*`, `src/params/`, `src/service-worker`, `src/instrumentation.*`                                                                         |
-  | TanStack Router, Start | `src/routes/`, `src/routeTree.gen`; with Start also `client`, `router`, `server`, `ssr` and `start` in `src/`, all of it also in `app/`             |
+  | TanStack Router, Start | `src/routes/`; with Start also `client`, `router`, `server`, `ssr` and `start` in `src/`, all of it also in `app/`                                  |
 
 - Functions of a host: `api/` next to a `vercel.json`, `functions/` next to a `wrangler.*`, `netlify/functions/`, `netlify/edge-functions/` and `supabase/functions/`.
 - `*.stories.*` files, of which Storybook reads every export.
