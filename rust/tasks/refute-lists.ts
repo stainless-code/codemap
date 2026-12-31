@@ -14,9 +14,11 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
-const USAGE = `usage: bun rust/tasks/refute-lists.ts <project>... [--out <folder>]
+const USAGE = `usage: bun rust/tasks/refute-lists.ts <project>... [--out <folder>] [--before <program>]
        bun rust/tasks/refute-lists.ts --table <folder> [--list <recipe>]
        bun rust/tasks/refute-lists.ts --show <folder> <reason> [--count <number>]
+
+       bun rust/tasks/refute-lists.ts --compare <before> <after> [--count <number>]
 
 Tries to refute each row of the lists of unused code that says "no": it searches
 all text files that Git knows for the name, the path, the parts of a template and
@@ -24,8 +26,11 @@ what a published package offers. A hit is a suspicion, not a proof.
 
 A project is a folder or a repository on GitHub, which is cloned and deleted
 afterwards. Nothing of a project is run, and its own settings of codemap are left
-out. --table counts the suspicions of all projects by their pattern, --show
-prints rows of one reason with the line that speaks against each.`;
+out. With --before, another program is asked about the same files, and its results
+go into <folder>-before. --table counts the suspicions of all projects by their pattern, --show
+prints rows of one reason with the line that speaks against each. --compare is
+for the results of two programs: which rows are gone, and for which of these
+nothing speaks, so that a new rule may hide what is really unused.`;
 
 const PROGRAM = resolve(
   process.env["CODEMAP_PROGRAM"] ??
@@ -42,7 +47,7 @@ const MOST_BYTES = 1_000_000;
 const CODE = /\.[cm]?[jt]sx?$/;
 const ENDING = /(?:\.d)?\.[cm]?[jt]sx?$/;
 const BUILD =
-  /^(?:dist|build|lib|esm|cjs|es|out|src|types|module|production|development)$/;
+  /^(?:dist|build|esm|cjs|es|out|src|types|module|production|development|lib(?:[-_]\w+)?|dist[-_]\w+|commonjs)$/;
 /** Nobody reads these as a use, or a tool wrote them from the code. */
 const NOT_SEARCHED =
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|deno\.lock|Cargo\.lock)$|\.(?:map|snap|tsbuildinfo|svg|lock)$/;
@@ -69,6 +74,8 @@ interface Result {
   commit: string;
   codeFiles: number;
   rows: (Row & { suspicions: Suspicion[] })[];
+  /** What the program holds back, and why: `possibly named_in_text src/a.ts:3`. */
+  doubted: Record<string, string>;
 }
 
 const withoutGit = Object.fromEntries(
@@ -157,6 +164,8 @@ function contextOf(
 /** The parts of `./locales/${name}.ts`, or of `"./parts/" + name`. */
 interface Template {
   parts: string[];
+  /** A variable can hold several folders: `${slug.join("/")}`. */
+  isDeep?: boolean;
   file: string;
   line: number;
   code: string;
@@ -169,7 +178,18 @@ function templatesIn(text: string, file: string): Template[] {
     found.push({ parts, file, line: lineAt(at), code });
   for (const match of text.matchAll(/`([^`\n]*\$\{[^`\n]*)`/g)) {
     const parts = match[1]!.split(/\$\{[^}]*\}/);
-    if (parts.some((part) => /[\w-]{4}/.test(part)))
+    const isLoaded = /\b(?:import|require)\(\s*$/.test(
+      text.slice(Math.max(0, match.index - 40), match.index),
+    );
+    if (isLoaded && /^\.{1,2}\//.test(match[1]!))
+      found.push({
+        parts,
+        isDeep: true,
+        file,
+        line: lineAt(match.index),
+        code: match[0],
+      });
+    else if (parts.some((part) => /[\w-]{4}/.test(part)))
       add(parts, match.index, match[0]);
   }
   for (const match of text.matchAll(/(["'])([\w@./-]{4,})\1\s*\+/g))
@@ -242,13 +262,20 @@ const withoutBuild = (path: string) => {
   return parts.join("/");
 };
 
-function examine(root: string, project: string): Result {
-  const ask = (...args: string[]) => run(PROGRAM, args, root);
+function examine(root: string, project: string, program: string): Result {
+  const ask = (...args: string[]) => run(program, args, root);
   ask("--full");
+  const doubted: Record<string, string> = {};
   const rows = LISTS.flatMap((list) => {
-    const args = ["query", "--json", "--recipe", list];
-    const found = JSON.parse(ask(...args, "--params", "row_limit=-1"));
-    return (found as Record<string, unknown>[])
+    const args = ["query", "--json", "--recipe", list, "--params"];
+    const found: Record<string, unknown>[] = JSON.parse(
+      ask(...args, "row_limit=-1,include_uncertain=true"),
+    );
+    for (const row of found)
+      if (row["used"] !== "no")
+        doubted[`${list} ${row["name"] ?? ""} ${row["file_path"]}`] =
+          `${row["used"]} ${row["why"]} ${row["seen_at"] ?? ""}`;
+    return found
       .filter((row) => row["used"] === "no")
       .map((row): Row => ({
         list,
@@ -265,6 +292,7 @@ function examine(root: string, project: string): Result {
   const byKebab = new Map<string, Row[]>();
   const byStem = new Map<string, Row[]>();
   const byEnd = new Map<string, Row[]>();
+  const byFile = Map.groupBy(rows, ({ file }) => file);
   const byPlainStem = new Map<string, Row[]>();
   /** By the last two names of each folder around an unreached file. */
   const byFolder = new Map<string, Row[]>();
@@ -440,10 +468,26 @@ function examine(root: string, project: string): Result {
       templates.push(...templatesIn(text, path));
     const lines = text.split("\n");
     for (const [index, line] of lines.entries()) {
+      const place = `${path}:${index + 1}`;
       if (line.length > 5000 || /\\n.*\\n/.test(line)) continue;
+      if (!CODE.test(path) && /\.[cm]?[jt]sx?\b/.test(line))
+        for (const match of line.matchAll(
+          /\.{1,2}\/[\w@./()[\]-]+\.[cm]?[jt]sx?\b/g,
+        ))
+          for (const row of byFile.get(join(dirname(path), match[0])) ?? []) {
+            const isKey = /^\s*[\w-]+:\s*["']?$/.test(
+              line.slice(0, match.index),
+            );
+            const how = isKey ? "beside a key" : "in a line";
+            accuse(
+              row,
+              `file: by its path from here, ${how} in ${kind}`,
+              place,
+              line,
+            );
+          }
       const isTitle =
         /\b(?:describe|it|test|suite|bench)(?:\.\w+)?\s*\(\s*["'`]/.test(line);
-      const place = `${path}:${index + 1}`;
       for (const match of line.matchAll(/[A-Za-z_$][\w$]*/g)) {
         const name = match[0];
         for (const row of byName.get(name) ?? []) {
@@ -478,7 +522,22 @@ function examine(root: string, project: string): Result {
             const isWhole = `/${dirname(row.file)}/`.includes(
               `/${token.join("/")}/`,
             );
-            if (isWhole && where(row, path) === "" && context !== "comment")
+            const named = token.join("/");
+            const isOwnPlace =
+              /"(?:directory|url|homepage|sourceRoot|subfolder|root)"\s*:/.test(
+                line,
+              ) ||
+              `${packageAround(row.file)}/`.endsWith(`${named}/`) ||
+              packageAround(row.file).includes(`${named}/`) ||
+              /(?:^|\/)[\w.-]*tsconfig[\w.-]*\.json$|(?:^|\/)package\.json$/.test(
+                path,
+              );
+            if (
+              isWhole &&
+              !isOwnPlace &&
+              where(row, path) === "" &&
+              context !== "comment"
+            )
               accuse(row, `folder: ${context} in ${kind}`, place, line);
           }
         for (const row of byEnd.get(token.slice(-2).join("/")) ?? []) {
@@ -565,7 +624,34 @@ function examine(root: string, project: string): Result {
     }
   }
 
-  for (const { parts, file, line, code } of templates) {
+  for (const { parts, isDeep, file, line, code } of templates) {
+    if (isDeep) {
+      const [start, ...others] = parts;
+      const slash = start!.lastIndexOf("/") + 1;
+      const folder = join(dirname(file), start!.slice(0, slash)).replace(
+        /\/$/,
+        "",
+      );
+      const fixed = [start!.slice(slash), ...others];
+      for (const row of rows) {
+        const inside =
+          folder === "." ? row.file : row.file.slice(folder.length + 1);
+        if (
+          row.file === file ||
+          (folder !== "." && !row.file.startsWith(`${folder}/`))
+        )
+          continue;
+        const isMeant = fits(fixed, inside) || fits(fixed, stemOf(inside));
+        if (isMeant)
+          accuse(
+            row,
+            "path: import() with a variable",
+            `${file}:${line}`,
+            code,
+          );
+      }
+      continue;
+    }
     const size = parts.join("").replaceAll(/[^\w]/g, "").length;
     const kind = kindOfFile(file);
     if (!parts.some((part) => part.includes("/")) && size >= 5) {
@@ -622,6 +708,14 @@ function examine(root: string, project: string): Result {
     if (known === undefined) exported.set(one.file, [one]);
     else known.push(one);
   }
+  // Codemap also counts the packages of a private workspace.
+  const isPrivate = new Map(
+    all<{ path: string; is: number }>(
+      `SELECT declared_in AS path, is_private AS "is" FROM package_entries WHERE kind = 'package'`,
+    ).map(({ path, is }) => [dirname(path), is === 1]),
+  );
+  for (const manifest of manifests)
+    manifest.isPrivate ||= isPrivate.get(manifest.folder) ?? false;
   manifests.sort((a, b) => b.folder.length - a.folder.length);
   const isIn = (folder: string, file: string) =>
     folder === "." || file.startsWith(`${folder}/`);
@@ -657,7 +751,7 @@ function examine(root: string, project: string): Result {
           continue;
         const key = seenAt(file, one.name);
         if (one.name !== "*" && offers.has(key)) continue;
-        if (one.name !== "*") offers.set(key, `${manifest.name} by ${entry}`);
+        if (one.name !== "*") offers.set(key, entry);
         if (one.from && depth < 12)
           visit(
             one.from,
@@ -667,9 +761,27 @@ function examine(root: string, project: string): Result {
           );
       }
     };
+    // A bundler, Bazel or ng-packagr has made the build out of something else.
+    const isGuess = entries.length === 0;
+    if (isGuess)
+      entries.push(
+        ...[...files].filter((file) => {
+          const inside =
+            manifest.folder === "."
+              ? file
+              : file.slice(manifest.folder.length + 1);
+          return (
+            packageOf(file)?.folder === manifest.folder &&
+            /^(?:src\/)?(?:index|main|mod|public[-_]api)\.[cm]?[jt]sx?$/.test(
+              inside,
+            )
+          );
+        }),
+      );
     for (const entry of entries) {
-      offers.set(seenAt(entry, ""), `${manifest.name} by ${entry}`);
-      visit(entry, undefined, entry, 0);
+      const by = `${manifest.name} by ${entry}${isGuess ? ", as it seems" : ""}`;
+      offers.set(seenAt(entry, ""), by);
+      visit(entry, undefined, by, 0);
     }
   }
   const inFolder = Map.groupBy(
@@ -692,7 +804,14 @@ function examine(root: string, project: string): Result {
   for (const row of rows) {
     const offered = offers.get(seenAt(row.file, row.name ?? ""));
     if (offered)
-      accuse(row, "package: a published one offers it", row.file, offered);
+      accuse(
+        row,
+        offered.endsWith("seems")
+          ? "package: a published one offers it, as it seems"
+          : "package: a published one offers it",
+        row.file,
+        offered,
+      );
     const manifest = packageOf(row.file);
     if (!offered && manifest && !manifest.isPrivate && !manifest.hasExports)
       accuse(
@@ -726,6 +845,7 @@ function examine(root: string, project: string): Result {
   }
   return {
     project,
+    doubted,
     commit: run("git", ["rev-parse", "--short=12", "HEAD"], root).trim(),
     codeFiles: [...files].filter((file) => CODE.test(file)).length,
     rows: rows.map((row) => ({
@@ -735,7 +855,8 @@ function examine(root: string, project: string): Result {
   };
 }
 
-function fetchAndExamine(project: string): Result {
+/** One result for each program. */
+function fetchAndExamine(project: string, programs: string[]): Result[] {
   const folder = mkdtempSync(join(tmpdir(), "codemap-refute-"));
   const root = join(folder, "project");
   try {
@@ -747,9 +868,11 @@ function fetchAndExamine(project: string): Result {
       const url = `https://github.com/${project}`;
       run("git", ["clone", "-q", "--depth", "1", url, root]);
     }
-    for (const name of [".codemap", ".agents"])
-      rmSync(join(root, name), { recursive: true, force: true });
-    return examine(root, project);
+    return programs.map((program) => {
+      for (const name of [".codemap", ".agents"])
+        rmSync(join(root, name), { recursive: true, force: true });
+      return examine(root, project, program);
+    });
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -761,7 +884,16 @@ function fetchAndExamine(project: string): Result {
  * member of something else, or an import that the index knows.
  */
 const REASONS: readonly (readonly [reason: string, patterns: RegExp])[] = [
-  ["a published package offers it", /^package: a published one/],
+  ["a published package offers it", /^package: a published one offers it$/],
+  [
+    "a published package offers it, but nobody knows its entry",
+    /^package: a published one offers it, as/,
+  ],
+  ["import() has a path with a variable that fits", /^path: import\(\) with/],
+  [
+    "a document or a config names it by its path from there",
+    /^file: by its path from here, (?:beside a key in|in a line in (?:config|json|yaml|script|other))/,
+  ],
   [
     "code in a text or a component imports it",
     /^name: import in (?:code|component|test|declaration|config|template)/,
@@ -901,6 +1033,73 @@ function show(
     }
 }
 
+/** Only projects that both have at the same commit. */
+function compare(before: string, after: string, count: number): void {
+  const now = new Map(readResults(after).map((one) => [one.project, one]));
+  const key = ({ list, name, file }: Row) => `${list}\0${name}\0${file}`;
+  const hidden: string[] = [];
+  /** By the line that the second program gives as its reason. */
+  const reasons = new Map<string, string[]>();
+  const total = { before: 0, after: 0, spoken: 0, projects: 0, added: 0 };
+  console.log(
+    "before  after  gone against a sign of use  gone without one  new",
+  );
+  for (const old of readResults(before)) {
+    const found = now.get(old.project);
+    if (found === undefined || found.commit !== old.commit) continue;
+    const known = new Set(found.rows.map(key));
+    const were = new Set(old.rows.map(key));
+    const gone = old.rows.filter((row) => !known.has(key(row)));
+    for (const row of gone) {
+      const { list, name, file } = row;
+      const doubt = found.doubted[`${list} ${name ?? ""} ${file}`] ?? "in use";
+      const reason = `${old.project} | ${list} | ${doubt}`;
+      const sign = reasonFor(row) === undefined ? " (no sign of use)" : "";
+      reasons.set(reason, [
+        ...(reasons.get(reason) ?? []),
+        `${name ?? ""} ${file}${sign}`,
+      ]);
+    }
+    const silent = gone.filter((row) => reasonFor(row) === undefined);
+    const added = found.rows.filter((row) => !were.has(key(row))).length;
+    total.projects++;
+    total.before += old.rows.length;
+    total.after += found.rows.length;
+    total.spoken += gone.length - silent.length;
+    total.added += added;
+    for (const { list, name, file, why } of silent)
+      hidden.push(`${old.project} | ${list} | ${name ?? ""} ${file} (${why})`);
+    if (gone.length + added > 0)
+      console.log(
+        [
+          old.rows.length,
+          found.rows.length,
+          gone.length - silent.length,
+          silent.length,
+          added,
+        ]
+          .map((amount) => String(amount).padStart(6))
+          .join(" "),
+        ` ${old.project}`,
+      );
+  }
+  console.log(
+    `\n${total.projects} projects: ${total.before} rows before, ${total.after} after. Gone: ${total.spoken} with a sign of use, ${hidden.length} without. New: ${total.added}.`,
+  );
+  console.log("\nLines that hold back the most rows, to be read:");
+  const byRows = [...reasons].toSorted((a, b) => b[1].length - a[1].length);
+  for (const [reason, held] of byRows.slice(0, count)) {
+    console.log(`${String(held.length).padStart(6)}  ${reason}`);
+    console.log(
+      `          such as ${held[Math.floor(held.length / 2)]!.trim()}`,
+    );
+  }
+  const step = Math.max(1, Math.floor(hidden.length / count));
+  console.log("\nGone without a sign of use, to be read:");
+  for (const [index, line] of hidden.entries())
+    if (index % step === 0) console.log(`  ${line}`);
+}
+
 const args = process.argv.slice(2);
 const take = (name: string) => {
   const at = args.indexOf(name);
@@ -908,28 +1107,36 @@ const take = (name: string) => {
 };
 const list = take("--list");
 const count = Number(take("--count") ?? 10);
+const before = take("--before");
 const out = resolve(take("--out") ?? join(tmpdir(), "codemap-refute"));
 if (args[0] === "--table" && args[1]) table(args[1], list);
+else if (args[0] === "--compare" && args[1] && args[2])
+  compare(args[1], args[2], count);
 else if (args[0] === "--show" && args[1] && args[2])
   show(args[1], args[2], count, list);
 else if (args.length === 0 || args[0]!.startsWith("-")) {
   console.error(USAGE);
   process.exit(2);
 } else {
-  mkdirSync(out, { recursive: true });
+  const folders = before === undefined ? [out] : [out, `${out}-before`];
+  for (const folder of folders) mkdirSync(folder, { recursive: true });
+  const programs =
+    before === undefined ? [PROGRAM] : [PROGRAM, resolve(before)];
   for (const project of args) {
     const start = performance.now();
     try {
-      const result = fetchAndExamine(project);
       const name = `${project.replaceAll(/[^\w.-]+/g, "_").slice(-80)}.json`;
-      writeFileSync(join(out, name), JSON.stringify(result, null, 1));
-      const suspicious = result.rows.filter(
-        (row) => row.suspicions.length > 0,
-      ).length;
+      const amounts: number[] = [];
+      for (const [at, result] of fetchAndExamine(project, programs).entries()) {
+        writeFileSync(
+          join(folders[at]!, name),
+          JSON.stringify(result, null, 1),
+        );
+        amounts.push(result.rows.length);
+      }
       const took = ((performance.now() - start) / 1000).toFixed(0);
-      console.log(
-        `${project}: ${result.rows.length} rows, ${suspicious} with a suspicion, ${took} s`,
-      );
+      const was = amounts[1] === undefined ? "" : `, ${amounts[1]} before`;
+      console.log(`${project}: ${amounts[0]} rows${was}, ${took} s`);
     } catch (error) {
       console.log(`${project}: ${String(error).slice(0, 300)}`);
     }
