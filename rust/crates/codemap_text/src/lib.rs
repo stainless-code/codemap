@@ -20,7 +20,7 @@ pub use load_pattern::{LoadPattern, escaped_glob};
 pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, Tags, markers, markers_with, suppressions};
 pub use near::{did_you_mean, near_pattern};
-pub use python::{PLAIN_DECORATORS, load_pattern_of};
+pub use python::{OutsideBase, PLAIN_DECORATORS, load_pattern_of};
 pub use removed::{removed_message, renamed_message};
 pub use scripts::{
     DENO_CONFIGS, has_go_ending, has_python_ending, is_deno_config, is_go_manifest,

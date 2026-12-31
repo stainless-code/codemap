@@ -4,6 +4,9 @@ use std::rc::Rc;
 use rusqlite::{Connection, Statement};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use codemap_text::OutsideBase;
+
+use super::ancestors::Ancestor;
 use super::value_types::{TypeId, ValueTypes};
 use crate::index::{Index, is_global_augmentation};
 use crate::sql::Columns;
@@ -60,12 +63,21 @@ struct FileMembers {
 }
 
 /// One `extends` or `implements`.
-struct Heritage {
+pub(super) struct Heritage {
     /// What an import can name of the clause: `a` in `a.B`, and also `a.b` in
     /// `a.b.C` in Python. Whoever reads the row depends on it.
     written: Vec<Name>,
-    is_extends: bool,
+    pub(super) is_extends: bool,
     base: Option<Owner>,
+    /// In Python, one that isn't a class of the project.
+    outside: Option<(Name, OutsideBase)>,
+}
+
+impl Heritage {
+    pub(super) fn ancestor(&self) -> Option<Ancestor> {
+        let outside = || self.outside.map(|(name, base)| Ancestor::Outside(name, base));
+        self.base.map(Ancestor::Own).or_else(outside)
+    }
 }
 
 const SYMBOLS: &str = "
@@ -82,7 +94,14 @@ fn is_certain(value_type: &str) -> bool {
 
 const HERITAGE: &str = "
     SELECT h.relation = 'extends', COALESCE(h.base_qualified_name, h.base_simple_name),
-           base.file_path, base.class_scope_id, h.child_class_scope_id
+           base.file_path, base.class_scope_id, h.child_class_scope_id,
+           IIF(base.class_scope_id IS NULL, (
+             SELECT p.source FROM import_specifiers p
+             WHERE p.file_path = h.child_file_path AND p.local_name = substr(
+               ifnull(h.base_qualified_name, h.base_simple_name), 1,
+               instr(ifnull(h.base_qualified_name, h.base_simple_name) || '.', '.') - 1)
+             ORDER BY p.id LIMIT 1
+           ), NULL)
     FROM type_heritage h LEFT JOIN symbols base ON base.id = h.base_symbol_id
     WHERE h.child_file_path = ? AND h.child_class_scope_id IS NOT NULL
     ORDER BY h.id";
@@ -97,6 +116,7 @@ pub(super) struct ClassMembers<'a> {
     heritage: FxHashMap<File, FxHashMap<u32, Rc<[Heritage]>>>,
     pub(super) value_types: ValueTypes,
     pub(super) reads: Reads,
+    pub(super) orders: FxHashMap<Owner, Rc<[Ancestor]>>,
 }
 
 /// Which files each file's calls depend on.
@@ -171,6 +191,7 @@ impl<'a> ClassMembers<'a> {
                 reader: None,
                 current: FxHashSet::default(),
             },
+            orders: FxHashMap::default(),
         })
     }
 
@@ -203,6 +224,9 @@ impl<'a> ClassMembers<'a> {
         owner: Owner,
         name: MemberName,
     ) -> rusqlite::Result<Option<Member>> {
+        if self.index.python.has(owner.file) {
+            return self.find_in_order(owner, name, false);
+        }
         self.search(owner, name, &mut FxHashSet::default())
     }
 
@@ -212,7 +236,18 @@ impl<'a> ClassMembers<'a> {
         owner: Owner,
         name: MemberName,
     ) -> rusqlite::Result<Option<Member>> {
+        if self.index.python.has(owner.file) {
+            return self.find_in_order(owner, name, true);
+        }
         self.search_above(owner, name, &mut FxHashSet::default())
+    }
+
+    pub(super) fn own_member(
+        &mut self,
+        owner: Owner,
+        name: MemberName,
+    ) -> rusqlite::Result<Option<Member>> {
+        Ok(self.load(owner.file)?.own_member(owner, name))
     }
 
     fn search(
@@ -254,7 +289,7 @@ impl<'a> ClassMembers<'a> {
         Ok(None)
     }
 
-    fn heritage_of(&mut self, owner: Owner) -> rusqlite::Result<Rc<[Heritage]>> {
+    pub(super) fn heritage_of(&mut self, owner: Owner) -> rusqlite::Result<Rc<[Heritage]>> {
         if !self.heritage.contains_key(&owner.file) {
             let mut of_file: FxHashMap<u32, Vec<Heritage>> = FxHashMap::default();
             let mut rows = self.heritage_rows.query([self.texts.path(owner.file)])?;
@@ -263,10 +298,17 @@ impl<'a> ClassMembers<'a> {
                 let ends = written.match_indices('.').map(|(end, _)| end).chain([written.len()]);
                 let file = row.optional_file(2, self.texts)?;
                 let scope: Option<u32> = row.get(3)?;
+                let base = file.zip(scope).map(|(file, scope)| Owner { file, scope });
+                let source = row.optional_text(5)?;
+                let outside = OutsideBase::of(source, written);
+                let named = format!("{}:{written}", source.unwrap_or_default());
+                let outside = (written != "object" && base.is_none())
+                    .then(|| (self.texts.name(&named), outside));
                 of_file.entry(row.get(4)?).or_default().push(Heritage {
                     written: ends.map(|end| self.texts.name(&written[..end])).collect(),
                     is_extends: row.get(0)?,
-                    base: file.zip(scope).map(|(file, scope)| Owner { file, scope }),
+                    base,
+                    outside,
                 });
             }
             let of_file = of_file.into_iter().map(|(scope, rows)| (scope, rows.into())).collect();
