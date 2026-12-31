@@ -4,6 +4,7 @@ mod importables;
 mod keys;
 mod names;
 mod not_checked;
+mod outside_callers;
 mod places;
 mod through_modules;
 mod unknown_holders;
@@ -23,6 +24,7 @@ pub(crate) use importables::{Importable, find_imports_in_components, find_import
 pub(crate) use not_checked::ModulePassedOn;
 pub use not_checked::NotChecked;
 pub(crate) use not_checked::{Creator, OwnVersion};
+pub use outside_callers::OutsideCaller;
 pub use places::{PossibleCallPlace, PossibleCalls};
 
 /// A function of an answer whose callers were looked for.
@@ -93,11 +95,20 @@ pub(crate) struct OpenCalls<'db> {
     pub(crate) calls_of_object_functions: IndexSet<i64>,
     pub(crate) module_objects: ModuleObjectSearch<'db>,
     pub(crate) callers: Callers,
+    /// Or a use, for a property.
+    pub(crate) has_certain_caller: bool,
+    /// The definitions, if a property is asked for. Nobody looks for its callers.
+    pub(crate) property: Vec<WalkStep>,
     pub(crate) creators: Vec<Creator>,
     pub(crate) own_versions: Vec<OwnVersion>,
 }
 
 impl OpenCalls<'_> {
+    /// With the class, if a constructor is asked for.
+    pub(crate) fn names_of_target(&self) -> impl Iterator<Item = String> {
+        self.steps.iter().filter(|step| step.is_target).map(|step| step.name.clone())
+    }
+
     /// The classes of the target, with their files.
     pub(crate) fn classes_of_target(&self) -> FxHashSet<(String, String)> {
         let targets = self.steps.iter().filter(|step| step.is_target);
@@ -250,8 +261,9 @@ pub(crate) fn find_possible_calls(
     objects_passed_on.extend(unknown_holders::find_defaults_passed_on(db, &unnamed)?);
     list.module_passed_on(&objects_passed_on)?;
     list.in_unnamed_objects(&unnamed)?;
-    // Only scripts have `import(path)`.
     if languages != Languages::Others {
+        list.outside_callers(outside_callers::find(db, open)?);
+        // Only scripts have `import(path)`.
         let from_unknown_files =
             unknown_holders::find_taken_from_unknown_files(db, &importables, &open.module_objects)?;
         list.taken_from_unknown_files(&from_unknown_files)?;
@@ -261,19 +273,19 @@ pub(crate) fn find_possible_calls(
     list.in_components(&find_imports_in_components(db, &importables)?);
     list.imports_to_no_file(&find_imports_to_no_file(db, &importables)?);
 
-    // One row for each line, with the last use on it.
-    let mut by_place: IndexMap<Place, UseWithoutCall> = IndexMap::new();
-    for found in uses {
-        if !open.other_variables.contains(&found.symbol_id) {
-            by_place.insert(found.place.clone(), found);
-        }
-    }
+    uses.retain(|found| !open.other_variables.contains(&found.symbol_id));
     Ok(Found {
         possible_calls: (!possible_calls.places.is_empty()).then_some(possible_calls),
         not_checked: list.finish(),
-        uses: by_place.into_values().collect(),
+        uses: last_on_each_line(uses),
         may_be_imported_by_itself: importables::may_be_imported_by_itself(db, &importables)?,
     })
+}
+
+fn last_on_each_line(uses: Vec<UseWithoutCall>) -> Vec<UseWithoutCall> {
+    let by_place: IndexMap<Place, UseWithoutCall> =
+        uses.into_iter().map(|found| (found.place.clone(), found)).collect();
+    by_place.into_values().collect()
 }
 
 fn step_ids(steps: &[WalkStep]) -> impl Iterator<Item = StepIds<'_>> {

@@ -9,7 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::super::Walk;
 use super::super::definitions::{
     By, CallSite, Definition, Remembered, Values, find_call_sites, find_definitions,
-    find_ids_from_object, is_callable, is_definition,
+    find_definitions_by_id, find_ids_from_object, is_callable, is_definition,
 };
 use super::bases::BaseMembers;
 use super::{Caller, Link, caller_node};
@@ -20,6 +20,13 @@ use crate::possible_calls::BareCall;
 use crate::sql::{json, rows};
 
 const REPLACED: &str = include_str!("replaced.sql");
+const MADE_CLASSES: &str = include_str!("made_classes.sql");
+
+const OWN_CLASSES: &str = "
+  SELECT own.id FROM json_each(?) maker
+  CROSS JOIN symbols m ON m.id = maker.value AND m.kind = 'method' AND m.name = 'constructor'
+  CROSS JOIN symbols own ON own.name = m.parent_name AND own.file_path = m.file_path
+    AND own.class_scope_id = m.class_scope_id AND own.kind = 'class'";
 
 /// A name that only counts in one file.
 type NameInFile = (String, String);
@@ -39,6 +46,18 @@ pub(super) struct CallerStep {
     /// Nothing defines the target.
     is_only_a_name: bool,
     is_target: bool,
+}
+
+impl CallerStep {
+    /// `new Store()` calls the constructor of `Store`.
+    fn add_made_classes(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let makes = |one: &&Rc<Definition>| one.kind == "method" && one.name == "constructor";
+        let makers: Vec<_> = self.members.iter().filter(makes).map(|one| one.id).collect();
+        if !makers.is_empty() {
+            self.ids.extend(rows::<i64>(db, MADE_CLASSES, [json(&makers)], |row| row.get(0))?);
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct CallerSearch<'db> {
@@ -78,7 +97,15 @@ impl<'db> CallerSearch<'db> {
             .collect();
         let is_own = |one: &&Rc<Definition>| one.kind != "param" && !required.contains(&one.id);
         let own: Vec<_> = in_files.iter().filter(is_own).cloned().collect();
-        let targets = if own.is_empty() { in_files } else { own };
+        let mut targets = if own.is_empty() { in_files } else { own };
+        // Who has the class can call its constructor.
+        let mut classes = Vec::new();
+        if name == "constructor" {
+            let makers: Vec<_> = targets.iter().map(|one| one.id).collect();
+            let ids: Vec<i64> = rows(db, OWN_CLASSES, [json(&makers)], |row| row.get(0))?;
+            classes = find_definitions_by_id(db, &ids)?;
+            targets.extend_from_slice(&classes);
+        }
         let target_ids: IndexSet<_> = targets.iter().map(|one| one.id).collect();
         let ids: Vec<_> = target_ids.iter().copied().collect();
         let from_object =
@@ -114,6 +141,12 @@ impl<'db> CallerSearch<'db> {
         } else {
             target_step.anywhere.insert(name.clone());
         }
+        for Definition { name, file_path, .. } in classes.iter().map(|class| &**class) {
+            target_step.names.insert(name.clone());
+            target_step.importable.insert(name.clone());
+            target_step.in_file.insert((name.clone(), file_path.clone()));
+        }
+        target_step.add_made_classes(db)?;
         let languages = Languages::of(db, targets.iter().map(|one| &*one.file_path))?;
         Ok(Self {
             db,
@@ -177,6 +210,7 @@ impl<'db> CallerSearch<'db> {
                 step.anywhere.insert(name.clone());
             }
         }
+        step.add_made_classes(db)?;
         Ok(step)
     }
 

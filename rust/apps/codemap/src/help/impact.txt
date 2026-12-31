@@ -62,6 +62,8 @@ Output with --json:
                               more_uses?, only_tests?}, ... ],
       "in_unnamed_objects"?: [ {name, uses, places}, ... ],
       "taken_from_unknown_files"?: [ {name, uses, places}, ... ],
+      "outside_callers"?: [ {name, by: "language|decorator|class_decorator|extends|implements",
+                              who, class?, place?, more?}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
       "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
       "in_components"?: [ {name, first_import, files}, ... ],

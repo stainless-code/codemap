@@ -3,7 +3,7 @@
 use crate::coverage::ResolutionCoverage;
 use crate::line_code::LeftOut;
 use crate::place::Place;
-use crate::possible_calls::{NotChecked, PossibleCalls};
+use crate::possible_calls::{NotChecked, OutsideCaller, PossibleCalls};
 use crate::properties::PropertyUses;
 use crate::walk::{Target, WalkedNode};
 use crate::words::{by_count, count, name_paths};
@@ -82,6 +82,8 @@ pub(crate) fn unchecked_of_target(
             count(taken.uses, "line")
         ));
     }
+    let from_outside = not_checked.outside_callers.iter().filter(|one| one.name == name);
+    facts.extend(from_outside.map(OutsideCaller::sentence));
     for same_name in not_checked.same_name.iter().filter(|one| one.name == name) {
         let places = if same_name.places.is_empty() {
             String::new()
@@ -139,9 +141,13 @@ pub(crate) fn unchecked_of_target(
     facts
 }
 
-pub(super) fn unchecked_note(facts: &[String], may_miss_one: bool) -> String {
-    let start =
-        if may_miss_one { "Not checked either:" } else { "No missing caller was found, but" };
+/// `missing` is what nobody found.
+pub(super) fn unchecked_note(facts: &[String], may_miss_one: bool, missing: &str) -> String {
+    let start = if may_miss_one {
+        "Not checked either:".to_owned()
+    } else {
+        format!("No {missing} was found, but")
+    };
     format!("{start} {} (`not_checked`).", facts.join(", and "))
 }
 

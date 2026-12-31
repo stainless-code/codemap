@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::places::name_places;
-use super::{StepUse, WalkStep};
+use super::{OutsideCaller, StepUse, WalkStep};
 use crate::place::Place;
 use crate::sql::is_false;
 use crate::sql::is_zero;
@@ -36,6 +36,10 @@ pub struct NotChecked {
     pub taken_from_unknown_files: Vec<ModulePassedOn>,
     #[serde(skip_serializing_if = "is_zero")]
     pub more_taken_from_unknown_files: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outside_callers: Vec<OutsideCaller>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_outside_callers: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub creators: Vec<Creator>,
     #[serde(skip_serializing_if = "is_zero")]
@@ -128,7 +132,7 @@ macro_rules! named {
         })+
     };
 }
-named!(SameName, PassedOn, ModulePassedOn, Creator, OwnVersion, Imports);
+named!(SameName, PassedOn, ModulePassedOn, OutsideCaller, Creator, OwnVersion, Imports);
 
 /// Puts together what goes into the answer.
 pub(super) struct List<'a> {
@@ -154,6 +158,7 @@ impl<'a> List<'a> {
             && found.module_passed_on.is_empty()
             && found.in_unnamed_objects.is_empty()
             && found.taken_from_unknown_files.is_empty()
+            && found.outside_callers.is_empty()
             && found.creators.is_empty()
             && found.own_versions.is_empty()
             && found.in_components.is_empty()
@@ -163,6 +168,10 @@ impl<'a> List<'a> {
 
     pub(super) fn same_name(&mut self, items: Vec<SameName>) {
         (self.found.same_name, self.found.more_same_name) = self.first_of(items);
+    }
+
+    pub(super) fn outside_callers(&mut self, items: Vec<OutsideCaller>) {
+        (self.found.outside_callers, self.found.more_outside_callers) = self.first_of(items);
     }
 
     pub(super) fn creators(&mut self, items: Vec<Creator>) {

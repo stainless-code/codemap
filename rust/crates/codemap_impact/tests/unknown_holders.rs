@@ -48,6 +48,122 @@ fn an_answer_names_who_else_may_hold_the_function() {
     }
 }
 
+/// The target, the code, and what the answer says of who may call it from outside.
+const FROM_OUTSIDE: &[(&str, &str, &str)] = &[
+    // The language.
+    (
+        "toJSON",
+        "export class A { toJSON() {} }",
+        "JavaScript calls `toJSON` by itself, as for `JSON.stringify(thing)`",
+    ),
+    (
+        "then",
+        "export const a = { then() {} };",
+        "JavaScript calls `then` by itself, as for `await thing`",
+    ),
+    ("toString", "export function toString() {}", CERTAIN),
+    // A decorator.
+    (
+        "list",
+        "class A { @Get() list() {} }",
+        "the decorator `@Get` in a.ts:1 gets `list` and may call it",
+    ),
+    (
+        "A",
+        "@Injectable() export class A {}",
+        "the decorator `@Injectable` in a.ts:1 gets `A` and may call it",
+    ),
+    (
+        "list",
+        "@Injectable() export class A { list() {} }",
+        "the decorator `@Injectable` in a.ts:1 gets `A` and may call `list`",
+    ),
+    ("list", "@Injectable() export class A { private list() {} }", CERTAIN),
+    ("list", "@Injectable() export class A { #list() {} }", CERTAIN),
+    (
+        "list",
+        "@Injectable() export class A { list() {} }\nnew A().list();",
+        "codemap knows of no missing one.",
+    ),
+    (
+        "list",
+        "class A { @Get() list() {} }\nnew A().list();",
+        "the decorator `@Get` in a.ts:1 gets `list` and may call it",
+    ),
+    ("list", "class A { @Get() list() {} }\nclass B { @Get() list() {} }", "and 1 more like it"),
+    // A class whose code isn't there.
+    (
+        "render",
+        "class A extends Component { render() {} }",
+        "`A` in a.ts:1 extends `Component`, whose code isn't in the index and may call `render`",
+    ),
+    (
+        "render",
+        "class A extends Component {}\nclass B extends A { render() {} }",
+        "`A` in a.ts:1 extends `Component`",
+    ),
+    (
+        "render",
+        "class A extends mix(B) { render() {} }",
+        "`A` in a.ts:1 extends a class that codemap can't follow, which may call `render`",
+    ),
+    (
+        "onInit",
+        "class A implements OnInit { onInit() {} }",
+        "`A` in a.ts:1 implements `OnInit`, which isn't in the index, and whoever knows it may call `onInit`",
+    ),
+    ("onInit", "class A implements OnInit { static onInit() {} }", CERTAIN),
+    ("reason", "class A extends Error { reason() {} }", CERTAIN),
+    ("render", "class A {}\nclass B extends A { render() {} }", CERTAIN),
+    // The callers of a constructor.
+    (
+        "A.constructor",
+        "class A { constructor() {} }\nexport const a = new A();",
+        "has 1 direct caller in 1 file. codemap knows of no missing one.",
+    ),
+    (
+        "A.constructor",
+        "class A { constructor() {} }\nclass B extends A {}\nnew B();",
+        "has 1 direct caller in 1 file.",
+    ),
+    (
+        "A.constructor",
+        "class A { constructor() {} }\nclass B extends A { constructor() { super(); } }",
+        "1 extends it",
+    ),
+    (
+        "A.constructor",
+        "class A { constructor() {} }\nregister(A);",
+        "It is used without a call in 1 line of 1 file.",
+    ),
+    ("A.constructor", "class A { constructor() {} }", CERTAIN),
+    (
+        "load",
+        "function load() {}\nclass A { constructor() { load(); } }\nfunction make() { new A(); }",
+        "1 more caller is behind",
+    ),
+    // A property.
+    (
+        "size",
+        "class A { @Input() set size(to) {} }",
+        "No use of it was found, but the decorator `@Input` in a.ts:1 gets `size` and may use it",
+    ),
+    (
+        "size",
+        "class A implements Sized { get size() { return 1; } }",
+        "whoever knows it may use `size`",
+    ),
+    ("size", "class A { get size() { return 1; } }", "codemap knows of no use of it."),
+];
+
+#[test]
+fn an_answer_names_what_calls_a_function_from_outside() {
+    for (target, code, expected) in FROM_OUTSIDE {
+        let answer = ask(&[("package.json", "{}"), ("a.ts", *code)], target, "a.ts");
+        assert!(answer.contains(expected), "{target}\n{code}\n\n{answer}");
+    }
+}
+
 #[test]
 fn no_script_uses_something_of_python() {
     let own = "class Box:\n    def turn(self): pass\ndef save(): pass\n";

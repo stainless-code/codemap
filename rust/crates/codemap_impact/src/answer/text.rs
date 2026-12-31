@@ -180,6 +180,8 @@ fn not_checked(open: &NotChecked) -> String {
             places(one)
         )
     }));
+    lines
+        .extend(open.outside_callers.iter().map(|one| format!("{}: {}", one.name, one.sentence())));
     lines.extend(open.creators.iter().map(|one| {
         format!(
             "{} ({}) creates an object with a function of the list: run impact for it",
@@ -213,6 +215,7 @@ fn not_checked(open: &NotChecked) -> String {
         + open.more_module_passed_on
         + open.more_in_unnamed_objects
         + open.more_taken_from_unknown_files
+        + open.more_outside_callers
         + open.more_creators
         + open.more_own_versions
         + open.more_in_components
