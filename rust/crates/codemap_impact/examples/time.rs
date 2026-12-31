@@ -125,6 +125,7 @@ impl Question {
                 let changed = &self.changed_paths;
                 let question = AffectedQuestion {
                     changed,
+                    packages: &[],
                     are_typed: false,
                     filter,
                     since: None,

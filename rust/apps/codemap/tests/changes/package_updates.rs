@@ -61,7 +61,14 @@ fn an_update_reaches_the_tests_behind_its_imports() {
     for args in [&["package-lock.json"][..], &[]] {
         let answer = project.codemap(&[&["affected"], args].concat());
         assert_eq!(answer.out, "src/money.test.ts\t(depth 1)\n");
-        has(&answer, &["`money` 1.0.0 → 1.1.0", "than HEAD", "1 test file imports it"]);
+        has(
+            &answer,
+            &[
+                "`money` 1.0.0 → 1.1.0",
+                "changes 1 package compared with HEAD",
+                "1 test file imports it",
+            ],
+        );
         ends(&project, args, "exhausted");
     }
 }
@@ -82,7 +89,13 @@ fn a_package_counts_for_the_one_that_needs_it() {
 fn what_nobody_can_know_leaves_the_answer_open() {
     let project = project();
     for (name, parts) in [
-        ("bundler", ["`bundler`, for example package.json:3", "run all tests"]),
+        (
+            "bundler",
+            [
+                "`bundler` is also named without an import, for example in package.json:3",
+                "run all tests if it is one",
+            ],
+        ),
         ("silent", ["imports or names `silent`", "Types and plugins"]),
     ] {
         project.write(&[("package-lock.json", &lock(&[(name, "2.0.0")]))]);
@@ -161,4 +174,52 @@ fn a_changed_manifest_counts_too() {
     project.write(&[("package.json", &MANIFEST.replace("bundler src", "bundler lib"))]);
     has(&project.codemap(&["affected", "package.json"]), &["another `scripts`"]);
     ends(&project, &["package.json"], "unresolved");
+}
+
+/// Before the update, somebody wants to know what it can break.
+#[test]
+fn a_package_can_be_asked_about_by_its_name() {
+    let project = project();
+    project.write(&[("src/other.test.ts", "it(\"has changed\", () => 2);\n")]);
+    let answer = project.codemap(&["affected", "--package", "money"]);
+    assert_eq!(answer.out, "src/money.test.ts\t(depth 1)\n");
+    has(&answer, &["1 test file imports `money`"]);
+    ends(&project, &["--package", "money"], "exhausted");
+
+    let answer = project.codemap(&["affected", "--package", "deep"]);
+    assert_eq!(answer.out, "src/shop.test.ts\t(depth 3)\n");
+    has(&answer, &["`deep` comes with `cart`. 1 test file imports it"]);
+
+    let both = project.affected(&["--package", "deep", "--package", "money"]);
+    assert_eq!(both, ["src/money.test.ts", "src/shop.test.ts"]);
+    let with_file = project.affected(&["--package", "money", "src/other.test.ts"]);
+    assert_eq!(with_file, ["src/other.test.ts", "src/money.test.ts"]);
+}
+
+#[test]
+fn a_package_that_the_project_does_not_have_is_refused() {
+    let project = project();
+    project.write(&[
+        ("packages/ui/package.json", r#"{ "name": "@shop/ui", "main": "index.ts" }"#),
+        ("packages/ui/index.ts", "export const ui = 1;\n"),
+    ]);
+    for (name, reason) in [
+        ("mony", "doesn't have a package `mony`"),
+        ("mony", "Did you mean `money`?"),
+        ("@shop/ui", "Name the files that changed in `packages/ui`"),
+    ] {
+        let answer = project.codemap(&["affected", "--package", name]);
+        has(&answer, &[reason]);
+        assert_eq!(answer.out, "");
+    }
+}
+
+#[test]
+fn who_needs_a_package_is_open_without_a_lock_file_to_read() {
+    let project = project();
+    fs::remove_file(project.root.join("package-lock.json")).unwrap();
+    project.write(&[("bun.lockb", "binary")]);
+    has(&project.codemap(&["affected", "--package", "money"]), &["can't read `bun.lockb`"]);
+    ends(&project, &["--package", "money"], "unresolved");
+    ends(&project, &["--package", "something"], "unresolved");
 }

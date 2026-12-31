@@ -116,6 +116,11 @@ interface AffectedSummary {
   max_depth_reached: number;
   terminated_by: AffectedEnd;
   coverage: AffectedCoverage;
+  /**
+   * What a changed lock file or `package.json` brings, or who asks for the
+   * packages of the question.
+   */
+  package_updates?: PackageUpdate[];
   warnings?: string[];
 }
 
@@ -128,6 +133,23 @@ interface AffectedCoverage {
   indexed_files: number;
   include_set_files: number;
   anchor_count: number;
+}
+
+/** A package that is there in another version now, or that somebody asks about. */
+interface PackageUpdate {
+  /** As the `package.json` calls it. */
+  package: string;
+  /** The folder of that `package.json`, `.` for the project itself. */
+  folder: string;
+  before?: string;
+  after?: string;
+  /** The nearest packages behind it that are different. */
+  through?: string[];
+  /** How many more of them there are. */
+  through_more?: number;
+  import_files: number;
+  /** The first scripts and configs that name it. Nobody knows what they reach. */
+  named_in?: string[];
 }
 
 interface ApplyAnswer {

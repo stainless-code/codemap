@@ -68,6 +68,8 @@ pub struct AffectedProject<'a> {
 pub struct AffectedQuestion<'a> {
     /// As [`changed_paths`] gives them.
     pub changed: &'a [String],
+    /// Packages from outside of the project, by name.
+    pub packages: &'a [String],
     pub filter: TestFilter<'a>,
     /// Whether somebody wrote the paths, who can mistype one. Those from Git are
     /// right.
@@ -127,7 +129,8 @@ pub struct AffectedSummary {
     pub max_depth_reached: u32,
     pub terminated_by: AffectedEnd,
     pub coverage: AffectedCoverage,
-    /// What a changed lock file or `package.json` brings.
+    /// What a changed lock file or `package.json` brings, or who asks for the
+    /// packages of the question.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub package_updates: Vec<PackageUpdate>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -139,7 +142,8 @@ pub struct AffectedSummary {
 pub enum AffectedEnd {
     /// `max_depth` left files out.
     Depth,
-    /// An import or a `package.json` couldn't be read.
+    /// An import, a `package.json` or a lock file couldn't be read, or nobody
+    /// knows what an updated package reaches.
     Unresolved,
     Exhausted,
 }
@@ -263,7 +267,7 @@ fn answer(
     let AffectedProject { root, modules, test_reads } = *project;
     let AffectedQuestion { changed, filter, .. } = *question;
     let indexed_files = db.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))?;
-    if changed.is_empty() {
+    if changed.is_empty() && question.packages.is_empty() {
         return Ok(nothing_affected(root, test_reads, indexed_files));
     }
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
@@ -276,7 +280,9 @@ fn answer(
     }
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
     let mut tests = Tests::default();
-    let walk = Walk::along(db, project, question, &gone, max_depth)?;
+    let asked = question.packages.iter().map(|name| updates::asked_key(name));
+    let start: Vec<String> = changed.iter().cloned().chain(asked).collect();
+    let walk = Walk::along(db, project, question, &start, &gone, max_depth)?;
     for test in walk.tests {
         tests.add(test);
     }
@@ -289,8 +295,9 @@ fn answer(
         }
     }
     let matches = tests.in_order();
-    let is_all_unfollowed =
-        unfollowed.as_ref().is_some_and(|unfollowed| unfollowed.files() == changed.len());
+    let is_all_unfollowed = unfollowed.as_ref().is_some_and(|unfollowed| {
+        question.packages.is_empty() && unfollowed.files() == changed.len()
+    });
     let coverage =
         if matches.is_empty() && !is_all_unfollowed { ResolutionCoverage::read(db)? } else { None };
 
@@ -326,6 +333,7 @@ fn answer(
     Ok(Affected {
         answer: Description {
             changed,
+            packages: question.packages,
             linked: &linked,
             added_by_reads: matches.len() - linked.len(),
             filter,
@@ -382,10 +390,10 @@ impl Walk {
         db: &Connection,
         project: &AffectedProject,
         question: &AffectedQuestion,
+        changed: &[String],
         gone: &GoneFiles,
         max_depth: u32,
     ) -> rusqlite::Result<Self> {
-        let changed = question.changed;
         let one_more = max_depth.saturating_add(1);
         let loads = PatternLoads::read(db)?;
         let more = MoreImporters { gone: Some(&gone.importers), loads: &loads };
@@ -525,6 +533,7 @@ fn sorted<'a>(texts: impl Iterator<Item = &'a String>) -> Vec<&'a str> {
 
 struct Description<'a> {
     changed: &'a [String],
+    packages: &'a [String],
     /// Without those that only `testReads` names.
     linked: &'a [AffectedTest],
     added_by_reads: usize,
@@ -542,11 +551,20 @@ impl std::fmt::Display for Description<'_> {
         let by_package = self.linked.iter().filter(|test| test.package_fallback.is_some()).count();
         let updates = self.updates;
         let what = match self.changed {
+            [] => match self.packages {
+                // Then the sentence before names who needs it.
+                [_] if !updates.said.is_empty() => {
+                    by_count(updates.names().len(), "it", "one of them").to_owned()
+                }
+                [one] => format!("`{one}`"),
+                many => format!("one of the {} packages", many.len()),
+            },
             _ if updates.is_all && !updates.packages.is_empty() => {
-                by_count(updates.packages.len(), "it", "one of them").to_owned()
+                by_count(updates.names().len(), "it", "one of them").to_owned()
             }
+            [_] if !updates.packages.is_empty() => "the changed file or the package".to_owned(),
             many if !updates.packages.is_empty() => {
-                format!("one of the {} changed files or of the updated packages", many.len())
+                format!("one of the {} changed files or of the packages", many.len())
             }
             [one] => format!("`{one}`"),
             many => format!("one of the {} changed files", many.len()),

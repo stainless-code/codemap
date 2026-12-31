@@ -109,6 +109,7 @@ impl From<Refusal> for Failure {
 
 /// Node's client refuses an answer with more than 16 KiB of headers.
 const ACTIONS_MAX: usize = 8 * 1024;
+const SUMMARY_MAX: usize = 4 * 1024;
 
 impl Notes {
     /// The blocks behind the answer over MCP.
@@ -125,12 +126,11 @@ impl Notes {
     }
 
     pub(crate) fn headers(&self) -> Vec<(&'static str, String)> {
-        let summary = self.affected_summary.as_ref().map(js::stringify);
         let headers = [
             ("X-Codemap-Answer", self.intro.as_deref().map(header_value)),
             ("X-Codemap-Graph-Warning", self.graph_warning.as_deref().map(header_value)),
             ("X-Codemap-Warning", self.warning.as_deref().map(header_value)),
-            ("X-Codemap-Affected-Summary", summary.as_deref().map(header_value)),
+            ("X-Codemap-Affected-Summary", self.affected_summary.as_ref().map(summary_header)),
             ("X-Codemap-Actions", self.actions.as_ref().and_then(actions_header)),
         ];
         headers.into_iter().filter_map(|(name, value)| Some((name, value?))).collect()
@@ -153,6 +153,19 @@ fn actions_header(actions: &Value) -> Option<String> {
         .flatten()
         .map(|actions| header_value(&js::stringify(&actions)))
         .find(|value| value.len() <= ACTIONS_MAX)
+}
+
+/// Hundreds of updated packages are too much for a header.
+fn summary_header(summary: &Value) -> String {
+    let whole = header_value(&js::stringify(summary));
+    if whole.len() <= SUMMARY_MAX {
+        return whole;
+    }
+    let mut summary = summary.clone();
+    if let Some(summary) = summary.as_object_mut() {
+        summary.shift_remove("package_updates");
+    }
+    header_value(&js::stringify(&summary))
 }
 
 /// Headers hold ASCII only, so the rest is written as in a URL.
@@ -193,6 +206,13 @@ mod tests {
         let short = header(9000).unwrap();
         assert!(short.starts_with(r#"[{"type":"a","command":"yy"#), "{short}");
         assert_eq!(header(20_000).as_deref(), Some(r#"[{"type":"a"}]"#));
+    }
+
+    #[test]
+    fn a_long_summary_loses_its_packages() {
+        let summary = |packages: usize| json!({ "tests": 2, "package_updates": vec!["x"; packages], "warnings": [] });
+        assert_eq!(summary_header(&summary(1)), js::stringify(&summary(1)));
+        assert_eq!(summary_header(&summary(2000)), r#"{"tests":2,"warnings":[]}"#);
     }
 
     #[test]

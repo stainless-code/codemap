@@ -292,6 +292,13 @@
         "coverage": {
           "$ref": "#/$defs/AffectedCoverage"
         },
+        "package_updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageUpdate"
+          },
+          "description": "What a changed lock file or `package.json` brings, or who asks for the\npackages of the question."
+        },
         "warnings": {
           "type": "array",
           "items": {
@@ -322,7 +329,7 @@
         {
           "type": "string",
           "const": "unresolved",
-          "description": "An import or a `package.json` couldn't be read."
+          "description": "An import, a `package.json` or a lock file couldn't be read, or nobody\nknows what an updated package reaches."
         }
       ]
     },
@@ -356,6 +363,56 @@
         "anchor_count"
       ],
       "description": "How much of the project the index holds."
+    },
+    "PackageUpdate": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "As the `package.json` calls it."
+        },
+        "folder": {
+          "type": "string",
+          "description": "The folder of that `package.json`, `.` for the project itself."
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        },
+        "through": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The nearest packages behind it that are different."
+        },
+        "through_more": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "How many more of them there are."
+        },
+        "import_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "named_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The first scripts and configs that name it. Nobody knows what they reach."
+        }
+      },
+      "required": [
+        "package",
+        "folder",
+        "import_files"
+      ],
+      "description": "A package that is there in another version now, or that somebody asks about."
     },
     "ApplyAnswer": {
       "type": "object",

@@ -1,11 +1,14 @@
 //! Updates of packages. No file imports a lock file, but whoever imports a
 //! package that it brings in another version depends on it.
 
+use std::path::Path;
+
 use codemap_lockfiles::{self as lockfiles, Manifests, Ranges, Unreadable, Update, Version};
 use codemap_modules::imported_name;
 use codemap_modules::paths::{folder_of, join, name_of};
 use codemap_project::git;
 use codemap_project::paths::is_below;
+use codemap_text::did_you_mean;
 use indexmap::IndexSet;
 use rusqlite::Connection;
 use rustc_hash::FxHashMap;
@@ -14,11 +17,12 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{AffectedProject, AffectedQuestion, GoneImporters};
-use crate::sql::{json, rows};
+use crate::Problem;
+use crate::sql::{has_rows, is_zero, json, rows};
 use crate::words::{by_count, count};
 
 const MANIFEST: &str = "package.json";
-/// How many are named in a sentence.
+/// How many are named, in a sentence and in a list.
 const NAMED: usize = 3;
 const ASKED: [&str; 4] =
     ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
@@ -38,7 +42,7 @@ const WITHOUT_EFFECT: [&str; 12] = [
     "files",
 ];
 
-/// A package that is there in another version now.
+/// A package that is there in another version now, or that somebody asks about.
 #[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct PackageUpdate {
     /// As the `package.json` calls it.
@@ -49,11 +53,14 @@ pub struct PackageUpdate {
     pub before: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
-    /// The packages behind it that are different, the nearest first.
+    /// The nearest packages behind it that are different.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub through: Vec<String>,
+    /// How many more of them there are.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub through_more: usize,
     pub import_files: usize,
-    /// Scripts and configs that name it. Nobody knows what they reach.
+    /// The first scripts and configs that name it. Nobody knows what they reach.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub named_in: Vec<String>,
 }
@@ -72,6 +79,12 @@ pub(super) struct Updates {
     pub(super) open_ends: Vec<String>,
 }
 
+/// Stands for a package that somebody asked about, where changed files have
+/// their path.
+pub(super) fn asked_key(name: &str) -> String {
+    format!("package {name}")
+}
+
 /// Whether a change is also about packages. Then the answer needs the whole
 /// index, because the one of the imports alone lacks manifests and scripts.
 pub fn concerns_packages(changed: &[String]) -> bool {
@@ -82,7 +95,7 @@ pub(super) fn find(
     db: &Connection,
     project: &AffectedProject,
     question: &AffectedQuestion,
-) -> rusqlite::Result<Updates> {
+) -> Result<Updates, Problem> {
     let mut found = Updates::default();
     let is_lockfile = |path: &&String| lockfiles::is_lockfile(path);
     let has_lockfile = question.changed.iter().any(|path| is_lockfile(&path));
@@ -109,7 +122,10 @@ pub(super) fn find(
             Err(Unreadable(reason)) => found.add_unreadable(path, &reason),
         }
     }
-    found.is_all = counted > 0 && counted == question.changed.len();
+    for name in question.packages {
+        found.add_asked(db, project, name)?;
+    }
+    found.is_all = counted + question.packages.len() > 0 && counted == question.changed.len();
     Ok(found)
 }
 
@@ -137,9 +153,10 @@ impl Past {
             return Self { now, before, commit: "HEAD".to_owned() };
         }
         // It is committed already.
-        let last = git::ask(root, &["log", "-1", "--format=%h", "--", path]).unwrap_or_default();
-        let commit = format!("{last}^");
-        Self { now, before: at(&commit), commit }
+        match git::ask(root, &["log", "-1", "--format=%h", "--", path]).filter(|h| !h.is_empty()) {
+            Some(last) => Self { now, before: at(&format!("{last}^")), commit: format!("{last}^") },
+            None => Self { now, before: None, commit: "its history".to_owned() },
+        }
     }
 }
 
@@ -233,7 +250,132 @@ fn other_fields(path: &str, past: &Past) -> Option<String> {
     })
 }
 
+/// Who asks for a package.
+#[derive(Default)]
+struct Asking {
+    /// The folder of a `package.json`, and which package it names: this one, or
+    /// one that needs it.
+    packages: IndexSet<(String, String)>,
+    /// Why a lock file can't say who needs it.
+    unread: Vec<String>,
+}
+
+impl Asking {
+    fn of(db: &Connection, root: &Path, name: &str) -> rusqlite::Result<Self> {
+        let declared: Vec<(String, String, String)> = rows(
+            db,
+            "SELECT declared_in, package, imported_as FROM declared_packages ORDER BY 1, 2",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let packages = declared
+            .iter()
+            .filter(|(_, package, imported_as)| package == name || imported_as == name)
+            .map(|(path, package, _)| (folder_of(path).to_owned(), package.clone()))
+            .collect();
+        let mut asking = Self { packages, unread: Vec::new() };
+        let folders = declared.iter().map(|(path, ..)| folder_of(path));
+        let folders: IndexSet<&str> = folders.chain(["."]).collect();
+        for folder in folders {
+            for file in lockfiles::NAMES.into_iter().chain([lockfiles::BINARY]) {
+                let path = join(folder, file);
+                let Ok(bytes) = std::fs::read(root.join(&path)) else { continue };
+                let text = String::from_utf8_lossy(&bytes);
+                match lockfiles::read(&path, &text, &manifests(db, folder)?) {
+                    Ok(lock) => {
+                        let needing = lock.needing(name).into_iter();
+                        let needing = needing.map(|(below, one)| (join(folder, below), one.into()));
+                        asking.packages.extend(needing);
+                    }
+                    Err(Unreadable(reason)) => asking.unread.push(format!(
+                        "codemap affected: nobody knows which packages need `{name}`, because codemap can't read `{path}`: {reason}."
+                    )),
+                }
+            }
+        }
+        Ok(asking)
+    }
+}
+
+/// The folder of a package that is part of the project.
+fn own_folder(db: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    let sql = "SELECT declared_in FROM package_entries WHERE package_name = ? ORDER BY 1 LIMIT 1";
+    let found: Vec<String> = rows(db, sql, [name], |row| row.get(0))?;
+    Ok(found.first().map(|path| folder_of(path).to_owned()))
+}
+
+/// Why somebody can't ask about this package.
+fn refusal(db: &Connection, name: &str, unread: &[String]) -> rusqlite::Result<Option<String>> {
+    if let Some(folder) = own_folder(db, name)? {
+        return Ok(Some(format!(
+            "codemap affected: `{name}` is a package of this project. Name the files that changed in `{folder}` instead."
+        )));
+    }
+    let known: Vec<String> =
+        rows(db, "SELECT DISTINCT package FROM declared_packages", [], |row| row.get(0))?;
+    let known: Vec<&str> = known.iter().map(String::as_str).collect();
+    let hint = did_you_mean(name, &known);
+    // It may be one that only other packages need.
+    let is_open = hint.is_empty() && !unread.is_empty();
+    Ok((!is_open).then(|| {
+        format!(
+            "codemap affected: the project doesn't have a package `{name}`. No `package.json` asks for it, no lock file names it, and no file imports it.{hint}"
+        )
+    }))
+}
+
 impl Updates {
+    pub(super) fn names(&self) -> IndexSet<&str> {
+        names(&self.packages)
+    }
+
+    fn add_asked(
+        &mut self,
+        db: &Connection,
+        project: &AffectedProject,
+        name: &str,
+    ) -> Result<(), Problem> {
+        let Asking { packages: asking, unread } = Asking::of(db, project.root, name)?;
+        let imported = imported_name(name);
+        let is_imported =
+            has_rows(db, "SELECT 1 FROM package_imports WHERE package = ?", [&imported])?;
+        if !is_imported
+            && (asking.is_empty() || own_folder(db, name)?.is_some())
+            && let Some(refusal) = refusal(db, name, &unread)?
+        {
+            return Err(Problem::Refused(refusal));
+        }
+        self.open_ends.extend(unread);
+        let is_it = |package: &str| package == name || imported_name(package) == name;
+        let update = |folder: String, package: String| Update {
+            through: if is_it(&package) {
+                Vec::new()
+            } else {
+                vec![Version { name: name.to_owned(), before: None, after: None }]
+            },
+            folder,
+            name: package,
+            before: None,
+            after: None,
+        };
+        // One that nobody asks for can still be there, and be imported.
+        let is_undeclared = !asking.iter().any(|(_, package)| is_it(package));
+        let mut updates: Vec<Update> =
+            asking.into_iter().map(|(folder, package)| update(folder, package)).collect();
+        if is_imported && is_undeclared {
+            updates.push(update(".".to_owned(), name.to_owned()));
+        }
+        self.add_packages(db, &asked_key(name), &updates)?;
+        let added = &self.packages[self.packages.len() - updates.len()..];
+        let needing = || added.iter().filter(|update| !update.through.is_empty());
+        if needing().next().is_some() {
+            let more =
+                if added.iter().any(|update| update.through.is_empty()) { "also " } else { "" };
+            self.said.push(format!("`{name}` {more}comes with {}.", name_some(needing(), quoted)));
+        }
+        Ok(())
+    }
+
     fn add_unreadable(&mut self, path: &str, reason: &str) {
         self.said.push(format!("Codemap can't tell which packages `{path}` changes: {reason}."));
         self.open_ends.push(format!(
@@ -252,6 +394,24 @@ impl Updates {
             self.said.push(format!("`{path}` brings the same packages as in {}.", past.commit));
             return Ok(());
         }
+        self.add_packages(db, path, updates)?;
+        let added = &self.packages[self.packages.len() - updates.len()..];
+        self.said.push(format!(
+            "`{path}` changes {} compared with {}: {}.",
+            count(names(added).len(), "package"),
+            past.commit,
+            name_some(added.iter(), ToString::to_string)
+        ));
+        Ok(())
+    }
+
+    /// `from` stands for all that import one of them.
+    fn add_packages(
+        &mut self,
+        db: &Connection,
+        from: &str,
+        updates: &[Update],
+    ) -> rusqlite::Result<()> {
         let importers = Importers::of(db, updates)?;
         let mentions = mentions(db, updates)?;
         let mut files = IndexSet::new();
@@ -264,18 +424,13 @@ impl Updates {
                 folder: update.folder.clone(),
                 before: update.before.clone(),
                 after: update.after.clone(),
-                through: update.through.iter().map(described).collect(),
+                through: update.through.iter().take(NAMED).map(described).collect(),
+                through_more: update.through.len().saturating_sub(NAMED),
                 import_files: importing.len(),
                 named_in: mentions.get(&*update.name).cloned().unwrap_or_default(),
             });
         }
-        self.importers.insert(path.to_owned(), files);
-        self.said.push(format!(
-            "`{path}` brings {} in another version than {}: {}.",
-            count(added.len(), "package"),
-            past.commit,
-            name_some(&added, ToString::to_string)
-        ));
+        self.importers.insert(from.to_owned(), files);
         self.open_ends.extend(tools(&added));
         self.open_ends.extend(unused(&added));
         self.packages.extend(added);
@@ -286,7 +441,7 @@ impl Updates {
 /// `lodash` 4.17.20 → 4.17.21, or through what else it changes.
 impl std::fmt::Display for PackageUpdate {
     fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let Self { package, before, after, through, .. } = self;
+        let Self { package, before, after, through, through_more, .. } = self;
         write!(formatter, "`{package}`")?;
         match (before, after) {
             (Some(before), Some(after)) if before != after => {
@@ -298,10 +453,9 @@ impl std::fmt::Display for PackageUpdate {
                 [] => Ok(()),
                 [first, others @ ..] => {
                     write!(formatter, " through {first}")?;
-                    if others.is_empty() {
-                        Ok(())
-                    } else {
-                        write!(formatter, " and {} more", others.len())
+                    match others.len() + through_more {
+                        0 => Ok(()),
+                        more => write!(formatter, " and {more} more"),
                     }
                 }
             },
@@ -320,37 +474,48 @@ fn described(version: &Version) -> String {
 }
 
 /// Those that say the most come first: the package itself has another version.
-fn name_some(updates: &[PackageUpdate], name: impl Fn(&PackageUpdate) -> String) -> String {
-    let mut sorted: Vec<&PackageUpdate> = updates.iter().collect();
+/// Several folders can ask for one package.
+fn name_some<'a>(
+    updates: impl Iterator<Item = &'a PackageUpdate>,
+    name: impl Fn(&PackageUpdate) -> String,
+) -> String {
+    let mut sorted: Vec<&PackageUpdate> = updates.collect();
     sorted.sort_by_key(|update| (update.before == update.after, update.import_files == 0));
-    let mut names: Vec<String> = sorted.iter().map(|update| name(update)).collect();
-    names.dedup();
+    let names: IndexSet<String> = sorted.into_iter().map(name).collect();
     let more = names.len().saturating_sub(NAMED);
-    names.truncate(NAMED);
     let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-    format!("{}{more}", names.join(", "))
+    format!("{}{more}", names.into_iter().take(NAMED).collect::<Vec<_>>().join(", "))
+}
+
+fn quoted(update: &PackageUpdate) -> String {
+    format!("`{}`", update.package)
+}
+
+fn names(updates: &[PackageUpdate]) -> IndexSet<&str> {
+    updates.iter().map(|update| &*update.package).collect()
 }
 
 fn tools(updates: &[PackageUpdate]) -> Option<String> {
-    let named: Vec<PackageUpdate> =
-        updates.iter().filter(|update| !update.named_in.is_empty()).cloned().collect();
-    let first = named.first()?.named_in.first()?;
+    let named = || updates.iter().filter(|update| !update.named_in.is_empty());
+    let first = named().next()?.named_in.first()?;
+    let is_one = named().map(|update| &update.package).collect::<IndexSet<_>>().len() == 1;
+    let (are, tool) = if is_one { ("is", "it is one") } else { ("are", "one of them is one") };
     Some(format!(
-        "codemap affected: scripts and configs name {}, for example {first}. Codemap doesn't know which tests a tool or a plugin reaches, so run all tests if {} one.",
-        name_some(&named, |update| format!("`{}`", update.package)),
-        by_count(named.len(), "it is", "one of them is")
+        "codemap affected: {} {are} also named without an import, for example in {first}. Codemap doesn't know which tests a tool or a plugin reaches, so run all tests if {tool}.",
+        name_some(named(), quoted)
     ))
 }
 
 fn unused(updates: &[PackageUpdate]) -> Option<String> {
-    let is_unused =
-        |update: &&PackageUpdate| update.import_files == 0 && update.named_in.is_empty();
-    let unused: Vec<PackageUpdate> = updates.iter().filter(is_unused).cloned().collect();
-    (!unused.is_empty()).then(|| {
+    let used = updates.iter().filter(|one| one.import_files > 0 || !one.named_in.is_empty());
+    let used: IndexSet<&str> = used.map(|update| &*update.package).collect();
+    let unused = || updates.iter().filter(|update| !used.contains(&*update.package));
+    let amount = names(updates).len() - used.len();
+    (amount > 0).then(|| {
         format!(
             "codemap affected: nothing in the project imports or names {}. Types and plugins can be used without that, so nobody knows whether a test needs {}.",
-            name_some(&unused, |update| format!("`{}`", update.package)),
-            by_count(unused.len(), "it", "them")
+            name_some(unused(), quoted),
+            by_count(amount, "it", "them")
         )
     })
 }
@@ -428,7 +593,10 @@ fn mentions(
     let mut mentions: FxHashMap<String, Vec<String>> = FxHashMap::default();
     for (package, path, line) in found {
         let line = line.map_or_else(String::new, |line| format!(":{line}"));
-        mentions.entry(package).or_default().push(format!("{path}{line}"));
+        let places = mentions.entry(package).or_default();
+        if places.len() < NAMED {
+            places.push(format!("{path}{line}"));
+        }
     }
     Ok(mentions)
 }
