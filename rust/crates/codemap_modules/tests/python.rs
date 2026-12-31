@@ -55,6 +55,21 @@ impl Project {
 }
 
 #[test]
+fn a_module_with_the_name_of_its_package_does_not_hide_it() {
+    // As in Poetry, whose package has no `__init__.py`.
+    let project = Project::new(&["pyproject.toml", "src/shop/shop.py", "src/shop/cart/item.py"]);
+    project.assert_all(
+        &["pyproject.toml"],
+        &[
+            ("src/shop/shop.py", "shop.cart.item", "src/shop/cart/item.py"),
+            ("src/shop/shop.py", "shop.shop", "src/shop/shop.py"),
+            ("src/shop/cart/item.py", "shop.shop", "src/shop/shop.py"),
+            ("src/shop/shop.py", "shop.nothing", "missing"),
+        ],
+    );
+}
+
+#[test]
 fn a_relative_import_counts_from_its_folder() {
     let project = Project::new(&[
         "app/__init__.py",

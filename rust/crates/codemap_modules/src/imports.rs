@@ -150,7 +150,7 @@ pub(crate) fn write_platform_edges(
 }
 
 /// What files in Python add to `sys.path`.
-fn folders_on_search_path(db: &Connection) -> rusqlite::Result<FxHashMap<String, Vec<String>>> {
+pub fn folders_on_search_path(db: &Connection) -> rusqlite::Result<FxHashMap<String, Vec<String>>> {
     let mut statement = db.prepare(
         "SELECT file_path, detail FROM runtime_markers
          WHERE kind = 'sys-path' AND detail IS NOT NULL ORDER BY id",
