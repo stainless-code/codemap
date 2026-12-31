@@ -19,6 +19,15 @@ registered(id, is_noted, seen_at) AS (
       WHERE i.file_path = c.file_path AND i.name = '__init_subclass__' AND i.parent_name = c.name
     )
   UNION
+  -- `for plugin in Plugin.__subclasses__()`
+  SELECT b.resolved_symbol_id, 1, k.file_path || ':' || k.line_start
+  FROM module m
+  CROSS JOIN calls k ON k.file_path = m.path AND k.callee_name GLOB '*.__subclasses__'
+  CROSS JOIN "references" r ON r.file_path = k.file_path AND r.line_start = k.line_start
+    AND r.name || '.__subclasses__' = k.callee_name
+  CROSS JOIN bindings b ON b.reference_id = r.id
+  WHERE b.resolved_symbol_id IS NOT NULL
+  UNION
   SELECT c.id, 1, h.child_file_path || ':' || h.child_line_start
   FROM module m
   CROSS JOIN type_heritage h ON h.child_file_path = m.path
@@ -86,26 +95,28 @@ loaded AS MATERIALIZED (
     MIN(c.file_path || ':' || c.line_start) AS seen_at
   FROM temp.computed_names c
   CROSS JOIN module m ON replace(replace(m.place, '/__init__.py', ''), '.py', '') GLOB c.pattern
+    -- A package that is loaded says itself what else it needs.
+    AND replace(replace(m.place, '/__init__.py', ''), '.py', '') NOT GLOB c.pattern || '/*'
   GROUP BY m.path
   UNION ALL
-  -- A name with `_` says that others shouldn't use it, and some do.
-  SELECT path,
-    iif(replace('/' || path, '/__', '') GLOB '*/_*', 'possibly', 'unknown'),
-    'called_from_outside', NULL
-  FROM temp.installed_modules
+  SELECT path, 'unknown', 'in_public_package', manifest FROM temp.installed_modules
+),
+broken(path, seen_at) AS MATERIALIZED (
+  SELECT m.path, m.path || ':' || MIN(e.line)
+  FROM parse_errors e CROSS JOIN module m ON m.path = e.file_path
+  GROUP BY m.path
 ),
 found(rank, file_path, name, used, why, seen_at) AS (
   SELECT 1, path, '*', used, why, seen_at FROM loaded
   UNION ALL
   -- What a broken file says is only a part of it.
-  SELECT 0, m.path, n.name, 'unknown', 'syntax_error', e.file_path || ':' || e.line
-  FROM module m
-  CROSS JOIN (SELECT file_path, MIN(line) AS line FROM parse_errors GROUP BY 1) e
-    ON e.file_path = m.path
-  CROSS JOIN (
-    SELECT file_path, name FROM exports UNION ALL SELECT file_path, name FROM symbols
-    UNION ALL SELECT path, '*' FROM module
-  ) n ON n.file_path = m.path
+  SELECT 0, path, '*', 'unknown', 'syntax_error', seen_at FROM broken
+  UNION ALL
+  SELECT 0, b.path, e.name, 'unknown', 'syntax_error', b.seen_at
+  FROM broken b CROSS JOIN exports e ON e.file_path = b.path
+  UNION ALL
+  SELECT 0, b.path, s.name, 'unknown', 'syntax_error', b.seen_at
+  FROM broken b CROSS JOIN symbols s ON s.file_path = b.path
   UNION ALL
   -- `globals()[name]`, `eval(text)`
   SELECT 3, m.path, e.name, 'possibly', 'named_by_computed_name', r.file_path || ':' || r.line_start
@@ -160,7 +171,10 @@ found(rank, file_path, name, used, why, seen_at) AS (
       SELECT path FROM temp.name_mentions WHERE is_note = 0 AND name IS NOT NULL AND name <> '*'
     )
     AND m.place NOT GLOB '*/conftest.py'
-    AND m.path NOT IN (SELECT s.file_path FROM tested t CROSS JOIN symbols s ON s.id = t.id)
+    AND NOT (
+      replace(m.path, rtrim(m.path, replace(m.path, '/', '')), '') GLOB '*test*'
+      AND m.path IN (SELECT s.file_path FROM tested t CROSS JOIN symbols s ON s.id = t.id)
+    )
     AND NOT EXISTS (
       SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
       WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
@@ -179,8 +193,21 @@ found(rank, file_path, name, used, why, seen_at) AS (
   -- template becomes a file of another project.
   SELECT 7, path, '*', 'possibly', 'called_from_outside', NULL
   FROM module
-  WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*' OR place GLOB '*/.*/*'
+  WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*' OR place GLOB '*/samples/*'
+    OR place GLOB '*/.*/*'
     OR place GLOB '*{{*'
+  UNION ALL
+  -- Odoo loads each folder with a manifest of its own.
+  SELECT 1, m.path, '*', 'unknown', 'called_from_outside', NULL
+  FROM module m
+  WHERE m.path GLOB '*__manifest__.py' OR m.path GLOB '*__openerp__.py'
+    OR m.path GLOB '*__init__.py' AND EXISTS (
+      SELECT 1 FROM files f
+      WHERE f.path IN (
+        replace(m.path, '__init__.py', '__manifest__.py'),
+        replace(m.path, '__init__.py', '__openerp__.py')
+      )
+    )
   UNION ALL
   -- A copy of another package offers more than this project needs.
   SELECT 5, m.path, e.name, 'unknown', 'called_from_outside', NULL
@@ -188,11 +215,38 @@ found(rank, file_path, name, used, why, seen_at) AS (
   WHERE m.place GLOB '*/_vendor/*' OR m.place GLOB '*/vendor/*' OR m.place GLOB '*/vendored/*'
     OR m.place GLOB '*/_vendored/*' OR m.place GLOB '*/third_party/*'
   UNION ALL
+  -- `class PriceList(Document)`, one of many below `Document` that no code names. It
+  -- loads them by their names. Errors are only raised.
+  SELECT 5, file_path, name, 'possibly', 'registered_by_base', seen_at
+  FROM (
+    SELECT *,
+      SUM(is_unnamed) OVER (PARTITION BY base) AS unnamed, COUNT(*) OVER (PARTITION BY base) AS all_below
+    FROM (
+      SELECT c.file_path, c.name, c.file_path || ':' || c.line_start AS seen_at, b.id AS base,
+        NOT EXISTS (
+          SELECT 1 FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
+          WHERE b.resolved_symbol_id = c.id AND r.is_write = 0
+        ) AS is_unnamed
+      FROM (
+        SELECT h.base_symbol_id AS id
+        FROM module m CROSS JOIN type_heritage h ON h.child_file_path = m.path
+        WHERE h.base_symbol_id IS NOT NULL
+          AND h.base_simple_name NOT GLOB '*Error' AND h.base_simple_name NOT GLOB '*Exception'
+        GROUP BY 1 HAVING COUNT(*) > 4
+      ) b
+      CROSS JOIN type_heritage h ON h.base_symbol_id = b.id
+      CROSS JOIN symbols c ON c.file_path = h.child_file_path AND c.name = h.child_name
+        AND c.line_start = h.child_line_start AND c.kind = 'class' AND c.scope_local_id = 0
+    )
+  )
+  WHERE is_unnamed AND unnamed > 4 AND unnamed * 2 > all_below
+  UNION ALL
   -- `Point = Any` where the import of `Point` isn't there. The uses lead to the import.
   SELECT 5, s.file_path, s.name, 'possibly', 'only_in_own_file',
     r.file_path || ':' || MIN(r.line_start)
   FROM module m
-  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind IN ('var', 'const')
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
+    AND s.kind IN ('var', 'const', 'class', 'function')
   CROSS JOIN import_specifiers p ON p.file_path = m.path AND p.local_name = s.name
   CROSS JOIN "references" r ON r.file_path = m.path AND r.name = s.name AND r.is_write = 0
     AND r.kind <> 'member' AND r.line_start NOT IN (p.line, s.line_start)
@@ -230,14 +284,24 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE s.file_path = path AND s.name = same.name AND s.scope_local_id = 0
     )
   UNION ALL
-  -- `def setup(bot)` in each extension, wherever it is: a program asks for it by name.
+  -- `def setup(bot)` or `BOT = MailBot` in each extension, wherever it is, and code uses
+  -- hardly one of them: a program asks for it by name.
   SELECT 5, path, name, 'possibly', 'same_name_in_folder', NULL
   FROM (
-    SELECT s.file_path AS path, s.name, COUNT(*) OVER (PARTITION BY s.signature) AS files
+    SELECT s.file_path AS path, s.name, COUNT(*) OVER same AS files,
+      COUNT(*) OVER (
+        PARTITION BY s.name, iif(s.kind = 'function', s.signature, NULL),
+          rtrim(s.file_path, replace(s.file_path, '/', ''))
+      ) AS in_folder,
+      SUM(EXISTS (
+        SELECT 1 FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
+        WHERE b.resolved_symbol_id = s.id AND r.is_write = 0
+      )) OVER same AS used
     FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
-      AND s.kind = 'function'
+      AND s.kind IN ('function', 'class', 'const', 'var')
+    WINDOW same AS (PARTITION BY s.name, iif(s.kind = 'function', s.signature, NULL))
   )
-  WHERE files > 2
+  WHERE files > 2 AND used * 4 < files OR in_folder > 1 AND used = 0
   UNION ALL
   -- `settings.PAGE_SIZE`, where the settings come from several files.
   SELECT 4, path, name, 'possibly', 'called_on_unknown_object', named_in || ':' || line_start
@@ -270,7 +334,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
         AND h.base_qualified_name = 'migrations.Migration'
     ))
     -- `includeme` is what Pyramid asks a module for.
-    OR s.name IN ('urlpatterns', 'includeme')
+    OR s.name IN ('urlpatterns', 'includeme', 'makeExtension') OR s.name GLOB 'handler[45][0-9][0-9]'
+    OR s.name GLOB '_jupyter_*' OR s.name GLOB '_load_jupyter_*'
     OR (m.place GLOB '*/templatetags/*' AND s.name = 'register')
     -- An extension of Sphinx
     OR (s.name = 'setup' AND s.signature GLOB '*setup(app*')
@@ -292,7 +357,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
   UNION ALL
   SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
   FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
-  WHERE s.kind = 'function' AND s.name GLOB 'pytest_*'
+  WHERE s.name GLOB 'pytest_*'
     OR s.name IN (
       'pytestmark', 'pytest_plugins', 'collect_ignore', 'collect_ignore_glob', 'load_tests',
       'setUpModule', 'tearDownModule', 'setup_module', 'teardown_module', 'setup_function',
@@ -318,6 +383,31 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN decorators d ON d.file_path = m.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
   UNION ALL
+  -- `folder = pytest.fixture(lambda tmp_path: tmp_path)`, `np = pytest.importorskip("numpy")`
+  SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', NULL
+  FROM module m
+  CROSS JOIN calls k ON k.file_path = m.path AND k.callee_name IN ('pytest.fixture', 'fixture', 'pytest.importorskip', 'importorskip')
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.line_start = k.line_start
+    AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
+  UNION ALL
+  -- A type checker reads `assert_type(load(), Item)`, and nobody calls the function.
+  SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', k.file_path || ':' || MIN(k.line_start)
+  FROM module m
+  CROSS JOIN calls k ON k.file_path = m.path
+    AND k.callee_name IN ('assert_type', 'reveal_type', 'typing.assert_type', 'typing.reveal_type')
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind = 'function'
+    AND k.line_start BETWEEN s.line_start AND s.line_end
+  GROUP BY s.file_path, s.name
+  UNION ALL
+  -- `database = factories.postgresql_proc()`, and a test that takes `database`
+  SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', p.file_path || ':' || MIN(p.line_start)
+  FROM module m
+  CROSS JOIN test_files t ON t.path = m.path
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
+  CROSS JOIN calls k ON k.file_path = m.path AND k.line_start = s.line_start
+  CROSS JOIN function_params p ON p.file_path = m.path AND p.name = s.name
+  GROUP BY s.file_path, s.name
+  UNION ALL
   -- These give back what they get, and keep nothing.
   SELECT 2, s.file_path, s.name, 'unknown', 'has_decorator', d.file_path || ':' || d.line
   FROM module m
@@ -331,6 +421,13 @@ found(rank, file_path, name, used, why, seen_at) AS (
   SELECT 3, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start
   FROM temp.name_mentions
   WHERE is_note = 0 AND name IS NOT NULL
+  UNION ALL
+  -- `shop.tools.scale` in the documentation, but not in what a new version changes
+  SELECT 5, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start
+  FROM temp.name_mentions
+  WHERE is_note = 1 AND name IS NOT NULL AND (named_in GLOB '*.md' OR named_in GLOB '*.rst')
+    AND lower(named_in) NOT GLOB '*chang*' AND lower(named_in) NOT GLOB '*history*'
+    AND lower(named_in) NOT GLOB '*news*' AND lower(named_in) NOT GLOB '*release*'
   UNION ALL
   -- `apphook="ParentApp"`
   SELECT 4, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start

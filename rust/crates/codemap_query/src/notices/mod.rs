@@ -6,6 +6,7 @@ mod cut;
 mod in_components;
 mod member_calls;
 mod missing;
+mod python_packages;
 pub(crate) mod uncertain;
 mod unfollowed;
 mod unmeasured;
@@ -125,6 +126,9 @@ impl Prepared<'_> {
         messages.extend(copied_imports::find(question, db)?);
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);
+        if let Some(judged) = self.judged().map_err(Problem::Refused)? {
+            messages.extend(python_packages::find(db, judged)?);
+        }
         if question.recipe.is_none() {
             messages.extend(member_calls::find(db, question.sql)?);
             messages.extend(views::why_slow(db, question.sql)?);

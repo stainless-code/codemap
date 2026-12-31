@@ -338,6 +338,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.
 - **A `package.json` may begin with a byte order mark,** and `pnpm-workspace.yaml` may say `packages: ["packages/*"]`. The packages of such a project weren't found.
 - **`$$` in an import of an own package means `$$`.**
+- **Imports in the markup of a Svelte file count,** as in `{#await import("./Map.svelte")}`. `affected` missed the tests behind them without saying so.
 - **An empty frontmatter in MDX, and in Vue and Svelte an empty `<script />` or a `<Foo.Bar>`,** no longer hide or move the imports behind them.
 - **A Vue, Svelte or Astro page may have thousands of unclosed tags.** One of 700 KB took a minute or hit the time limit, and takes 10 ms now.
 

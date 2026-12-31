@@ -1,0 +1,12 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests can a change of tokio-util/src/codec/bytes_codec.rs reach?",
+  "project": "tokio",
+  "ask": {
+    "codemap": ["affected", "tokio-util/src/codec/bytes_codec.rs", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": ["tokio-util/tests/codecs.rs", "tokio-util/tests/framed_stream.rs"],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand; followed step by step"
+}

@@ -87,7 +87,7 @@ impl Watching {
         let asked = codemap(self.root()).args(["query", "--json", "--no-auto-index", sql]).output();
         let rows: Value = serde_json::from_slice(&asked.unwrap().stdout).unwrap();
         let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-        let rows = rows.as_array().unwrap().iter();
+        let rows = rows.as_array().unwrap_or_else(|| panic!("{rows}, {:?}", self.said)).iter();
         rows.map(|row| (text(&row["path"]), text(&row["names"]))).collect()
     }
 

@@ -40,7 +40,7 @@ A file is reached when a chain of imports or names leads to it from a file that 
   - **`loaded_by_computed_name`:** code loads a path that is only known when it runs, as in `import(path)`, and it, or a file that it imports, looks for this file name: `name === "contract.ts"`, `".route.ts"` or `"**/*.route.ts"`. Files with an ordinary name such as `index.ts` or `types.ts` count only in a folder that the same code names.
   - **`looks_like_config`:** the file is beside a `package.json`, or its name has `.config.` in it, and it only gives away one object, as in `export default defineConfig({ … })`. Tools look there for their config, each for its own name.
   - **`test_data`:** the file is in a folder such as `fixtures`, `testdata` or `__mock__`, which tests read as files.
-  - **`loaded_by_computed_name`** and **`called_from_outside`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from an installed package.
+  - **`loaded_by_computed_name`** and **`in_public_package`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from a [public package](unimported-exports.md#is-it-a-public-package).
   - What only these files load.
 - **`unreached_importers`** counts the files that import it. All of them are unreached too, so a group that only imports itself is listed in full. Start with the files where it is 0: when they go, the others usually go too.
 - **`named_in`** is the first place, as `file:line`, that names the file but doesn't show that something loads it: a comment, a document such as a README, a command that only reads it, or another unreached file. Null: nothing names it.
@@ -53,6 +53,8 @@ If the list is cut at `row_limit`, a message names the total. When more than hal
 codemap query --recipe unreached-files
 codemap query --recipe unreached-files --params path_prefix=apps/web/,row_limit=-1
 ```
+
+In Python, `no` also takes a folder that is in use: one with a module that something imports, or a package with one that is in use. A file in any other folder may be a script, a config or a plugin that somebody loads by its path, so it is `possibly` used, and `why` is `package_without_start`.
 
 ## Where a chain starts
 

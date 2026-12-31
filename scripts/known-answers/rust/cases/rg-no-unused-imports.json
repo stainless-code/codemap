@@ -1,0 +1,19 @@
+{
+  "kind": "unused imports",
+  "question": "Which imports does nobody use?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unused-imports",
+      "--params",
+      "row_limit=-1"
+    ]
+  },
+  "unit": "lines",
+  "with_tests": true,
+  "answer": [],
+  "found": "rustc: its CI refuses warnings; rust-analyzer finds a use of each"
+}

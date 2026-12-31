@@ -1,0 +1,24 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `Wheel::insert` (tokio-util/src/time/wheel/mod.rs)? Many collections have an `insert`.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Wheel.insert",
+      "--in",
+      "tokio-util/src/time/wheel/mod.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": ["tokio-util/src/time/delay_queue.rs#DelayQueue.insert_idx"],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

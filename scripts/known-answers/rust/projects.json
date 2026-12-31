@@ -1,0 +1,19 @@
+{
+  "ripgrep": {
+    "url": "https://github.com/BurntSushi/ripgrep.git",
+    "commit": "496a9db8afade4e21334133af92fabff15f7cf4e"
+  },
+  "tokio": {
+    "url": "https://github.com/tokio-rs/tokio.git",
+    "commit": "a5f315c9d0f1b2ab1e382e5db2bcfbf680f964b7"
+  },
+  "crates.io": {
+    "url": "https://github.com/rust-lang/crates.io.git",
+    "commit": "5d1f31d69b74dd02e0f85f3836a1eee31d17ba7a"
+  },
+  "codemap": {
+    "url": "https://github.com/stainless-code/codemap.git",
+    "commit": "0fb2e3f022467ef725c9663dba840c79953dca6f",
+    "folder": "rust"
+  }
+}

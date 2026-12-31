@@ -250,12 +250,10 @@ pub(crate) fn defining_files(
 }
 
 pub(crate) fn is_in_scope(file: &str, scope: &str) -> bool {
-    if looks_like_directory(scope) {
-        let folder = scope.strip_suffix('/').unwrap_or(scope);
-        file.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
-    } else {
-        file == scope
-    }
+    let is_in_folder = |folder| file.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'));
+    // A script such as `bin/release` has no dot either.
+    file == scope
+        || looks_like_directory(scope) && is_in_folder(scope.strip_suffix('/').unwrap_or(scope))
 }
 
 /// A path whose last part has no dot is taken for a folder.

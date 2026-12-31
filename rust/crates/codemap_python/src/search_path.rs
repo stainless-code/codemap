@@ -61,8 +61,15 @@ impl<'a> Walk<'a> {
     fn place_in_project(&self, path: &'a Expr) -> Option<Vec<&'a str>> {
         match path {
             Expr::StringLiteral(text) => {
+                let path = self.inside_quotes(text.range());
+                // Nothing is above the project, so somebody runs `"../common"` in the
+                // folder of the file.
                 let mut place = Vec::new();
-                follow(&mut place, self.inside_quotes(text.range())).then_some(place)
+                if path.starts_with("..") {
+                    place.extend(self.path.split('/'));
+                    place.pop();
+                }
+                follow(&mut place, path).then_some(place)
             }
             Expr::Name(name) if name.id == "__file__" => Some(self.path.split('/').collect()),
             Expr::Name(name) => self.folders.get(&*name.id).cloned(),

@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `locate` (crates/searcher/src/lines.rs)? Others call it as `lines::locate`.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "locate",
+      "--in",
+      "crates/searcher/src/lines.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/searcher/src/lines.rs#loc",
+    "crates/searcher/src/searcher/core.rs#Core.find_by_line_fast",
+    "crates/searcher/src/searcher/glue.rs#MultiLine.sink",
+    "crates/searcher/src/searcher/glue.rs#MultiLine.sink_matched_inverted"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}
