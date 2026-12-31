@@ -79,6 +79,7 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A default class without a name has members.** There, the methods of `export default class {}` are no symbols, `this` in them has no class, and its base is missing.
 - **Each component of a statement counts.** There, `const A = () => <a />, B = () => <b />` has only `B`, with the hooks of both.
 - **A member can be called `0`:** `type A = { 0: string; 1: string }`. There, it is missing in `type_members`.
+- **A union of objects has members:** `type Result = { ok: string } | { error: string }` has two rows in `type_members`. There, only a single object and an intersection have some.
 - **An empty frontmatter ends at once.** There, in MDX, it reaches to the next `---`, and imports in between are lost.
 - **What Docusaurus runs is code.** In MDX, it takes away the fence `mdx-code-block` and runs what is inside, so the imports there count. The TypeScript version skips every fence.
 - **Only its own name closes an element** in Vue and Svelte. There, the name is a pattern, so `</fooXbar>` closes `<foo.bar>`, and what follows counts as the top of the file.

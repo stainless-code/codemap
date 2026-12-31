@@ -4,6 +4,7 @@
 mod affected;
 mod aliases;
 mod answer;
+mod by_framework;
 mod class_members;
 mod conditions;
 mod coverage;

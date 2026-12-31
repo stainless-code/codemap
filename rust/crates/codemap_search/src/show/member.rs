@@ -24,12 +24,33 @@ struct Holder {
     bases: Option<String>,
 }
 
+/// `type Shape = { width: number }`, whose members are no symbols.
+fn member_of_type(db: &Connection, holder: &str, name: &str) -> Result<Option<String>> {
+    db.prepare_cached(
+        "SELECT m.file_path, m.line_start, m.type FROM type_members m
+         WHERE m.name = ? AND m.symbol_name = ? ORDER BY m.file_path, m.line_start LIMIT 1",
+    )?
+    .query_map([name, holder], |row| {
+        let (path, line): (String, u32) = (row.get(0)?, row.get(1)?);
+        let written = row.get::<_, Option<String>>(2)?;
+        let written = written.map_or_else(String::new, |written| format!(": {written}"));
+        Ok(format!(
+            "`{holder}.{name}` is a member of the type in {path}:{line}: `{name}{written}`. Show the whole type with the name `{holder}`."
+        ))
+    })?
+    .next()
+    .transpose()
+}
+
 /// Why nothing was found for `Store.save`, if the index knows a `Store`.
 pub fn why_no_member(db: &Connection, asked: &str) -> Result<Option<String>> {
     let Some((holder, name)) = split_member_name(asked) else { return Ok(None) };
     let known = "SELECT 1 FROM symbols WHERE name = ? AND parent_name = ?";
     if db.prepare_cached(known)?.exists([name, holder])? {
         return Ok(None);
+    }
+    if let Some(of_type) = member_of_type(db, holder, name)? {
+        return Ok(Some(of_type));
     }
     let holders: Vec<Holder> = db
         .prepare_cached(
