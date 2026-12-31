@@ -28,7 +28,7 @@ use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
 use crate::place::Place;
 use crate::possible_calls::{
-    NotChecked, OpenCalls, OutsideCaller, PossibleCalls, find_possible_calls, find_unread_imports,
+    NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
 };
 use crate::properties::{PropertyUses, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero, json, rows as read_rows};
@@ -288,10 +288,7 @@ fn answer(
         || !direct.of(Group::Uses).is_empty();
     let still_named =
         if has_uses { None } else { find_still_named(db, &walk, &target_ids, &doubts)? };
-    let labels =
-        read_rows(db, LABELS, [json(&target_ids), walk.target.name.clone()], |row| row.get(0))?;
     let reach = Reach {
-        labels: &labels,
         walk: &walk,
         rows: &rows,
         direct: &direct,
@@ -304,7 +301,7 @@ fn answer(
         still_named: still_named.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
-    doubts.notes.extend(namesakes_notes(db, &walk.target, question)?);
+    doubts.notes.extend(namesakes_notes(db, &walk.target, &target_ids, question)?);
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
         let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);
@@ -313,11 +310,10 @@ fn answer(
     let (folders, more_folders) = count_folders(&direct);
     doubts.warnings.extend(walk.warning);
     doubts.notes.extend(notes::left_out_code_notes(&left_out));
-    let joined = |texts: Vec<String>| (!texts.is_empty()).then(|| texts.join(" "));
     Ok(Impact {
         answer,
-        warning: joined(doubts.warnings),
-        note: joined(doubts.notes),
+        warning: joined(&doubts.warnings),
+        note: joined(&doubts.notes),
         folders,
         more_folders,
         target: walk.target,
@@ -332,6 +328,10 @@ fn answer(
         not_checked: doubts.not_checked,
         still_named,
     })
+}
+
+fn joined(texts: &[String]) -> Option<String> {
+    (!texts.is_empty()).then(|| texts.join(" "))
 }
 
 /// For a target that nothing calls or uses.
@@ -349,14 +349,27 @@ fn find_still_named(
     StillNamed::find(db, target_ids, &said)
 }
 
-/// What else has the name, and isn't in the answer.
+/// What else has the name, and what the name means.
 fn namesakes_notes(
     db: &Connection,
     target: &Target,
+    target_ids: &[i64],
     question: &ImpactQuestion,
 ) -> rusqlite::Result<Vec<String>> {
+    let labels: Vec<String> =
+        read_rows(db, LABELS, [&json(target_ids), &target.name], |row| row.get(0))?;
+    let member = labels.iter().find(|label| label.contains('.') && target.matched_in.len() == 1);
+    let own = member.filter(|_| labels.len() > 1).map(|member| {
+        let labels: Vec<_> = labels.iter().map(|label| format!("`{label}`")).collect();
+        format!(
+            "{} has {}, and this covers all of them. `impact {member}` asks for that one alone.",
+            target.matched_in[0],
+            labels.join(" and ")
+        )
+    });
     let unfollowed = unfollowed::namesakes_note(db, target, question)?;
-    Ok(unfollowed.into_iter().chain(package::namesake_note(db, question.target)?).collect())
+    let package = package::namesake_note(db, question.target)?;
+    Ok([own, unfollowed, package].into_iter().flatten().collect())
 }
 
 /// What to do for the other rows.

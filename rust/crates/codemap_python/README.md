@@ -79,23 +79,27 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 
 Each line has a test in `apps/codemap/tests`: `python_links.rs`, `python_recipes.rs`, `python_lessons.rs` or `python.rs`.
 
-| Question                                                                                                                                           | Python                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `impact`, `trace`, `explore`, `call-path`, `find-call-sites`                                                                                       | Yes. A call on an object of which nobody knows the class is named as possible                  |
-| `importers-of-file`, `find-import-sites`, `find-export-sites`, `find-dynamic-imports`, `fan-in`, `fan-out`, `find-barrel-files`                    | Yes                                                                                            |
-| `circular-imports`                                                                                                                                 | Yes, `static` for imports that run at once, `lazy` if one of them is in a function             |
-| `affected`                                                                                                                                         | Yes, with fixtures, `conftest.py` and `__init__.py`                                            |
-| `unimported-exports`, `exported-functions-without-callers`, `unreached-files`                                                                      | Yes, with `used`, `why` and `seen_at`                                                          |
-| `unused-imports`                                                                                                                                   | Yes. `apply unused-imports` leaves Python out and says how many                                |
-| `gate`, `rule-violations`, `boundaries`                                                                                                            | Yes                                                                                            |
-| `type-ancestors`, `type-descendants`                                                                                                               | Yes, for classes of the project                                                                |
-| `public-api`, `deprecated-symbols`                                                                                                                 | Yes, with `__all__`, `@deprecated("…")` and `.. deprecated::`                                  |
-| `show`, `search`, `find-references`, `find-symbol-references`, `find-by-param-type`, `find-decorator-usage`, `env-var-audit`, sizes, copies, tests | Yes                                                                                            |
-| `changes`                                                                                                                                          | **No.** It says how many Python files it didn't compare                                        |
-| `rename`, `apply`, `migrate-deprecated`, `migrate-import-source`, `rename-preview`                                                                 | **No.** Codemap doesn't edit Python yet, and they say so                                       |
-| `move`                                                                                                                                             | Yes. It corrects the imports, and lists names of modules in texts, such as `"app.tasks.clean"` |
-| `package-usage`, `package-mismatches`                                                                                                              | **No.** They are about packages of npm, and say so                                             |
-| `find-jsx-usages`, `migrate-jsx-prop`, `visibility-tags`                                                                                           | They are about things that Python doesn't have                                                 |
+| Question                                                                                                                                           | Python                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `impact`, `trace`, `explore`, `call-path`, `find-call-sites`                                                                                       | Yes. A call on an object of which nobody knows the class is named as possible                                                                              |
+| `importers-of-file`, `find-import-sites`, `find-export-sites`, `find-dynamic-imports`, `fan-in`, `fan-out`, `find-barrel-files`                    | Yes                                                                                                                                                        |
+| `circular-imports`                                                                                                                                 | Yes, `static` for imports that run at once, `lazy` if one of them is in a function. Also through the `__init__.py` that Python runs on the way to a module |
+| `affected`                                                                                                                                         | Yes, with fixtures, `conftest.py` and `__init__.py`                                                                                                        |
+| `unimported-exports`, `exported-functions-without-callers`, `unreached-files`                                                                      | Yes, with `used`, `why` and `seen_at`                                                                                                                      |
+| `unused-imports`                                                                                                                                   | Yes. `apply unused-imports` leaves Python out and says how many                                                                                            |
+| `gate`, `rule-violations`, `boundaries`                                                                                                            | Yes                                                                                                                                                        |
+| `type-ancestors`, `type-descendants`                                                                                                               | Yes, for classes of the project                                                                                                                            |
+| `public-api`, `deprecated-symbols`                                                                                                                 | Yes, with `__all__`, `@deprecated("…")` and `.. deprecated::`                                                                                              |
+| `show`, `search`, `find-references`, `find-symbol-references`, `find-by-param-type`, `find-decorator-usage`, `env-var-audit`, sizes, copies, tests | Yes                                                                                                                                                        |
+| `changes`                                                                                                                                          | **No.** It says how many Python files it didn't compare                                                                                                    |
+| `rename`, `apply`, `migrate-deprecated`, `migrate-import-source`, `rename-preview`                                                                 | **No.** Codemap doesn't edit Python yet, and they say so                                                                                                   |
+| `move`                                                                                                                                             | Yes. It corrects the imports, and lists names of modules in texts, such as `"app.tasks.clean"`                                                             |
+| `package-usage`, `package-mismatches`                                                                                                              | **No.** They are about packages of npm, and say so                                                                                                         |
+| `find-jsx-usages`, `migrate-jsx-prop`, `visibility-tags`                                                                                           | They are about things that Python doesn't have                                                                                                             |
+
+**Who runs it from outside.** For a method of a class whose base is in a package, and for what pytest and unittest find by its name, `impact` says so instead of "knows of no place that may call it". For a name that nothing uses it asks the rules of the lists, so both give the same reason: a migration, a plugin, a name in a text, a public package. That takes 0.2 to 0.4 s in projects of 300 to 600 files, and only for such a name.
+
+**A module that no path leads to.** `import util` stays open if codemap can't tell which folder a file adds to `sys.path`, and then neither `impact` nor `affected` names the file `util.py`. A rule by the name alone would be wrong more often than right: in ten projects, 23 files add a folder, and of their imports that lead nowhere, those that fit a file by name were `django`, `pytest`, `types` and `pandas`.
 
 **What stays open without types.** `x.save()` on a parameter, or on a variable of a function, leads to no method. `impact` names such places as possible callers. An annotation that names one class would be enough for many of them. That is level 3.
 
@@ -110,6 +114,14 @@ Django, 2,900 files in Python, on a busy Mac Studio in December 2026. Level 1 on
 | After an edit          | 0.28 s (0.2–0.3) | 0.34 s (0.3–0.4) |
 
 A project without the setting pays nothing: in six projects in TypeScript with 5 million rows, every row is the same, and so are the times.
+
+## What is next
+
+As of 31 December 2026, measured against [when a language is done](../../../docs/plans/rust.md#when-a-language-is-done):
+
+1. **The lists show too little.** In ten projects, 530 names outside of tests stand nowhere else as a word, and 17 of them are listed as `no`. Most of the others are routes, commands and models, but about 50 look unused. A string with the name of a module, or a module that is handed on, hides everything in it, although nobody writes these names anywhere.
+2. **On without a setting.** In ten mixed projects a new index takes 0.2 to 2.4 s more computing and up to 200 MB more memory.
+3. **Written types:** `s.repo.save()` with `repo: Repo` leads to one method. The design is on the branch `rust/written-types`.
 
 ## The parser
 

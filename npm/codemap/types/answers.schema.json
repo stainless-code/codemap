@@ -3900,6 +3900,16 @@
           "type": "string",
           "const": "file_not_imported",
           "description": "Nothing in the index imports its file, so something else may load it."
+        },
+        {
+          "type": "string",
+          "const": "test_tool",
+          "description": "It finds the function by its name."
+        },
+        {
+          "type": "string",
+          "const": "unused_lists",
+          "description": "The lists of unused code know a reason, which is `who`."
         }
       ]
     },

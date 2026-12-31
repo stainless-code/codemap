@@ -105,7 +105,7 @@ fn something_that_a_list_does_not_call_unused() {
     check(&files, &names);
     let published = (
         "pyproject.toml",
-        "[project]\nname = \"shop\"\nclassifiers = [\"Programming Language :: Python\"]\n",
+        "[build-system]\nrequires = []\n[project]\nname = \"shop\"\nclassifiers = [\"Programming Language :: Python\"]\n",
     );
     let files: Vec<_> = files.into_iter().chain([published]).collect();
     check(&files, &[("lost", Some("others can install the package that pyproject.toml builds"))]);

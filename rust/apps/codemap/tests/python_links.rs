@@ -712,3 +712,34 @@ fn what_is_left_out_is_said_in_every_form(root: &Path) {
     let block = json!(format!("@codemap/left-out\n{data}"));
     assert!(blocks.contains(&block), "{blocks:#?}");
 }
+
+/// Python fails here: `from .sub.x import f` in `a.py` runs `sub/__init__.py` first.
+#[test]
+fn a_cycle_runs_through_a_package() {
+    let start = [
+        ("p/__init__.py", "from .near import n\n"),
+        ("p/near.py", "from .far import m\nn = 1\n"),
+        ("p/far.py", "m = 1\n"),
+        ("p/sub/__init__.py", "from ..a import A\n"),
+        ("p/sub/x.py", "def f(): pass\n"),
+    ];
+    let (_folder, root) = project(&start);
+    let cycles = |import: &str| {
+        write(&root, "p/a.py", &format!("import os\n{import}\nclass A: pass\n"));
+        let args = ["query", "--json", "--recipe", "circular-imports"];
+        let rows: Vec<Value> = serde_json::from_str(&codemap(&root, &args).out).unwrap();
+        let shown =
+            |row: &Value| format!("{} {}", row["path"].as_str().unwrap(), row["line_start"]);
+        rows.iter().map(shown).collect::<Vec<_>>()
+    };
+    let both = [
+        "p/a.py -> p/sub/__init__.py -> p/a.py 2",
+        "p/sub/__init__.py -> p/a.py -> p/sub/__init__.py 1",
+    ];
+    assert_eq!(cycles("from .sub.x import f"), both);
+    assert_eq!(cycles("import p.sub.x"), both);
+    assert_eq!(cycles("from . import far"), [""; 0]);
+    let lazy = cycles("def g():\n    from .sub.x import f\n");
+    assert_eq!(lazy.len(), 2);
+    assert!(lazy[0].contains("-lazy->"), "{lazy:?}");
+}

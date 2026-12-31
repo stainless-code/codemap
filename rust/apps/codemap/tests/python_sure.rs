@@ -606,7 +606,7 @@ fn impact_knows_what_python_calls_by_itself() {
         ),
         (
             "app.py",
-            "from shapes import Widget\ndef main():\n    w = Widget()\n    print(w(), list(w))\ndef start():\n    main()\n",
+            "import disp\nfrom shapes import Widget\ndisp.handle(1)\ndef main():\n    w = Widget()\n    print(w(), list(w))\ndef start():\n    main()\n",
         ),
     ]);
     let impact = |name: &str| codemap(&root, &["impact", name, "--direction", "up"]).out;

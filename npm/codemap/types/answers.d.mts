@@ -1087,7 +1087,7 @@ interface OutsideCaller {
   more?: number;
 }
 
-type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements" | "decorated_type" | "package" | "entry_file" | "file_not_imported";
+type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements" | "decorated_type" | "package" | "entry_file" | "file_not_imported" | "test_tool" | "unused_lists";
 
 /** A function that makes the function. */
 interface Creator {

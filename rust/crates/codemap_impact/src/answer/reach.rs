@@ -21,8 +21,6 @@ pub(super) struct Reach<'a> {
     pub(super) direct: &'a DirectRows<'a>,
     pub(super) tests: &'a FxHashSet<String>,
     pub(super) callers: Option<&'a CallerWalk<'a>>,
-    /// `load` and `Store.load`, if both are meant.
-    pub(super) labels: &'a [String],
     pub(super) is_indexed: bool,
     /// Nothing is known that could be missing.
     pub(super) is_sure: bool,
@@ -79,7 +77,7 @@ impl Reach<'_> {
     fn definitions(&self) -> Option<String> {
         let files = &self.walk.target.matched_in;
         if files.len() < 2 {
-            return self.namesakes_in(files.first()?);
+            return None;
         }
         let mut callers: IndexMap<&str, usize> = files.iter().map(|file| (&**file, 0)).collect();
         for row in self.direct.of(Group::Certain) {
@@ -117,20 +115,6 @@ impl Reach<'_> {
             count(callers.len(), "file"),
             self.name(),
             named.join(", ")
-        ))
-    }
-
-    /// `load` means the function and the method of a class, if one file has both.
-    fn namesakes_in(&self, file: &str) -> Option<String> {
-        let (last, others) = self.labels.split_last().filter(|(_, others)| !others.is_empty())?;
-        let others: Vec<_> = others.iter().map(|label| format!("`{label}`")).collect();
-        let member = self.labels.iter().find(|label| label.contains('.'));
-        let how = member.map_or_else(String::new, |member| {
-            format!(" `impact {member}` asks for that one alone.")
-        });
-        Some(format!(
-            "{file} has {} and `{last}`, and this covers all of them.{how}",
-            others.join(", ")
         ))
     }
 

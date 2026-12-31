@@ -135,13 +135,11 @@ class Shop:
     def load(self): pass
     def go(self): self.load()
 ";
-    let impact = ask(&[("shop.py", both)], "load");
-    let start = "shop.py has `load` and `Shop.load`, and this covers all of them. \
-         `impact Shop.load` asks for that one alone. `load` has 1 direct caller in 1 file.";
-    assert!(impact.answer.starts_with(start), "{}", impact.answer);
-    let impact = ask(&[("shop.py", both)], "Shop.load");
-    assert!(impact.answer.starts_with("`Shop.load` has 1 direct caller"), "{}", impact.answer);
+    let note = |target: &str| ask(&[("shop.py", both)], target).note.unwrap_or_default();
+    let expected = "shop.py has `load` and `Shop.load`, and this covers all of them. \
+         `impact Shop.load` asks for that one alone.";
+    assert!(note("load").contains(expected), "{}", note("load"));
+    assert_eq!(note("Shop.load"), "");
     let class = ("shop.ts", "export class Shop { constructor() {} }\nnew Shop();\n");
-    let impact = ask(&[class], "Shop");
-    assert!(impact.answer.starts_with("`Shop` has 1 direct caller"), "{}", impact.answer);
+    assert_eq!(ask(&[class], "Shop").note, None);
 }
