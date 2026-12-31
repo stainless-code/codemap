@@ -393,5 +393,64 @@
         "is": ["deep/parts/one.ts"]
       }
     ]
+  },
+  {
+    "name": "a folder that code or an option names may be loaded as a whole, but not the one of all sources",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"src/index.ts\"}",
+      "src/index.ts": "import { join } from \"node:path\";\nexport const all = [join(import.meta.dirname, \"..\", \"db/migrations\"), join(__dirname, \"../src\")];\nexport const options = { pagesDir: \"site/_my pages\", outDir: \"gen/out\" };\n",
+      "db/migrations/001.ts": "export const a = 1;\n",
+      "db/old/001.ts": "export const a = 1;\n",
+      "site/_my pages/deep/a.tsx": "export const a = 1;\n",
+      "gen/out/a.ts": "export const a = 1;\n",
+      "src/lost.ts": "export const a = 1;\n",
+      "vitest.config.ts": "export default { resolve: { alias: { \"@web\": new URL(\"./web/parts\", import.meta.url).pathname } } };\n",
+      "web/parts/a.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["db/old/001.ts", "gen/out/a.ts", "src/lost.ts", "web/parts/a.ts"]
+      }
+    ]
+  },
+  {
+    "name": "the files that a script looks for by a pattern may be used",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import { glob } from \"tinyglobby\";\nexport const input = await glob([\"src/run/**/*.ts\", \"!src/run/**/*.d.ts\"]);\nexport const checks = { files: [\"src/**/*.ts\"] };\n",
+      "src/run/deep/a.ts": "export const a = 1;\n",
+      "src/other/a.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/other/a.ts"]
+      }
+    ]
+  },
+  {
+    "name": "Fresh loads routes and islands also if only the workspace names it",
+    "write": {
+      "deno.json": "{\"workspace\": [\"./www\", \"./lib\"], \"imports\": {\"fresh\": \"jsr:@fresh/core@^2\"}}",
+      "www/deno.json": "{}",
+      "lib/deno.json": "{}",
+      "www/main.ts": "import { App } from \"fresh\";\nexport const app = new App();\n",
+      "www/routes/docs/index.tsx": "import { title } from \"../../parts/title.ts\";\nexport default () => title;\n",
+      "www/parts/title.ts": "export const title = 1;\n",
+      "www/islands/Menu.tsx": "export const a = 1;\n",
+      "www/parts/lost.ts": "export const a = 1;\n",
+      "lib/start.ts": "console.log(1);\n",
+      "lib/routes/a.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["lib/routes/a.ts", "www/parts/lost.ts"]
+      }
+    ]
   }
 ]

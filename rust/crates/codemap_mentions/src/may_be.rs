@@ -27,13 +27,16 @@ pub(crate) fn names(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
             continue;
         }
         let is_joined = is_in_join(text, end.start());
+        let mut in_all = is_joined;
         let may_mean_a_file = path.contains('/') || {
             let says_something = name.contains(['-', '.', '_']);
-            is_joined && (says_something || names.is_rare(name))
+            in_all &= says_something || names.is_rare(name, None);
+            in_all
+                || is_joined && names.is_rare(name, Some(names.package_of(named_in)))
                 || says_something && *joins.get_or_insert_with(|| joins_a_variable(text))
         };
         if may_mean_a_file {
-            let paths = names.files_that_may_be(end.as_str(), named_in, is_joined);
+            let paths = names.files_that_may_be(end.as_str(), named_in, in_all);
             if !paths.is_empty() {
                 places.push(Place { at: end.start(), paths, is_string: true });
             }
