@@ -14,7 +14,7 @@ Without `noting`, the functions are those of `std::fs`.
 
 ## What is there
 
-`kind` says what is at a path, `names` which names a folder has, and `entries` which of them are folders. Everybody asks these, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file can count as there without being on the disk: `beside` takes a list of such files for one look on this thread (`Unwritten`), as an index of another commit does. Another thread that helps has to be told: it takes `unwritten_here` along. Whoever reads one gets what the list says is in it. `metadata` and `read_dir` only know the disk.
+`kind` says what is at a path, `names` which names a folder has, and `entries` which of them are folders. Everybody asks these, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file can count as there without being on the disk: `beside` takes a list of such files for one look on this thread (`Unwritten`), as an index of another commit does. Another thread that helps has to be told: `map` and `both` do that, any other takes `unwritten_here` along. Whoever reads one gets what the list says is in it. `metadata` and `read_dir` only know the disk.
 
 ## What it compares
 
@@ -28,8 +28,8 @@ Two changes in a row can have the same time: on ext4 the clock only moves every 
 
 It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. A time in the future is never sure, and `doubt()` says that a look depended on something else.
 
-What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure.
+What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure. Git reads while nobody here looks, so for a missing file that only Git reads, `git_rules.rs` names the nearest folder that exists (`stays_still`): if a name came or went in it during the look, nobody is sure. Later, only the file counts, because in a home folder names come and go all day.
 
 ## Nobody looks past it
 
-`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, see `parallel.rs` in `codemap_index`. Git reads the disk by itself, so `git_rules.rs` and `folders.rs` in `codemap_project` name what it goes by.
+`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, so whoever needs some takes `map` or `both` (`threads.rs`), and the same test refuses every other thread there. Git reads the disk by itself, so `git_rules.rs` and `folders.rs` in `codemap_project` name what it goes by.

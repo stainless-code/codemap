@@ -285,6 +285,10 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
 
+**Updates of packages**
+
+- **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.
+
 **Projects and files**
 
 - **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.

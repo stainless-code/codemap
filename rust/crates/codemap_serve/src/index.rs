@@ -1,16 +1,17 @@
 //! The index of a server: made while the server already answers, and opened
 //! for each call.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use codemap_commits::Base;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_index::{
-    AutoIndexed, Choose, Freshness, Memory, Need, Opened, Part, Problem, Running, has_index,
-    has_whole_index, open_current, open_if_current, open_only_imports, open_part,
+    AutoIndexed, Choose, Freshness, KnownFiles, Memory, Need, Opened, Part, Problem, Running,
+    has_index, has_whole_index, open_current, open_if_current, open_only_imports, open_part,
 };
+use codemap_project::git::Identity;
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
@@ -35,6 +36,7 @@ pub(crate) struct Open {
     pub(crate) freshness: Freshness,
     /// Whether the freshness says more than that all is well.
     pub(crate) has_news: bool,
+    pub(crate) files: KnownFiles,
 }
 
 impl Open {
@@ -57,7 +59,7 @@ pub(crate) struct Index {
 
 impl Index {
     /// Runs end without `needs`.
-    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<PathBuf>) -> Self {
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<Identity>) -> Self {
         Self {
             run: Helper::new(runs, needs.clone()),
             base_run: Helper::new(runs, needs),
@@ -104,7 +106,8 @@ impl Index {
                 let broken = |error: rusqlite::Error| failure_of(&error.into());
                 call.stop.ends_queries_of(&mut db).map_err(broken)?;
                 self.watch.describe(&mut freshness, config.auto_index);
-                return Ok(Open { db, freshness, has_news: true });
+                let files = KnownFiles::default();
+                return Ok(Open { db, freshness, has_news: true, files });
             }
             if call.stop.is_set() {
                 return Err(Failure::cancelled());
@@ -128,12 +131,14 @@ impl Index {
             if let Some(newer) = newer_version(config) {
                 return Err(newer);
             }
-            let mut commit = None;
+            let (mut commit, mut files) = (None, KnownFiles::default());
             let opened = if config.auto_index && !need.no_update {
-                let db = open_if_current(config, &need, &self.memory)
+                let current = open_if_current(config, &need, &self.memory)
                     .map_err(|problem| why_unreadable(config, need, &problem))?;
-                commit = db.as_ref().map(|(_, commit)| commit.clone());
-                db.map(|(db, _)| Opened { db, freshness: None })
+                current.map(|current| {
+                    (commit, files) = (Some(current.commit), current.files);
+                    Opened { db: current.db, freshness: None }
+                })
             } else {
                 // A run of this call has stored what was chosen for it.
                 let chosen = || Ok(part.clone());
@@ -158,7 +163,7 @@ impl Index {
                 };
                 let mut freshness = Freshness { auto_indexed, ..freshness };
                 self.watch.describe(&mut freshness, config.auto_index);
-                return Ok(Open { db, freshness, has_news });
+                return Ok(Open { db, freshness, has_news, files });
             }
             let started = Instant::now();
             if part.is_none()
@@ -193,7 +198,7 @@ impl Index {
                 let freshness = freshness.map_or_else(|| Freshness::read(&db, config), Ok);
                 let mut freshness = freshness.map_err(|error| failure_of(&error.into()))?;
                 self.watch.describe(&mut freshness, false);
-                Ok(Open { db, freshness, has_news: false })
+                Ok(Open { db, freshness, has_news: false, files: KnownFiles::default() })
             }
             Err(Problem::Refusal(_)) if config.auto_index => {
                 self.open(config, &Need { no_update: false, ..need }, call)

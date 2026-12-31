@@ -136,6 +136,7 @@ impl Request {
             root: &place.root,
             state_dir: &place.state_dir,
             config_file: place.config_file.as_deref(),
+            may_run: true,
         };
         let overrides = Overrides::default();
         let (limits, config) = match &self.base {
@@ -199,6 +200,7 @@ impl Request {
             root: &place.root,
             state_dir: &place.state_dir,
             config_file: place.config_file.as_deref(),
+            may_run: true,
         };
         let answer = init_starters(location, self.write, &mut |line| note(line))?;
         if self.is_json {

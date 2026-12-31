@@ -171,6 +171,27 @@ fn what_decides_about_imports_of_python_is_the_one_of_the_commit() {
     assert_eq!(leads, expected);
 }
 
+/// It says that `price` isn't the module here, also to an index without it.
+#[test]
+fn a_package_that_the_project_leaves_out_still_names_its_modules() {
+    let files = [
+        (".gitignore", ".codemap/\n"),
+        ("app/main.py", "from lib import price\nprice.total()\n"),
+        ("app/a.py", ""),
+        ("app/b.py", ""),
+        ("app/c.py", ""),
+        ("lib/__init__.py", "price = 1\n"),
+        ("lib/price.py", "def total(): pass\n"),
+    ];
+    let repository = Repository::new(&files);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    repository.write(&[("lib/__init__.py", "")]);
+    let settings = r#"{ "python": true, "include": ["app/**/*.py"] }"#;
+    let project = repository.project("", settings);
+    project.index();
+    assert!(project.compare(&commit, "a package that is left out"));
+}
+
 #[test]
 fn nothing_of_the_project_itself_is_in_a_copy() {
     let files = [IGNORED, ("a.ts", "export const a = 1;"), ("b.ts", CODE), ("same.ts", "1;")];

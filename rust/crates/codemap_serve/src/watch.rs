@@ -2,14 +2,14 @@
 //! finds nothing to do. A question still looks at the files itself: a system
 //! can report a change late, or not at all.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use codemap_index::{AutoIndexed, Freshness};
-use codemap_project::{Refusal, git};
+use codemap_project::Refusal;
+use codemap_project::git::{self, Identity};
 use codemap_watch::{Bell, End, Pace, Watcher};
 
 use crate::index::Index;
@@ -37,7 +37,7 @@ pub(crate) struct Follow {
     /// Only failures are in the log.
     pub(crate) is_silent: bool,
     /// Once this isn't there any more, it ends and says nothing.
-    pub(crate) ends_without: Option<PathBuf>,
+    pub(crate) ends_without: Option<Identity>,
 }
 
 /// What the watcher of a working tree does right now.
@@ -77,8 +77,10 @@ impl Watch {
     /// Goes on until somebody ends it, or nobody can watch any more.
     pub(crate) fn follow(&self, index: &Index, settings: &Settings, follow: &Follow) {
         let Follow { quiet, label, is_silent, ends_without } = follow;
-        let is_over =
-            || self.bell.is_closed() || ends_without.as_ref().is_some_and(|place| !place.exists());
+        let is_over = || {
+            self.bell.is_closed()
+                || ends_without.as_ref().is_some_and(|checkout| !checkout.is_there())
+        };
         let say = |line: String| {
             if !*is_silent {
                 log(format!("{label}: {line}"));

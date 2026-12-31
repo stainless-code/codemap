@@ -5,7 +5,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use codemap_project::state::OwnFiles;
+use codemap_project::state::WrittenFiles;
 use codemap_project::{DiskSpelling, Refusal, fold, git};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
@@ -89,7 +89,7 @@ pub fn changed_since(
     // `XY <path>`, always from the top of the repository.
     let open = open.iter().filter_map(|record| record.get("XY ".len() + prefix..));
     let spelling = DiskSpelling::of(place.root);
-    let own = OwnFiles::new(place.root, place.state_dir);
+    let own = WrittenFiles::of(place.root, place.state_dir);
     let committed = committed.entries();
     Ok(committed
         .iter()
@@ -104,7 +104,7 @@ pub fn changed_since(
 /// uncommitted and new files.
 pub fn changed_to_working_tree(place: Place, commit: &str) -> Result<Changed, Refusal> {
     let Place { root, state_dir } = place;
-    let own = OwnFiles::new(root, state_dir);
+    let own = WrittenFiles::of(root, state_dir);
     let spelling = DiskSpelling::of(root);
     let mut listed = list_files(root, spelling.is_some())?;
     listed.tracked.retain(|path| !own.has(path));

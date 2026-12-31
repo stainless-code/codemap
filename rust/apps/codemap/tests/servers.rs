@@ -285,6 +285,37 @@ fn many_calls_wait_for_their_turn() {
     assert_eq!(answered, [u64::from(MANY), u64::from(MANY + 2)]);
 }
 
+/// A client that sends calls without end must not fill the memory, and is still heard.
+#[test]
+fn only_so_many_calls_may_wait() {
+    let folder = project();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+    mcp.ask(0, PATHS);
+    mcp.receive();
+    for id in 1..=230 {
+        mcp.ask(id, ENDLESS);
+    }
+    mcp.send(json!({ "id": 300, "method": "ping" }));
+    let mut refused = 0;
+    while let reply = mcp.receive()
+        && reply["id"] != 300
+    {
+        assert_eq!(reply["error"]["code"], -32000, "{reply}");
+        refused += 1;
+    }
+    // At most 8 have begun, and 200 wait.
+    assert!((22..=30).contains(&refused), "{refused}");
+    for id in 1..=230 {
+        let params = json!({ "requestId": id });
+        mcp.send(json!({ "method": "notifications/cancelled", "params": params }));
+    }
+    // It takes a moment until all of them are gone.
+    wait_until("there is room again", || {
+        mcp.ask(301, PATHS);
+        mcp.receive().to_string().contains("a.css")
+    });
+}
+
 #[test]
 fn without_the_token_health_only_says_that_the_server_is_up() {
     let folder = project();
@@ -1017,4 +1048,23 @@ fn a_changed_file_gives_the_code_of_the_right_symbol() {
     let printed = codemap(root, &["show", "wanted", "--source"]).output().unwrap();
     let printed = String::from_utf8(printed.stdout).unwrap();
     assert_eq!(printed, format!("a.ts:1-3 [STALE]\n  wanted()\n{why}\n"));
+}
+
+#[test]
+fn an_agent_asks_what_the_update_of_a_package_reaches() {
+    let folder = project();
+    for (path, text) in [
+        ("package.json", r#"{ "dependencies": { "money": "1" } }"#),
+        ("a.test.ts", "import \"money\";\n"),
+        ("b.test.ts", "export {};\n"),
+    ] {
+        fs::write(folder.path().join(path), text).unwrap();
+    }
+    let mut server = Mcp::start(folder.path());
+    server.ask_tool(1, "affected", &json!({ "packages": ["money"] }));
+    let answer = server.receive()["result"]["content"].to_string();
+    assert!(answer.contains("1 test file imports `money`"), "{answer}");
+    assert!(answer.contains("a.test.ts") && !answer.contains("b.test.ts"), "{answer}");
+    server.ask_tool(2, "affected", &json!({ "packages": ["moneys"] }));
+    assert!(server.receive_text(2).contains("Did you mean `money`?"));
 }

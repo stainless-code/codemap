@@ -17,7 +17,7 @@ mod verify;
 use std::env;
 use std::sync::LazyLock;
 
-pub(crate) use arguments::check;
+pub(crate) use arguments::{Issues, check};
 use codemap_db::rusqlite::Connection;
 use codemap_index::Freshness;
 use codemap_project::Refusal;
@@ -103,9 +103,10 @@ impl Tool {
         }
     }
 
-    /// Whether it changes files of the project.
-    pub(crate) fn writes_files(&self) -> bool {
-        self.name() == "apply"
+    /// Whether it changes files of the project, or what somebody has saved in the
+    /// index.
+    pub(crate) fn writes(&self) -> bool {
+        self.0["annotations"]["readOnlyHint"] != true
     }
 
     pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
@@ -184,7 +185,7 @@ struct Opened {
 impl Opened {
     fn take(&mut self, opened: Result<Open, Failure>) -> Result<Connection, Refusal> {
         match opened {
-            Ok(Open { db, freshness, has_news }) => {
+            Ok(Open { db, freshness, has_news, .. }) => {
                 self.freshness = Some((freshness, has_news));
                 Ok(db)
             }

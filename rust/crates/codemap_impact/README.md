@@ -25,6 +25,8 @@ Other crates also use `find_module_object_uses`, `all_module_object_uses` (the r
 
 **`affected`** follows the imports from the changed files up to the tests. Two ways don't go through the index: a deleted file, whose importers are found by where their imports could have led (`GonePaths` in `codemap_modules`), and a package of the project that is only imported as a whole, because the import ends at its build (`PackageDependents`, also there).
 
+A changed lock file or `package.json` stands for the packages that differ (`updates.rs`): whoever imports one of them comes first on the way to the tests. `codemap_lockfiles` compares, the tables `package_imports` and `declared_packages` say who imports. What nobody can know, such as what a plugin of a config reaches, is a warning, and the answer stays open (`"unresolved"`).
+
 The longer queries are `.sql` files beside the code that asks them, with shared conditions in `{braces}`. Rows without an `ORDER BY` come in the order of the joins, which `CROSS JOIN` fixes.
 
 ## Checks
@@ -78,6 +80,8 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   ```
 
   Imports of own packages of Deno are named in the same way, because nothing reads `deno.json` yet. In denoland/std, 440 test files import `@std/assert`.
+
+- **`affected` on a lock file answers for its packages, and `--package` asks for one by name (#839).** The TypeScript version says "No test file imports `pnpm-lock.yaml`", which looks like an answer.
 
 - **`affected` refuses a path that was never there.** `codemap affected src/nope.ts` ends with 1:
 
