@@ -237,9 +237,7 @@ fn answer(
         callers.iter().flat_map(|callers| callers.file_of_target.keys().copied()).collect();
     let is_open_property = target.property_kind.is_some() && !target.is_private;
     let property_uses = (callers.is_some() && is_open_property)
-        .then(|| {
-            find_property_uses(db, Wanted::Symbols(&target_ids), most, &places_of_calls(&rows))
-        })
+        .then(|| find_property_uses(db, Wanted::Ids(&target_ids), most, &places_of_calls(&rows)))
         .transpose()?;
     let is_graph_broken = rows.is_empty() && walk.warning.is_some();
     let has_no_caller = callers.is_some() && DirectRows::among(&rows).callers() == 0;

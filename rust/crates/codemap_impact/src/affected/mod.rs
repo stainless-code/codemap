@@ -335,15 +335,9 @@ fn answer(
     let reached: Vec<String> = walk.reached.keys().cloned().collect();
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
     open_ends.extend(possible_loads(&walk.possible_loads));
-    let all_reached: Vec<&str> = changed.iter().chain(&reached).map(String::as_str).collect();
-    open_ends.extend(offered_by_nuxt(db, &all_reached)?.map(|file| {
-        format!(
-            "codemap affected: Nuxt gives all files what `{file}` exports, without an import, and codemap doesn't see such uses, so tests may be missing."
-        )
-    }));
+    open_ends.extend(known_without_import(db, changed.iter().chain(&reached))?);
     open_ends.extend(open_aliases(&aliases_that_may_lead_to(db, modules, &reached)?));
-    open_ends.extend(updates.open_ends.iter().cloned());
-    open_ends.extend(setups.open_ends);
+    open_ends.extend(updates.open_ends.iter().cloned().chain(setups.open_ends));
     open_ends.extend(unfollowed.as_ref().map(|files| {
         format!(
             "codemap affected: nothing follows the imports in {files} of this change yet, so tests that concern {} may be missing.",
@@ -603,6 +597,18 @@ fn open_aliases(imports: &[NamedImport]) -> Option<String> {
     Some(format!(
         "codemap affected: `{specifier}` in {file} {lead_nowhere} that this change reaches, so tests may be missing."
     ))
+}
+
+fn known_without_import<'a>(
+    db: &Connection,
+    files: impl Iterator<Item = &'a String>,
+) -> rusqlite::Result<Option<String>> {
+    let files: Vec<&str> = files.map(String::as_str).collect();
+    Ok(offered_by_nuxt(db, &files)?.map(|file| {
+        format!(
+            "codemap affected: Nuxt gives all files what `{file}` exports, without an import, and codemap doesn't see such uses, so tests may be missing."
+        )
+    }))
 }
 
 /// Where one of these files may be loaded, if the code gets there with its name.

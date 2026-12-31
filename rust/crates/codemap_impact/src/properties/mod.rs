@@ -36,7 +36,7 @@ fn uses_of_name(targets: &str) -> String {
 #[derive(Clone, Copy)]
 pub(crate) enum Wanted<'a> {
     /// Members of classes and interfaces.
-    Symbols(&'a [i64]),
+    Ids(&'a [i64]),
     /// The member with that name of each `type`.
     OfTypes { types: &'a [i64], name: &'a str },
 }
@@ -114,7 +114,7 @@ pub(crate) fn find_property_uses(
     lines_of_callers: &FxHashSet<Place>,
 ) -> rusqlite::Result<PropertyUses> {
     let (query, targets, types) = match wanted {
-        Wanted::Symbols(ids) => (&*USES_OF_NAME, json(ids), Types::read(db, ids)?),
+        Wanted::Ids(ids) => (&*USES_OF_NAME, json(ids), Types::read(db, ids)?),
         Wanted::OfTypes { types, name } => {
             let targets: Vec<_> = types.iter().map(|id| (id, name)).collect();
             (&*USES_OF_TYPE_MEMBER, json(&targets), Types::themselves(types))
