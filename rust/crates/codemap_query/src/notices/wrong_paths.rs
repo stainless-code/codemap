@@ -139,6 +139,13 @@ fn rules(question: &Question, db: &Connection) -> rusqlite::Result<Option<Wrong>
     Ok(Some(Wrong { missing: Missing { message: sentences.join(" "), is_blind }, setting }))
 }
 
+/// A file, the start of a path, or either a file or a folder.
+const PARAMS: [&str; 5] = ["path_prefix", "in_file", "file_path", "target", "entry"];
+const BELOW: &str = "SELECT 1 FROM files WHERE substr(path, 1, length(?1)) = ?1 LIMIT 1";
+const FILE: &str = "SELECT 1 FROM files WHERE path = ?";
+const PACKAGE: &str = "SELECT 1 FROM package_entries
+    WHERE package_name = ?1 OR substr(?1, 1, length(package_name) + 1) = package_name || '/'";
+
 /// A path in the parameters that leads to no file, if that is why there is no
 /// row.
 fn params(
@@ -146,21 +153,16 @@ fn params(
     db: &Connection,
     is_empty: impl FnOnce() -> Result<bool, String>,
 ) -> Result<Option<Wrong>, rusqlite::Error> {
-    // A file, the start of a path, or either a file or a folder.
-    const PARAMS: [&str; 5] = ["path_prefix", "in_file", "file_path", "target", "entry"];
     let has = |sql: &str, value: &str| {
         db.prepare_cached(sql)?.query_row([value], |_| Ok(())).optional().map(|row| row.is_some())
     };
     for name in PARAMS {
         let value = question.text(name);
         let is_path = value.contains(['/', '.']) && !value.contains(['*', '?', '[']);
-        if !is_path && !(name == "path_prefix" && !value.is_empty()) {
+        let is_prefix = name == "path_prefix" && !value.is_empty();
+        if !(is_path || is_prefix) {
             continue;
         }
-        const BELOW: &str = "SELECT 1 FROM files WHERE substr(path, 1, length(?1)) = ?1 LIMIT 1";
-        const FILE: &str = "SELECT 1 FROM files WHERE path = ?";
-        const PACKAGE: &str = "SELECT 1 FROM package_entries
-            WHERE package_name = ?1 OR substr(?1, 1, length(package_name) + 1) = package_name || '/'";
         let folder = format!("{}/", value.trim_end_matches('/'));
         let (is_there, is_folder) = match name {
             "path_prefix" => (has(BELOW, value)?, false),
@@ -171,17 +173,17 @@ fn params(
         if is_there || IndexCoverage::read(db)?.is_partial() || !is_empty().unwrap_or(false) {
             return Ok(None);
         }
-        let mut message = format!(
-            "{value} isn't in the index, so this empty list says nothing about it. Check the path."
-        );
-        if name == "file_path" && question.value("path_prefix").is_some() {
-            message += " For a folder use `path_prefix`.";
+        let advice = if name == "file_path" && question.value("path_prefix").is_some() {
+            " For a folder use `path_prefix`.".to_owned()
         } else if is_folder {
-            message += &format!(" `{name}` takes a file, and this is a folder.");
-        }
-        if !is_folder {
-            message += &Files::read(db)?.near(value);
-        }
+            format!(" `{name}` takes a file, and this is a folder.")
+        } else {
+            String::new()
+        };
+        let hint = if is_folder { String::new() } else { Files::read(db)?.near(value) };
+        let message = format!(
+            "{value} isn't in the index, so this empty list says nothing about it. Check the path.{advice}{hint}"
+        );
         return Ok(Some(Wrong { missing: Missing { message, is_blind: true }, setting: "params" }));
     }
     Ok(None)
