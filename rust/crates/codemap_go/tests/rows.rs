@@ -204,12 +204,13 @@ fn imports_have_the_name_that_the_file_uses() {
         rows(source, Table::ImportSpecifiers, ["source", "imported_name", "local_name", "kind"])
     };
     // One for each name that is used. A package without one stands for itself.
+    // `Base` can only be from the package with the dot, `K` is the type of the receiver.
     let expected = [
         "fmt Errorf fmt.Errorf named",
         "fmt Stringer fmt.Stringer named",
         "github.com/a/go-log/v2 Print log.Print named",
         "embed   side-effect",
-        "strings * * namespace",
+        "strings Base Base named",
     ];
     assert_eq!(names(STORE), expected);
     let source = "package p\nimport \"a/yaml.v3\"\nimport \"b\"\nvar c = yaml.D(yaml.E, yaml.D)\n";

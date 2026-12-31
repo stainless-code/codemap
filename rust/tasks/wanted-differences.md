@@ -10,17 +10,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **The texts of the tools and of the start** are written in Rust now, shorter and with a sentence for each argument. `src/serve-cases.test.ts` compares everything else about the tools.
 
-### src/application/base-files.test.ts
-
-- a comparison in a sandbox > goes on without the files, and names them each time: `changes` reads none of these files, so it writes none and leaves nothing out. `gate` reads them and still names them.
-- a comparison in a sandbox > has each file as soon as that one can be written: The same.
-
 ### src/application/git-tree.test.ts
 
 - codemap query > asks Git for the status beside its other work: The second command knows from the first one that nothing has changed, so it asks Git for nothing. `commands_in_a_row.rs` checks when it has to ask again.
 - codemap query > with nothing special, checks once and stays quiet: The same.
-- codemap query > reads the history after a commit only for an answer about it: The same. The history itself is right.
-- codemap query > works in a folder whose name has a line break: The same.
 - codemap query > with a hint, checks once and stays quiet: The same.
 - codemap query > with a line-ending warning, checks once and stays quiet: The same.
 - codemap query > with an fsmonitor error, checks once and stays quiet: The same.
@@ -188,6 +181,8 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - impact says that nothing is left out > for an object that only a call gets, not what it returns: `create({ skip() {} })` hands the function over, and `create` may call it. So the answer names the object.
 - impact says that nothing is left out > for an object of which only another part is used: Nothing in the project imports the file, so what loads it may call the function. The README of `codemap_impact` has the rule. The answer names the file in `outside_callers`.
 - impact says in another word what it could not check > doesn't call the list of unlock complete: `toLock` hands on an object with `unlock`. The answer names that line, too.
+- impact says in another word what it could not check > counts a common name once, with the functions that have it: The answer also says that `common.ts` has `First.run` and `Second.run`, that it covers both, and how to ask for one of them.
+- impact says in another word what it could not check > doesn't call the list of run complete: The same.
 
 ### src/cli/cmd-impact-possible-calls.test.ts
 
@@ -288,8 +283,6 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 
 - http-server — managed watch session > starts one watcher on the first tool call, not on /health, and keeps it: It counts the watchers of the TypeScript code. The Rust server watches from its start, and `/health` starts nothing. `a_server_says_what_its_watcher_does` in `apps/codemap/tests/watch.rs` checks that an index follows its files while nobody asks. No test counts the watchers.
 - http-server — while the watcher gets ready > answers the first lookup from the watcher's first look, and checks for every later one: It counts how often the TypeScript code looks at the files. The Rust server looks for every question, also for the first. `a_question_goes_by_the_settings_of_now` and `watch.rs` in `apps/codemap/tests` check the right answer after an edit.
-
-### src/application/recipe-query-plans.test.ts
 
 ### src/application/rule-packs.test.ts
 

@@ -33,6 +33,7 @@ mod trace;
 mod untied_uses;
 mod unused_lists;
 mod uses_as_type;
+mod versions;
 mod walk;
 mod words;
 

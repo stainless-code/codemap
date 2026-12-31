@@ -268,6 +268,7 @@ impl Sources {
         let name = self.names.add(row.get_ref(3)?.as_str()?);
         let kind = Kind::of(row.get_ref(4)?.as_str()?);
         let body: Option<u32> = row.get(5)?;
+        self.place_of.insert(id, (file, scope));
         if body == Some(scope) {
             let is_field = row.get_ref(4)?.as_str()? == "property";
             let of_type = OfType { name, id, is_field };
@@ -279,7 +280,6 @@ impl Sources {
         if let Some(path) = row.get_ref(6)?.as_str_or_null()?.and_then(path_of_alias) {
             let path = self.path(path);
             self.aliases.insert(id, path);
-            self.place_of.insert(id, (file, scope));
         }
         if let Some(body) = body {
             self.bodies.insert(id, (file, body));

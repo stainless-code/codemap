@@ -95,6 +95,30 @@ fn an_edit_reaches_callers_and_tests() {
     assert!(answer.contains("app/store.rs") && !answer.contains("app/lib.rs"), "{answer}");
 }
 
+/// A call leads to the first of them. Only the second one calls `inner`.
+#[test]
+fn a_function_for_each_system_is_one() {
+    let (_folder, root) = RUST.project(true);
+    let source = "
+#[cfg(unix)]
+pub fn each_system() {}
+#[cfg(windows)]
+pub fn each_system() { inner() }
+fn inner() {}
+pub struct Made;
+impl From<u8> for Made { fn from(x: u8) -> Self { Made } }
+impl From<u16> for Made { fn from(x: u16) -> Self { Made } }
+impl Made { fn shown(&self) {} }
+fn uses(one: Made) { each_system(); one.shown(); Vec::<u8>::new().shown(); }
+";
+    fs::write(root.join("app/twins.rs"), source).unwrap();
+    fs::write(root.join("app/lib.rs"), "pub mod save;\npub mod store;\nmod twins;\n").unwrap();
+    let shown = codemap(&root, &["impact", "inner", "--direction", "up"]).out;
+    assert!(shown.contains("uses"), "{shown}");
+    let shown = codemap(&root, &["impact", "Made.shown", "--direction", "up"]).out;
+    assert!(shown.contains("1 direct caller") && !shown.contains("may call"), "{shown}");
+}
+
 /// An empty list would look like good news.
 #[test]
 fn a_list_that_leaves_out_rust_says_so() {

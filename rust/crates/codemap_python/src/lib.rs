@@ -1,5 +1,6 @@
 //! Reads Python files: what they declare, call and import. See `README.md`.
 
+mod assigned;
 mod bound;
 mod calls;
 mod complexity;
@@ -19,6 +20,7 @@ mod symbols;
 mod tests;
 mod uses;
 mod walk;
+mod written;
 
 use codemap_db::rows::{Cell, Rows};
 use codemap_facts::{Extracted, Facts, ParseError};
