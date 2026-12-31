@@ -23,6 +23,26 @@ pub(crate) fn names(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
         }
         let path = written.trim_start_matches(['.', '/']);
         let name = name_of_stem(path);
+        // `"@theme/Page"` or `"./src/add"` for the `index` of a folder.
+        if names.is_sought_folder(name) && path.contains('/') && !is_in_import(text, at) {
+            let folder = written.trim_end_matches('/');
+            // The first part of an alias has another name than its folder.
+            let folder = match folder.split_once('/') {
+                Some((alias, rest)) if alias.starts_with(['@', '~', '#']) => rest,
+                _ => folder,
+            };
+            let index = format!("{folder}/index");
+            let mut paths = names.files_named(&index, named_in);
+            if paths.is_empty() {
+                paths = names.files_that_may_be(&index, named_in, false);
+            }
+            if !paths.is_empty() {
+                places.push(Place { at, paths, is_string: true });
+            }
+        }
+        if !names.is_sought(name) {
+            continue;
+        }
         let is_joined = is_in_join(text, at);
         let mut in_all = is_joined;
         let may_mean_a_file = path.contains('/') || {
@@ -42,6 +62,23 @@ pub(crate) fn names(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
     places
 }
 
+/// `"factory": "./src/add"` in a config, for `src/add/index.ts`.
+pub(crate) fn indexes(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
+    let mut places = Vec::new();
+    for end in memchr3_iter(b'"', b'\'', b'`', text.as_bytes()) {
+        let Some(at) = start_of_path(text, end, names) else { continue };
+        let written = text[at..end].trim_end_matches('/');
+        let is_beside = written.starts_with("./") || written.starts_with("../");
+        if is_beside && names.is_sought_folder(name_of_stem(written)) {
+            let paths = names.files_named(&format!("{written}/index"), named_in);
+            if !paths.is_empty() {
+                places.push(Place { at, paths, is_string: true });
+            }
+        }
+    }
+    places
+}
+
 /// Of `"plugins/router"`, `"dev-only"`, or `/router` behind a variable, if somebody
 /// looks for the name before the quote at `end`. Most strings end with another word.
 fn start_of_path(text: &str, end: usize, names: &Names) -> Option<usize> {
@@ -52,11 +89,21 @@ fn start_of_path(text: &str, end: usize, names: &Names) -> Option<usize> {
         bytes.iter().rposition(|byte| !is_inside(byte)).map(|before| before + 1)
     };
     let name = start_of(&is_in_name)?;
-    if name == end || !names.is_sought(&text[name..end]) {
+    let is_sought = |name: &str| names.is_sought(name) || names.is_sought_folder(name);
+    if name == end || !is_sought(&text[name..end]) {
         return None;
     }
     let start = start_of(&|byte| is_in_name(byte) || *byte == b'/')?;
     matches!(bytes[start - 1], b'"' | b'\'' | b'`' | b'}').then_some(start)
+}
+
+/// The index follows `from "./parts"`, and `"@app/parts"` there is mostly a package.
+fn is_in_import(text: &str, at: usize) -> bool {
+    static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"\b(?:from|import|require)\s*\(?\s*["'`]$"#).expect("a valid pattern")
+    });
+    let start = text.floor_char_boundary(at.saturating_sub("require ( `".len()));
+    IMPORT.is_match(&text[start..at])
 }
 
 /// `resolve(appDir, isAsync ? "entry.async" : "entry")`

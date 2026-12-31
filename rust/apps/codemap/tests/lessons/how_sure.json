@@ -490,5 +490,148 @@
         "is": ["one/parts/deep/a.tsx"]
       }
     ]
+  },
+  {
+    "name": "a comment of MDX that imports a type names its file",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "export const a = 1;\n",
+      "docs/api/page.mdx": "---\ntitle: A\n---\n\n{/* @import {Parts} from '../shared/Parts.js' */}\n\n{/* like ../shared/Old.js */}\n",
+      "docs/shared/Parts.ts": "export interface Parts { a: string }\n",
+      "docs/shared/Old.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["docs/shared/Old.ts"]
+      }
+    ]
+  },
+  {
+    "name": "SvelteKit loads the variables of the environment",
+    "write": {
+      "package.json": "{\"private\": true, \"workspaces\": [\"web\", \"api\"]}",
+      "web/package.json": "{\"name\": \"web\", \"private\": true, \"devDependencies\": {\"@sveltejs/kit\": \"^2.62.0\"}}",
+      "web/src/env.ts": "import { defineEnvVars } from \"@sveltejs/kit/env\";\nimport { host } from \"./host\";\nexport const variables = defineEnvVars({ HOST: host });\n",
+      "web/src/host.ts": "export const host = { public: true };\n",
+      "web/src/lost.ts": "export const a = 1;\n",
+      "web/src/hooks.server.ts": "export const handle = 1;\n",
+      "api/package.json": "{\"name\": \"api\", \"private\": true, \"main\": \"start.ts\"}",
+      "api/start.ts": "import \"./src/run\";\nconsole.log(1);\n",
+      "api/src/run.ts": "console.log(1);\n",
+      "api/src/env.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["api/src/env.ts", "web/src/lost.ts"]
+      },
+      {
+        "recipe": "unimported-exports",
+        "params": "path_prefix=web/src/env.ts,include_uncertain=1",
+        "columns": ["name", "used", "why"],
+        "is": ["variables unknown called_from_outside"]
+      }
+    ]
+  },
+  {
+    "name": "a config names folders that a tool loads, and one that only says where code is names none",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "export const a = 1;\n",
+      "tslint.json": "{\n  // ours\n  \"rulesDirectory\": [\"./tools/rules/\", \"node_modules/x/rules\"]\n}\n",
+      "mise.toml": "[tasks.mail]\nrun = \"email dev -p 3050 --dir mail/parts --out-dir mail/out\"\n",
+      "tsconfig.json": "{\"compilerOptions\": {\"rootDir\": \"./code/main\", \"paths\": {\"@parts\": [\"./code/parts\"]}}, \"references\": [{\"path\": \"./code/other\"}]}",
+      "tools/rules/oneRule.ts": "export const a = 1;\n",
+      "mail/parts/a.tsx": "export const a = 1;\n",
+      "mail/out/b.tsx": "export const a = 1;\n",
+      "code/main/a.ts": "export const a = 1;\n",
+      "code/other/a.ts": "export const a = 1;\n",
+      "code/parts/index.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": [
+          "code/main/a.ts",
+          "code/other/a.ts",
+          "code/parts/index.ts",
+          "mail/out/b.tsx"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a folder in a string stands for its index",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import \"./page\";\nexport const theme = { list: \"@theme/ListPage\", word: \"Alone\" };\n",
+      "collection.json": "{\"schematics\": {\"add\": {\"factory\": \"./src/add\", \"schema\": \"./src/add/schema.json\"}, \"text\": \"src/none\"}}",
+      "theme/ListPage/index.tsx": "export const a = 1;\n",
+      "theme/OtherPage/index.tsx": "export const a = 1;\n",
+      "theme/Alone/index.tsx": "export const a = 1;\n",
+      "src/add/index.ts": "export const a = 1;\n",
+      "src/none/index.ts": "export const a = 1;\n",
+      "page.ts": "import home from \"./parts/Home\";\nimport { x } from \"@kit/OtherPage\";\nexport const a = [home, x];\n",
+      "parts/Home/index.tsx": "export default 1;\n",
+      "parts/Home/index.js": "export default 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": [
+          "parts/Home/index.js",
+          "src/none/index.ts",
+          "theme/Alone/index.tsx",
+          "theme/OtherPage/index.tsx"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "files below a folder may be loaded by their name although nobody knows where the path starts",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import { join } from \"node:path\";\nexport const start = (base: string, name: string) => fork(join(base, \"workers\", `${name}.js`));\nexport const any = (base: string, name: string) => join(base, name);\n",
+      "src/workers/mail.ts": "export const a = 1;\n",
+      "src/workers/deep/mail.ts": "export const a = 1;\n",
+      "src/other/mail.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/other/mail.ts", "src/workers/deep/mail.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a config of a tool can stand in any folder, and Nitro loads the routes at the top of its app",
+    "write": {
+      "package.json": "{\"private\": true, \"workspaces\": [\"*\"]}",
+      "docs/package.json": "{\"name\": \"docs\", \"private\": true, \"main\": \"start.ts\"}",
+      "docs/start.ts": "export const a = 1;\n",
+      "docs/app/mdc.config.ts": "export default defineConfig({ a: 1 });\n",
+      "docs/app/word.config.ts": "export const a = 1;\n",
+      "api/package.json": "{\"name\": \"api\", \"private\": true, \"devDependencies\": {\"nitro\": \"latest\"}}",
+      "api/routes/api/hello.ts": "import { a } from \"../../parts/a\";\nexport default () => a;\n",
+      "api/parts/a.ts": "export const a = 1;\n",
+      "api/parts/b.ts": "export const a = 1;\n",
+      "site/package.json": "{\"name\": \"site\", \"private\": true, \"main\": \"start.ts\", \"devDependencies\": {\"nuxt\": \"^4\"}}",
+      "site/app.vue": "<template />",
+      "site/api/users.ts": "export const a = 1;\n",
+      "site/start.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["api/parts/b.ts", "docs/app/word.config.ts", "site/api/users.ts"]
+      }
+    ]
   }
 ]
