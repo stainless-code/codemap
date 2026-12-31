@@ -3,7 +3,7 @@
  * Changes a project at random, step by step. After each step, the updated
  * index has to have the same rows as a new one.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -31,7 +31,8 @@ const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | components> <s
 
 The project is copied first. "small" is a workspace of a few files, where each
 step takes little time, "components" one with Vue and Nuxt. KEEP=<folder> keeps the state before and after a step
-that went wrong. ONLY=<regex> takes only the steps with such a name.`;
+that went wrong. ONLY=<regex> takes only the steps with such a name. SERVER=1
+asks a server after each step, which runs and watches all the time.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
@@ -494,6 +495,30 @@ for (const name of ["updated", "new"]) {
   writeFileSync(join(stateOf(name), "config.json"), JSON.stringify({ clones }));
 }
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
+const PORT = 20_000 + (process.pid % 20_000);
+const server = process.env["SERVER"]
+  ? spawn(PROGRAM, ["--root", root, "serve", "--port", `${PORT}`], {
+      stdio: "ignore",
+      env: { ...process.env, CODEMAP_STATE_DIR: stateOf("updated") },
+    })
+  : undefined;
+async function askServer(path: string, body?: object): Promise<string> {
+  const answer = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+    ...(body && { method: "POST", body: JSON.stringify(body) }),
+    headers: { "content-type": "application/json" },
+  });
+  if (!answer.ok) throw new Error(`${path}: ${await answer.text()}`);
+  return answer.text();
+}
+for (let tries = 0; server; tries++) {
+  try {
+    await askServer("/health");
+    break;
+  } catch (error) {
+    if (tries === 100) throw error;
+    await Bun.sleep(100);
+  }
+}
 const end = performance.now() + Number(seconds) * 1000;
 let steps = 0;
 let updates = 0;
@@ -510,8 +535,11 @@ try {
       const name = pick(stepNames);
       history.push(`${name}: ${STEPS[name]!()}`);
     }
-    const args = steps % 3 === 2 ? ["query", "SELECT 1, 'churn'"] : [];
-    const said = run(PROGRAM, ["--root", root, ...args], stateOf("updated"));
+    const question = "SELECT 1, 'churn'";
+    const args = steps % 3 === 2 ? ["query", question] : [];
+    const said = server
+      ? await askServer("/tool/query", { sql: question })
+      : run(PROGRAM, ["--root", root, ...args], stateOf("updated"));
     if (/Incremental/.test(said) && !/full rebuild/.test(said)) updates++;
     run(PROGRAM, ["--root", root, "--full"], stateOf("new"));
     const [ours, wanted] = [rowsOf(stateOf("updated")), rowsOf(stateOf("new"))];
@@ -539,6 +567,11 @@ try {
     break;
   }
 } finally {
+  if (server) {
+    const ended = new Promise((resolve) => server.once("exit", resolve));
+    server.kill();
+    await ended;
+  }
   rmSync(folder, { recursive: true, force: true });
 }
 console.log(`seed ${seedText}: ${steps} steps, ${updates} updates`);
