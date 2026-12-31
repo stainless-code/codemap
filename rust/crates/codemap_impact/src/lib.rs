@@ -28,6 +28,7 @@ mod target_kind;
 mod test_files;
 mod trace;
 mod untied_uses;
+mod uses_as_type;
 mod walk;
 mod words;
 

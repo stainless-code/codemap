@@ -344,7 +344,8 @@ fn find_passed_on(
     let ids = steps.iter().map(|WalkStep { ids, holder, .. }| match holder.as_deref() {
         None => PassedOnIds { ids, unnamed_ids: &[] },
         Some("") => PassedOnIds { ids: &[], unnamed_ids: ids },
-        Some(_) => PassedOnIds { ids: &[], unnamed_ids: &[] },
+        // In Python, the body of a class can name its methods: `items = _items`.
+        Some(_) => PassedOnIds { ids, unnamed_ids: &[] },
     });
     rows(db, &PASSED_ON, [json(&ids.collect::<Vec<_>>())], |row| {
         let found = UseWithoutCall {

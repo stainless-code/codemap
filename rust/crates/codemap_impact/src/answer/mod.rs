@@ -36,6 +36,7 @@ use crate::still_named::StillNamed;
 use crate::subtypes::find_unresolved_subtypes;
 use crate::target_kind::{NoFunction, PropertyKind, read_no_function};
 use crate::test_files::find_test_files;
+use crate::uses_as_type::{find_uses_as_type, is_member_of_type};
 use crate::walk::{
     Backend, BaseMember, CallerWalk, Direction, Directions, Edge, Kind, SkippedBackend, Target,
     Termination, UseAt, Via, WalkOptions, WalkedImpact, WalkedNode, count_kinds, defining_files,
@@ -149,6 +150,9 @@ pub struct ImpactMatch {
     pub via_base: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub by_name: bool,
+    /// A use without a call that only names a type: `shop: Shop`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub as_type: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub not_followed: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -178,6 +182,9 @@ pub struct Summary {
     pub uses_by_name: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uses_without_call: Option<usize>,
+    /// How many of these only name a type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uses_as_type: Option<usize>,
 }
 
 /// Who calls or uses the target, what it calls, and what is behind that.
@@ -255,7 +262,10 @@ fn answer(
         check_importers(db, &walk, is_indexed, gaps)?
     };
 
-    let uses = std::mem::take(&mut doubts.uses);
+    let mut uses = std::mem::take(&mut doubts.uses);
+    if no_function.as_ref().is_none_or(|found| found.may_hold_function) {
+        add_uses_as_type(db, &target_ids, &rows, &mut uses)?;
+    }
     let summary = summarize(&walk, &rows, &uses, property_uses.is_some(), doubts.terminated_by);
     let is_sure = is_indexed && !is_graph_broken && doubts.of_target.is_empty() && uses.is_empty();
     rows.extend(uses);
@@ -373,12 +383,14 @@ fn summarize(
         uses: None,
         uses_by_name: None,
         uses_without_call: None,
+        uses_as_type: None,
     };
     if uses.is_empty() {
         return summary;
     }
     let nodes = rows.len() + uses.len();
     let by_name = uses.iter().filter(|row| row.by_name).count();
+    let as_type = uses.iter().filter(|row| row.is_type()).count();
     Summary {
         nodes,
         max_depth_reached: walk.max_depth_reached.max(1),
@@ -386,6 +398,7 @@ fn summarize(
         uses: are_of_property.then_some(uses.len()),
         uses_by_name: are_of_property.then_some(by_name),
         uses_without_call: (!are_of_property).then_some(uses.len()),
+        uses_as_type: (as_type > 0).then_some(as_type),
         ..summary
     }
 }
@@ -552,6 +565,24 @@ fn check_callers(
     })
 }
 
+/// They hide no caller, so what is known about the callers stays as sure as it was.
+fn add_uses_as_type(
+    db: &Connection,
+    target_ids: &[i64],
+    rows: &[WalkedNode],
+    uses: &mut Vec<WalkedNode>,
+) -> rusqlite::Result<()> {
+    let mut known = places_of_calls(rows);
+    for row in uses.iter_mut() {
+        let (Some(line_start), Some(at)) = (row.line_start, &mut row.used_at) else { continue };
+        let place = Place { file_path: row.file_path.clone(), line_start };
+        at.as_type = is_member_of_type(db, &place, at.column_start)?;
+        known.insert(place);
+    }
+    uses.extend(find_uses_as_type(db, target_ids, &known)?);
+    Ok(())
+}
+
 fn is_class(db: &Connection, symbol_id: Option<i64>) -> rusqlite::Result<bool> {
     has_rows(db, "SELECT 1 FROM symbols WHERE id = ? AND kind = 'class'", [symbol_id])
 }
@@ -560,7 +591,7 @@ fn row_of_use(place: Place, column_start: u32, name: String, by_name: bool) -> W
     WalkedNode {
         line_start: Some(place.line_start),
         by_name,
-        used_at: Some(UseAt { column_start, name }),
+        used_at: Some(UseAt { column_start, name, as_type: false }),
         ..WalkedNode::new(1, Direction::Up, Edge::UsedBy, Kind::Symbol, place.file_path)
     }
 }
@@ -658,7 +689,7 @@ fn rank_of(row: &WalkedNode) -> u8 {
     match group_of(row.edge) {
         Group::Holders => 1,
         Group::Subtypes => 2,
-        Group::Uses => 3,
+        Group::Uses => 3 + u8::from(row.is_type()),
         _ => 0,
     }
 }
@@ -748,13 +779,14 @@ fn with_code(
             line_start: row.line_start,
             via_base: row.via_base,
             by_name: row.by_name,
+            as_type: row.is_type(),
             not_followed: row.not_followed,
             call_lines: Vec::new(),
             calls: None,
             call: None,
             code: None,
         };
-        if let Some(UseAt { column_start, name }) = &row.used_at {
+        if let Some(UseAt { column_start, name, .. }) = &row.used_at {
             let line = row.line_start.unwrap_or(1);
             shown.code = read(&row.file_path, line, *column_start, name);
         } else if let Some(calls) = row.calls.as_ref().filter(|_| row.depth == 1) {
