@@ -132,30 +132,30 @@ By [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done)
 
 **The other 22 known answers,** one by one. Build tags cause every wrong one.
 
-| Question                                                   | Differs because                                                                          |              |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------ |
-| gin: callers of `Default`                                  | One calls the version for another build tag. The answer says that it counts all versions | wrong        |
-| gin: callers of `validate`                                 | The same                                                                                 | wrong        |
-| gin: who implements `Binding`                              | One type that a build tag excludes, and one interface that has `Binding` in it           | wrong        |
-| fzf: users of `proxy_unix.go`                              | Two files for Windows, which has its own version. The answer says that builds differ     | wrong        |
-| fzf: unused functions                                      | Two that only Windows has no use for. The versions for all systems count as one          | missing      |
-| gin: callers of `RouterGroup.PUT`                          | One is listed as possible, not as certain. One more calls an interface, and is marked    | less certain |
-| fzf: callers of `Chunk.IsFull`                             | One is listed as possible, not as certain                                                | less certain |
-| gin: tests that `msgpack.go` reaches                       | The three files have only benchmarks, which `go test` doesn't run                        | no test      |
-| gin: tests that `protobuf.go` reaches                      | The same                                                                                 | no test      |
-| etcd: tests that `leasing/txn.go` reaches                  | The file has only a `TestMain`                                                           | no test      |
-| etcd: tests that `resolver.go` reaches                     | The same                                                                                 | no test      |
-| OpenTelemetry: tests that `observ/doc.go` reaches          | The file has only a helper                                                               | no test      |
-| fsnotify: tests that `debug_freebsd.go` reaches            | One file has only helpers. One more is a test for Solaris, which the judge didn't load   | better       |
-| fsnotify: callers of `Watcher.Add`                         | One more, for Solaris                                                                    | better       |
-| fsnotify: callers of `shared.close`                        | One more, for Solaris                                                                    | better       |
-| fsnotify: who implements `backend`                         | Two more, for Solaris and for systems without one                                        | better       |
-| fsnotify: users of `fsnotify.go`                           | The files of these two                                                                   | better       |
-| gin: callers of `XML.WriteContentType`                     | One more calls an interface, and is marked as "may run another"                          | better       |
-| fzf: callers of `LightWindow.CPrint`                       | 15 more, the same                                                                        | better       |
-| etcd: callers of `EtcdServer.Leader`                       | 6 more, the same                                                                         | better       |
-| etcd: who implements `ServerPeer`                          | One more is an interface that has `ServerPeer` in it                                     | better       |
-| OpenTelemetry: who implements `Float64UpDownCounterOption` | Two more in a module that the judge didn't load, and one interface that has it in it     | better       |
+| Question                                                   | Differs because                                                                                                    |              |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
+| gin: callers of `Default`                                  | One calls the version for another build tag. The answer says that it counts all versions                           | wrong        |
+| gin: callers of `validate`                                 | The same                                                                                                           | wrong        |
+| gin: who implements `Binding`                              | One type that a build tag excludes, and one interface that has `Binding` in it. The answer says that builds differ | wrong        |
+| fzf: users of `proxy_unix.go`                              | Two files for Windows, which has its own version. The answer says that builds differ                               | wrong        |
+| fzf: unused functions                                      | Two that only Windows has no use for. The versions for all systems count as one                                    | missing      |
+| gin: callers of `RouterGroup.PUT`                          | One is listed as possible, not as certain. One more calls an interface, and is marked                              | less certain |
+| fzf: callers of `Chunk.IsFull`                             | One is listed as possible, not as certain                                                                          | less certain |
+| gin: tests that `msgpack.go` reaches                       | The three files have only benchmarks, which `go test` doesn't run                                                  | no test      |
+| gin: tests that `protobuf.go` reaches                      | The same                                                                                                           | no test      |
+| etcd: tests that `leasing/txn.go` reaches                  | The file has only a `TestMain`                                                                                     | no test      |
+| etcd: tests that `resolver.go` reaches                     | The same                                                                                                           | no test      |
+| OpenTelemetry: tests that `observ/doc.go` reaches          | The file has only a helper                                                                                         | no test      |
+| fsnotify: tests that `debug_freebsd.go` reaches            | One file has only helpers. One more is a test for Solaris, which the judge didn't load                             | better       |
+| fsnotify: callers of `Watcher.Add`                         | One more, for Solaris                                                                                              | better       |
+| fsnotify: callers of `shared.close`                        | One more, for Solaris                                                                                              | better       |
+| fsnotify: who implements `backend`                         | Two more, for Solaris and for systems without one                                                                  | better       |
+| fsnotify: users of `fsnotify.go`                           | The files of these two                                                                                             | better       |
+| gin: callers of `XML.WriteContentType`                     | One more calls an interface, and is marked as "may run another"                                                    | better       |
+| fzf: callers of `LightWindow.CPrint`                       | 15 more, the same                                                                                                  | better       |
+| etcd: callers of `EtcdServer.Leader`                       | 6 more, the same                                                                                                   | better       |
+| etcd: who implements `ServerPeer`                          | One more is an interface that has `ServerPeer` in it                                                               | better       |
+| OpenTelemetry: who implements `Float64UpDownCounterOption` | Two more in a module that the judge didn't load, and one interface that has it in it                               | better       |
 
 ### What it costs
 
