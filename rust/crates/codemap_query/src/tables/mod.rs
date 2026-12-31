@@ -8,9 +8,9 @@ mod uncertain;
 pub(crate) mod views;
 
 use codemap_answers::{errors, sql};
-use codemap_db::rusqlite::{self, Connection};
+use codemap_db::rusqlite::{self, Connection, OptionalExtension};
 use codemap_db::{FILE_MENTIONS, has_query_table, while_writable};
-use codemap_impact::add_module_object_uses;
+use codemap_impact::{Doubt, add_module_object_uses};
 use codemap_mentions::{Problem, find_mentions};
 use codemap_modules::find_kept_imports;
 use codemap_project::{Config, Refusal};
@@ -36,6 +36,25 @@ fn message(problem: Problem) -> String {
         Problem::Index(error) => errors::message(&error),
         Problem::Project(Refusal(reason)) => reason,
     }
+}
+
+/// What the lists of unused code know about one name.
+pub(crate) fn uncertain_use(
+    db: &Connection,
+    config: &Config,
+    file: &str,
+    name: &str,
+) -> Result<Option<Doubt>, String> {
+    const DOUBT: &str = "SELECT why, seen_at FROM uncertain_uses
+         WHERE file_path = ? AND name = ? AND used IN ('possibly', 'unknown')";
+    let read = || -> Result<Option<Doubt>, Problem> {
+        add_slow(db, config, DOUBT, None)?;
+        let found = db.query_row(DOUBT, [file, name], |row| {
+            Ok(Doubt { why: row.get(0)?, seen_at: row.get(1)? })
+        });
+        Ok(found.optional()?)
+    };
+    read().map_err(message)
 }
 
 /// Those that say the same for every query to this index.
