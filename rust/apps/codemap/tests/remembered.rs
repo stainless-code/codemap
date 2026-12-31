@@ -8,7 +8,7 @@ use std::env;
 use std::fs::{self, File, Permissions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -56,6 +56,16 @@ impl World {
     fn git(&self, folder: &str, args: &[&str]) {
         let done = self.command("git", folder).args(args).output().unwrap();
         assert!(done.status.success(), "{args:?}: {done:?}");
+    }
+
+    /// From now on, every start of Git is a byte in the file that this gives.
+    fn count_git(&mut self) -> PathBuf {
+        let (path, starts) = (env::var("PATH").unwrap(), self.at("starts"));
+        let count = format!("echo \"$*\" >> '{}'", starts.display());
+        self.write("tools/git", &format!("#!/bin/sh\n{count}\nPATH='{path}' exec git \"$@\"\n"));
+        fs::set_permissions(self.at("tools/git"), Permissions::from_mode(0o755)).unwrap();
+        self.variables.push(("PATH", format!("{}:{path}", self.at("tools").display())));
+        starts
     }
 
     fn serve(&self) -> Server {
@@ -109,10 +119,18 @@ struct Server {
 
 impl Server {
     fn files(&mut self) -> String {
+        self.ask();
+        self.answer()
+    }
+
+    fn ask(&mut self) {
         let params = json!({ "name": "query", "arguments": { "sql": FILES } });
         let message =
             json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
         writeln!(self.input, "{message}").unwrap();
+    }
+
+    fn answer(&mut self) -> String {
         let mut line = String::new();
         self.output.read_line(&mut line).unwrap();
         let reply: Value = serde_json::from_str(&line).unwrap();
@@ -199,11 +217,7 @@ fn settings_in_the_null_device_never_change() {
         if let Some(setting) = setting {
             world.git("app", &["config", setting, "/dev/null"]);
         }
-        let (path, starts) = (env::var("PATH").unwrap(), world.at("starts"));
-        let count = format!("echo >> '{}'", starts.display());
-        world.write("tools/git", &format!("#!/bin/sh\n{count}\nPATH='{path}' exec git \"$@\"\n"));
-        fs::set_permissions(world.at("tools/git"), Permissions::from_mode(0o755)).unwrap();
-        world.variables = vec![("PATH", format!("{}:{path}", world.at("tools").display()))];
+        let starts = world.count_git();
         world.variables.extend(variable.map(|name| (name, "/dev/null".to_owned())));
 
         let mut server = world.serve();
@@ -218,6 +232,73 @@ fn settings_in_the_null_device_never_change() {
         let second = ask();
         assert_eq!([ask(), ask(), ask()], [second; 3], "{variable:?} {setting:?}");
     }
+}
+
+/// How often `work` asks Git for all files.
+fn looks_during(starts: &Path, work: impl FnOnce()) -> usize {
+    let count = || {
+        let starts = fs::read_to_string(starts).unwrap_or_default();
+        starts.split('\n').filter(|start| start.starts_with("ls-files ")).count()
+    };
+    // What was written before is old then.
+    thread::sleep(Duration::from_millis(30));
+    let before = count();
+    work();
+    count() - before
+}
+
+/// The server knows which file has changed. So only its run looks at the project, as a
+/// command does.
+#[test]
+fn after_an_edit_a_server_looks_as_often_as_a_command() {
+    let mut world = World::new(&TWO);
+    world.git("app", &["init", "-q"]);
+    let starts = world.count_git();
+    let mut server = world.serve();
+    for _ in 0..4 {
+        server.files();
+        thread::sleep(Duration::from_millis(30));
+    }
+    world.write("app/src/a.ts", "export const other = 1;\n");
+    let of_server = looks_during(&starts, || drop(server.files()));
+    world.write("app/src/a.ts", "export const another = 1;\n");
+    let of_command = looks_during(&starts, || drop(world.files()));
+    assert!(of_command > 0);
+    assert!(of_server <= of_command, "{of_server}, but {of_command} for a command");
+}
+
+/// The run has nothing to do, so the index keeps the old time.
+#[test]
+fn a_file_that_was_written_as_it_was_starts_one_run() {
+    let mut world = World::new(&TWO);
+    world.git("app", &["init", "-q"]);
+    let starts = world.count_git();
+    let mut server = world.serve();
+    for _ in 0..4 {
+        server.files();
+        thread::sleep(Duration::from_millis(30));
+    }
+    world.write(TWO[0].0, TWO[0].1);
+    assert!(looks_during(&starts, || drop(server.files())) > 0);
+    assert!(looks_during(&starts, || drop(server.files())) > 0);
+    assert_eq!(looks_during(&starts, || drop(server.files())), 0);
+}
+
+#[test]
+fn questions_at_the_same_time_look_once() {
+    let mut world = World::new(&TWO);
+    world.git("app", &["init", "-q"]);
+    world.files();
+    let starts = world.count_git();
+    let mut server = world.serve();
+    let of_one = looks_during(&starts, || drop(server.files()));
+    let mut server = world.serve();
+    let of_six = looks_during(&starts, || {
+        (0..6).for_each(|_| server.ask());
+        let answers: Vec<String> = (0..6).map(|_| server.answer()).collect();
+        assert!(answers.iter().all(|answer| *answer == answers[0]));
+    });
+    assert_eq!(of_six, of_one);
 }
 
 /// The variables of a server stay as they are, so only another one has new ones. It
