@@ -33,6 +33,7 @@ mod rules;
 mod run;
 mod session;
 mod settings;
+mod start;
 mod symbol_code;
 mod update;
 mod worktree;
@@ -63,6 +64,7 @@ pub use open::{
 pub use part::{Choose, Part};
 pub use read::is_known_extension;
 pub use run::{Mode, Problem, run_files, run_full, run_update};
+pub use start::Start;
 pub use symbol_code::{Indexed, Place, SymbolCode, SymbolReader};
 
 /// One line for the person who runs codemap.

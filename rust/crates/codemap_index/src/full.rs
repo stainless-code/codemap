@@ -76,7 +76,7 @@ pub fn index_in_memory(
 
 /// Takes the place of a copy that didn't work out.
 pub(crate) fn write_new_of_commit(
-    CommitToIndex { config, commit, moved }: CommitToIndex,
+    CommitToIndex { config, commit, moved, .. }: CommitToIndex,
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let run = Run::prepare_commit(config, commit, moved);
@@ -135,6 +135,7 @@ struct Run<'a> {
     listed_at: i64,
     started: Instant,
     paths: Vec<String>,
+    is_of_commit: bool,
     /// Nothing for a commit, which has no history.
     churn: Option<Churn>,
     moved: &'a [Moved],
@@ -168,6 +169,7 @@ impl<'a> Run<'a> {
             listed_at,
             started,
             paths,
+            is_of_commit: false,
             churn: Some(churn),
             moved: &[],
             inputs,
@@ -186,6 +188,7 @@ impl<'a> Run<'a> {
             listed_at,
             started: Instant::now(),
             paths: part.files.clone(),
+            is_of_commit: false,
             churn: None,
             moved: &[],
             inputs,
@@ -203,6 +206,7 @@ impl<'a> Run<'a> {
             listed_at,
             started: Instant::now(),
             paths,
+            is_of_commit: true,
             churn: None,
             moved,
             inputs,
@@ -255,7 +259,11 @@ impl<'a> Run<'a> {
         session.phases.enter(Phase::Other);
         rules::store(db, self.config)?;
         session.phases.enter(Phase::Stats);
-        let coverage = modules.write_meta(db, &self.inputs, self.listed_at)?;
+        let coverage = if self.is_of_commit {
+            modules.write_meta_of_commit(db, &self.inputs)?
+        } else {
+            modules.write_meta(db, &self.inputs, self.listed_at)?
+        };
         session.phases.enter(Phase::Churn);
         let is_churn_read = match self.churn {
             Some(churn) => {

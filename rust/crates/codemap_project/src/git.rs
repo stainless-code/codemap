@@ -2,7 +2,7 @@
 //! its version and its settings count.
 
 use std::env;
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -374,6 +374,13 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
     let paths = output.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty());
     let paths = paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect();
     output.status.success().then_some(paths)
+}
+
+/// What a file below `folder` holds in a commit, as Git has stored it.
+pub fn read_at(folder: &Path, commit: &str, path: &str) -> io::Result<Vec<u8>> {
+    let output =
+        command(folder).args(["cat-file", "blob"]).arg(format!("{commit}:./{path}")).output()?;
+    if output.status.success() { Ok(output.stdout) } else { Err(ErrorKind::NotFound.into()) }
 }
 
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those
