@@ -56,6 +56,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/module-object-uses.test.ts
 
+- names that only a type, a test or a path with a variable takes > codemap changes says that a type lost its last use: A type in `import()` counts as an import, so the file has lost its last import, too, and has a row of its own.
 - a module object through two barrels > export * behind export * as: impact names the uses: The call behind `export * as` leads to its function now, so it is a caller and no longer a possible one.
 - a module object through two barrels > export { ns } from behind export * as: impact names the uses: The same.
 - the message about modules that are handed on > counts the exports that nothing takes by name: `query` says how many rows are left out and why, for every reason and in one form (`@codemap/left-out`). `include_uncertain=1` lists the rows, and `seen_at` names each place. `rust/apps/codemap/tests/how_sure.rs` holds the new answer.
@@ -194,6 +195,20 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 ### src/cli/cmd-rename-report.test.ts
 
 - codemap rename lists what it leaves alone > only what an unbuilt package entry can hold: `"own"` leads to `a.ts`, which the condition `source` names, so the use in `use.ts` is renamed and no longer only named.
+
+### src/application/boundary-rules.test.ts
+
+- boundary_rules — schema + reconciler > rule-violations recipe matches the resolved target of an import via GLOB: The line is `line_start` now, as in every other recipe.
+
+### src/cli/cmd-call-sites.test.ts
+
+- every call has its own row > reports each banned call, except on an ignored line: The line is `line_start` now, as in every other recipe.
+
+### src/cli/cmd-import-rules.test.ts
+
+- import and call rules in one recipe > answers all kinds of rules, or one: The line is `line_start` now, as in every other recipe.
+- import and call rules in one recipe > lets a param win over the one of the outcome command: The line is `line_start` now, as in every other recipe.
+- import and call rules in one recipe > reports a boundary at the line of each import, also of lazy ones: The line is `line_start` now, as in every other recipe.
 
 ## Looks into the TypeScript process
 
