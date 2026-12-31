@@ -83,6 +83,7 @@ pub(super) fn answer(
         summary,
         possible_calls: None,
         not_checked: None,
+        still_named: None,
     }))
 }
 

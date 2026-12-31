@@ -3,6 +3,7 @@
 
 mod copied_imports;
 mod cut;
+mod in_components;
 mod member_calls;
 mod missing;
 pub(crate) mod uncertain;
@@ -11,6 +12,7 @@ mod unmeasured;
 mod unread;
 mod unsafe_list;
 mod untied;
+mod wrong_names;
 mod wrong_paths;
 
 use codemap_answers::Row;
@@ -86,7 +88,10 @@ impl Prepared<'_> {
         let mut notices = Notices {
             not_measured: missing.iter().find(|one| one.is_blind).map(|one| one.message.clone()),
             messages: missing.into_iter().map(|one| one.message).collect(),
-            left_out: self.judged().map_err(Problem::Refused)?.and_then(uncertain::left_out),
+            left_out: self
+                .judged()
+                .map_err(Problem::Refused)?
+                .and_then(|judged| uncertain::left_out(question, judged)),
             wrong_setting: None,
         };
         let is_empty = || Ok(self.rows()?.is_empty());
@@ -94,6 +99,15 @@ impl Prepared<'_> {
             if missing.is_blind && notices.not_measured.is_none() {
                 notices.not_measured = Some(missing.message.clone());
                 notices.wrong_setting = Some(setting);
+            }
+            notices.messages.push(missing.message);
+        }
+        if notices.wrong_setting.is_none()
+            && let Some(missing) = wrong_names::find(question, db, is_empty)?
+        {
+            if missing.is_blind && notices.not_measured.is_none() {
+                notices.not_measured = Some(missing.message.clone());
+                notices.wrong_setting = Some("params");
             }
             notices.messages.push(missing.message);
         }
@@ -107,6 +121,7 @@ impl Prepared<'_> {
         if notices.wrong_setting != Some("params") {
             messages.extend(untied::uses(question, db)?);
         }
+        messages.extend(in_components::find(question, db, config)?);
         messages.extend(copied_imports::find(question, db)?);
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);

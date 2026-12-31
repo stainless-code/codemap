@@ -15,7 +15,7 @@ actions:
     description: "Each row is one export statement name (`file_path:line_start:column_start`). `is_re_export = 1` rows also say where the re-export ends (`to_file`, `to_name`); `truncated = 1` means it could not be followed to a definition."
 ---
 
-Direct export and re-export positions when tracing how a binding leaves its module, and where a barrel binding is defined.
+Where a name is exported, in the file that defines it and in each file that passes it on.
 
 List every export site of a named binding: direct exports, re-exports (`export { x } from 'mod'`) and `export * from 'mod'` statements that pass the name on.
 

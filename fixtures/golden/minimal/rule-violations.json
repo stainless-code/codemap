@@ -1,7 +1,6 @@
 [
   {
     "file_path": "src/consumer.ts",
-    "line": 38,
     "line_start": 38,
     "rule_name": "no-console-debug",
     "kind": "banned-call",
@@ -13,7 +12,6 @@
   },
   {
     "file_path": "src/components/shop/ProductCard.tsx",
-    "line": 2,
     "line_start": 2,
     "rule_name": "components-no-date-util",
     "kind": "banned-import",
@@ -25,7 +23,6 @@
   },
   {
     "file_path": "src/components/shop/ShopButton.tsx",
-    "line": 2,
     "line_start": 2,
     "rule_name": "components-no-date-util",
     "kind": "banned-import",
@@ -37,7 +34,6 @@
   },
   {
     "file_path": "src/components/shop/ApiBridge.tsx",
-    "line": 1,
     "line_start": 1,
     "rule_name": "ui-no-api",
     "kind": "boundary",

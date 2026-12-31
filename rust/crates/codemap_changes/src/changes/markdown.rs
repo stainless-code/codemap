@@ -3,7 +3,7 @@
 use codemap_impact::Place;
 use codemap_modules::imported_name;
 use codemap_text::js;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 
 use super::facts::is_added_without_use_outside;
 use super::{
@@ -444,7 +444,10 @@ fn describe_added(facts: &DeclarationFacts) -> String {
 
 fn describe_uses(facts: &DeclarationFacts) -> String {
     let uses = &facts.used_in;
-    let mut text = if uses.places.is_empty() {
+    let may_be_used = !facts.possible_uses.through_unresolved.is_empty();
+    let mut text = if uses.places.is_empty() && may_be_used {
+        "no certain use outside of tests found".to_owned()
+    } else if uses.places.is_empty() {
         "no use outside of tests found".to_owned()
     } else {
         let used = if facts.change == Kind::Removed { "was used" } else { "used" };
@@ -470,7 +473,13 @@ fn describe_possible_uses(facts: &DeclarationFacts) -> String {
     }
     let places =
         if count == first.len() { format!(": {}", first_of(first, LISTED)) } else { String::new() };
-    if matches!(&*facts.kind, "getter" | "method" | "setter") {
+    let through = &facts.possible_uses.through_unresolved;
+    if !through.is_empty() {
+        let lead = if through.len() == 1 { "leads" } else { "lead" };
+        let files = plural(count, "file");
+        let through = first_of(through, LISTED);
+        format!(", may be used in {files} through {through}, which {lead} to no file{places}")
+    } else if matches!(&*facts.kind, "getter" | "method" | "setter") {
         format!(", {} of that name on an unknown class{places}", plural(count, "call"))
     } else {
         let take = if count == 1 { "takes" } else { "take" };
@@ -584,6 +593,16 @@ fn describe_unknown(ChangeFacts { list, lost_last_use, unknown, .. }: &ChangeFac
             }
         }
         lines.push(format!("Imports that lead to no file: {}", first_of(&sources, LISTED)));
+    }
+    if let [first, ..] = &unknown.may_import_change[..] {
+        let files: IndexSet<&str> =
+            unknown.may_import_change.iter().map(|import| &*import.file_path).collect();
+        lines.push(format!(
+            "Imports that lead to no file and may mean a changed one, in {}, such as {} in {}",
+            plural(files.len(), "file"),
+            code(&first.source),
+            code(&first.file_path)
+        ));
     }
     if list.iter().any(|listed| !listed.package_entries.is_empty())
         || lost_last_use.iter().any(|lost| !lost.package_entries.is_empty())

@@ -1,12 +1,11 @@
 use codemap_db::rusqlite::{self, params};
-use codemap_impact::ENTRY_NAME;
+use codemap_impact::{ENTRY_NAME, has_test_name};
 use indexmap::IndexMap;
 use rustc_hash::FxHashMap;
 
 use super::{LostUse, Search, Users, read_grouped};
 use crate::changes::Problem;
 use crate::changes::compare::Side;
-use crate::changes::nearest_test::is_test_by_name;
 use crate::changes::unread::Sought;
 use crate::sql::{list, rows};
 
@@ -40,7 +39,7 @@ impl Search<'_, '_> {
         for path in present {
             let users = importers_now.of(now, &path);
             // A test runs on its own.
-            if users.files.is_empty() && !is_test_by_name(&path) && !has_suite.exists([&path])? {
+            if users.files.is_empty() && !has_test_name(&path) && !has_suite.exists([&path])? {
                 unused.push((path, users));
             }
         }

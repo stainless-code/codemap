@@ -5,7 +5,9 @@
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports};
-use codemap_mentions::{Problem, find_name_mentions, find_word_mentions};
+use codemap_mentions::{
+    LookedFor, Problem, find_looked_for, find_name_mentions, find_word_mentions,
+};
 use codemap_modules::PythonModules;
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
@@ -34,6 +36,7 @@ pub(super) fn fill(
     db.execute_batch(UNCERTAIN_USES)?;
     db.execute_batch(FILES)?;
     db.execute_batch(include_str!("loaded_files.sql"))?;
+    add_looked_for(db, config)?;
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_lost_imports(db, config)?;
     if !config.python {
@@ -54,6 +57,17 @@ pub(super) fn fill(
         insert.execute([name])?;
     }
     db.execute_batch(include_str!("uncertain.sql"))?;
+    Ok(())
+}
+
+fn add_looked_for(db: &Connection, config: &Config) -> Result<(), Problem> {
+    let mut insert = db.prepare(
+        "INSERT OR IGNORE INTO temp.uncertain_files
+         VALUES (?, 'possibly', 'loaded_by_computed_name', ?)",
+    )?;
+    for LookedFor { path, seen_at } in find_looked_for(db, config)? {
+        insert.execute((path, seen_at))?;
+    }
     Ok(())
 }
 

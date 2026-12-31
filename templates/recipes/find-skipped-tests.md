@@ -11,7 +11,7 @@ actions:
     description: "`only`: the other tests of the file may not run. `skipped` and `todo`: this test doesn't run. `conditional`: it runs or not, depending on the condition."
 ---
 
-Skipped, focused, and todo test declarations when checking which tests will run.
+Tests that are skipped, only planned, or marked to run alone.
 
 `status` is one of:
 

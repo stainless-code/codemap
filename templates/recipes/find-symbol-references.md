@@ -35,9 +35,9 @@ actions:
     command: codemap apply rename-preview --params old={{name}},new=NEW,define_in={{file_path}} --dry-run
 ---
 
-References bound to a specific definition when distinguishing uses from same-name shadows.
+Every use of one definition, without other things that have the same name.
 
-Every reference that resolves to a specific symbol — name + definition file. Unlike `find-references` (which is name-keyed), this is **bindings-precise**: same-name shadows and different-source imports are filtered out. For a member of a class or interface it lists the calls whose class is known from the code (`this.save()`, `store.save()` with `store: Store` or `store: Pick<Store, "save">`); other calls and uses without a call (`this.count + 1`) are not tied to it. `codemap impact save --in <file>` names the other calls that may lead there. For a `#private` member, `scope_kind` and `scope_owner` name the calling function, not a callback inside it.
+`name` and `file_path` name the definition. A variable that hides it, and an import of the same name from elsewhere, are no uses of it. For a member of a class or interface it lists the calls whose class is known from the code (`this.save()`, `store.save()` with `store: Store` or `store: Pick<Store, "save">`); other calls and uses without a call (`this.count + 1`) are not tied to it. `codemap impact save --in <file>` names the other calls that may lead there. For a `#private` member, `scope_kind` and `scope_owner` name the calling function, not a callback inside it.
 
 ```bash
 codemap query --recipe find-symbol-references \

@@ -32,7 +32,7 @@ actions:
     description: "No call or read of this exported function was found, and `why` says what was. With `used` = `possibly` or `unknown`, look at `seen_at` before you remove it. `coverage_pct` 0 means that the measured tests never ran it, null that coverage was not measured for it."
 ---
 
-Exported functions with no caller or read in the index and no measured coverage above 0%, such as when looking for dead code.
+Exported functions that nothing in the project calls or reads, and that no test runs as far as coverage says.
 
 Combines two evidence axes:
 

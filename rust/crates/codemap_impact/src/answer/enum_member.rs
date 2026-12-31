@@ -35,8 +35,7 @@ pub(super) fn answer(
     else {
         return Ok(None);
     };
-    let is_symbol = "SELECT 1 FROM symbols WHERE name = ? AND parent_name = ?";
-    if has_rows(db, is_symbol, [name, holder])? {
+    if has_rows(db, "SELECT 1 FROM symbols WHERE name = ? AND parent_name = ?", [name, holder])? {
         return Ok(None);
     }
     let mut enums = find_enums(db, holder, name)?;
@@ -94,6 +93,7 @@ pub(super) fn answer(
         is_sure: false,
         not_checked: not_checked.as_ref(),
         no_function: None,
+        still_named: None,
         are_uses_cut: false,
     };
     let mut answer = reach.describe();
@@ -129,5 +129,6 @@ pub(super) fn answer(
         summary,
         possible_calls: None,
         not_checked,
+        still_named: None,
     }))
 }

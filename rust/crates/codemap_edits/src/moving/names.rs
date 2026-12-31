@@ -1,5 +1,6 @@
 //! The names of modules that a move changes.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -7,10 +8,11 @@ use codemap_modules::paths::{folder_of, join, name_of};
 use codemap_modules::{Example, ImportKind, Modules, Unnamed};
 use codemap_project::paths::way;
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
 
 use super::answer::{ChangedName, LeftAlone, MovedFile};
+use super::mentions::is_code;
 use super::plan::Plan;
 use super::read::{File, Name};
 use crate::ask::Ask;
@@ -34,6 +36,8 @@ pub(super) struct Found {
     pub(super) left_alone: Vec<LeftAlone>,
     /// Every name of a module in the files that were read: file, line, column.
     pub(super) known: FxHashSet<(String, u32, u32)>,
+    /// Names such as `@/lib/a` that led to a moved file, and lead there no more.
+    pub(super) lost: BTreeMap<String, String>,
 }
 
 /// What becomes of a name.
@@ -46,15 +50,21 @@ enum Then {
 impl Names<'_> {
     pub(super) fn find(&self) -> Found {
         let root = self.root;
+        let targets = self.targets();
+        let unrelated = self.unrelated(&targets);
         let files: Vec<File> = self
-            .files_to_read()
+            .files_to_read(&targets)
             .into_par_iter()
             .filter_map(|path| File::read(root, path))
             .collect();
         let mut found = Found::default();
         for file in &files {
+            let unrelated = unrelated.get(&file.path).filter(|_| !self.plan.moves(&file.path));
             for name in &file.names {
                 found.known.insert((file.path.clone(), name.line, name.column));
+                if unrelated.is_some_and(|names| names.contains(&name.text)) {
+                    continue;
+                }
                 self.decide(file, name, &mut found);
             }
         }
@@ -82,6 +92,15 @@ impl Names<'_> {
             Then::LeftAlone(reason) => return leave(&name.text, reason),
             Then::Becomes(new_name) => new_name,
         };
+        if let By::Import(kind) = name.by
+            && !is_way(&name.text)
+            && is_code(&file.path)
+            && let Some(target) = self.before.resolve(&file.path, &name.text, kind)
+            && self.plan.moves(&target)
+        {
+            let text = name.text.split('?').next().unwrap_or(&name.text);
+            found.lost.insert(text.to_owned(), target);
+        }
         let Some((written, quote)) = name.written.as_ref().filter(|_| file.is_utf8) else {
             let why = if file.is_utf8 { "it isn't one text" } else { "the file isn't UTF-8" };
             return leave(&name.text, format!("it should be {new_name}, but {why}"));
@@ -237,8 +256,8 @@ impl Names<'_> {
 
     /// Those that import a moved file or are one, and those that may name one in
     /// a way that the index doesn't know.
-    fn files_to_read(&self) -> Vec<String> {
-        let targets = json!(self.targets()).to_string();
+    fn files_to_read(&self, targets: &[String]) -> Vec<String> {
+        let targets = json!(targets).to_string();
         let mut files: FxHashSet<String> = self
             .ask
             .texts(
@@ -279,6 +298,33 @@ impl Names<'_> {
         let mut files: Vec<String> = files.into_iter().collect();
         files.sort_unstable();
         files
+    }
+
+    /// Names in each file that lead to none of these files, as the index says. To
+    /// ask the resolver about all names of a large project would take many seconds.
+    fn unrelated(&self, targets: &[String]) -> FxHashMap<String, FxHashSet<String>> {
+        let targets: FxHashSet<&str> = targets.iter().map(String::as_str).collect();
+        let known: Vec<(String, String, String)> = self.ask.list(
+            "SELECT file_path, source, resolved_path FROM imports WHERE resolved_path IS NOT NULL",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        );
+        let mut unrelated: FxHashMap<String, FxHashSet<String>> = FxHashMap::default();
+        let mut related = Vec::new();
+        for (file, name, target) in known {
+            if targets.contains(&*target) {
+                related.push((file, name));
+            } else {
+                unrelated.entry(file).or_default().insert(name);
+            }
+        }
+        // `import` and `require` can lead to two files.
+        for (file, name) in related {
+            if let Some(names) = unrelated.get_mut(&file) {
+                names.remove(&name);
+            }
+        }
+        unrelated
     }
 
     /// The moved files, and those that a new neighbour could stand in front of:

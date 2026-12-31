@@ -777,6 +777,20 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A call with a type around the name is a call",
+    added: { calls: (_, hasTwin) => !hasTwin },
+  },
+  {
+    name: "What a tagged template gives is a result",
+    columns: Object.fromEntries(
+      ["symbols.value_type", "calls.receiver_type"].map((column) => [
+        column,
+        (before: unknown, after: unknown) =>
+          before === null && /^\[.*,\[\][\],]/.test(String(after)),
+      ]),
+    ),
+  },
+  {
     name: "`typeof name` in a type is marked",
     columns: {
       "references.is_qualifier": (before, after, { kind }) =>
@@ -927,7 +941,7 @@ export const KEYS: Record<string, readonly string[]> = {
   imports: ["file_path", "source", "kind", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
   import_specifiers: ["file_path", "local_name", "source", "line"],
-  package_entries: ["declared_in", "kind", "subpath", "file_path"],
+  package_entries: ["declared_in", "kind", "subpath"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
   runtime_markers: ["file_path", "kind", "line_start", "column_start"],
   scopes: ["file_path", "local_id"],

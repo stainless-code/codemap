@@ -1,6 +1,8 @@
 //! Places that name a moved file and that aren't imports: paths in configs,
 //! scripts and texts, patterns, and imports put together at run time.
 
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
@@ -38,6 +40,10 @@ pub(super) struct Mentions<'a> {
     pub(super) after: &'a Modules,
     /// The names of modules that somebody has decided about: file, line, column.
     pub(super) known: &'a FxHashSet<(String, u32, u32)>,
+    /// Names that imports had for the moved files.
+    pub(super) lost: &'a BTreeMap<String, String>,
+    /// Modules of Python, such as `app.tools`, with their files.
+    pub(super) python: &'a BTreeMap<String, String>,
 }
 
 /// What a thread needs.
@@ -49,6 +55,11 @@ struct Search<'a> {
     stem: &'a str,
     name: &'a str,
     in_quotes: Regex,
+    import_names: Option<Regex>,
+    /// Those that lead to another file from somewhere else.
+    shared: FxHashSet<String>,
+    python: Option<Regex>,
+    python_files: &'a BTreeMap<String, String>,
 }
 
 /// A text in a file that may mean a moved one.
@@ -64,6 +75,11 @@ enum Why {
     Reason(String),
     /// The resolver has to say whether it is one.
     MaybeModule,
+    /// An import name in a text. If it is shared, the resolver has to say what it
+    /// means there.
+    ImportName {
+        is_shared: bool,
+    },
     /// The start of a module that is put together at run time.
     MaybeStart,
 }
@@ -82,6 +98,7 @@ impl Mentions<'_> {
         );
         let (stem, _) = split_ending(&self.plan.from);
         let name = name_of(stem);
+        let import_names = self.import_names();
         let search = Search {
             root: self.root,
             plan: self.plan,
@@ -92,6 +109,10 @@ impl Mentions<'_> {
                 r#"["'`]([^"'`\s]*/{}(?:[./?][^"'`\s]*)?)["'`]"#,
                 regex::escape(name)
             )),
+            shared: self.shared_among(&import_names),
+            import_names: any_of(import_names.iter()),
+            python: any_of(self.python.keys()),
+            python_files: self.python,
         };
         let found: Vec<Mention> = files
             .par_iter()
@@ -110,6 +131,12 @@ impl Mentions<'_> {
                     Some(path) => format!("it names {path}"),
                     None => continue,
                 },
+                Why::ImportName { is_shared } => {
+                    match self.named_in_text(&file, &text, is_shared) {
+                        Some(path) => format!("it names {path}"),
+                        None => continue,
+                    }
+                }
                 Why::MaybeStart if self.may_start(&file, &text) => self.may_load(),
                 Why::MaybeStart => continue,
             };
@@ -125,6 +152,52 @@ impl Mentions<'_> {
         let led = self.after.resolve(self.plan.place_of(file), text, ImportKind::Import);
         let is_lost = self.plan.moves(&path) && led.as_deref() != Some(self.plan.place_of(&path));
         is_lost.then_some(path)
+    }
+
+    /// The moved file or folder that an import name in a text means.
+    fn named_in_text(&self, file: &str, text: &str, is_shared: bool) -> Option<String> {
+        if self.before.resolve(file, text, ImportKind::Import).is_some() {
+            return self.module_named(file, text);
+        }
+        (!is_shared).then(|| self.plan.from.clone())
+    }
+
+    /// What imports called the moved file, or the moved folder: `@app/lib` if
+    /// `@app/lib/a` led to a file in it.
+    fn import_names(&self) -> BTreeSet<String> {
+        let name_of_folder = |name: &str, path: &str| {
+            let below = path.strip_prefix(&*self.plan.from)?.strip_prefix('/')?;
+            let cut = |end: &str| name.strip_suffix(end)?.strip_suffix('/').map(str::to_owned);
+            cut(below).or_else(|| cut(below.strip_suffix("/index")?))
+        };
+        let names = self.lost.iter().map(|(name, path)| {
+            let (name, path) = (split_ending(name).0, split_ending(path).0);
+            name_of_folder(name, path).unwrap_or_else(|| name.to_owned())
+        });
+        // Without a slash, it can be any word.
+        names.filter(|name| name.contains('/')).collect()
+    }
+
+    /// Two packages can each have an `@/lib/a`.
+    fn shared_among(&self, names: &BTreeSet<String>) -> FxHashSet<String> {
+        if names.is_empty() {
+            return FxHashSet::default();
+        }
+        let others = self.ask.list(
+            "SELECT DISTINCT source, resolved_path FROM imports
+             WHERE resolved_path IS NOT NULL AND source NOT LIKE '.%'",
+            [],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        );
+        let mut shared = FxHashSet::default();
+        for (source, _) in others.iter().filter(|(_, path)| !self.plan.moves(path)) {
+            let folders = source.match_indices('/').map(|(slash, _)| &source[..slash]);
+            let folders = folders.filter(|_| self.plan.is_folder);
+            let named =
+                folders.chain([split_ending(source).0]).filter(|name| names.contains(*name));
+            shared.extend(named.map(str::to_owned));
+        }
+        shared
     }
 
     fn may_load(&self) -> String {
@@ -154,6 +227,10 @@ impl Search<'_> {
         let mut found = Found { file: path, text: &text, lines: None, places: Vec::new() };
         if text.contains(self.name) {
             self.find_paths(&mut found);
+        }
+        if is_text(path) {
+            self.find_import_names(&mut found);
+            self.find_python_names(&mut found);
         }
         if is_code(path) {
             self.find_modules(&mut found);
@@ -245,11 +322,7 @@ impl Search<'_> {
     fn end_of_path(&self, file: &str, text: &str, start: usize, end: usize) -> Option<usize> {
         let rest = &text[end..];
         let (end, has_ending) = if self.plan.is_folder {
-            let inside = rest
-                .starts_with('/')
-                .then(|| rest.find(|c| !(is_in_path(c) || matches!(c, '/' | '*'))));
-            let length = inside.map_or(0, |end| end.unwrap_or(rest.len()));
-            (end + length, false)
+            (end + length_below(rest), false)
         } else {
             let mut endings = written_endings(&self.plan.from).into_iter();
             let ending = endings.find(|ending| rest.strip_prefix(ending).is_some_and(is_end));
@@ -262,13 +335,59 @@ impl Search<'_> {
         let is_quote = |c| matches!(c, '"' | '\'' | '`');
         let is_quoted = text[..start].ends_with(is_quote) && text[end..].starts_with(is_quote);
         let has_slash = text[start..end].contains('/');
-        let is_path = match (is_code(file), self.plan.is_folder) {
-            (true, false) => is_quoted && (has_slash || has_ending) || has_slash && has_ending,
-            (true, true) => is_quoted && has_slash,
-            (false, false) => has_slash || has_ending,
-            (false, true) => has_slash || is_quoted,
+        let is_path = match (is_text(file), self.plan.is_folder) {
+            (false, false) => is_quoted && (has_slash || has_ending) || has_slash && has_ending,
+            (false, true) => is_quoted && has_slash,
+            (true, false) => has_slash || has_ending,
+            (true, true) => has_slash || is_quoted && is_config(file),
         };
         is_path.then_some(end)
+    }
+
+    /// `import { a } from "@app/lib/a"` in the code of a guide.
+    fn find_import_names(&self, found: &mut Found) {
+        let Some(names) = &self.import_names else { return };
+        let text = found.text;
+        for name in names.find_iter(text) {
+            if text[..name.start()].ends_with(|c| is_in_path(c) || c == '/') {
+                continue;
+            }
+            let rest = &text[name.end()..];
+            let length = if self.plan.is_folder {
+                length_below(rest)
+            } else {
+                let mut endings = written_endings(&self.plan.from).into_iter();
+                let ending = endings.find(|ending| rest.strip_prefix(ending).is_some_and(is_end));
+                ending.map_or(0, str::len)
+            };
+            if is_end(&rest[length..]) {
+                let is_shared = self.shared.contains(name.as_str());
+                found.add(name.start(), name.end() + length, Why::ImportName { is_shared });
+            }
+        }
+    }
+
+    /// `patch("app.tools.run")`, and `app.tools:main` in a config. In code, only
+    /// texts count: `app.tools` can be a part of any object there.
+    fn find_python_names(&self, found: &mut Found) {
+        let Some(names) = &self.python else { return };
+        let text = found.text;
+        let is_code = codemap_python::is_python(found.file, "");
+        for name in names.find_iter(text) {
+            let before = text[..name.start()].chars().next_back();
+            let is_start = if is_code {
+                matches!(before, Some('"' | '\''))
+            } else {
+                !before.is_some_and(|c| is_in_path(c) || c == '/')
+            };
+            let rest = &text[name.end()..];
+            let is_whole = rest.starts_with('.') && !rest.starts_with(".py")
+                || !rest.starts_with(|c| is_in_path(c) || c == '/');
+            if is_start && is_whole {
+                let path = &self.python_files[name.as_str()];
+                found.add(name.start(), name.end(), Why::Reason(format!("it names {path}")));
+            }
+        }
     }
 
     /// `load("@/pages/a")`, and starts such as `` `./pages/${name}` ``.
@@ -456,6 +575,23 @@ impl Found<'_> {
     }
 }
 
+/// The longest one counts where several begin.
+fn any_of<'n>(names: impl Iterator<Item = &'n String>) -> Option<Regex> {
+    let mut names: Vec<String> = names.map(|name| regex::escape(name)).collect();
+    names.sort_by_key(|name| Reverse(name.len()));
+    (!names.is_empty()).then(|| regex(&names.join("|")))
+}
+
+/// The rest of a path behind the name of a folder: `/a.ts` or `/**`.
+fn length_below(rest: &str) -> usize {
+    if !rest.starts_with('/') {
+        return 0;
+    }
+    let end = rest.find(|c| !(is_in_path(c) || matches!(c, '/' | '*')));
+    // The dot at the end of a sentence.
+    rest[..end.unwrap_or(rest.len())].trim_end_matches('.').len()
+}
+
 /// `../lib/a` from `src` to `lib/a`.
 fn way(folder: &str, path: &str) -> String {
     let folder = if folder == "." { "" } else { folder };
@@ -486,13 +622,19 @@ fn is_in_path(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '@' | '~' | '$' | '#')
 }
 
-/// `src/a.ts.` at the end of a sentence ends before the dot.
+/// `src/a.ts.` at the end of a sentence ends before the dot, and `src/a.ts#L12`
+/// before the line.
 fn is_end(rest: &str) -> bool {
     let rest = rest.strip_prefix('.').unwrap_or(rest);
-    !rest.starts_with(|c| is_in_path(c) || c == '/')
+    !rest.starts_with(|c| is_in_path(c) && c != '#' || c == '/')
 }
 
-fn is_code(path: &str) -> bool {
+/// A file with words in it. In MDX, they stand between the code.
+fn is_text(path: &str) -> bool {
+    !is_code(path) || name_of(path).rsplit_once('.').is_some_and(|(_, ending)| ending == "mdx")
+}
+
+pub(super) fn is_code(path: &str) -> bool {
     !split_ending(path).1.is_empty() || has_script_parts(path)
 }
 

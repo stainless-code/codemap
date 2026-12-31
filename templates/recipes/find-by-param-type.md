@@ -16,9 +16,7 @@ actions:
     description: "Every function/method/arrow with a parameter whose type annotation mentions this type; `type_text` is the whole annotation. The recipe `find-symbol-references` lists the callers."
 ---
 
-Parameters with matching type annotations when finding functions that accept a particular type.
-
-Every parameter whose type annotation contains the given text as a whole word. Powers "find everything that takes a `User`" / "find every fn taking `Promise<...>`" / "find callers of a deprecated type" workflows.
+Functions that take a certain type, by the text of the annotation of each parameter.
 
 ```bash
 codemap query --recipe find-by-param-type --params type_text=ClientConfig

@@ -36,9 +36,9 @@ actions:
     command: codemap apply migrate-deprecated --params symbol={{symbol}},replacement={{replacement}} --dry-run --force
 ---
 
-Usage replacement edit rows when migrating callers away from a deprecated identifier.
+Edits that replace every use of a deprecated name with another name.
 
-Diff-shape rows to **migrate usages** of a deprecated symbol to a replacement identifier. Pairs with read-only [`deprecated-symbols`](./deprecated-symbols.sql) for discovery.
+[`deprecated-symbols`](./deprecated-symbols.md) lists what is deprecated. `codemap apply` writes the edits.
 
 ```bash
 codemap query --recipe deprecated-symbols --format diff-json

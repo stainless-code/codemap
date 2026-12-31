@@ -1,9 +1,14 @@
 //! Which test files a change concerns, by what they import.
 
+mod by_path;
 mod computed;
+mod conditions;
+mod configs;
 mod gone;
 mod known;
 mod loaded;
+mod named;
+mod setups;
 mod test_reads;
 mod updates;
 mod walk;
@@ -26,7 +31,7 @@ use crate::aliases::aliases_that_may_lead_to;
 use crate::coverage::ResolutionCoverage;
 use crate::module_objects::patterns::find_loads;
 use crate::place::Place;
-use crate::sql::has_rows;
+use crate::sql::{has_rows, rows};
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
 use computed::ComputedLoads;
@@ -37,7 +42,7 @@ pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_wit
 
 const DEFAULT_MAX_DEPTH: u32 = 50;
 
-/// These alone are tests with `test_glob_only`.
+/// A file with such a name is a test, whatever is in it.
 const TEST_ENDINGS: [&str; 22] = [
     ".test.ts",
     ".test.tsx",
@@ -133,8 +138,8 @@ pub struct AffectedTest {
     /// The import that only says which package the test needs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub package_fallback: Option<String>,
-    /// The `conftest.py` or `__init__.py` on the way that pytest or Python loads by
-    /// itself. No import leads to the test.
+    /// What is loaded for the test without an import that leads to it: a setup file
+    /// or the config of the test runner, a `conftest.py`, or an `__init__.py`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loaded_through: Option<String>,
 }
@@ -193,12 +198,7 @@ impl TestFilter<'_> {
         if self.is_glob_only {
             return Ok(self.takes_name(file));
         }
-        let is_named = match self.glob {
-            Some(glob) => glob::matches(glob, file),
-            // The endings with `c` and `m` count only with `test_glob_only`.
-            None => TEST_ENDINGS[..12].iter().any(|end| file.ends_with(end)),
-        };
-        Ok(is_named || has_suite()?)
+        Ok(self.takes_name(file) || has_suite()?)
     }
 
     /// For a test that `testReads` names, which needs no usual name.
@@ -291,24 +291,22 @@ fn answer(
     let mut gone = find_gone_files(db, root, modules, changed)?;
     gone.add_unindexed(db, modules, changed)?;
     let updates = updates::find(db, project, question)?;
-    for (path, files) in &updates.importers {
-        gone.importers.entry(path.clone()).or_default().extend(files.iter().cloned());
-    }
+    gone.add_importers(updates.importers.clone());
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
     let mut tests = Tests::default();
+    let paths = paths_of(db)?;
     let asked = question.packages.iter().map(|name| updates::asked_key(name));
     let start: Vec<String> = changed.iter().cloned().chain(asked).collect();
-    let walk = Walk::along(db, project, question, &start, &gone, max_depth)?;
-    for test in walk.tests {
-        tests.add(test);
-    }
-    let importers = gone.importers.values().flatten();
+    let walk = Walk::through_all(db, project, question, &paths, &start, &mut gone, max_depth)?;
+    tests.extend(walk.tests);
+    let importers = start.iter().filter_map(|file| gone.importers.get(file)).flatten();
     let from: Vec<String> = changed.iter().chain(importers).cloned().collect();
     let is_known = |file: &str| tests.0.contains_key(file);
     let is_test = |file: &str| filter.takes(file, || has_suite(db, file));
-    for test in loaded::find_tests(db, &from, max_depth, &is_known, &is_test)? {
-        tests.add(test);
-    }
+    let mut loaded = loaded::find_tests(db, &from, max_depth, &is_known, &is_test)?;
+    let setups = setups::find(db, root, &paths, &walk.reached, max_depth, &is_known, &is_test)?;
+    loaded.extend(setups.tests);
+    tests.extend(loaded);
     let linked = tests.in_order();
 
     let reads = test_reads::assess(root, test_reads, changed, &filter);
@@ -332,10 +330,12 @@ fn answer(
         None
     };
 
+    let reached: Vec<String> = walk.reached.keys().cloned().collect();
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
     open_ends.extend(possible_loads(&walk.possible_loads));
-    open_ends.extend(open_aliases(&aliases_that_may_lead_to(db, modules, &walk.files)?));
+    open_ends.extend(open_aliases(&aliases_that_may_lead_to(db, modules, &reached)?));
     open_ends.extend(updates.open_ends.iter().cloned());
+    open_ends.extend(setups.open_ends);
     open_ends.extend(unfollowed.as_ref().map(|files| {
         format!(
             "codemap affected: nothing follows the imports in {files} of this change yet, so tests that concern {} may be missing.",
@@ -361,7 +361,7 @@ fn answer(
         },
         coverage: AffectedCoverage::full(indexed_files),
         package_updates: updates.packages.clone(),
-        warnings: open_ends.into_iter().chain(doubt).chain(reads.warnings).collect(),
+        warnings: open_ends.iter().cloned().chain(doubt).chain(reads.warnings).collect(),
     };
     Ok(Affected {
         answer: Description {
@@ -373,6 +373,7 @@ fn answer(
             cut_at: walk.is_cut.then_some(max_depth),
             unfollowed: if is_all_unfollowed { unfollowed } else { None },
             updates: &updates,
+            open_ends: &open_ends,
         }
         .to_string(),
         actions: if matches.is_empty() { Vec::new() } else { vec![RUN_TESTS] },
@@ -388,6 +389,12 @@ fn answer(
 struct Tests(IndexMap<String, AffectedTest>);
 
 impl Tests {
+    fn extend(&mut self, tests: Vec<AffectedTest>) {
+        for test in tests {
+            self.add(test);
+        }
+    }
+
     fn add(&mut self, test: AffectedTest) {
         let known = self.0.get(&test.test_path);
         if known.is_none_or(|known| known.impact_depth > test.impact_depth) {
@@ -410,6 +417,8 @@ impl Tests {
 #[derive(Default)]
 struct Walk {
     tests: Vec<AffectedTest>,
+    /// With their distance.
+    reached: IndexMap<String, u32>,
     deepest: u32,
     /// There is more behind `max_depth`.
     is_cut: bool,
@@ -417,10 +426,30 @@ struct Walk {
     possible_loads: Vec<(String, Place)>,
     computed: ComputedLoads,
     unreadable: IndexSet<String>,
-    files: Vec<String>,
 }
 
 impl Walk {
+    /// Also along what is loaded without an import.
+    fn through_all(
+        db: &Connection,
+        project: &AffectedProject,
+        question: &AffectedQuestion,
+        paths: &[String],
+        changed: &[String],
+        gone: &mut GoneFiles,
+        max_depth: u32,
+    ) -> rusqlite::Result<Self> {
+        gone.add_importers(by_path::find_loads(db, project.root, paths)?);
+        let walk = Self::along(db, project, question, changed, gone, max_depth)?;
+        let reached = walk.reached.keys().map(String::as_str);
+        let mocked = by_path::find_mocked(db, project.root, reached)?;
+        if mocked.is_empty() {
+            return Ok(walk);
+        }
+        gone.add_importers(mocked);
+        Self::along(db, project, question, changed, gone, max_depth)
+    }
+
     fn along(
         db: &Connection,
         project: &AffectedProject,
@@ -444,6 +473,7 @@ impl Walk {
         let mut walk = Self::default();
         for (file, depth) in &followed {
             if *depth <= max_depth {
+                walk.reached.insert(file.clone(), *depth);
                 walk.visit(&packages, file, *depth);
                 if question.filter.takes(file, || has_suite(db, file))? && is_indexed(db, file)? {
                     let test_path = file.clone();
@@ -466,6 +496,7 @@ impl Walk {
                 walk.is_cut = true;
                 continue;
             }
+            walk.reached.insert(file.clone(), depth);
             walk.visit(&packages, &file, depth);
             if unfollowed_import.is_some()
                 && question.filter.takes(&file, || has_suite(db, &file))?
@@ -489,11 +520,14 @@ impl Walk {
 
     fn visit(&mut self, packages: &PackageDependents, file: &str, depth: u32) {
         self.deepest = self.deepest.max(depth);
-        self.files.push(file.to_owned());
         if !has_test_name(file) {
             self.unreadable.extend(packages.unreadable_around(file));
         }
     }
+}
+
+fn paths_of(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    rows(db, "SELECT path FROM files ORDER BY path", [], |row| row.get(0))
 }
 
 /// Also for a file that is gone: only the index knows whether it was a test.
@@ -501,8 +535,33 @@ fn is_indexed(db: &Connection, file: &str) -> rusqlite::Result<bool> {
     has_rows(db, "SELECT 1 FROM files WHERE path = ?", [file])
 }
 
+/// `name` as the import has it: `test`, `it as check`, `* as tools`, or any name
+/// for the default export.
+fn takes_test_function(tool: &str, name: &str) -> bool {
+    const WITH_DEFAULT: [&str; 5] = ["node:test", "ava", "tape", "tap", "uvu"];
+    const OTHERS: [&str; 3] = ["vitest", "bun:test", "@jest/globals"];
+    const HELPERS: [&str; 9] =
+        ["after", "afterEach", "assert", "before", "beforeEach", "mock", "run", "snapshot", "exec"];
+    let name = name.split(' ').next().unwrap_or(name);
+    let is_test = ["test", "it", "describe", "suite", "*"].contains(&name);
+    let has_default = WITH_DEFAULT.contains(&tool);
+    (has_default || OTHERS.contains(&tool)) && is_test || has_default && !HELPERS.contains(&name)
+}
+
 fn has_suite(db: &Connection, file: &str) -> rusqlite::Result<bool> {
-    has_rows(db, "SELECT 1 FROM test_suites WHERE file_path = ?", [file])
+    if has_rows(db, "SELECT 1 FROM test_suites WHERE file_path = ?", [file])? {
+        return Ok(true);
+    }
+    // Its calls can have names of their own. A file that exports something helps
+    // other tests.
+    let taken: Vec<(String, String)> = rows(
+        db,
+        "SELECT i.source, name.value FROM imports i CROSS JOIN json_each(i.specifiers) name
+         WHERE i.file_path = ?1 AND NOT EXISTS (SELECT 1 FROM exports WHERE file_path = ?1)",
+        [file],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(taken.iter().any(|(tool, name)| takes_test_function(tool, name)))
 }
 
 fn open_ends(unmappable: &[String], unreadable: &IndexSet<String>) -> Vec<String> {
@@ -595,6 +654,7 @@ struct Description<'a> {
     /// If the change is only about them.
     unfollowed: Option<FileCounts>,
     updates: &'a Updates,
+    open_ends: &'a [String],
 }
 
 impl std::fmt::Display for Description<'_> {
@@ -661,8 +721,17 @@ impl std::fmt::Display for Description<'_> {
             1 => (count(1, test_file), "imports"),
             many => (count(many, test_file), "import"),
         };
-        sentences
-            .push(format!("{counted}{amount} {import} {what}, directly or through other files."));
+        sentences.push(match self.open_ends {
+            // Without the reason, "no test" would look like an answer.
+            [reason, ..] if importing == 0 => {
+                let codemap = if counted.is_empty() { "Codemap" } else { "codemap" };
+                let reason = reason.strip_prefix("codemap affected: ").unwrap_or(reason);
+                format!(
+                    "{counted}{codemap} knows of no {test_file} that imports {what}, directly or through other files, but there may be one: {reason}"
+                )
+            }
+            _ => format!("{counted}{amount} {import} {what}, directly or through other files."),
+        });
         if by_package > 0 {
             sentences.push(format!(
                 "For {by_package} of them codemap only knows the package that they import (`package_fallback`)."
@@ -699,12 +768,15 @@ fn loaded_sentence(through: &[&str]) -> String {
         [one, two] => format!("`{one}` or `{two}`"),
         _ => format!("`{}` or one of {} other files", files[0], files.len() - 1),
     };
-    let is_settings = |file: &&str| file.rsplit('/').next() == Some("conftest.py");
-    let who = match (files.iter().any(is_settings), files.iter().all(is_settings)) {
-        (_, true) => "pytest",
-        (true, false) => "pytest or Python",
-        (false, _) => "Python",
-    };
+    let who: IndexSet<&str> = files
+        .iter()
+        .map(|file| match file.rsplit('/').next() {
+            Some("conftest.py") => "pytest",
+            Some("__init__.py") => "Python",
+            _ => "the test runner",
+        })
+        .collect();
+    let who = who.into_iter().collect::<Vec<_>>().join(" or ");
     let more = count(through.len(), "more test file");
     let need = by_count(through.len(), "needs", "need");
     format!(
@@ -729,7 +801,8 @@ mod tests {
         let has_suite = || Ok(true);
         let filter = TestFilter::default();
         assert!(filter.takes("a.test.ts", || Ok(false)).unwrap());
-        assert!(!filter.takes("a.test.mts", || Ok(false)).unwrap());
+        assert!(filter.takes("a.test.mts", || Ok(false)).unwrap());
+        assert!(!filter.takes("a.ts", || Ok(false)).unwrap());
         assert!(filter.takes("a.ts", has_suite).unwrap());
         let filter = TestFilter { glob: None, is_glob_only: true };
         assert!(filter.takes("a.test.mts", has_suite).unwrap());

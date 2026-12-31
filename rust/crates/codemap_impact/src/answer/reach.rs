@@ -5,6 +5,7 @@ use rustc_hash::FxHashSet;
 
 use super::groups::{DirectRows, Group, group_of};
 use crate::possible_calls::NotChecked;
+use crate::still_named::StillNamed;
 use crate::target_kind::{NoFunction, PropertyKind};
 use crate::walk::{
     CallerWalk, Direction, Directions, Edge, Kind, Termination, WalkedImpact, WalkedNode,
@@ -25,6 +26,7 @@ pub(super) struct Reach<'a> {
     pub(super) is_sure: bool,
     pub(super) not_checked: Option<&'a NotChecked>,
     pub(super) no_function: Option<&'a NoFunction>,
+    pub(super) still_named: Option<&'a StillNamed>,
     pub(super) are_uses_cut: bool,
 }
 
@@ -49,6 +51,7 @@ impl Reach<'_> {
             if target.property_kind.is_none() {
                 sentences.extend(self.uses());
             }
+            sentences.extend(self.still_named.map(StillNamed::sentence));
             sentences.extend(self.subtypes());
             sentences.extend(self.behind());
         }

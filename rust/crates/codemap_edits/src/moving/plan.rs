@@ -27,7 +27,7 @@ pub(super) struct Plan {
     /// The folder only changes its case, on a disk that has it under the new name
     /// already. Then it is renamed itself.
     pub(super) is_new_spelling: bool,
-    /// What Git ignores in the folder, and imports in Python.
+    /// What Git ignores in the folder.
     pub(super) named: Vec<LeftAlone>,
     new_places: FxHashMap<String, String>,
 }
@@ -96,7 +96,6 @@ impl Plan {
         plan.check_ignored(&real)?;
         let places = plan.files.iter().map(|file| (file.from.clone(), file.to.clone()));
         plan.new_places = places.collect();
-        plan.name_unedited(ask);
         Ok(plan)
     }
 
@@ -123,40 +122,6 @@ impl Plan {
             reason: "Git ignores this place too, so add it with `git add --force`".to_owned(),
         }));
         Ok(())
-    }
-
-    /// Codemap knows where imports in Python lead, but doesn't edit them.
-    fn name_unedited(&mut self, ask: &Ask) {
-        let language = self.files.iter().find_map(|file| ask.unfollowed_language(&file.from));
-        let Some(language) = language else { return };
-        let imports = ask.list(
-            "SELECT file_path, source, resolved_path, line_number FROM imports
-             WHERE resolved_path IS NOT NULL
-               AND file_path IN (SELECT path FROM other_language_files)
-             ORDER BY file_path, line_number, source",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        );
-        for (file, source, target, line_start) in imports {
-            let (file, source, target): (String, String, String) = (file, source, target);
-            let is_relative = source.starts_with('.');
-            let is_wrong = match (self.moves(&file), self.moves(&target)) {
-                (true, true) => !is_relative,
-                (true, false) => is_relative,
-                (false, is_moved) => is_moved,
-            };
-            if is_wrong {
-                let target = self.place_of(&target);
-                self.named.push(LeftAlone {
-                    file_path: self.place_of(&file).to_owned(),
-                    line_start,
-                    text: source,
-                    reason: format!(
-                        "it leads to {target}, and codemap doesn't edit {language} yet"
-                    ),
-                });
-            }
-        }
     }
 
     /// Every file that Git doesn't ignore moves, also one that isn't in the index.

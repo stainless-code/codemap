@@ -38,9 +38,6 @@ struct Limit<'a> {
 pub(super) fn find(asked: &Prepared, rows: Option<&[Row]>) -> Option<String> {
     let Prepared { question, db, .. } = asked;
     let recipe = question.recipe?;
-    if rows.is_none() && !LISTS.contains(&&*recipe.id) && recipe.group.is_none() {
-        return None;
-    }
     let limits: Vec<Limit> = recipe
         .params()
         .iter()
@@ -61,10 +58,19 @@ pub(super) fn find(asked: &Prepared, rows: Option<&[Row]>) -> Option<String> {
         })
         .collect();
     let first = limits.first()?;
+    // Then somebody has asked for less than all.
+    let shows_all = recipe.params().iter().any(|param| {
+        is_list_limit(&param.name) && param.no_limit.is_some() && param.default == param.no_limit
+    });
+    let is_told = shows_all || LISTS.contains(&&*recipe.id) || recipe.group.is_some();
+    if rows.is_none() && !is_told {
+        return None;
+    }
     let are_groups = limits.iter().all(|limit| limit.name == "group_limit");
     let group = recipe.group.as_ref().filter(|_| are_groups);
     let judged = asked.judged().ok().flatten().filter(|_| question.changed_files.is_none());
-    let count = Count { question, db, group, judged };
+    let edits = asked.count_edits().ok()?;
+    let count = Count { question, db, group, judged, edits };
     // A query that can't be counted has no notice. It isn't worth a failure.
     let (shown, total, cutting) = count.compare(first, &limits, rows).ok()??;
     let unit = group.map_or_else(|| "rows".to_owned(), |group| format!("{}s", group.noun));
@@ -89,6 +95,7 @@ struct Count<'a> {
     group: Option<&'a Group>,
     /// Then nobody has to ask again.
     judged: Option<&'a Rows>,
+    edits: Option<usize>,
 }
 
 type Cut<'a> = (usize, usize, Vec<&'a Limit<'a>>);
@@ -133,6 +140,9 @@ impl Count<'_> {
 
     /// How many there are if these limits don't count.
     fn without(&self, lifted: &[&Limit]) -> Result<usize, String> {
+        if let Some(edits) = self.edits.filter(|_| !lifted.is_empty()) {
+            return Ok(edits);
+        }
         if let Some(judged) = self.judged.filter(|_| !lifted.is_empty()) {
             let is_certain = uncertain::is_certain(judged);
             return Ok(judged.rows.iter().filter(|row| is_certain(row)).count());

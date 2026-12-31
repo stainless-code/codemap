@@ -262,6 +262,14 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **A default class without a name has members,** and calls in it have a caller.
 - **`as const` is no longer a use of a name `const`.**
 - **`unused-imports` leaves `import "./init"` where the module does something when it's loaded.** Before, `apply` took the whole statement away, and the program with it.
+- **Four recipes have other columns.** `find-await-in-loop` names the `function` around the `await` instead of `caller_scope`, which was often `$anon_7`. `find-swallowed-errors` has `line_start` and `line_end`, so SARIF and annotations point to the place. `find-barrel-files` and `files-largest` say `file_path` like the others, and the first counts `re_exports`. Columns that were the same in every row are gone: `in_loop`, `is_barrel`, `catch_rethrows`.
+- **An empty answer tells a wrong name from a right one.** `call-path`, `type-ancestors`, `type-descendants` and `migrate-deprecated` say when nothing in the index has the name, as others do for a path, and a gate with it can't run. `call-path` also says when both names are right and no way leads there.
+- **`type-ancestors` ends with the base from outside the project,** such as `React.Component`, with no file. The answer was empty for a class that only extends a library.
+- **`unimported-exports` tells an export that its own file uses from one that nothing uses.** `used` is `in_own_file` for the first, and `no` only for the second, so a program that asks for `used = 'no'` now gets what can go completely. The first line of the answer counts both, and each row has a `line_start`.
+- **Every recipe takes `row_limit`.** 29 refused it. They still show all rows without it. `codemap apply` refuses it for edits, because half of a change can break the code.
+- **`type-ancestors` says in `extended_in` which type names the base,** as `file:line`.
+- **The first line of each recipe says in plain words what it lists,** because `codemap recipes` and agents choose by it. 29 of them read like "Parse-resolved call sites with precise positions".
+- **The line is `line_start` in every recipe.** `find-import-sites` and `find-decorator-usage` called it `line`, `rule-violations` had both.
 - **Types in JSDoc of JavaScript are uses:** `@type {import("./types").Doc}` and `@import { Doc } from "./types"`. Such a type was listed as unused.
 - **`declare module "x"` says what a module has.** An import from `"x"` leads to the declaration in it, if a package around the file has one, the nearest first. In `declare module "./events"`, a type of that module needs no import, so it's no longer listed as unused. Behind `export = name`, the members of the namespace `name` are found too, and `rename` refuses such a name if another file imports it: it used to change only the declaration.
 
@@ -290,9 +298,16 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`impact State.Gone` names the lines that read a member of an enum,** or says that none does.
 - **`package-mismatches` reads workflows with Windows line ends.**
 - **`impact` on a constant, a type or an enum names imports that lead nowhere or stand in a file whose code isn't read,** such as `.vue`. It used to say that it knows of no use.
+- **`impact` names what still imports or passes on something that nobody uses,** because those lines break when it's deleted: `2 lines in 2 files still import it or pass it on, and break without it, first src/b.ts:1.`
+- **`affected` takes `a.test.mjs` for a test,** and `.cjs`, `.mts` and `.cts`, also when it has no `describe`, `it` or `test`. It used to say that no test file imports the change.
 - **A project of Deno has its packages.** `deno.json` and `deno.jsonc` say where imports lead: `workspace`, `links`, `exports`, `imports`, `scopes` and `importMap`. In denoland/std, no import of another package led anywhere. `Deno.test` is a test, and `a_test.ts` the name of one. `changes` and `affected` compare the packages in `imports` like those of a `package.json`.
-- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
+- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it. `changes` names such imports as possible uses, where it said "no use outside of tests found".
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
+
+**Tests to run**
+
+- **`affected` lists tests that need a changed file without importing it:** through a setup file or the config of Vitest, Jest or Mocha, a worker, a child process, a mock in `__mocks__`, or another condition of a `package.json`. It was "No test file imports …". Checked against what Vitest really loads: of 1,697 files in nest, xstate and hono, none gets an incomplete list that says it is complete.
+- **`a.test.mjs`, `.mts`, `.cjs` and `.cts` count as tests** without `test_glob_only`, and so does a file that takes `test` from `node:test` under any name.
 
 **Updates of packages**
 
@@ -308,7 +323,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **New**
 
-- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct. Also a tool of the servers.
+- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct, also in texts that call the file by an import name. In a project with Python it corrects those imports too. Also a tool of the servers.
+- **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused.
 - **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
 - **`codemap apply migrate-deprecated` takes a replacement from another module.** With `replacement_from`, each file gets the import that it needs, and loses the old one.
 - **`./View.jsx` leads to `View.tsx`,** as in TypeScript.

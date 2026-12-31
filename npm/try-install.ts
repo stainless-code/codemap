@@ -161,17 +161,28 @@ async function tryManager(
   };
   // The only one that lets 0.18.1 build its SQLite without being asked.
   if (name === "npm") {
-    trials["the index, there and back"] = async () => {
+    trials["one project, there and back"] = async () => {
       const at = project("index");
-      const count = "SELECT COUNT(*) AS n FROM files WHERE language = 'ts'";
-      const ask = async () =>
-        expect(
-          await run([...start, "query", "--json", count], at, env),
-          '[{"n":2}]',
+      const files =
+        "SELECT path FROM files WHERE language = 'ts' ORDER BY path";
+      const ask = async (option: string) =>
+        JSON.parse(
+          await run([...start, "query", "--json", option, files], at, env),
         );
+      const added: string[] = [];
       for (const one of [BEFORE, "next", BEFORE]) {
         await run([name, ...add, `${PACKAGE}@${one}`], at, env);
-        await ask();
+        if (added.length === 0) {
+          expect(String((await ask("--save-baseline=kept")).row_count), "2");
+        }
+        const file = `src/new-${added.length}.ts`;
+        writeFileSync(join(at, file), "export {};\n");
+        added.push(file);
+        const since = await ask("--baseline=kept");
+        expect(
+          JSON.stringify(since.added),
+          JSON.stringify(added.map((path) => ({ path }))),
+        );
       }
     };
   }

@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { ARCHIVES } from "./archives";
 import { PACKAGE, PLATFORMS, packageName, programFile } from "./platforms";
 import type { Platform } from "./platforms";
 
@@ -174,16 +175,11 @@ describe("without the program", () => {
   });
 });
 
-test("one list: names are unique, and archives are those of the contract", async () => {
-  const contract = await Bun.file(
-    join(import.meta.dirname, "../release/contract.json"),
-  ).json();
+test("one list: names are unique, and archives are those of a release", () => {
   const names = PLATFORMS.map(packageName);
   expect(new Set(names).size).toBe(names.length);
   const archives = PLATFORMS.flatMap(({ archive }) => archive ?? []);
   expect(archives.toSorted()).toEqual(
-    contract.archives
-      .map(({ goos, goarch }: Record<string, string>) => `${goos}_${goarch}`)
-      .toSorted(),
+    ARCHIVES.map(({ goos, goarch }) => `${goos}_${goarch}`).toSorted(),
   );
 });

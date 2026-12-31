@@ -9,7 +9,7 @@ actions:
     description: "How many suites, tests, skipped, `.only` and todo tests this file declares, and with which framework."
 ---
 
-Test counts and frameworks per file when reviewing test suite distribution.
+How many tests each file has, how many of them are skipped or run alone, and with which framework.
 
 ```bash
 codemap query --recipe tests-by-file

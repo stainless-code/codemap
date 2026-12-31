@@ -61,13 +61,18 @@ Every import that leads to a moved file, and every import in it: `import`, `expo
 
 **The places that the output lists,** each with its reason:
 
-- Paths that aren't imports: in `package.json`, a tsconfig, other configs, workflows, scripts and texts.
+- Paths that aren't imports: in `package.json`, a tsconfig, other configs, workflows, Dockerfiles, scripts and texts.
+- Import names in texts, such as `@app/lib/a` in the example of a guide.
 - Patterns such as `src/*.ts` in a config that have the file today, and not after the move.
 - Imports that are put together when the code runs: `` import(`./pages/${name}`) ``.
 - An import by a name that has its own line in a `package.json` or a tsconfig. Change that line.
 - In the moved file, `__dirname` and paths to files beside it.
 
-**Imports in Python aren't corrected yet.** Check them yourself if Python files move.
+**What it searches:** all text files that Git doesn't ignore, but no lock files, no changelogs and nothing above 1 MB. It lists a whole path, seen from the folder of the text, its package or the project, and a name by which your code imported the file. A short word such as `utils` alone is not listed, and neither is a name that nothing in your code imports.
+
+The first 20 places are shown, with the number of the others. `--json` has them all.
+
+**Imports in Python are corrected only where Codemap reads Python.** Otherwise check them yourself if Python files move.
 
 ## In one commit
 

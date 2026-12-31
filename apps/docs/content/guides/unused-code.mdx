@@ -17,21 +17,21 @@ Start with the exports that nobody imports:
 codemap query --recipe unimported-exports
 ```
 
-In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49` it lists 24. These are three of them, with four of the columns:
+In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49` it lists 24. These are three of them, with five of the columns:
 
-| `name` | `file_path` | `why` | `seen_at` |
-| --- | --- | --- | --- |
-| `debounce` | `examples/with-script-in-browser/utils.ts` | `no_use_found` | |
-| `EncryptedData` | `excalidraw-app/data/index.ts` | `no_use_found` | |
-| `COOKIES` | `excalidraw-app/app_constants.ts` | `only_in_own_file` | `excalidraw-app/app_constants.ts:71` |
+| `name` | `file_path` | `line_start` | `used` | `why` |
+| --- | --- | --- | --- | --- |
+| `debounce` | `examples/with-script-in-browser/utils.ts` | 58 | `no` | `no_use_found` |
+| `EncryptedData` | `excalidraw-app/data/index.ts` | 47 | `no` | `no_use_found` |
+| `COOKIES` | `excalidraw-app/app_constants.ts` | 66 | `in_own_file` | `only_in_own_file` |
 
-- **`no_use_found`:** nothing uses it, not even its own file. Look at these first.
-- **`only_in_own_file`:** its own file still needs the code. You can remove the word `export`, but not the code.
+- **`no`:** nothing uses it, not even its own file. Look at these first.
+- **`in_own_file`:** its own file still needs the code. You can remove the word `export`, but not the code. `seen_at` is the line that uses it.
 
-The first line says how many exports look unused, and how many more something may use, and why:
+The first line says how many exports nobody seems to import, and how many more something may use, and why:
 
 ```text
-23 look unused. 496 more may be used in a way that codemap can't follow: 479 that a public package, a framework or a command offers to others, 10 whose whole module the code hands on, 6 in files that nobody imports, which `unreached-files` may list. `include_uncertain=1` lists them.
+Nobody seems to import 24 exports. 17 of them are used in their own file: only their `export` can go. 492 more may be used in a way that codemap can't follow: 479 that a public package, a framework or a command offers to others, 10 whose whole module the code hands on, 2 in files that nobody imports, which `unreached-files` may list, 1 that a file passes on to nobody. `include_uncertain=1` lists them.
 ```
 
 A package without `"private": true` counts as published, so other projects can use what it exports. Is yours not? Add that line to its `package.json`, and its unused exports are listed.

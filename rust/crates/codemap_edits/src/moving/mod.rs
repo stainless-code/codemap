@@ -5,6 +5,7 @@ mod answer;
 mod mentions;
 mod names;
 mod plan;
+mod python;
 mod read;
 
 use codemap_project::{Config, fold, paths};
@@ -22,6 +23,7 @@ use crate::recipe::{modules_after, modules_of};
 use mentions::Mentions;
 use names::{Found, Names};
 use plan::Plan;
+use python::Python;
 
 #[derive(Clone, Copy, Debug)]
 pub struct MoveRequest<'a> {
@@ -44,7 +46,12 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
     let plan = Plan::of(&ask, config, from, to)?;
     let (before, after) = (modules_of(config), modules_after(config, plan.planned(&root)));
     let names = Names { ask: &ask, root: &root, plan: &plan, before: &before, after: &after };
-    let Found { rows, mut changed, mut left_alone, known } = names.find();
+    let Found { mut rows, mut changed, mut left_alone, known, lost } = names.find();
+    let python = Python::new(&ask, config, &root, &plan)?;
+    let python = python.map_or_default(|python| python.find());
+    rows.extend(python.rows);
+    changed.extend(python.changed);
+    left_alone.extend(python.left_alone);
     let mentions = Mentions {
         ask: &ask,
         config,
@@ -53,6 +60,8 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
         before: &before,
         after: &after,
         known: &known,
+        lost: &lost,
+        python: &python.lost,
     };
     left_alone.extend(mentions.find()?);
     left_alone.extend(plan.named.iter().cloned());

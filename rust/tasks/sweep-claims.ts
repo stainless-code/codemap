@@ -25,7 +25,7 @@ const LOADED = /\b(?:require|import)\s*\(\s*["']([^"'\n]+)["']/g;
 /** Code in a template is code of a test, not of the project. */
 const NOT_CODE = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$|`(?:[^`\\]|\\[\s\S])*`/gm;
 const CODE = /\.[cm]?[jt]sx?$/;
-const ENDINGS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".mjs", ".cjs"];
+const ENDINGS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cjs", ".d.ts"];
 const TEST = /(?:\.(?:test|spec)|_test)\.[cm]?[jt]sx?$/;
 
 /**
@@ -144,8 +144,10 @@ export class Claims {
       named,
       ...ENDINGS.map((ending) => named + ending),
       ...ENDINGS.map((ending) => join(named, `index${ending}`)),
-      // TypeScript has it import `./a.js` for `a.ts`.
-      ...(stem === named ? [] : ENDINGS.map((ending) => stem + ending)),
+      // TypeScript has it import `./a.js` for `a.ts`, but no `./a.mjs`.
+      ...(/\.jsx?$/.test(named)
+        ? [".ts", ".tsx", ".d.ts"].map((ending) => stem + ending)
+        : []),
     ].find((path) => this.#files.has(path));
   }
 
@@ -206,7 +208,8 @@ export class Claims {
   #isUnused(): string[] {
     const rows = this.#rows("unimported-exports", "row_limit=-1");
     return rows.flatMap(({ name, file_path, used }) => {
-      if (used !== "no") return [];
+      // The names behind an `export *` are asked about in their own file.
+      if (used !== "no" || name === "*") return [];
       const path = String(file_path);
       const found = this.#importersOf(path).find(
         (one) => !one.isPassedOn && one.names.includes(String(name)),
@@ -259,7 +262,11 @@ export class Claims {
   #hasNoUse(): string[] {
     const taken = this.#values.flatMap(({ name, file }) => {
       const found = this.#importersOf(file).find(
-        (one) => !one.isPassedOn && one.names.includes(name),
+        (one) =>
+          !one.isPassedOn &&
+          one.names.includes(name) &&
+          // Not only in the import.
+          this.#texts.get(one.from)!.split(name).length > 2,
       );
       return found === undefined ? [] : [{ name, from: found.from }];
     });

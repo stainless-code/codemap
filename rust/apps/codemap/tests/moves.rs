@@ -664,6 +664,117 @@ fn paths(project: &Project) -> Vec<String> {
 }
 
 #[test]
+fn texts_that_name_a_moved_file_are_listed() {
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "jsx": "preserve", "paths": { "@app/*": ["./src/*"] }"#,
+    );
+    let guide = "\
+Use the logger, and never `logger` of another package.
+
+```ts
+import { log } from \"@app/lib/logger\";
+import { log } from '@app/lib/logger.js';
+import { more } from \"@app/lib/logger2\";
+import { inner } from \"@app/lib/logger/inner\";
+```
+
+See @app/lib/logger. And https://npmjs.com/package/@app/lib/logger, my-@app/lib/logger.
+[Line 1](src/lib/logger.ts#L1), old/src/lib/logger.ts
+";
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/lib/logger.ts", "export const log = 1;\n"),
+        ("src/lib/logger2.ts", "export const more = 1;\n"),
+        ("src/main.ts", "import { log } from '@app/lib/logger';\nlog;\n"),
+        ("docs/guide.md", guide),
+        (
+            "docs/page.mdx",
+            "import { log } from '@app/lib/logger';\n\nTake `@app/lib/logger`, {log}.\n",
+        ),
+        ("Dockerfile", "COPY src/lib/logger.ts /app/\n"),
+        ("run.sh", "node ./src/lib/logger.ts\n"),
+        (".github/workflows/ci.yml", "paths:\n  - src/lib/logger.ts\n"),
+        ("settings.json", "{ \"load\": \"@app/lib/logger\" }\n"),
+        (".gitignore", "built/\n"),
+        ("built/notes.md", "@app/lib/logger\n"),
+    ];
+    let project = Project::new(&files);
+    git(&project, &["init", "-q"]);
+    let moved = project.check_move("src/lib/logger.ts", "src/lib/log/logger.ts");
+    assert_eq!(
+        moved.left_alone(),
+        [
+            ".github/workflows/ci.yml:2 src/lib/logger.ts",
+            "Dockerfile:1 src/lib/logger.ts",
+            "docs/guide.md:4 @app/lib/logger",
+            "docs/guide.md:5 @app/lib/logger.js",
+            "docs/guide.md:10 @app/lib/logger",
+            "docs/guide.md:11 src/lib/logger.ts",
+            "docs/page.mdx:3 @app/lib/logger",
+            "run.sh:1 ./src/lib/logger.ts",
+            "settings.json:1 @app/lib/logger",
+        ]
+    );
+    assert_eq!(moved.project.read("docs/guide.md"), guide);
+    assert_eq!(moved.answer["left_alone"][2]["reason"], "it names src/lib/logger.ts");
+}
+
+#[test]
+fn texts_that_name_a_moved_folder_are_listed() {
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "paths": { "@app/*": ["./src/*"] }"#,
+    );
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/lib/index.ts", "export const all = 1;\n"),
+        ("src/lib/deep/a.ts", "export const a = 1;\n"),
+        ("src/main.ts", "import { a } from '@app/lib/deep/a';\na;\n"),
+        (
+            "guide.md",
+            "All of `@app/lib`, @app/lib/deep/b.\nIn @app/lib/** too, not @app/library, lib or `src`.\n",
+        ),
+    ];
+    let moved = Project::new(&files).check_move("src/lib", "src/core");
+    let named = ["guide.md:1 @app/lib", "guide.md:1 @app/lib/deep/b", "guide.md:2 @app/lib/**"];
+    assert_eq!(moved.left_alone(), named);
+}
+
+#[test]
+fn a_name_that_two_packages_have_counts_where_it_leads_to_the_moved_file() {
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "paths": { "@/*": ["./*"] }"#,
+    );
+    let main = "import { a } from '@/lib/a';\na;\n";
+    let files = [
+        ("one/tsconfig.json", &*config),
+        ("one/lib/a.ts", "export const a = 1;\n"),
+        ("one/main.ts", main),
+        ("one/README.md", "`@/lib/a`\n"),
+        ("two/tsconfig.json", &*config),
+        ("two/lib/a.ts", "export const a = 1;\n"),
+        ("two/main.ts", main),
+        ("two/README.md", "`@/lib/a`\n"),
+        ("README.md", "`@/lib/a`\n"),
+    ];
+    let moved = Project::new(&files).check_move_unchecked("one/lib/a.ts", "one/lib/b.ts");
+    assert_eq!(moved.changed(), ["one/main.ts: @/lib/b"]);
+    assert_eq!(moved.left_alone(), ["one/README.md:1 @/lib/a"]);
+}
+
+#[test]
+fn a_person_sees_the_first_places_and_how_many_there_are() {
+    let guide = "src/a.ts\n".repeat(30);
+    let files =
+        [("src/a.ts", "export {};\n"), ("guide.md", &*guide), ("z.sh", "node ./src/a.ts\n")];
+    let project = Project::new(&files);
+    let said = text(&project.run(&["move", "src/a.ts", "src/b.ts", "--dry-run"]));
+    assert!(said.contains("31 places left alone"), "{said}");
+    assert!(said.contains("guide.md:19 ") && !said.contains("guide.md:20 "), "{said}");
+    assert!(said.contains("  and 11 more. `--json` lists them all."), "{said}");
+    assert!(said.contains("z.sh:1 ./src/a.ts") && !said.contains("nothing is left"), "{said}");
+}
+
+#[test]
 fn a_folder_moves_with_everything_in_it() {
     let config =
         tsconfig(r#""module": "esnext", "moduleResolution": "bundler", "jsx": "preserve""#);
@@ -937,31 +1048,180 @@ fn what_still_leads_to_the_files_is_not_named() {
     assert_eq!(moved.left_alone(), ["scripts/build.js:1 packages/core"]);
 }
 
+const WITH_PYTHON: (&str, &str) = (".codemap/config.json", "{ \"python\": true }\n");
+
+/// Moves files in Python, and gives the lines that changed.
+fn move_python(files: &[(&str, &str)], from: &str, to: &str) -> (Vec<String>, Vec<String>) {
+    let files = [files, &[WITH_PYTHON]].concat();
+    let moved = Project::new(&files).check_move(from, to);
+    let mut lines = Vec::new();
+    for (path, before) in files {
+        let from = moved.answer["moved"].as_array().unwrap().iter().find(|it| it["from"] == path);
+        let place = from.map_or(path, |it| it["to"].as_str().unwrap());
+        let after = moved.project.read(place);
+        let before: Vec<&str> = before.split('\n').collect();
+        let new = after.split('\n').filter(|line| !before.contains(line));
+        lines.extend(new.map(|line| format!("{place}: {line}")));
+    }
+    let left = moved.left_alone();
+    let back = moved.project.check_move(to, from);
+    (lines, [left, back.left_alone()].concat())
+}
+
 #[test]
-fn imports_that_codemap_does_not_edit_are_named() {
+fn imports_in_python_are_corrected() {
     let files = [
-        (".codemap/config.json", "{ \"python\": true }\n"),
         ("app/__init__.py", ""),
-        ("app/main.py", "from .tools import help_out\nimport app.tools\nimport os\n"),
-        ("app/tools.py", "def help_out(): pass\n"),
-        ("tests/test_tools.py", "import os\nfrom app import main, tools\n"),
-        ("src/c.ts", "export {};\n"),
+        ("app/main.py", "from .tools import run\nfrom . import tools\nimport os\n"),
+        ("app/web/__init__.py", "from ..tools import (\n    run,\n)\n"),
+        ("app/tools.py", "from .other import x\nfrom app import other\ndef run(): pass\n"),
+        ("app/other.py", "x = 1\n"),
+        (
+            "tests/test_tools.py",
+            "import app.tools as t\nfrom app.tools import run as go\ntry:\n    from app import tools  # here\nexcept ImportError: pass\n",
+        ),
     ];
-    let one = Project::new(&files).check_move("app/tools.py", "app/lib/tools.py");
-    let named =
-        ["app/main.py:1 .tools", "app/main.py:2 app.tools", "tests/test_tools.py:2 app.tools"];
-    assert_eq!(one.left_alone(), named);
-    let all = Project::new(&files).check_move("app", "lib");
-    let named = [
-        "lib/main.py:2 app.tools",
-        "tests/test_tools.py:2 app.main",
-        "tests/test_tools.py:2 app.tools",
+    let (changed, left) = move_python(&files, "app/tools.py", "app/lib/things.py");
+    assert_eq!(
+        changed,
+        [
+            "app/main.py: from .lib.things import run",
+            "app/main.py: from .lib import things as tools",
+            "app/web/__init__.py: from ..lib.things import (",
+            "app/lib/things.py: from ..other import x",
+            "tests/test_tools.py: import app.lib.things as t",
+            "tests/test_tools.py: from app.lib.things import run as go",
+            "tests/test_tools.py:     from app.lib import things as tools  # here",
+        ]
+    );
+    assert_eq!(left, [""; 0]);
+}
+
+#[test]
+fn a_module_leaves_an_import_with_others() {
+    let files = [
+        ("app/__init__.py", "one = 1\n"),
+        ("app/a.py", ""),
+        ("app/b.py", ""),
+        ("app/c.py", ""),
+        (
+            "app/main.py",
+            "from . import a, b, one\nfrom app import b as d, c\nif one:\n    from app import (\n        a,\n        b,\n    )\nif one: from app import a, b\n",
+        ),
     ];
-    assert_eq!(all.left_alone(), named);
-    let reason = "it leads to lib/tools.py, and codemap doesn't edit Python yet";
-    assert!(all.answer["left_alone"].to_string().contains(reason));
-    let importer = Project::new(&files).check_move("app/main.py", "main.py");
-    assert_eq!(importer.left_alone(), ["main.py:1 .tools", "tests/test_tools.py:2 app.main"]);
+    let (changed, left) = move_python(&files, "app/b.py", "app/deep/b.py");
+    assert_eq!(
+        changed,
+        [
+            "app/main.py: from .deep import b",
+            "app/main.py: from . import a, one",
+            "app/main.py: from app.deep import b as d",
+            "app/main.py: from app import c",
+            "app/main.py:     from app.deep import b",
+            "app/main.py:         ",
+        ]
+    );
+    assert_eq!(left, ["app/main.py:8 app.b"]);
+
+    let keyword =
+        Project::new(&[&files[..], &[WITH_PYTHON]].concat()).check_move("app/c.py", "app/in/c.py");
+    assert_eq!(keyword.left_alone(), ["app/main.py:2 app.c"]);
+}
+
+#[test]
+fn a_package_of_python_moves() {
+    let files = [
+        (
+            "pyproject.toml",
+            "[project]\nname = \"shop\"\n[project.scripts]\nshop = \"shop.cart.main:run\"\n",
+        ),
+        ("src/shop/__init__.py", ""),
+        ("src/shop/cart/__init__.py", "from .main import run\nfrom ..far import far\n"),
+        (
+            "src/shop/cart/main.py",
+            "from shop.cart import other\nfrom . import other as same\ndef run(): pass\n",
+        ),
+        ("src/shop/cart/other.py", ""),
+        ("src/shop/far.py", "far = 1\n"),
+        (
+            "tests/test_cart.py",
+            "import shop.cart.main\nfrom shop.cart import run\nfrom shop import cart, far\npatch('shop.cart.main.run')\nshop.cart.main.run()\n",
+        ),
+        ("README.md", "Run `shop.cart.main`, not shop.cartoon.\n"),
+    ];
+    let files = [&files[..], &[WITH_PYTHON]].concat();
+    let moved = Project::new(&files).check_move("src/shop/cart", "src/shop/sales/basket");
+    let read = |path: &str| moved.project.read(path);
+    let (start, main) = ("src/shop/sales/basket/__init__.py", "src/shop/sales/basket/main.py");
+    assert_eq!(read(start), "from .main import run\nfrom ...far import far\n");
+    let same =
+        "from shop.sales.basket import other\nfrom . import other as same\ndef run(): pass\n";
+    assert_eq!(read(main), same);
+    assert_eq!(
+        read("tests/test_cart.py"),
+        "import shop.cart.main\nfrom shop.sales.basket import run\nfrom shop.sales import basket as cart\nfrom shop import far\npatch('shop.cart.main.run')\nshop.cart.main.run()\n"
+    );
+    assert_eq!(
+        moved.left_alone(),
+        [
+            "README.md:1 shop.cart.main",
+            "pyproject.toml:4 shop.cart.main",
+            "tests/test_cart.py:1 shop.cart.main",
+            "tests/test_cart.py:4 shop.cart.main",
+        ]
+    );
+    let reason = moved.answer["left_alone"][2]["reason"].as_str().unwrap();
+    assert_eq!(reason, "it should be shop.sales.basket.main, here and wherever the file uses it");
+}
+
+#[test]
+fn a_module_of_python_comes_into_the_sources() {
+    let files = [
+        ("pyproject.toml", "[project]\nname = \"shop\"\n"),
+        ("src/shop/__init__.py", "from . import far as far\n"),
+        ("src/shop/far.py", ""),
+        ("tests/helper.py", ""),
+        ("tests/test_a.py", "from tests.helper import x\nfrom shop import far\n"),
+    ];
+    let (changed, _) = move_python(&files, "tests/helper.py", "src/shop/helper.py");
+    assert_eq!(changed, ["tests/test_a.py: from shop.helper import x"]);
+    let (changed, _) = move_python(&files, "src/shop/far.py", "src/shop/deep/far.py");
+    assert_eq!(
+        changed,
+        [
+            "src/shop/__init__.py: from .deep import far as far",
+            "tests/test_a.py: from shop.deep import far"
+        ]
+    );
+}
+
+#[test]
+fn a_script_of_python_gets_another_folder() {
+    let files = [
+        ("tools/run.py", "import helper\nimport helper as h, os\n"),
+        ("tools/helper.py", ""),
+        ("other/broken.py", "import helper\nx = (\n"),
+        (
+            "tests/conftest.py",
+            "import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), 'apps'))\n",
+        ),
+        ("tests/apps/one/__init__.py", ""),
+        ("tests/test_one.py", "from one import a\n"),
+    ];
+    let (changed, left) = move_python(&files, "tools/helper.py", "tools/lib/helper.py");
+    let expected =
+        ["tools/run.py: from lib import helper", "tools/run.py: import lib.helper as h, os"];
+    assert_eq!((changed, left), (expected.map(str::to_owned).to_vec(), Vec::new()));
+    let project = Project::new(&[&files[..], &[WITH_PYTHON]].concat());
+    let there = project.check_move("tools/helper.py", "tools/other.py").project;
+    assert!(there.read("tools/run.py").starts_with("import other as helper\n"));
+    let back = there.check_move("tools/other.py", "tools/helper.py").project;
+    assert!(back.read("tools/run.py").starts_with("import helper\n"));
+    let (changed, left) = move_python(&files, "tests/apps/one", "tests/apps/two");
+    assert_eq!(
+        (changed, left),
+        (vec!["tests/test_one.py: from two import a".to_owned()], Vec::new())
+    );
 }
 
 #[test]
