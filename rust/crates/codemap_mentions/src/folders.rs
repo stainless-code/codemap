@@ -65,6 +65,32 @@ fn is_alias(before: &str) -> bool {
     KEY.is_match(&before[line..])
 }
 
+/// In a config: `"rulesDirectory": ["./tools/rules/"]`, `run = "email dev --dir src/emails"`
+pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
+    static OPTION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"--([\w-]*(?:dir|directory|folder))[= ]["']?([\w@./-]+/[\w@.-]+)"#)
+            .expect("a valid pattern")
+    });
+    let mut folders = options(text);
+    // `"rootDir"` and `"path"` in a tsconfig say where code is, and load none.
+    folders.retain(|(at, _)| {
+        let key = text[..*at].rsplit(':').nth(1).unwrap_or_default().trim_ascii_end();
+        let key = key.trim_end_matches(['"', '\'']).rsplit(['"', '\'']).next().unwrap_or_default();
+        !matches!(key, "path" | "rootDir" | "rootDirs" | "directory" | "workingDirectory")
+    });
+    folders.extend(OPTION.captures_iter(text).filter_map(|option| {
+        let path = option.get(2)?;
+        let first = option[1].split('-').find(|part| !part.is_empty())?;
+        (!is_left_out(first)).then(|| (path.start(), path.as_str().to_owned()))
+    }));
+    let places = folders.into_iter().map(|(at, folder)| Place {
+        at,
+        paths: names.files_in_folder(&folder, named_in),
+        is_string: true,
+    });
+    places.filter(|place| !place.paths.is_empty()).collect()
+}
+
 /// `migrationFolder: "db/migrations"`, `pagesDir: "pages"`
 fn options(text: &str) -> Vec<(usize, String)> {
     /// Begins with the end of a name, because most words of a text have none of them.

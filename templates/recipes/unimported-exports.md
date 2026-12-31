@@ -144,21 +144,21 @@ An entry file is one that something loads without an import: in the places below
 - In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`; also `middleware`, `proxy`, `instrumentation` and `mdx-components` in its folder or in `src/`.
 - For each framework below, next to its config or in a package that declares it. A file without a folder is one with this name and any ending.
 
-  | Framework              | Files                                                                                                                                               |
-  | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | Astro                  | `src/pages/`, `src/middleware`, `src/content`, `src/live`, `src/actions/index`, `src/content/config`                                                |
-  | Cypress                | `cypress/e2e/`, `cypress/integration/`, `cypress/support/` and `cypress/plugins/` (what Cypress loads there), `*.cy.*`                              |
-  | Docusaurus             | `src/pages/`, `src/theme/`                                                                                                                          |
-  | Expo, React Native     | `App`, `index`; with Expo Router `app/`, `src/app/`                                                                                                 |
-  | Fresh                  | `routes/`, `islands/`, `main`, `dev`, `client`                                                                                                      |
-  | Gatsby                 | `src/pages/`, `src/api/`, `gatsby-node`, `gatsby-browser`, `gatsby-ssr`                                                                             |
-  | Nitro, also in Nuxt    | in `server/`: `api/`, `routes/`, `middleware/`, `plugins/`, `tasks/`, `modules/`, `utils/`                                                          |
-  | Nuxt                   | `app`, `error`, `pages/`, `layouts/`, and the top of `plugins/` and `middleware/`, each also in `app/`; the top of `modules/`; `app/router.options` |
-  | Qwik                   | `src/root`, `src/entry.*`, `src/routes/`                                                                                                            |
-  | React Router, Remix    | `app/root`, `app/routes`, `app/routes/`, `app/entry.*`                                                                                              |
-  | SolidStart             | `src/app`, `src/entry-client`, `src/entry-server`, `src/routes/`                                                                                    |
-  | SvelteKit              | `src/hooks.*`, `src/params/`, `src/service-worker`, `src/instrumentation.*`                                                                         |
-  | TanStack Router, Start | `src/routes/`; with Start also `client`, `router`, `server`, `ssr` and `start` in `src/`, all of it also in `app/`                                  |
+  | Framework              | Files                                                                                                                                                                            |
+  | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Astro                  | `src/pages/`, `src/middleware`, `src/content`, `src/live`, `src/actions/index`, `src/content/config`                                                                             |
+  | Cypress                | `cypress/e2e/`, `cypress/integration/`, `cypress/support/` and `cypress/plugins/` (what Cypress loads there), `*.cy.*`                                                           |
+  | Docusaurus             | `src/pages/`, `src/theme/`                                                                                                                                                       |
+  | Expo, React Native     | `App`, `index`; with Expo Router `app/`, `src/app/`                                                                                                                              |
+  | Fresh                  | `routes/`, `islands/`, `main`, `dev`, `client`                                                                                                                                   |
+  | Gatsby                 | `src/pages/`, `src/api/`, `gatsby-node`, `gatsby-browser`, `gatsby-ssr`                                                                                                          |
+  | Nitro, also in Nuxt    | in `server/`: `api/`, `routes/`, `middleware/`, `plugins/`, `tasks/`, `modules/`, `utils/`; without Nuxt also at the top: `api/`, `routes/`, `middleware/`, `plugins/`, `tasks/` |
+  | Nuxt                   | `app`, `error`, `pages/`, `layouts/`, and the top of `plugins/` and `middleware/`, each also in `app/`; the top of `modules/`; `app/router.options`                              |
+  | Qwik                   | `src/root`, `src/entry.*`, `src/routes/`                                                                                                                                         |
+  | React Router, Remix    | `app/root`, `app/routes`, `app/routes/`, `app/entry.*`                                                                                                                           |
+  | SolidStart             | `src/app`, `src/entry-client`, `src/entry-server`, `src/routes/`                                                                                                                 |
+  | SvelteKit              | `src/env.*`, `src/hooks.*`, `src/params/`, `src/service-worker`, `src/instrumentation.*`                                                                                         |
+  | TanStack Router, Start | `src/routes/`; with Start also `client`, `router`, `server`, `ssr` and `start` in `src/`, all of it also in `app/`                                                               |
 
 - Functions of a host: `api/` next to a `vercel.json`, `functions/` next to a `wrangler.*`, `netlify/functions/`, `netlify/edge-functions/` and `supabase/functions/`.
 - `*.stories.*` files, of which Storybook reads every export.
