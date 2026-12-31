@@ -195,3 +195,38 @@ fn only_folders_that_are_there_are_remembered() {
     let found: String = project.ask("SELECT coalesce(max(to_path), '') FROM dependencies");
     assert_eq!(found, "store/gone/gone.go");
 }
+
+/// Two files for two systems declare the same. Which one counts goes by the paths, not by
+/// the file that has just been edited.
+#[test]
+fn of_two_files_for_two_systems_the_first_one_counts() {
+    let on = |text: &str| {
+        format!(
+            "package store\n\ntype Base struct{{}}\n\nfunc (b Base) Save() {{}}\n\ntype Store struct{{ Base }}\n\n{text}"
+        )
+    };
+    let calls = "func Open() Store { return Store{} }\n\nfunc run(s Store) { s.Base.Save(); s.Save(); Open().Save() }\n";
+    let project = Project::with_settings(SETTINGS);
+    project.write(MODULE.0, MODULE.1);
+    project.write(
+        "use.go",
+        &format!("{USE}func f(s store.Store) {{ s.Save(); store.Open().Save() }}\n"),
+    );
+    project
+        .write("store/near.go", "package store\n\nfunc near(s Store) { s.Base.Save(); Open() }\n");
+    // In a small project, an update loads all files in their order.
+    for number in 0..30 {
+        project.write(&format!("other/other{number}.go"), "package other\n");
+    }
+    for system in ["darwin", "linux", "windows"] {
+        project.write(&format!("store/open_{system}.go"), &on(calls));
+    }
+    project.run(Way::Update);
+    for (number, system) in ["windows", "linux", "windows", "darwin"].iter().enumerate() {
+        let path = format!("store/open_{system}.go");
+        project
+            .write(&path, &on(&format!("{calls}\nfunc added{number}(s Store) {{ s.Save() }}\n")));
+        project.update(&[&path]);
+        project.assert_is_like_new(&format!("{path}, {number}"));
+    }
+}

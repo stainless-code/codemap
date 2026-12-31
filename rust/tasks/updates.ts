@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { CodemapDatabase } from "../../src/db";
 import { openCodemapDatabase } from "../../src/sqlite-db";
@@ -594,7 +595,7 @@ for (let tries = 0; server; tries++) {
   );
   if (isUp) break;
   if (tries > 100) throw new Error("the server doesn't start");
-  await new Promise((done) => setTimeout(done, 100));
+  await sleep(100);
 }
 const end = performance.now() + Number(seconds) * 1000;
 let steps = 0;
@@ -611,6 +612,8 @@ try {
       }
       const name = pick(stepNames);
       history.push(`${name}: ${STEPS[name]!()}`);
+      // So that the server begins an update in the middle of the edits.
+      if (SERVER && next(2) === 0) await sleep(next(500));
     }
     const args = steps % 3 === 2 ? ["query", "SELECT 1, 'churn'"] : [];
     const said = SERVER
