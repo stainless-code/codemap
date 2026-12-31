@@ -924,18 +924,30 @@ fn what_still_leads_to_the_files_is_not_named() {
 }
 
 #[test]
-fn python_is_not_followed() {
+fn imports_that_codemap_does_not_edit_are_named() {
     let files = [
         (".codemap/config.json", "{ \"python\": true }\n"),
-        ("src/a.py", "import b\n"),
+        ("app/__init__.py", ""),
+        ("app/main.py", "from .tools import help_out\nimport app.tools\nimport os\n"),
+        ("app/tools.py", "def help_out(): pass\n"),
+        ("tests/test_tools.py", "import os\nfrom app import main, tools\n"),
         ("src/c.ts", "export {};\n"),
     ];
-    let project = Project::new(&files);
-    let said = text(&project.run(&["move", "src/a.py", "src/b.py", "--yes"]));
-    let reason = "codemap doesn't follow the imports of Python yet";
-    assert!(said.contains(&format!("codemap move: src/a.py: {reason}.")), "{said}");
-    let moved = project.check_move("src", "lib");
-    assert_eq!(moved.left_alone(), ["lib/a.py:1 a.py"]);
+    let one = Project::new(&files).check_move("app/tools.py", "app/lib/tools.py");
+    let named =
+        ["app/main.py:1 .tools", "app/main.py:2 app.tools", "tests/test_tools.py:2 app.tools"];
+    assert_eq!(one.left_alone(), named);
+    let all = Project::new(&files).check_move("app", "lib");
+    let named = [
+        "lib/main.py:2 app.tools",
+        "tests/test_tools.py:2 app.main",
+        "tests/test_tools.py:2 app.tools",
+    ];
+    assert_eq!(all.left_alone(), named);
+    let reason = "it leads to lib/tools.py, and codemap doesn't edit Python yet";
+    assert!(all.answer["left_alone"].to_string().contains(reason));
+    let importer = Project::new(&files).check_move("app/main.py", "main.py");
+    assert_eq!(importer.left_alone(), ["main.py:1 .tools", "tests/test_tools.py:2 app.main"]);
 }
 
 #[test]
