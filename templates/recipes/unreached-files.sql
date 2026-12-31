@@ -29,20 +29,23 @@ homes(path, manifest, folder, depth) AS MATERIALIZED (
   FROM unlinked u CROSS JOIN packages p ON substr(u.path, 1, length(p.folder)) = p.folder
   GROUP BY u.path
 ),
--- Packages with a file that something reaches, other than a config.
+-- Something reaches these, and they are no config.
+code_in_use(path) AS NOT MATERIALIZED (
+  SELECT f.path FROM files f
+  WHERE f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+    AND f.path NOT GLOB '*.config.*' AND f.path NOT GLOB '*.d.*ts'
+    AND (f.has_side_effects = 1 OR EXISTS (SELECT 1 FROM exports e WHERE e.file_path = f.path))
+    AND f.path NOT IN (SELECT path FROM unlinked)
+),
 started(manifest) AS MATERIALIZED (
   SELECT manifest FROM homes WHERE path IN (SELECT path FROM reached)
   UNION
   SELECT h.manifest
   FROM (SELECT DISTINCT manifest, folder FROM homes) h
   WHERE EXISTS (
-    SELECT 1 FROM files f
+    SELECT 1 FROM code_in_use f
     -- The paths in a folder sort between "folder/" and "folder0".
     WHERE f.path > h.folder AND f.path < iif(h.folder = '', '~', rtrim(h.folder, '/') || '0')
-      AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
-      AND f.path NOT GLOB '*.config.*' AND f.path NOT GLOB '*.d.*ts'
-      AND (f.has_side_effects = 1 OR EXISTS (SELECT 1 FROM exports e WHERE e.file_path = f.path))
-      AND f.path NOT IN (SELECT path FROM unlinked)
       AND NOT EXISTS (
         SELECT 1 FROM packages p
         WHERE length(p.folder) > length(h.folder) AND substr(f.path, 1, length(p.folder)) = p.folder
@@ -56,9 +59,11 @@ doubtful(path, used, why, seen_at) AS (
   WHERE c.name = '*' AND c.file_path IN (SELECT path FROM unlinked)
   UNION
   -- Codemap doesn't know who starts the package, so this says nothing about the file.
+  -- If it knows no start at all, the list is still the best that there is.
   SELECT path, 'possibly', 'package_without_start', manifest
   FROM homes
   WHERE manifest NOT IN (SELECT manifest FROM started) AND path NOT GLOB '*.py'
+    AND (EXISTS (SELECT 1 FROM started) OR EXISTS (SELECT 1 FROM code_in_use))
   UNION
   -- Code that is in use has its path in a string.
   SELECT m.path, 'possibly', 'named_in_text', m.named_in || ':' || m.line_start

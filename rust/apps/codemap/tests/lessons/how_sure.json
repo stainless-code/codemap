@@ -210,5 +210,22 @@
         "is": []
       }
     ]
+  },
+  {
+    "name": "without any known start, the list still shows what nobody imports",
+    "write": {
+      "package.json": "{\"name\": \"new\"}",
+      "a.ts": "import { b } from \"./b\";\nconsole.log(b);\n",
+      "b.ts": "export const b = 1;\n",
+      "c.ts": "export const c = 1;\n",
+      "eslint.config.js": "export default [];\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["c.ts"]
+      }
+    ]
   }
 ]

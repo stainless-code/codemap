@@ -302,7 +302,11 @@ impl Resolver {
         let source_of = |conditions: &[&str]| self.sources.source_of(package, &subpath, conditions);
         if let Some(path) = source_of(&with)
             .or_else(|| source_of(&["node", kind]))
-            .or_else(|| self.sources.named_source_of(package, &subpath))
+            // With a build, the conditions say which file it is.
+            .or_else(|| match linked {
+                Some(_) => None,
+                None => self.sources.named_source_of(package, &subpath),
+            })
         {
             return Some(self.spell(path));
         }
