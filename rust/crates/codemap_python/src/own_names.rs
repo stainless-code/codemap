@@ -41,6 +41,7 @@ impl<'a> Walk<'a> {
         if let Some(name) = self.own_name(expression) {
             self.push_reference(self.text(name), name, "value", 0, false);
             if let Expr::Call(call) = expression {
+                call.arguments.args.first().into_iter().for_each(|one| self.own_module(one));
                 call.arguments.args.iter().skip(1).for_each(|value| self.visit_expr(value));
             }
             return true;
@@ -50,6 +51,7 @@ impl<'a> Walk<'a> {
             Expr::Subscript(one) if one.ctx == ExprContext::Store => {
                 let is_own = self.has_own(&one.value) || is_own_module(expression);
                 if is_own {
+                    self.own_module(expression);
                     self.visit_expr(&one.slice);
                 }
                 is_own
@@ -66,6 +68,7 @@ impl<'a> Walk<'a> {
                     _ => None,
                 };
                 if let Some(first) = own_arguments {
+                    call.arguments.args.iter().take(first).for_each(|one| self.own_module(one));
                     let named = call.arguments.keywords.iter().map(|keyword| &keyword.value);
                     let values = call.arguments.args.iter().skip(first).chain(named);
                     values.for_each(|value| self.visit_expr(value));
@@ -79,6 +82,15 @@ impl<'a> Walk<'a> {
                 false
             }
             _ => false,
+        }
+    }
+
+    /// `sys` in `sys.modules[__name__]` is used like any other name.
+    fn own_module(&mut self, expression: &'a Expr) {
+        if let Expr::Subscript(one) = expression
+            && is_own_module(expression)
+        {
+            self.visit_expr(&one.value);
         }
     }
 
@@ -107,7 +119,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn names_in_text(&mut self, text: &ExprStringLiteral) {
+    pub(crate) fn names_in_text(&mut self, text: &ExprStringLiteral) {
         let place = self.place_in_quotes(text);
         let code = self.text(place).trim_ascii_start();
         // As much in front as in the file, so that all places fit.
