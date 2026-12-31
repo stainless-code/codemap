@@ -8,7 +8,8 @@ callers by name.
 
 Args:
   <target>            Symbol name (exact, case-sensitive), Class.method,
-                      Class.property, OR file path, from the current folder or
+                      Class.property, a package such as zod (npm:zod when
+                      something else has the name), OR file path, from the current folder or
                       the project (auto-detected by '/' or by matching an
                       indexed files.path row). Symbol homonyms (same name in
                       multiple files): unscoped walks union per-defining-file
@@ -80,6 +81,11 @@ file. "folders" counts the direct callers by folder when there are more than 10,
 "more_folders" those of the folders it doesn't name. "uncertain" are callers that
 only call an interface or a base class, or that were found by name only.
 "summary.nodes" counts all rows, also those that --limit leaves out.
+
+For a package, there is one row for each function, class, type or constant that
+uses it, with "used_by" and the lines of the uses in "call_lines", and one with
+"imported_by" for each file that only imports it. "<module>" is code outside of
+all of them.
 
 "used_by" is a use without a call, one row for each line: <Save />, a function
 that is passed on (list.map(save)), or a component that lazy(), dynamic() or
@@ -160,5 +166,6 @@ Examples:
   codemap impact handleQuery
   codemap impact dup --in src/a.ts --via calls
   codemap impact src/db.ts --direction up
+  codemap impact zod
   codemap impact handleGate --depth 1 --via calls
   codemap impact runWatchLoop --json --summary

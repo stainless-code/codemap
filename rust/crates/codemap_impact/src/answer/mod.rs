@@ -3,6 +3,7 @@
 mod enum_member;
 pub(crate) mod groups;
 pub(crate) mod notes;
+mod package;
 mod python;
 mod reach;
 mod text;
@@ -53,7 +54,8 @@ const LINES_NAMED: usize = 5;
 /// What to ask. All but the target can stay as it is.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ImpactQuestion<'a> {
-    /// `save`, `Store.save` or `src/store.ts`
+    /// `save`, `Store.save`, `src/store.ts`, or a package such as `zod`. With
+    /// `npm:zod`, nothing else is meant.
     pub target: &'a str,
     /// Only the definition in this file or folder.
     pub in_path: Option<&'a str>,
@@ -190,6 +192,9 @@ pub fn find_impact(
         if let Some(impact) = enum_member::answer(db, project, question)? {
             return Ok(impact);
         }
+        if let Some(impact) = package::answer(db, project, question)? {
+            return Ok(impact);
+        }
         match unfollowed::answer(db, project, question)? {
             Some(impact) => Ok(impact),
             None => answer(db, project, question),
@@ -276,7 +281,7 @@ fn answer(
         still_named: still_named.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
-    doubts.notes.extend(unfollowed::namesakes_note(db, &walk.target, question)?);
+    doubts.notes.extend(namesakes_notes(db, &walk.target, question)?);
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
         let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);
@@ -319,6 +324,16 @@ fn find_still_named(
     let outside = doubts.not_checked.iter().flat_map(|open| &open.outside_callers);
     let said: Vec<_> = outside.filter_map(|one| one.place.as_deref()).collect();
     StillNamed::find(db, target_ids, &said)
+}
+
+/// What else has the name, and isn't in the answer.
+fn namesakes_notes(
+    db: &Connection,
+    target: &Target,
+    question: &ImpactQuestion,
+) -> rusqlite::Result<Vec<String>> {
+    let unfollowed = unfollowed::namesakes_note(db, target, question)?;
+    Ok(unfollowed.into_iter().chain(package::namesake_note(db, question.target)?).collect())
 }
 
 /// What to do for the other rows.
@@ -663,11 +678,14 @@ fn nearest_rows(rows: &[WalkedNode], limit: usize) -> Vec<&WalkedNode> {
 
 fn count_folders(direct: &DirectRows) -> (Vec<Folder>, Option<MoreFolders>) {
     let groups = [Group::Certain, Group::ViaBase, Group::ByName, Group::Importers];
-    let all: Vec<_> = groups.iter().flat_map(|group| direct.of(*group)).copied().collect();
+    folders_of(&groups.iter().flat_map(|group| direct.of(*group)).copied().collect::<Vec<_>>())
+}
+
+fn folders_of(all: &[&WalkedNode]) -> (Vec<Folder>, Option<MoreFolders>) {
     if all.len() <= FEW_ROWS {
         return (Vec::new(), None);
     }
-    let mut folders = group_by_folder(&all, |row| &row.file_path);
+    let mut folders = group_by_folder(all, |row| &row.file_path);
     let others = folders.split_off(folders.len().min(FOLDERS_NAMED));
     let folders = folders
         .into_iter()
