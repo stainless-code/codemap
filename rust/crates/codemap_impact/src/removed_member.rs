@@ -61,6 +61,8 @@ pub fn find_member_uses(
 pub enum RunBy {
     /// `len(thing)` calls `__len__`.
     Language,
+    /// A name such as `__rich_repr__` is for others to ask for.
+    Convention,
     Decorator(String),
     ClassDecorator(String),
     /// A class above, whose code isn't in the project.

@@ -447,7 +447,7 @@ interface MayBeUsed {
   is_cut?: boolean;
 }
 
-type MayBeUsedReason = "decorator" | "class_decorator" | "used" | "name_fits" | "asked_by_name" | "language" | "base_class" | "lists";
+type MayBeUsedReason = "decorator" | "class_decorator" | "used" | "name_fits" | "asked_by_name" | "language" | "convention" | "base_class" | "lists";
 
 interface UnknownFacts {
   settings: string | null;

@@ -150,6 +150,8 @@ class App:
     def click_handler(self): pass
     def save(self): pass
     def _run(self): pass
+    def _on_key(self): pass
+    def __rich_repr__(self): pass
     def lonely(self): pass
 ";
     let run = "def run(part, name, row):
@@ -164,13 +166,15 @@ def look(client):
 ";
     let asked =
         |line: u32| format!("1 line may ask for it by its name, as `getattr` does: run.py:{line}");
-    let [resource, click, handler] = [2, 3, 4].map(asked);
+    let [resource, click, handler, private] = [2, 3, 4, 6].map(asked);
     let names = [
         ("App.process_resource", Some(&*resource)),
         ("App.on_click", Some(&*click)),
         ("App.click_handler", Some(&*handler)),
         ("App.save", None),
         ("App._run", None),
+        ("App._on_key", Some(&*private)),
+        ("App.__rich_repr__", Some("is a name that others ask an object for")),
         ("App.lonely", None),
         ("App.lost_options", None),
         ("App.router_options", Some("The name is used in 1 line of 1 file. Only the name fits")),

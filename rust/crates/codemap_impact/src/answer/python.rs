@@ -1,7 +1,7 @@
 //! Functions of Python that run although no code names them: the language calls them,
 //! or a decorator has them.
 
-use codemap_text::PLAIN_DECORATORS;
+use codemap_text::{Dunder, PLAIN_DECORATORS};
 use rusqlite::Connection;
 
 use crate::asked_names::{Asked, find_asked_names};
@@ -68,10 +68,9 @@ pub(super) fn asked_by_name(
     Ok(Some(ModulePassedOn::of(name, only_tests, &places)))
 }
 
-fn is_special(name: &str) -> bool {
-    name.len() > 4 && name.starts_with("__") && name.ends_with("__")
-        // The calls of the class are theirs.
-        && !matches!(name, "__init__" | "__new__")
+/// The calls of a class are those of its `__init__`.
+fn dunder_of(name: &str) -> Option<Dunder> {
+    Dunder::of(name).filter(|_| !matches!(name, "__init__" | "__new__"))
 }
 
 /// Whether a decorator may keep the function that it gets.
@@ -84,8 +83,11 @@ fn keeps(decorator: &str) -> bool {
 pub(crate) fn run_by(db: &Connection, ids: &[i64]) -> rusqlite::Result<Option<RunBy>> {
     let ids = json(ids);
     let names: Vec<String> = rows(db, TARGETS, [&ids], |row| row.get(0))?;
-    if names.iter().any(|name| is_special(name)) {
-        return Ok(Some(RunBy::Language));
+    if let Some(dunder) = names.iter().find_map(|name| dunder_of(name)) {
+        return Ok(Some(match dunder {
+            Dunder::OfPython => RunBy::Language,
+            Dunder::OfOthers => RunBy::Convention,
+        }));
     }
     let decorators: Vec<String> = rows(db, DECORATORS, [&ids], |row| row.get(0))?;
     Ok(decorators.into_iter().find(|name| keeps(name)).map(RunBy::Decorator))
@@ -99,7 +101,13 @@ pub(super) fn calls_by_itself(
     let ids = json(target_ids);
     let targets: Vec<(String, Option<String>)> =
         rows(db, TARGETS, [&ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    if let Some((name, class)) = targets.iter().find(|(name, _)| is_special(name)) {
+    let special = targets.iter().find_map(|(name, class)| Some((name, class, dunder_of(name)?)));
+    if let Some((name, class, dunder)) = special {
+        if dunder == Dunder::OfOthers {
+            return Ok(Some(format!(
+                "`{name}` is a name that others ask an object for, such as a package, and codemap doesn't see that."
+            )));
+        }
         let code = WRITTEN_AS.iter().find(|(method, _)| method == name);
         let example = code.map_or_else(String::new, |(_, code)| format!(", as for `{code}`"));
         let users = class.as_ref().map_or_else(String::new, |class| {

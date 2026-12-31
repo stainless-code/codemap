@@ -1573,6 +1573,11 @@
         },
         {
           "type": "string",
+          "const": "convention",
+          "description": "A package may ask for a name such as `__rich_repr__`."
+        },
+        {
+          "type": "string",
           "const": "base_class",
           "description": "A class above it isn't in the project."
         },

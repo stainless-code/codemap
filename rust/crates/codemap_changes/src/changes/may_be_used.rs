@@ -62,6 +62,8 @@ pub enum Reason {
     AskedByName,
     /// Python calls it, such as `__len__`.
     Language,
+    /// A package may ask for a name such as `__rich_repr__`.
+    Convention,
     Decorator,
     ClassDecorator,
     /// A class above it isn't in the project.
@@ -161,6 +163,7 @@ impl Search<'_> {
             return Ok(run_by.map(|by| {
                 let (reason, who) = match by {
                     RunBy::Language => (Reason::Language, None),
+                    RunBy::Convention => (Reason::Convention, None),
                     RunBy::Decorator(name) => (Reason::Decorator, Some(name)),
                     RunBy::ClassDecorator(name) => (Reason::ClassDecorator, Some(name)),
                     RunBy::BaseClass(name) => (Reason::BaseClass, Some(name)),
@@ -252,6 +255,7 @@ impl MayBeUsed {
             Reason::NameFits => ("only the name fits".to_owned(), " in "),
             Reason::AskedByName => ("a text may be its name, as for `getattr`,".to_owned(), " in "),
             Reason::Language => ("Python calls it by itself".to_owned(), ", see "),
+            Reason::Convention => ("a package may ask for a name like this".to_owned(), ", see "),
             Reason::Decorator => (format!("the decorator {decorator} got it"), ", see "),
             Reason::ClassDecorator => {
                 (format!("the decorator {decorator} gets its class"), ", see ")

@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use codemap_text::is_distinctive;
+use codemap_text::{Dunder, is_distinctive};
 use memchr::{memchr, memchr3};
 use ruff_text_size::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
@@ -17,7 +17,7 @@ const ASKED: &str = "asked-name";
 const TEXT: &str = "text-name";
 
 /// Functions that take the name of a member.
-const TAKES_NAME: [&str; 9] = [
+const TAKES_NAME: [&str; 10] = [
     "getattr",
     "getattr_static",
     "hasattr",
@@ -28,6 +28,7 @@ const TAKES_NAME: [&str; 9] = [
     "__getattribute__",
     // `mock.patch.object(Store, "save")`
     "patch.object",
+    "__dict__.get",
 ];
 
 /// How far before a text the call around it can start.
@@ -174,7 +175,11 @@ impl<'t> Literal<'t> {
         has_lookup: bool,
     ) -> Option<(&'static str, String)> {
         let is_word = |part: &str| part.bytes().filter(u8::is_ascii_alphanumeric).count() > 1;
-        if !is_word(start) && !is_word(end) || start.starts_with(|c: char| c.is_ascii_digit()) {
+        // `f"_{handler}"`, where the rest is a name that is put together as well
+        let is_private = start == "_" && end.is_empty();
+        if !is_word(start) && !is_word(end) && !is_private
+            || start.starts_with(|c: char| c.is_ascii_digit())
+        {
             return None;
         }
         let name = format!("{start}*{end}");
@@ -308,7 +313,7 @@ fn is_part_of_name(text: &str) -> bool {
 
 /// Python asks for `__len__` itself, and `impact` says so.
 fn is_special(name: &str) -> bool {
-    name.len() > 4 && name.starts_with("__") && name.ends_with("__")
+    Dunder::of(name) == Some(Dunder::OfPython)
 }
 
 const fn is_word_byte(byte: u8) -> bool {
@@ -384,6 +389,8 @@ mod tests {
             ("cls.handler = f\"on_{event.name}\"", "text-name on_*"),
             ("getattr(self, f'on_{name!r:>{width}}')", "asked-name on_*"),
             ("getattr(self, 'on_' + name)", "asked-name on_*"),
+            ("cls.__dict__.get(f'_{event.name}')", "asked-name _*"),
+            ("getattr(self, '__pydantic_schema__')", "asked-name __pydantic_schema__"),
             ("getattr(self, name + '_handler')", "asked-name *_handler"),
             ("getattr(self, 'on_%s' % name)", "asked-name on_*"),
             ("name = '{}_handler'.format(x)\ngetattr(self, name)", "text-name *_handler"),
@@ -404,8 +411,8 @@ mod tests {
             "options.get('save')",
             "# getattr(part, 'save')",
             "getattr(self, name)",
+            "slug = f'_{name}'",
             "getattr(self, f'{name}')",
-            "getattr(self, f'_{name}')",
             "f'on_ {name}'",
             "f'{module}.on_{name}: {x}'",
             "f'{name}_handler'",

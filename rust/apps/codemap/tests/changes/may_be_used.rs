@@ -38,6 +38,18 @@ class App:
     def __len__(self):
         return 2
 
+    def __rich_repr__(self):
+        return 2
+
+    def __schema__(self):
+        return 2
+
+    def _on_key(self):
+        return 2
+
+    def _alone(self):
+        return 2
+
     @app.keep
     def kept(self):
         return 2
@@ -58,6 +70,8 @@ fn a_member_of_python_that_something_may_use() {
     let run = "def run(part, event):
     getattr(part, \"process_resource\", None)
     getattr(part, f\"on_{event}\")
+    getattr(part, f\"_{event}\")
+    getattr(part, \"__schema__\")
     row = {}
     return row[\"lonely\"]
 ";
@@ -73,7 +87,7 @@ fn a_member_of_python_that_something_may_use() {
     let core =
         "import logging\n\n\nclass App:\n    x = 1\n\n\nclass Log(logging.Handler):\n    x = 1\n";
     let (unused, open) = removed(&files, &[("app/core.py", core)]);
-    assert_eq!(unused, "`App.lonely`.");
+    assert_eq!(unused, "`App._alone`, `App.lonely`.");
     assert_eq!(
         open,
         [
@@ -82,6 +96,9 @@ fn a_member_of_python_that_something_may_use() {
             "- `App.process_resource`: a text may be its name, as for `getattr`, in `app/run.py:2`",
             "- `App.on_click`: a text may be its name, as for `getattr`, in `app/run.py:3`",
             "- `App.__len__`: Python calls it by itself",
+            "- `App.__rich_repr__`: a package may ask for a name like this",
+            "- `App.__schema__`: a text may be its name, as for `getattr`, in `app/run.py:5`",
+            "- `App._on_key`: a text may be its name, as for `getattr`, in `app/run.py:4`",
             "- `Log.emit`: its class extends `Handler`, which isn't in the project",
         ]
     );
