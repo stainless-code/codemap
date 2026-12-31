@@ -7,7 +7,7 @@ mod manifests;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use codemap_text::{DENO_CONFIGS, is_deno_config, is_python_manifest};
+use codemap_text::{DENO_CONFIGS, is_deno_config};
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
@@ -15,10 +15,10 @@ use serde_json::{Value, json};
 use crate::deno;
 use crate::disk_state::{hash, hash_of_file};
 use crate::json;
+use crate::language::{LANGUAGES, Language};
 use crate::moved::Moved;
 use crate::packages::LOCKFILES;
 use crate::paths::{folder_of, inside, name_of, real_path, text, with_slashes};
-use crate::python::what_counts;
 use crate::tsconfig::{Tsconfig, Tsconfigs};
 use crate::workspaces::pnpm_patterns;
 use installed::Installs;
@@ -35,8 +35,8 @@ pub struct Project<'a> {
     pub exclude_dir_names: &'a [String],
     /// Those that also leave out files that Git tracks.
     pub exclude_tracked_dir_names: &'a [String],
-    /// Whether the manifests of Python count.
-    pub python: bool,
+    /// Those beside JavaScript whose files and manifests count.
+    pub languages: &'a [&'static Language],
 }
 
 /// Read them before the files. What changes while a run reads is then seen by
@@ -55,8 +55,8 @@ pub struct ResolverInputs {
     /// What `fingerprint` is made of: each with its path, or with a name for what
     /// is no single file.
     hashes: IndexMap<String, Option<String>>,
-    /// `pyproject.toml` and the like, with the setting for Python.
-    pub python_manifests: Vec<String>,
+    /// Those of each language beside JavaScript, by its name.
+    manifests_of: FxHashMap<&'static str, Vec<String>>,
 }
 
 impl ResolverInputs {
@@ -140,15 +140,16 @@ impl ResolverInputs {
         }
         tsconfig_files.sort_by(|a, b| json::compare(a, b));
 
-        let python_manifests: Vec<String> = paths
-            .iter()
-            .filter(|path| project.python && is_python_manifest(path))
-            .cloned()
-            .collect();
-        for path in &python_manifests {
-            let text = codemap_disk::read(&root.join(path)).unwrap_or_default();
-            let counts = what_counts(name_of(path), &String::from_utf8_lossy(&text));
-            hashes.insert(path.clone(), Some(hash(&counts)));
+        let mut manifests_of = FxHashMap::default();
+        for language in project.languages {
+            let is_manifest = |path: &&String| (language.is_manifest)(path);
+            let manifests: Vec<String> = paths.iter().filter(is_manifest).cloned().collect();
+            for path in &manifests {
+                let text = codemap_disk::read(&root.join(path)).unwrap_or_default();
+                let counts = (language.what_counts)(name_of(path), &String::from_utf8_lossy(&text));
+                hashes.insert(path.clone(), Some(hash(&counts)));
+            }
+            manifests_of.insert(language.name, manifests);
         }
 
         hashes.sort_by(|a, _, b, _| json::compare(a, b));
@@ -161,9 +162,15 @@ impl ResolverInputs {
             installed: installs.hash(),
             tsconfig_files,
             tracked_manifests,
-            python_manifests,
+            manifests_of,
             hashes,
         }
+    }
+
+    /// The manifests of a language, such as `pyproject.toml`. None if the project
+    /// doesn't have it.
+    pub fn manifests_of(&self, language: &Language) -> &[String] {
+        self.manifests_of.get(language.name).map_or(&[], Vec::as_slice)
     }
 
     /// Whether imports lead to the same places in two folders that hold the same
@@ -200,11 +207,11 @@ pub fn tsconfigs_behind(
     Tsconfigs::new(setting.clone(), Rc::from(moved)).inputs_of(configs)
 }
 
-/// The files that say where the packages of a project in Python are.
-pub fn find_python_manifests(project: &Project) -> Vec<String> {
+/// The same as [`ResolverInputs::manifests_of`], for whoever needs nothing else.
+pub fn find_manifests_of(project: &Project, language: &Language) -> Vec<String> {
     let root = real_path(project.root);
     let mut paths = find_manifests(&root, project, &FxHashSet::default());
-    paths.retain(|path| is_python_manifest(path));
+    paths.retain(|path| (language.is_manifest)(path));
     paths.sort_unstable();
     paths
 }
@@ -214,7 +221,7 @@ pub fn is_read_by_name(name: &str) -> bool {
     [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name)
         || LOCKFILES.contains(&name)
         || is_deno_config(name)
-        || is_python_manifest(name)
+        || LANGUAGES.iter().any(|language| (language.is_manifest)(name))
 }
 
 /// The versions of all packages, as an install found them.
