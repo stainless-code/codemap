@@ -51,7 +51,7 @@ pub fn note_about_builds<'a>(
         has_go_ending(path)
             && (has_platform(path)
                 || files::read(&config.root, path, BIGGEST, &mut bytes)
-                    .is_ok_and(|_| has_build_tag(&String::from_utf8_lossy(&bytes))))
+                    .is_ok_and(|()| has_build_tag(&String::from_utf8_lossy(&bytes))))
     };
     linked.into_iter().find(is_for_some).map(|file| {
         format!(
@@ -70,7 +70,7 @@ fn has_platform(path: &str) -> bool {
 
 /// It only counts above `package`.
 fn has_build_tag(text: &str) -> bool {
-    text.lines()
+    text.split('\n')
         .take_while(|line| !line.starts_with("package "))
         .any(|line| line.starts_with("//go:build ") || line.starts_with("// +build "))
 }
